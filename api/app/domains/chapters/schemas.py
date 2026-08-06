@@ -1,0 +1,35 @@
+"""章节 DTO。"""
+
+from datetime import datetime
+
+from pydantic import BaseModel, Field
+
+
+class ChapterPublic(BaseModel):
+    id: str
+    project_id: str
+    outline_node_id: str
+    title: str
+    content_md: str
+    status: str
+    model_used: str | None = None
+    version: int
+    updated_at: datetime
+
+
+class ChapterListPublic(BaseModel):
+    project_id: str
+    chapters: list[ChapterPublic]
+
+
+class ChapterPatchRequest(BaseModel):
+    content_md: str | None = None
+    status: str | None = None
+
+
+class ChapterWriteRequest(BaseModel):
+    node_ids: list[str] | None = Field(default=None, description="不传则编写全部叶子章节")
+
+
+class ChapterJobResponse(BaseModel):
+    job_id: str

@@ -25,6 +25,7 @@ from app.domains.parse.models import ParseResult
 from app.domains.projects.enums import ProjectStep
 from app.domains.projects.errors import ProjectNotFoundError
 from app.domains.projects.repository import ProjectRepository
+from app.domains.chapters.service import ChapterService
 
 
 class OutlineService:
@@ -123,6 +124,7 @@ class OutlineService:
         if not flat:
             raise OutlineNotFoundError()
         project.current_step = ProjectStep.WRITE.value
+        ChapterService(self._db).ensure_chapters_for_project(project_id)
         self._db.commit()
         roots = build_tree(flat, self._outline.loads_score_refs)
         return OutlineTreePublic(project_id=project_id, nodes=roots, confirmed=True)

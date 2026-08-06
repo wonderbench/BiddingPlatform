@@ -539,3 +539,59 @@ export function flattenOutlineNodes(
   });
   return out;
 }
+
+export type ChapterPublic = {
+  id: string;
+  project_id: string;
+  outline_node_id: string;
+  title: string;
+  content_md: string;
+  status: 'empty' | 'generating' | 'draft' | 'done' | 'failed';
+  model_used: string | null;
+  version: number;
+  updated_at: string;
+};
+
+export type ChapterListPublic = {
+  project_id: string;
+  chapters: ChapterPublic[];
+};
+
+export function listChapters(projectId: string): Promise<ChapterListPublic> {
+  return apiRequest<ChapterListPublic>(`/projects/${projectId}/chapters`);
+}
+
+export function patchChapter(
+  projectId: string,
+  chapterId: string,
+  payload: { content_md?: string; status?: string },
+): Promise<ChapterPublic> {
+  return apiRequest<ChapterPublic>(`/projects/${projectId}/chapters/${chapterId}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export function writeChapters(
+  projectId: string,
+  payload?: { node_ids?: string[] },
+): Promise<{ job_id: string }> {
+  return apiRequest<{ job_id: string }>(`/projects/${projectId}/chapters/write`, {
+    method: 'POST',
+    body: payload ?? {},
+  });
+}
+
+export function rewriteChapter(projectId: string, chapterId: string): Promise<{ job_id: string }> {
+  return apiRequest<{ job_id: string }>(`/projects/${projectId}/chapters/${chapterId}/rewrite`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export function confirmWrite(projectId: string): Promise<ChapterListPublic> {
+  return apiRequest<ChapterListPublic>(`/projects/${projectId}/write/confirm`, {
+    method: 'POST',
+    body: {},
+  });
+}

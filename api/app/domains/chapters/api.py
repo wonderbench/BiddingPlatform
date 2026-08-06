@@ -1,0 +1,67 @@
+"""章节正文 HTTP。"""
+
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+
+from app.core.db import get_db
+from app.core.response import success
+from app.domains.auth.deps import get_current_user
+from app.domains.auth.models import User
+from app.domains.chapters.schemas import ChapterPatchRequest, ChapterWriteRequest
+from app.domains.chapters.service import ChapterService
+
+router = APIRouter(prefix="/projects", tags=["chapters"])
+
+
+@router.get("/{project_id}/chapters")
+def list_chapters(
+    project_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ChapterService(db).list_chapters(user.id, project_id)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.patch("/{project_id}/chapters/{chapter_id}")
+def patch_chapter(
+    project_id: str,
+    chapter_id: str,
+    payload: ChapterPatchRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ChapterService(db).patch_chapter(user.id, project_id, chapter_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/{project_id}/chapters/write")
+def write_chapters(
+    project_id: str,
+    payload: ChapterWriteRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ChapterService(db).start_write(user.id, project_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/{project_id}/chapters/{chapter_id}/rewrite")
+def rewrite_chapter(
+    project_id: str,
+    chapter_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ChapterService(db).start_rewrite(user.id, project_id, chapter_id)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/{project_id}/write/confirm")
+def confirm_write(
+    project_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ChapterService(db).confirm_write(user.id, project_id)
+    return success(data=data.model_dump(mode="json"))
