@@ -1,0 +1,99 @@
+"""DOCX 导出 Job 处理器。"""
+
+from __future__ import annotations
+
+import json
+import logging
+
+from sqlalchemy.orm import Session
+
+from app.domains.chapters.repository import ChapterRepository
+from app.domains.export.enums import ExportStatus
+from app.domains.export.models import Export
+from app.domains.export.service import ExportService
+from app.domains.jobs.models import Job
+from app.domains.outline.repository import OutlineRepository
+from app.domains.projects.models import Project
+from app.integrations.docx_export import build_project_docx, save_docx
+
+logger = logging.getLogger(__name__)
+
+
+class ExportJobError(Exception):
+    def __init__(self, message: str) -> None:
+        self.message = message
+        super().__init__(message)
+
+
+def _fail_export(export_row: Export, message: str) -> None:
+    export_row.status = ExportStatus.FAILED.value
+    export_row.error = message
+
+
+def handle_export_docx(db: Session, job: Job) -> dict:
+    project_id = job.project_id
+    user_id = job.user_id
+    if not project_id:
+        raise ExportJobError("Job 缺少 project_id")
+    if not user_id:
+        raise ExportJobError("Job 缺少 user_id")
+
+    payload = json.loads(job.payload_json or "{}")
+    export_id = payload.get("export_id")
+    if not export_id:
+        raise ExportJobError("Job 缺少 export_id")
+
+    export_row = db.get(Export, export_id)
+    if export_row is None:
+        raise ExportJobError("导出记录不存在")
+
+    export_row.status = ExportStatus.RUNNING.value
+    export_row.error = None
+    db.commit()
+
+    try:
+        project = db.get(Project, project_id)
+        if project is None:
+            _fail_export(export_row, "项目不存在")
+            db.commit()
+            raise ExportJobError("项目不存在")
+
+        flat = OutlineRepository(db).list_flat(project_id)
+        if not flat:
+            _fail_export(export_row, "目录为空，无法导出")
+            db.commit()
+            raise ExportJobError("目录为空，无法导出")
+
+        chapters = ChapterRepository(db).list_for_project(project_id)
+        by_outline = {c.outline_node_id: c for c in chapters}
+        has_content = any((c.content_md or "").strip() for c in chapters)
+        if not has_content:
+            _fail_export(export_row, "没有可导出的章节正文")
+            db.commit()
+            raise ExportJobError("没有可导出的章节正文")
+
+        sections: list[tuple[int, str, str | None]] = []
+        for node in flat:
+            chapter = by_outline.get(node.id)
+            content: str | None = None
+            if chapter and (chapter.content_md or "").strip():
+                content = chapter.content_md
+            sections.append((node.level, node.title, content))
+
+        doc = build_project_docx(project.title, sections)
+        out_path = ExportService.export_file_path(project_id, export_id)
+        save_docx(doc, out_path)
+
+        export_row.path = str(out_path)
+        export_row.status = ExportStatus.SUCCEEDED.value
+        db.commit()
+
+        logger.info("export_docx succeeded project=%s export=%s path=%s", project_id, export_id, out_path)
+        return {"export_id": export_id, "path": str(out_path)}
+    except ExportJobError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        msg = f"{type(exc).__name__}: {exc}"
+        _fail_export(export_row, msg)
+        db.commit()
+        raise ExportJobError(msg) from exc

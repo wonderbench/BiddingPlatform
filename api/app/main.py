@@ -20,6 +20,7 @@ import app.domains.parse.models  # noqa: F401
 import app.domains.outline.models  # noqa: F401
 import app.domains.plan.models  # noqa: F401
 import app.domains.chapters.models  # noqa: F401
+import app.domains.export.models  # noqa: F401
 import app.domains.projects.models  # noqa: F401
 import app.domains.settings_ai.models  # noqa: F401
 import app.domains.sources.models  # noqa: F401

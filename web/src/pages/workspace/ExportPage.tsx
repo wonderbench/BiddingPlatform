@@ -1,50 +1,89 @@
 import {
+  Alert,
   Button,
-  Checkbox,
   Form,
   Input,
   InputNumber,
   Radio,
   Select,
-  Space,
   Switch,
   Table,
   Typography,
   message,
 } from 'antd';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import {
+  ApiError,
+  confirmWrite,
+  downloadExportFile,
+  pollExportUntilDone,
+  startProjectExport,
+} from '../../api/client';
 import { StickyActions } from '../../components/StickyActions';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 
+type HistoryRow = {
+  key: string;
+  time: string;
+  template: string;
+  name: string;
+  exportId: string;
+  status: string;
+};
+
 export function ExportPage() {
-  const { id = 'bid-001' } = useParams();
+  const { id = '' } = useParams();
   const navigate = useNavigate();
   const [exporting, setExporting] = useState(false);
-  const [history, setHistory] = useState([
-    {
-      key: '1',
-      time: '2026-08-01 18:12',
-      template: '普通模板',
-      name: '道路养护技术标_v1.docx',
-    },
-  ]);
+  const [history, setHistory] = useState<HistoryRow[]>([]);
 
-  const startExport = async () => {
+  const startExport = useCallback(async () => {
+    if (!id) return;
     setExporting(true);
-    await new Promise((r) => setTimeout(r, 1200));
-    setExporting(false);
-    setHistory((prev) => [
-      {
-        key: String(Date.now()),
-        time: new Date().toLocaleString('zh-CN', { hour12: false }),
-        template: '普通模板',
-        name: `技术标_导出_${Date.now().toString().slice(-4)}.docx`,
-      },
-      ...prev,
-    ]);
-    message.success('导出完成');
-  };
+    try {
+      try {
+        await confirmWrite(id);
+      } catch (err) {
+        if (err instanceof ApiError && err.code !== 40062) {
+          throw err;
+        }
+      }
+      const { export_id: exportId } = await startProjectExport(id);
+      message.info('正在生成 DOCX，请稍候…');
+      const result = await pollExportUntilDone(exportId);
+      if (result.status === 'failed') {
+        message.error(result.error || '导出失败');
+        return;
+      }
+      const stamp = new Date().toLocaleString('zh-CN', { hour12: false });
+      setHistory((prev) => [
+        {
+          key: exportId,
+          time: stamp,
+          template: '普通模板',
+          name: `技术标_${exportId.slice(0, 8)}.docx`,
+          exportId,
+          status: result.status,
+        },
+        ...prev,
+      ]);
+      message.success('导出完成，可点击下载');
+    } catch (err) {
+      const text = err instanceof ApiError ? err.message : '导出失败';
+      message.error(text);
+    } finally {
+      setExporting(false);
+    }
+  }, [id]);
+
+  const onDownload = useCallback(async (row: HistoryRow) => {
+    try {
+      await downloadExportFile(row.exportId, row.name);
+    } catch (err) {
+      message.error(err instanceof ApiError ? err.message : '下载失败');
+    }
+  }, []);
 
   return (
     <div className="workspace-page">
@@ -64,7 +103,7 @@ export function ExportPage() {
                 font_cn: '宋体',
                 font_size: 14,
                 line_height: '1.5',
-                include_static_toc: true,
+                include_static_toc: false,
                 header_on: false,
               }}
             >
@@ -77,17 +116,27 @@ export function ExportPage() {
                 </Radio.Group>
               </Form.Item>
               <Form.Item name="template" label="样式模板">
-                <Select options={[{ value: '普通模板', label: '普通模板' }]} />
+                <Select options={[{ value: '普通模板', label: '普通模板' }]} disabled />
               </Form.Item>
+              <Alert
+                type="info"
+                showIcon
+                style={{ marginBottom: 16 }}
+                message="当前导出按目录层级生成 Word 标题，正文取自已保存章节 Markdown（空段以标题占位）。"
+              />
               <div className="form-grid-2">
                 <Form.Item name="font_cn" label="中文字体">
-                  <Select options={['宋体', '黑体', '仿宋', '楷体'].map((v) => ({ value: v, label: v }))} />
+                  <Select
+                    disabled
+                    options={['宋体', '黑体', '仿宋', '楷体'].map((v) => ({ value: v, label: v }))}
+                  />
                 </Form.Item>
                 <Form.Item name="font_size" label="字号">
-                  <Select options={[12, 14, 16].map((v) => ({ value: v, label: String(v) }))} />
+                  <Select disabled options={[12, 14, 16].map((v) => ({ value: v, label: String(v) }))} />
                 </Form.Item>
                 <Form.Item name="line_height" label="行距">
                   <Select
+                    disabled
                     options={[
                       { value: '1.5', label: '1.5 倍' },
                       { value: 'fixed', label: '固定值' },
@@ -95,34 +144,20 @@ export function ExportPage() {
                   />
                 </Form.Item>
                 <Form.Item name="margin" label="页边距(mm)">
-                  <InputNumber min={10} max={40} defaultValue={25} style={{ width: '100%' }} />
+                  <InputNumber min={10} max={40} defaultValue={25} style={{ width: '100%' }} disabled />
                 </Form.Item>
               </div>
               <Form.Item name="header_on" label="页眉页脚" valuePropName="checked">
-                <Switch />
+                <Switch disabled />
               </Form.Item>
               <Form.Item name="header_text">
-                <Input placeholder="页眉文案" />
+                <Input placeholder="页眉文案" disabled />
               </Form.Item>
               <Form.Item name="include_static_toc" label="静态目录页" valuePropName="checked">
-                <Switch />
+                <Switch disabled />
               </Form.Item>
 
-              <div className="form-section-title">保真检查</div>
-              <Space direction="vertical">
-                <Checkbox defaultChecked>标题已映射为 Word 大纲级别</Checkbox>
-                <Checkbox defaultChecked>中文字体已指定</Checkbox>
-                <Checkbox defaultChecked>图片可导出</Checkbox>
-                <Checkbox defaultChecked>表格可编辑</Checkbox>
-              </Space>
-
-              <Button
-                type="primary"
-                block
-                style={{ marginTop: 24 }}
-                loading={exporting}
-                onClick={startExport}
-              >
+              <Button type="primary" block style={{ marginTop: 24 }} loading={exporting} onClick={startExport}>
                 开始导出
               </Button>
             </Form>
@@ -135,25 +170,24 @@ export function ExportPage() {
             <div className="export-preview">
               <div className="export-preview-page">
                 <Typography.Title level={4}>封面</Typography.Title>
-                <Typography.Paragraph>某市道路综合养护技术服务投标文件</Typography.Paragraph>
+                <Typography.Paragraph>导出文件将使用项目标题作为文档主标题。</Typography.Paragraph>
               </div>
               <div className="export-preview-page">
-                <Typography.Title level={5}>目录</Typography.Title>
-                <ol>
-                  <li>总体方案 ………………………… 1</li>
-                  <li>实施方案 ………………………… 5</li>
-                  <li>质量保障 ………………………… 12</li>
-                </ol>
+                <Typography.Title level={5}>目录与正文</Typography.Title>
+                <Typography.Paragraph type="secondary">
+                  按已确认目录顺序输出各级标题；有正文的叶子章节追加段落。
+                </Typography.Paragraph>
               </div>
             </div>
 
             <div className="section-title" style={{ margin: '24px 0 12px' }}>
-              导出历史
+              导出历史（本次会话）
             </div>
             <Table
               size="small"
               pagination={false}
               rowKey="key"
+              locale={{ emptyText: '尚无导出记录' }}
               dataSource={history}
               columns={[
                 { title: '时间', dataIndex: 'time', width: 160 },
@@ -162,8 +196,8 @@ export function ExportPage() {
                 {
                   title: '操作',
                   width: 80,
-                  render: () => (
-                    <Button type="link" style={{ padding: 0 }}>
+                  render: (_value, row) => (
+                    <Button type="link" style={{ padding: 0 }} onClick={() => onDownload(row)}>
                       下载
                     </Button>
                   ),

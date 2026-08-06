@@ -1,4 +1,4 @@
-import { DownOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
+import { DownOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Alert, Button, Dropdown, Input, Space, Spin, message } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';

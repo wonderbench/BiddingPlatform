@@ -595,3 +595,72 @@ export function confirmWrite(projectId: string): Promise<ChapterListPublic> {
     body: {},
   });
 }
+
+export type ExportPublic = {
+  id: string;
+  project_id: string;
+  status: string;
+  path: string | null;
+  error: string | null;
+  created_at: string;
+  download_ready: boolean;
+};
+
+export type ExportStartResult = {
+  job_id: string;
+  export_id: string;
+};
+
+export function startProjectExport(projectId: string): Promise<ExportStartResult> {
+  return apiRequest<ExportStartResult>(`/projects/${projectId}/export`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export function getExport(exportId: string): Promise<ExportPublic> {
+  return apiRequest<ExportPublic>(`/exports/${exportId}`);
+}
+
+export async function pollExportUntilDone(
+  exportId: string,
+  options?: { intervalMs?: number; timeoutMs?: number },
+): Promise<ExportPublic> {
+  const intervalMs = options?.intervalMs ?? 1500;
+  const timeoutMs = options?.timeoutMs ?? 120_000;
+  const started = Date.now();
+  for (;;) {
+    const row = await getExport(exportId);
+    if (row.status === 'succeeded' || row.status === 'failed') {
+      return row;
+    }
+    if (Date.now() - started > timeoutMs) {
+      throw new ApiError('导出超时', 40800, 408);
+    }
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+}
+
+export async function downloadExportFile(exportId: string, filename?: string): Promise<void> {
+  const token = getStoredToken();
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const response = await fetch(`/api/v1/exports/${exportId}/download`, { headers });
+  if (!response.ok) {
+    let message = '下载失败';
+    try {
+      const envelope = (await response.json()) as ApiEnvelope<unknown>;
+      message = envelope.message || message;
+    } catch {
+      /* binary or empty */
+    }
+    throw new ApiError(message, response.status, response.status);
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename ?? `export-${exportId}.docx`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}

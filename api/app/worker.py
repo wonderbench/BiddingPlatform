@@ -24,6 +24,7 @@ from app.domains.parse.handlers import (
     handle_parse_markdown,
     handle_parse_mineru,
 )
+from app.domains.export.handlers import ExportJobError, handle_export_docx
 from app.domains.plan.handlers import PlanJobError, handle_gen_plan
 
 # 确保模型注册
@@ -35,6 +36,7 @@ import app.domains.settings_ai.models  # noqa: F401
 import app.domains.outline.models  # noqa: F401
 import app.domains.plan.models  # noqa: F401
 import app.domains.chapters.models  # noqa: F401
+import app.domains.export.models  # noqa: F401
 import app.domains.sources.models  # noqa: F401
 
 HEARTBEAT_INTERVAL_SEC = 5
@@ -53,6 +55,7 @@ HANDLERS: dict[str, Handler] = {
     JobType.GEN_OUTLINE.value: handle_gen_outline,
     JobType.WRITE_CHAPTERS.value: handle_write_chapters,
     JobType.REWRITE_CHAPTER.value: handle_rewrite_chapter,
+    JobType.EXPORT_DOCX.value: handle_export_docx,
 }
 
 
@@ -74,7 +77,7 @@ def process_one(db: Session, worker_id: str) -> bool:
         result = handler(db, job)
         repo.mark_succeeded(job, json.dumps(result, ensure_ascii=False))
         logger.info("job succeeded id=%s", job.id)
-    except (ParseJobError, PlanJobError, OutlineJobError, ChapterJobError) as exc:
+    except (ParseJobError, PlanJobError, OutlineJobError, ChapterJobError, ExportJobError) as exc:
         repo.mark_failed(job, exc.message)
         logger.warning("job failed id=%s: %s", job.id, exc.message)
     except Exception as exc:  # noqa: BLE001 — 终端化，避免租约悬挂
