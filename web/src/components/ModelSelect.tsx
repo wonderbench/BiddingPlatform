@@ -1,17 +1,9 @@
 import { Select } from 'antd';
 import type { CSSProperties } from 'react';
-import { mockProviders } from '../data/mock';
-
-const options = mockProviders.flatMap((p) =>
-  p.models
-    .filter((m) => m.enabled)
-    .map((m) => ({
-      label: m.label,
-      value: `${p.id}:${m.id}`,
-    })),
-);
+import type { ProviderPublic } from '../api/client';
 
 interface ModelSelectProps {
+  providers?: ProviderPublic[];
   value?: string;
   onChange?: (v: string) => void;
   style?: CSSProperties;
@@ -21,6 +13,7 @@ interface ModelSelectProps {
 }
 
 export function ModelSelect({
+  providers = [],
   value,
   onChange,
   style,
@@ -28,6 +21,17 @@ export function ModelSelect({
   size,
   variant,
 }: ModelSelectProps) {
+  const options = providers
+    .filter((p) => p.enabled)
+    .flatMap((p) =>
+      p.models
+        .filter((m) => m.enabled)
+        .map((m) => ({
+          label: m.display_name,
+          value: `${p.id}:${m.id}`,
+        })),
+    );
+
   return (
     <Select
       options={options}

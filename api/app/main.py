@@ -16,6 +16,7 @@ from app.models import Base
 # 确保域模型注册到 Base.metadata
 import app.domains.auth.models  # noqa: F401
 import app.domains.projects.models  # noqa: F401
+import app.domains.settings_ai.models  # noqa: F401
 
 
 @asynccontextmanager
