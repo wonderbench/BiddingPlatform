@@ -277,3 +277,134 @@ export function testMineruConnection(payload?: { token?: string }): Promise<Conn
     body: payload ?? {},
   });
 }
+
+export type SourceFilePublic = {
+  id: string;
+  project_id: string;
+  kind: string;
+  original_name: string;
+  size: number;
+  sha256: string;
+  created_at: string;
+};
+
+export type JobPublic = {
+  id: string;
+  type: string;
+  project_id: string | null;
+  user_id: string | null;
+  status: string;
+  attempts: number;
+  error: string | null;
+  result: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ParseStartResult = {
+  job_id: string;
+  job_type: string;
+  parse_status: string;
+};
+
+export type ParseResultPublic = {
+  project_id: string;
+  overview: Record<string, unknown> | string | null;
+  scores: unknown[] | Record<string, unknown> | null;
+  veto: unknown[] | Record<string, unknown> | null;
+  quality: Record<string, unknown> | null;
+  markdown_path: string | null;
+  updated_at: string | null;
+};
+
+async function apiMultipart<T>(path: string, form: FormData): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  const token = getStoredToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const response = await fetch(`/api/v1${path}`, {
+    method: 'POST',
+    headers,
+    body: form,
+  });
+
+  let envelope: ApiEnvelope<T> | null = null;
+  try {
+    envelope = (await response.json()) as ApiEnvelope<T>;
+  } catch {
+    throw new ApiError('响应解析失败', 50000, response.status);
+  }
+  if (!response.ok || envelope.code !== 0) {
+    throw new ApiError(envelope.message || '请求失败', envelope.code, response.status);
+  }
+  return envelope.data;
+}
+
+export function uploadProjectSource(
+  projectId: string,
+  kind: 'original' | 'md' | 'attach',
+  file: File,
+): Promise<SourceFilePublic> {
+  const form = new FormData();
+  form.append('kind', kind);
+  form.append('file', file);
+  return apiMultipart<SourceFilePublic>(`/projects/${projectId}/sources`, form);
+}
+
+export function startProjectParse(
+  projectId: string,
+  payload: { mode: 'mineru' | 'markdown'; source_file_id?: string },
+): Promise<ParseStartResult> {
+  return apiRequest<ParseStartResult>(`/projects/${projectId}/parse`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function getJob(jobId: string): Promise<JobPublic> {
+  return apiRequest<JobPublic>(`/jobs/${jobId}`);
+}
+
+export function getParseResult(projectId: string): Promise<ParseResultPublic> {
+  return apiRequest<ParseResultPublic>(`/projects/${projectId}/parse-result`);
+}
+
+export function patchParseResult(
+  projectId: string,
+  payload: {
+    overview?: Record<string, unknown> | string;
+    scores?: unknown;
+    veto?: unknown;
+    quality?: Record<string, unknown>;
+    markdown_text?: string;
+  },
+): Promise<ParseResultPublic> {
+  return apiRequest<ParseResultPublic>(`/projects/${projectId}/parse-result`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export function confirmParseResult(projectId: string): Promise<ParseResultPublic> {
+  return apiRequest<ParseResultPublic>(`/projects/${projectId}/parse-result/confirm`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export async function pollJobUntilDone(
+  jobId: string,
+  opts?: { intervalMs?: number; timeoutMs?: number },
+): Promise<JobPublic> {
+  const intervalMs = opts?.intervalMs ?? 1000;
+  const timeoutMs = opts?.timeoutMs ?? 120_000;
+  const started = Date.now();
+  for (;;) {
+    const job = await getJob(jobId);
+    if (job.status === 'succeeded' || job.status === 'failed') return job;
+    if (Date.now() - started > timeoutMs) {
+      throw new ApiError('解析超时，请稍后重试或改用 Markdown / 手动补录', 40810, 408);
+    }
+    await new Promise((r) => window.setTimeout(r, intervalMs));
+  }
+}

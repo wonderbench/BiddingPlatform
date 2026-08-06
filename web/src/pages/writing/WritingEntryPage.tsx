@@ -13,10 +13,21 @@ import {
   TrophyOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
-import { Button, Input, Space, Upload, message } from 'antd';
+import { Alert, Button, Input, Space, Upload, message } from 'antd';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ApiError, createProject, updateProject } from '../../api/client';
+import {
+  ApiError,
+  confirmParseResult,
+  createProject,
+  getParseResult,
+  patchParseResult,
+  pollJobUntilDone,
+  startProjectParse,
+  updateProject,
+  uploadProjectSource,
+  type ParseResultPublic,
+} from '../../api/client';
 import { SectionBar, WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 
 const extractModes: {
@@ -155,8 +166,13 @@ export function WritingEntryPage() {
   const [bizKey, setBizKey] = useState<BizKey | ''>('');
   const [title, setTitle] = useState('');
   const [fileName, setFileName] = useState('');
+  const [sourceKind, setSourceKind] = useState<'original' | 'md' | null>(null);
+  const [sourceFileId, setSourceFileId] = useState<string | null>(null);
   const [recognizing, setRecognizing] = useState(false);
   const [extracted, setExtracted] = useState(false);
+  const [jobStatus, setJobStatus] = useState<string | null>(null);
+  const [parseError, setParseError] = useState<string | null>(null);
+  const [savingManual, setSavingManual] = useState(false);
 
   // /bids/new：先创建真实项目，再落到 /bids/:id/extract
   useEffect(() => {
@@ -244,12 +260,31 @@ export function WritingEntryPage() {
     else if (editing === 'darkLayout') setDarkLayout(v);
   };
 
-  const fillExtractedContent = (name: string) => {
-    setBizKey(guessBiz(name));
-    setTitle((t) => t.trim() || name.replace(/\.[^.]+$/, '') || '未命名方案');
-    setOverview(overviewSeed);
+  const applyParseResult = (result: ParseResultPublic, name: string) => {
+    const ov = result.overview;
+    let summary = '';
+    let resultTitle = '';
+    if (typeof ov === 'string') {
+      summary = ov;
+    } else if (ov && typeof ov === 'object') {
+      const obj = ov as Record<string, unknown>;
+      resultTitle = typeof obj.title === 'string' ? obj.title : '';
+      if (typeof obj.summary === 'string') summary = obj.summary;
+      else if (Array.isArray(obj.sections)) summary = (obj.sections as string[]).join('\n');
+    }
+    const scoresText = Array.isArray(result.scores)
+      ? (result.scores as unknown[])
+          .map((s) => (typeof s === 'string' ? s : JSON.stringify(s)))
+          .join('\n')
+      : result.scores
+        ? JSON.stringify(result.scores, null, 2)
+        : '';
+
+    setBizKey((prev) => prev || guessBiz(name));
+    setTitle((t) => t.trim() || resultTitle || name.replace(/\.[^.]+$/, '') || '未命名方案');
+    setOverview(summary || overviewSeed);
     setBoq(boqSeed);
-    setScore(scoreSeed);
+    setScore(scoresText || scoreSeed);
     setDarkCreate(
       '全文不得出现投标人名称、人员姓名、特定标识；统一使用“投标人”“项目负责人”等称谓。',
     );
@@ -260,17 +295,54 @@ export function WritingEntryPage() {
     setEditing('overview');
   };
 
-  const runRecognize = (name: string) => {
-    if (!name) {
-      message.warning('请先上传招标文件');
+  const runParse = async (opts: {
+    kind: 'original' | 'md';
+    file: File;
+    sourceId?: string;
+  }) => {
+    const id = projectId || routeId;
+    if (!id) {
+      message.error('项目尚未创建完成，请稍后重试');
       return;
     }
     setRecognizing(true);
-    window.setTimeout(() => {
-      fillExtractedContent(name);
+    setParseError(null);
+    setJobStatus('uploading');
+    setExtracted(false);
+    try {
+      let sid = opts.sourceId;
+      if (!sid) {
+        const uploaded = await uploadProjectSource(id, opts.kind, opts.file);
+        sid = uploaded.id;
+        setSourceFileId(uploaded.id);
+        setSourceKind(opts.kind);
+        setFileName(uploaded.original_name);
+      }
+      const mode = opts.kind === 'md' ? 'markdown' : 'mineru';
+      setJobStatus('pending');
+      const started = await startProjectParse(id, { mode, source_file_id: sid });
+      setJobStatus(started.parse_status || 'running');
+      const job = await pollJobUntilDone(started.job_id, { intervalMs: 800, timeoutMs: 90_000 });
+      setJobStatus(job.status);
+      if (job.status === 'failed') {
+        const err =
+          job.error ||
+          '解析失败。可改用 Markdown 上传或下方手动补录，不会堵死流程。';
+        setParseError(err);
+        message.warning(err);
+        return;
+      }
+      const result = await getParseResult(id);
+      applyParseResult(result, opts.file.name);
+      message.success(opts.kind === 'md' ? 'Markdown 解析完成' : '解析完成');
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '解析失败';
+      setParseError(msg);
+      setJobStatus('failed');
+      message.error(msg);
+    } finally {
       setRecognizing(false);
-      message.success('已完成智能识别与基础信息提取（演示）');
-    }, 900);
+    }
   };
 
   const onUpload = (file: File) => {
@@ -278,10 +350,24 @@ export function WritingEntryPage() {
       message.error('单文件最大 200MB');
       return Upload.LIST_IGNORE;
     }
+    const ext = file.name.toLowerCase().split('.').pop() || '';
+    const kind: 'original' | 'md' =
+      ext === 'md' || ext === 'markdown' || ext === 'txt' ? 'md' : 'original';
     setFileName(file.name);
+    setSourceKind(kind);
+    setSourceFileId(null);
     setExtracted(false);
-    runRecognize(file.name);
+    setParseError(null);
+    void runParse({ kind, file });
     return false;
+  };
+
+  const runRecognize = () => {
+    if (!fileName) {
+      message.warning('请先上传招标文件或 Markdown');
+      return;
+    }
+    message.info('请重新选择文件以上传并解析');
   };
 
   const selectBiz = (key: BizKey) => {
@@ -289,22 +375,44 @@ export function WritingEntryPage() {
   };
 
   const extractField = (field: string) => {
-    if (!fileName) {
-      message.warning('请先上传招标文件');
+    if (!extracted) {
+      message.warning('请先完成解析，或手动编辑补录');
       return;
     }
-    message.loading({ content: `正在从招标文件提取${field}…`, key: 'ex' });
-    window.setTimeout(() => {
-      if (!extracted) fillExtractedContent(fileName);
-      message.success({ content: `${field}已更新（演示）`, key: 'ex' });
-    }, 700);
+    message.info(`${field}可在右侧编辑区手动修改`);
+  };
+
+  const saveManualPatch = async () => {
+    const id = projectId || routeId;
+    if (!id) {
+      message.error('项目尚未创建完成');
+      return;
+    }
+    if (!overview.trim()) {
+      message.error('请至少填写工程概况');
+      return;
+    }
+    setSavingManual(true);
+    try {
+      await patchParseResult(id, {
+        overview: { title: title.trim() || '未命名方案', summary: overview.trim() },
+        scores: score.trim() ? [{ text: score.trim() }] : [],
+        quality: { source: 'manual' },
+        markdown_text: overview.trim(),
+      });
+      setExtracted(true);
+      setParseError(null);
+      setJobStatus('manual');
+      message.success('已保存手动补录');
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '保存失败';
+      message.error(msg);
+    } finally {
+      setSavingManual(false);
+    }
   };
 
   const goNext = async () => {
-    if (!fileName) {
-      message.error('请先上传招标文件');
-      return;
-    }
     if (!bizKey) {
       message.error('请选择方案类型');
       return;
@@ -313,8 +421,8 @@ export function WritingEntryPage() {
       message.error('请填写方案名称');
       return;
     }
-    if (!extracted || !overview.trim() || !boq.trim()) {
-      message.error('请先完成工程概况与工程量清单提取');
+    if (!extracted || !overview.trim()) {
+      message.error('请先完成解析或手动补录工程概况');
       return;
     }
     const id = projectId || routeId;
@@ -326,8 +434,23 @@ export function WritingEntryPage() {
       await updateProject(id, {
         title: title.trim(),
         biz_type: bizKey,
-        current_step: 'plan',
       });
+      try {
+        await confirmParseResult(id);
+      } catch (err) {
+        // 尚无 parse_result 时先补录再确认
+        if (err instanceof ApiError && err.code === 40430) {
+          await patchParseResult(id, {
+            overview: { title: title.trim(), summary: overview.trim() },
+            scores: score.trim() ? [{ text: score.trim() }] : [],
+            quality: { source: 'manual' },
+            markdown_text: overview.trim(),
+          });
+          await confirmParseResult(id);
+        } else {
+          throw err;
+        }
+      }
       navigate(`/bids/${id}/plan`);
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '保存项目失败';
@@ -348,11 +471,14 @@ export function WritingEntryPage() {
                 icon={<ReloadOutlined />}
                 disabled={!fileName || creating}
                 loading={recognizing}
-                onClick={() => runRecognize(fileName)}
+                onClick={() => runRecognize()}
               >
                 重编
               </Button>
-              <Button type="primary" size="large" loading={creating} onClick={() => void goNext()}>
+              <Button loading={savingManual} disabled={creating || !overview.trim()} onClick={() => void saveManualPatch()}>
+                保存补录
+              </Button>
+              <Button type="primary" size="large" loading={creating || recognizing} onClick={() => void goNext()}>
                 生成项目规划
               </Button>
             </Space>
@@ -418,27 +544,58 @@ export function WritingEntryPage() {
 
           <section className="wc-block">
             <SectionBar title="招标文件" />
+            {parseError ? (
+              <Alert
+                type="warning"
+                showIcon
+                style={{ marginBottom: 12 }}
+                message="解析未成功"
+                description={`${parseError} 可改传 Markdown（.md），或直接编辑工程概况后点「保存补录」。`}
+              />
+            ) : null}
+            {jobStatus && !parseError ? (
+              <Alert
+                type={jobStatus === 'succeeded' || jobStatus === 'manual' ? 'success' : 'info'}
+                showIcon
+                style={{ marginBottom: 12 }}
+                message={
+                  recognizing
+                    ? `解析进行中（${jobStatus}）…`
+                    : jobStatus === 'succeeded'
+                      ? '解析已完成'
+                      : jobStatus === 'manual'
+                        ? '已保存手动补录'
+                        : `状态：${jobStatus}`
+                }
+              />
+            ) : null}
             <Upload.Dragger
-              accept=".pdf,.doc,.docx"
+              accept=".pdf,.doc,.docx,.md,.markdown,.txt"
               maxCount={1}
               beforeUpload={onUpload}
               showUploadList={false}
               className="wc-upload-area wc-upload-area--entry"
-              disabled={recognizing}
+              disabled={recognizing || creating}
             >
               {fileName ? (
                 <div className="wc-upload-file">
                   <FileWordOutlined style={{ fontSize: 36, color: '#3E7BFA' }} />
                   <div>{fileName}</div>
-                  <div className="wc-upload-tip">点击或拖拽可更换文件</div>
+                  <div className="wc-upload-tip">
+                    {sourceKind === 'md' ? 'Markdown 源' : '原件'}
+                    {sourceFileId ? ` · ${sourceFileId.slice(0, 8)}` : ''}
+                    （点击或拖拽可更换）
+                  </div>
                 </div>
               ) : (
                 <>
                   <p className="ant-upload-drag-icon">
                     <InboxOutlined />
                   </p>
-                  <p className="ant-upload-text">点击上传招标文件，或拖拽至此区域</p>
-                  <p className="ant-upload-hint">支持 PDF / DOC / DOCX，单文件 ≤200MB</p>
+                  <p className="ant-upload-text">上传招标原件或 Markdown</p>
+                  <p className="ant-upload-hint">
+                    支持 PDF / DOC / DOCX / MD，单文件 ≤200MB；MinerU 失败时可改传 MD 或手动补录
+                  </p>
                 </>
               )}
             </Upload.Dragger>
@@ -453,7 +610,7 @@ export function WritingEntryPage() {
                   size="small"
                   loading={recognizing}
                   disabled={!fileName}
-                  onClick={() => runRecognize(fileName)}
+                  onClick={() => runRecognize()}
                 >
                   智能识别
                 </Button>

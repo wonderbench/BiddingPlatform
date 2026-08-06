@@ -1,0 +1,212 @@
+"""解析用例：启动 Job、读写结果、确认推进。"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.domains.jobs.enums import JobType
+from app.domains.jobs.schemas import JobCreateInput
+from app.domains.jobs.service import JobService
+from app.domains.parse.enums import ParseMode, ParseStatus
+from app.domains.parse.errors import ParseResultNotFoundError, ParseStartError
+from app.domains.parse.models import ParseResult
+from app.domains.parse.repository import ParseRepository
+from app.domains.parse.schemas import (
+    ParseResultPatchRequest,
+    ParseResultPublic,
+    ParseStartRequest,
+    ParseStartResponse,
+)
+from app.domains.projects.enums import ProjectStep
+from app.domains.projects.errors import ProjectNotFoundError
+from app.domains.projects.repository import ProjectRepository
+from app.domains.sources.enums import SourceKind
+from app.domains.sources.errors import SourceNotFoundError
+from app.domains.sources.repository import SourceRepository
+
+
+class ParseService:
+    def __init__(self, db: Session) -> None:
+        self._db = db
+        self._projects = ProjectRepository(db)
+        self._sources = SourceRepository(db)
+        self._parse = ParseRepository(db)
+        self._jobs = JobService(db)
+        self._files_root = Path(get_settings().FILES_ROOT)
+
+    def start_parse(
+        self,
+        user_id: str,
+        project_id: str,
+        payload: ParseStartRequest,
+    ) -> ParseStartResponse:
+        project = self._projects.get_by_id_for_user(project_id, user_id)
+        if project is None:
+            raise ProjectNotFoundError()
+
+        source = self._resolve_source(project_id, payload)
+        if payload.mode == ParseMode.MINERU:
+            if source.kind != SourceKind.ORIGINAL.value:
+                raise ParseStartError("MinerU 解析需要 original 原件")
+            job_type = JobType.PARSE_MINERU.value
+        else:
+            if source.kind != SourceKind.MD.value:
+                raise ParseStartError("Markdown 解析需要 md 源文件")
+            job_type = JobType.PARSE_MARKDOWN.value
+
+        project.parse_status = ParseStatus.PENDING.value
+        if project.current_step == ProjectStep.DRAFT.value:
+            project.current_step = ProjectStep.EXTRACT.value
+
+        job = self._jobs.create_job(
+            JobCreateInput(
+                type=job_type,
+                project_id=project_id,
+                user_id=user_id,
+                payload={"source_file_id": source.id},
+            )
+        )
+        return ParseStartResponse(
+            job_id=job.id,
+            job_type=job.type,
+            parse_status=project.parse_status or ParseStatus.PENDING.value,
+        )
+
+    def get_result(self, user_id: str, project_id: str) -> ParseResultPublic:
+        project = self._projects.get_by_id_for_user(project_id, user_id)
+        if project is None:
+            raise ProjectNotFoundError()
+        row = self._parse.get(project_id)
+        if row is None:
+            raise ParseResultNotFoundError()
+        return self._to_public(row)
+
+    def patch_result(
+        self,
+        user_id: str,
+        project_id: str,
+        payload: ParseResultPatchRequest,
+    ) -> ParseResultPublic:
+        project = self._projects.get_by_id_for_user(project_id, user_id)
+        if project is None:
+            raise ProjectNotFoundError()
+
+        data = payload.model_dump(exclude_unset=True)
+        row = self._parse.get(project_id)
+        if row is None:
+            row = ParseResult(
+                project_id=project_id,
+                overview_json="{}",
+                scores_json="[]",
+                veto_json="[]",
+                quality_json="{}",
+                markdown_path=None,
+            )
+
+        if "overview" in data:
+            row.overview_json = json.dumps(data["overview"], ensure_ascii=False)
+        if "scores" in data:
+            row.scores_json = json.dumps(data["scores"], ensure_ascii=False)
+        if "veto" in data:
+            row.veto_json = json.dumps(data["veto"], ensure_ascii=False)
+        if "quality" in data:
+            row.quality_json = json.dumps(data["quality"], ensure_ascii=False)
+
+        if "markdown_text" in data and data["markdown_text"] is not None:
+            md_rel = self._write_manual_markdown(project_id, data["markdown_text"])
+            row.markdown_path = md_rel
+
+        self._parse.upsert(row)
+        project.parse_status = ParseStatus.MANUAL.value
+        self._db.commit()
+        saved = self._parse.get(project_id)
+        assert saved is not None
+        return self._to_public(saved)
+
+    def confirm_result(self, user_id: str, project_id: str) -> ParseResultPublic:
+        project = self._projects.get_by_id_for_user(project_id, user_id)
+        if project is None:
+            raise ProjectNotFoundError()
+        row = self._parse.get(project_id)
+        if row is None:
+            raise ParseResultNotFoundError()
+        # 确认后推进到规划步骤
+        project.current_step = ProjectStep.PLAN.value
+        if project.parse_status in (None, ParseStatus.PENDING.value, ParseStatus.RUNNING.value):
+            project.parse_status = ParseStatus.SUCCEEDED.value
+        self._db.commit()
+        return self._to_public(row)
+
+    def _resolve_source(self, project_id: str, payload: ParseStartRequest):
+        if payload.source_file_id:
+            source = self._sources.get_by_id_for_project(payload.source_file_id, project_id)
+            if source is None:
+                raise SourceNotFoundError()
+            return source
+
+        kind = SourceKind.ORIGINAL if payload.mode == ParseMode.MINERU else SourceKind.MD
+        files = [s for s in self._sources.list_by_project(project_id) if s.kind == kind.value]
+        if not files:
+            raise ParseStartError(f"请先上传 {kind.value} 源文件")
+        return files[0]
+
+    def _write_manual_markdown(self, project_id: str, text: str) -> str:
+        rel = f"projects/{project_id}/parse_manual_{uuid4().hex[:8]}.md"
+        path = self._files_root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return rel
+
+    @staticmethod
+    def _loads(raw: str, default: Any) -> Any:
+        try:
+            return json.loads(raw) if raw else default
+        except json.JSONDecodeError:
+            return default
+
+    def _to_public(self, row: ParseResult) -> ParseResultPublic:
+        return ParseResultPublic(
+            project_id=row.project_id,
+            overview=self._loads(row.overview_json, {}),
+            scores=self._loads(row.scores_json, []),
+            veto=self._loads(row.veto_json, []),
+            quality=self._loads(row.quality_json, {}),
+            markdown_path=row.markdown_path,
+            updated_at=row.updated_at,
+        )
+
+
+def upsert_parse_result(
+    db: Session,
+    project_id: str,
+    *,
+    overview: Any,
+    scores: Any,
+    veto: Any,
+    quality: Any,
+    markdown_path: str | None,
+    parse_status: str,
+) -> None:
+    """Worker 写入解析结果并更新项目 parse_status。"""
+    from app.domains.projects.models import Project
+
+    repo = ParseRepository(db)
+    row = ParseResult(
+        project_id=project_id,
+        overview_json=json.dumps(overview, ensure_ascii=False),
+        scores_json=json.dumps(scores, ensure_ascii=False),
+        veto_json=json.dumps(veto, ensure_ascii=False),
+        quality_json=json.dumps(quality, ensure_ascii=False),
+        markdown_path=markdown_path,
+    )
+    repo.upsert(row)
+    project = db.get(Project, project_id)
+    if project is not None:
+        project.parse_status = parse_status
+    db.commit()

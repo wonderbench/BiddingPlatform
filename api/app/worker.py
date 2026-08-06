@@ -1,13 +1,87 @@
-"""Worker 进程桩：周期性心跳，暂不认领 Job。"""
+"""Worker：认领 Job 租约并按类型分发。"""
 
+from __future__ import annotations
+
+import json
 import logging
+import socket
 import time
+import uuid
+from typing import Callable
+
+from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.db import get_session_factory, init_db_engine
+from app.domains.jobs.enums import JobType
+from app.domains.jobs.models import Job
+from app.domains.jobs.repository import JobRepository
+from app.domains.parse.handlers import (
+    ParseJobError,
+    handle_extract_structure,
+    handle_parse_markdown,
+    handle_parse_mineru,
+)
 
-HEARTBEAT_INTERVAL_SEC = 30
+# 确保模型注册
+import app.domains.auth.models  # noqa: F401
+import app.domains.jobs.models  # noqa: F401
+import app.domains.parse.models  # noqa: F401
+import app.domains.projects.models  # noqa: F401
+import app.domains.settings_ai.models  # noqa: F401
+import app.domains.sources.models  # noqa: F401
+
+HEARTBEAT_INTERVAL_SEC = 5
+LEASE_SECONDS = 120
+IDLE_SLEEP_SEC = 2
 
 logger = logging.getLogger(__name__)
+
+Handler = Callable[[Session, Job], dict]
+
+HANDLERS: dict[str, Handler] = {
+    JobType.PARSE_MARKDOWN.value: handle_parse_markdown,
+    JobType.PARSE_MINERU.value: handle_parse_mineru,
+    JobType.EXTRACT_STRUCTURE.value: handle_extract_structure,
+}
+
+
+def process_one(db: Session, worker_id: str) -> bool:
+    """认领并处理一条 Job；返回是否处理过。"""
+    repo = JobRepository(db)
+    job = repo.claim_next(worker_id, LEASE_SECONDS)
+    if job is None:
+        return False
+
+    handler = HANDLERS.get(job.type)
+    if handler is None:
+        repo.mark_failed(job, f"未知 Job 类型: {job.type}")
+        logger.error("unsupported job type=%s id=%s", job.type, job.id)
+        return True
+
+    logger.info("running job id=%s type=%s attempt=%s", job.id, job.type, job.attempts)
+    try:
+        result = handler(db, job)
+        repo.mark_succeeded(job, json.dumps(result, ensure_ascii=False))
+        logger.info("job succeeded id=%s", job.id)
+    except ParseJobError as exc:
+        repo.mark_failed(job, exc.message)
+        logger.warning("job failed id=%s: %s", job.id, exc.message)
+    except Exception as exc:  # noqa: BLE001 — 终端化，避免租约悬挂
+        logger.exception("job crashed id=%s", job.id)
+        repo.mark_failed(job, f"内部错误: {type(exc).__name__}")
+    return True
+
+
+def run_once(worker_id: str | None = None) -> bool:
+    """测试/同步入口：处理最多一条。"""
+    init_db_engine()
+    wid = worker_id or f"sync-{uuid.uuid4().hex[:8]}"
+    session = get_session_factory()()
+    try:
+        return process_one(session, wid)
+    finally:
+        session.close()
 
 
 def main() -> None:
@@ -16,14 +90,30 @@ def main() -> None:
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
     settings = get_settings()
+    init_db_engine()
+    worker_id = f"{socket.gethostname()}-{uuid.uuid4().hex[:8]}"
     logger.info(
-        "Worker stub started (env=%s, sqlite=%s)",
+        "Worker started id=%s env=%s sqlite=%s",
+        worker_id,
         settings.APP_ENV,
         settings.SQLITE_PATH,
     )
+
+    last_heartbeat = 0.0
     while True:
-        logger.info("worker heartbeat")
-        time.sleep(HEARTBEAT_INTERVAL_SEC)
+        session = get_session_factory()()
+        try:
+            did = process_one(session, worker_id)
+        finally:
+            session.close()
+
+        now = time.time()
+        if now - last_heartbeat >= HEARTBEAT_INTERVAL_SEC:
+            logger.info("worker heartbeat id=%s", worker_id)
+            last_heartbeat = now
+
+        if not did:
+            time.sleep(IDLE_SLEEP_SEC)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,40 @@
+"""解析 DTO。"""
+
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from app.domains.parse.enums import ParseMode
+
+
+class ParseStartRequest(BaseModel):
+    mode: ParseMode
+    source_file_id: str | None = None
+
+
+class ParseStartResponse(BaseModel):
+    job_id: str
+    job_type: str
+    parse_status: str
+
+
+class ParseResultPublic(BaseModel):
+    project_id: str
+    overview: dict[str, Any] | list[Any] | str | None = None
+    scores: list[Any] | dict[str, Any] | None = None
+    veto: list[Any] | dict[str, Any] | None = None
+    quality: dict[str, Any] | None = None
+    markdown_path: str | None = None
+    updated_at: datetime | None = None
+
+
+class ParseResultPatchRequest(BaseModel):
+    overview: dict[str, Any] | list[Any] | str | None = None
+    scores: list[Any] | dict[str, Any] | None = None
+    veto: list[Any] | dict[str, Any] | None = None
+    quality: dict[str, Any] | None = None
+    markdown_text: str | None = Field(
+        default=None,
+        description="手动补录 Markdown 正文；写入 FILES_ROOT 并更新 markdown_path",
+    )

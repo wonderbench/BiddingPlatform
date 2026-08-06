@@ -1,0 +1,21 @@
+"""Job 类型与状态枚举。"""
+
+from enum import StrEnum
+
+
+class JobType(StrEnum):
+    PARSE_MINERU = "parse_mineru"
+    PARSE_MARKDOWN = "parse_markdown"
+    EXTRACT_STRUCTURE = "extract_structure"
+    GEN_PLAN = "gen_plan"
+    GEN_OUTLINE = "gen_outline"
+    WRITE_CHAPTERS = "write_chapters"
+    REWRITE_CHAPTER = "rewrite_chapter"
+    EXPORT_DOCX = "export_docx"
+
+
+class JobStatus(StrEnum):
+    PENDING = "pending"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
