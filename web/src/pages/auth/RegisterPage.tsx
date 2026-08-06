@@ -1,6 +1,12 @@
 import { Button, Checkbox, Form, Input, Typography, message } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import {
+  ApiError,
+  login as apiLogin,
+  register as apiRegister,
+  setStoredToken,
+} from '../../api/client';
 import logo from '../../assets/logo.png';
 
 export function RegisterPage() {
@@ -20,19 +26,34 @@ export function RegisterPage() {
     try {
       await form.validateFields(['phone']);
       setCountdown(60);
-      message.success('验证码已发送');
+      message.info('MVP 注册无需验证码，可直接提交');
     } catch {
       /* ignore */
     }
   };
 
-  const onFinish = async () => {
+  const onFinish = async (values: {
+    phone: string;
+    password: string;
+    nickname?: string;
+  }) => {
     setLoading(true);
-    await new Promise((r) => setTimeout(r, 600));
-    localStorage.setItem('bp_auth', '1');
-    setLoading(false);
-    message.success('注册成功');
-    navigate('/home');
+    try {
+      await apiRegister({
+        phone: values.phone,
+        password: values.password,
+        nickname: values.nickname?.trim() || undefined,
+      });
+      const token = await apiLogin({ phone: values.phone, password: values.password });
+      setStoredToken(token.access_token);
+      message.success('注册成功');
+      navigate('/home');
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '注册失败';
+      message.error(msg);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -64,7 +85,7 @@ export function RegisterPage() {
             </Form.Item>
             <Form.Item name="code" label="验证码" rules={[{ required: true }]}>
               <Input
-                placeholder="123456"
+                placeholder="任意 6 位（MVP 不校验）"
                 maxLength={6}
                 suffix={
                   <Button type="link" disabled={countdown > 0} onClick={sendCode} style={{ padding: 0 }}>

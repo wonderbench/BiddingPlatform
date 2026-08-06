@@ -9,9 +9,15 @@ from app.core.response import failure
 
 
 class AppError(Exception):
-    def __init__(self, message: str, code: int = 40000) -> None:
+    def __init__(
+        self,
+        message: str,
+        code: int = 40000,
+        http_status: int = 400,
+    ) -> None:
         self.message = message
         self.code = code
+        self.http_status = http_status
         super().__init__(message)
 
 
@@ -19,7 +25,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def app_error_handler(_request: Request, exc: AppError) -> JSONResponse:
         return JSONResponse(
-            status_code=400,
+            status_code=exc.http_status,
             content=failure(message=exc.message, code=exc.code),
         )
 

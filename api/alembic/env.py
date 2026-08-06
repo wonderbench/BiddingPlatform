@@ -8,6 +8,10 @@ from sqlalchemy import engine_from_config, pool
 from app.core.config import get_settings
 from app.models import Base
 
+# 确保域模型进入 metadata
+import app.domains.auth.models  # noqa: F401
+import app.domains.projects.models  # noqa: F401
+
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

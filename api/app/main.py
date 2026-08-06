@@ -13,6 +13,10 @@ from app.core.db import init_db_engine
 from app.core.errors import register_exception_handlers
 from app.models import Base
 
+# 确保域模型注册到 Base.metadata
+import app.domains.auth.models  # noqa: F401
+import app.domains.projects.models  # noqa: F401
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:

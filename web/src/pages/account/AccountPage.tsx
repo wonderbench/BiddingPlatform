@@ -1,5 +1,6 @@
 import { Avatar, Button, Form, Input, Switch, Upload, message } from 'antd';
 import { useNavigate } from 'react-router-dom';
+import { clearStoredToken } from '../../api/client';
 import { currentUser } from '../../data/mock';
 import { useUserAvatar } from '../../hooks/useUserAvatar';
 
@@ -105,7 +106,7 @@ export function AccountPage() {
           <Button
             danger
             onClick={() => {
-              localStorage.removeItem('bp_auth');
+              clearStoredToken();
               navigate('/login');
             }}
           >

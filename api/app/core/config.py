@@ -13,10 +13,12 @@ class Settings(BaseSettings):
     )
 
     APP_ENV: str = "dev"
-    SECRET_KEY: str = "change-me"
+    SECRET_KEY: str = "dev-only-change-me-bidding-platform-32b"
     SQLITE_PATH: str = "./data/sqlite/bid.db"
     FILES_ROOT: str = "./data/files"
     CORS_ORIGINS: str = "http://localhost:5173,http://localhost:8080"
+    JWT_EXPIRE_DAYS: int = 7
+    JWT_ALGORITHM: str = "HS256"
 
     @property
     def cors_origins_list(self) -> list[str]:

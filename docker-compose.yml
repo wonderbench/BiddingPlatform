@@ -7,7 +7,7 @@ services:
       - ./data:/data
     environment:
       APP_ENV: dev
-      SECRET_KEY: change-me
+      SECRET_KEY: dev-only-change-me-bidding-platform-32b
       SQLITE_PATH: /data/sqlite/bid.db
       FILES_ROOT: /data/files
       CORS_ORIGINS: http://localhost:5173,http://localhost:8080
@@ -19,7 +19,7 @@ services:
       - ./data:/data
     environment:
       APP_ENV: dev
-      SECRET_KEY: change-me
+      SECRET_KEY: dev-only-change-me-bidding-platform-32b
       SQLITE_PATH: /data/sqlite/bid.db
       FILES_ROOT: /data/files
     command: uv run python -m app.worker

@@ -1,10 +1,11 @@
 import { Button, Checkbox, Form, Input, Tabs, Typography, message } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ApiError, login as apiLogin, setStoredToken } from '../../api/client';
 import logo from '../../assets/logo.png';
 
 export function LoginPage() {
-  const [tab, setTab] = useState('code');
+  const [tab, setTab] = useState('password');
   const [countdown, setCountdown] = useState(0);
   const [loading, setLoading] = useState(false);
   const [form] = Form.useForm();
@@ -22,19 +23,34 @@ export function LoginPage() {
     try {
       await form.validateFields(['phone']);
       setCountdown(60);
-      message.success('验证码已发送');
+      message.info('MVP 请使用密码登录');
     } catch {
       /* ignore */
     }
   };
 
-  const onFinish = async () => {
+  const onFinish = async (values: { phone: string; password?: string; code?: string }) => {
+    if (tab === 'code') {
+      message.info('MVP 请切换到密码登录');
+      setTab('password');
+      return;
+    }
+    if (!values.password) {
+      message.error('请输入密码');
+      return;
+    }
     setLoading(true);
-    await new Promise((r) => setTimeout(r, 600));
-    localStorage.setItem('bp_auth', '1');
-    setLoading(false);
-    message.success('登录成功');
-    navigate(params.get('redirect') || '/home');
+    try {
+      const data = await apiLogin({ phone: values.phone, password: values.password });
+      setStoredToken(data.access_token);
+      message.success('登录成功');
+      navigate(params.get('redirect') || '/home');
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '登录失败';
+      message.error(msg);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -54,8 +70,8 @@ export function LoginPage() {
             activeKey={tab}
             onChange={setTab}
             items={[
-              { key: 'code', label: '验证码登录' },
               { key: 'password', label: '密码登录' },
+              { key: 'code', label: '验证码登录' },
             ]}
           />
           <Form form={form} layout="vertical" onFinish={onFinish} initialValues={{ agree: false }}>

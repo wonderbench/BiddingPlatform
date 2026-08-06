@@ -1,0 +1,8 @@
+"""项目域错误。"""
+
+from app.core.errors import AppError
+
+
+class ProjectNotFoundError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="项目不存在", code=40401, http_status=404)

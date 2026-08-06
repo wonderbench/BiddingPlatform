@@ -10,27 +10,76 @@ import {
   message,
 } from 'antd';
 import dayjs from 'dayjs';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ApiError, deleteProject, listProjects, type ProjectPublic } from '../../api/client';
 import { EmptyGuide } from '../../components/EmptyGuide';
 import { StageTag } from '../../components/StatusTag';
-import {
-  STAGE_ROUTE,
-  mockBids,
-  type BidProject,
-  type BidStage,
-  type BizType,
-} from '../../data/mock';
+import { STAGE_ROUTE, type BidProject, type BidStage, type BizType } from '../../data/mock';
 
 const { RangePicker } = DatePicker;
 
+function mapStep(step: string): BidStage {
+  if (step === 'draft') return 'extract';
+  if (
+    step === 'extract' ||
+    step === 'plan' ||
+    step === 'outline' ||
+    step === 'write' ||
+    step === 'export'
+  ) {
+    return step;
+  }
+  return 'extract';
+}
+
+function mapBizType(biz: string): BizType {
+  if (biz === '工程' || biz === '货物' || biz === '服务' || biz === '信息化' || biz === '其他') {
+    return biz;
+  }
+  if (biz === 'IT信息') return '信息化';
+  return '其他';
+}
+
+function toBidProject(p: ProjectPublic): BidProject {
+  return {
+    id: p.id,
+    title: p.title,
+    bizType: mapBizType(p.biz_type),
+    stage: mapStep(p.current_step),
+    progress: 0,
+    chapterDone: 0,
+    chapterTotal: 0,
+    wordCount: 0,
+    updatedAt: p.updated_at,
+  };
+}
+
 export function BidsPage() {
   const navigate = useNavigate();
-  const [list, setList] = useState(mockBids);
+  const [list, setList] = useState<BidProject[]>([]);
+  const [loading, setLoading] = useState(true);
   const [keyword, setKeyword] = useState('');
   const [bizType, setBizType] = useState<BizType | '全部'>('全部');
   const [stage, setStage] = useState<BidStage | '全部'>('全部');
   const [range, setRange] = useState<[dayjs.Dayjs, dayjs.Dayjs] | null>(null);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const items = await listProjects();
+      setList(items.map(toBidProject));
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '加载标书失败';
+      message.error(msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
 
   const filtered = useMemo(() => {
     return list.filter((item) => {
@@ -93,9 +142,15 @@ export function BidsPage() {
           </Button>
           <Popconfirm
             title="删除后不可恢复"
-            onConfirm={() => {
-              setList((prev) => prev.filter((i) => i.id !== row.id));
-              message.success('已删除');
+            onConfirm={async () => {
+              try {
+                await deleteProject(row.id);
+                setList((prev) => prev.filter((i) => i.id !== row.id));
+                message.success('已删除');
+              } catch (err) {
+                const msg = err instanceof ApiError ? err.message : '删除失败';
+                message.error(msg);
+              }
             }}
           >
             <Button type="link" danger style={{ padding: 0 }}>
@@ -158,7 +213,7 @@ export function BidsPage() {
       </div>
 
       <div className="card">
-        {filtered.length === 0 ? (
+        {!loading && filtered.length === 0 ? (
           <EmptyGuide
             description="暂无标书"
             primaryText="新建标书"
@@ -167,6 +222,7 @@ export function BidsPage() {
         ) : (
           <Table
             rowKey="id"
+            loading={loading}
             columns={columns}
             dataSource={filtered}
             pagination={{ pageSize: 10, showSizeChanger: false }}

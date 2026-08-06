@@ -18,6 +18,7 @@ import { Avatar, Dropdown, Layout, Menu, Tooltip, Typography } from 'antd';
 import { useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import logo from '../assets/logo.png';
+import { clearStoredToken } from '../api/client';
 import { currentUser } from '../data/mock';
 import { AiAssistantFab } from '../components/AiAssistantFab';
 import { useUserAvatar } from '../hooks/useUserAvatar';
@@ -103,7 +104,7 @@ export function AppShell() {
                   key: 'logout',
                   label: '退出登录',
                   onClick: () => {
-                    localStorage.removeItem('bp_auth');
+                    clearStoredToken();
                     navigate('/login');
                   },
                 },

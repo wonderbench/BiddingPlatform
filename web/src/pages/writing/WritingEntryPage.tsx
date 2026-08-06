@@ -14,8 +14,9 @@ import {
   UploadOutlined,
 } from '@ant-design/icons';
 import { Button, Input, Space, Upload, message } from 'antd';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { ApiError, createProject, updateProject } from '../../api/client';
 import { SectionBar, WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 
 const extractModes: {
@@ -145,8 +146,10 @@ const boqBasisSeed = `依据工程量清单生成分部分项目录：
 export function WritingEntryPage() {
   const navigate = useNavigate();
   const { id: routeId } = useParams();
-  const bidId = routeId || `bid-${Date.now().toString().slice(-6)}`;
+  const [projectId, setProjectId] = useState<string | undefined>(routeId);
+  const bidId = projectId || routeId || 'new';
 
+  const [creating, setCreating] = useState(!routeId);
   const [extractMode, setExtractMode] = useState<'light' | 'quality'>('quality');
   const [model, setModel] = useState<'standard' | 'flagship' | 'expert'>('flagship');
   const [bizKey, setBizKey] = useState<BizKey | ''>('');
@@ -154,6 +157,41 @@ export function WritingEntryPage() {
   const [fileName, setFileName] = useState('');
   const [recognizing, setRecognizing] = useState(false);
   const [extracted, setExtracted] = useState(false);
+
+  // /bids/new：先创建真实项目，再落到 /bids/:id/extract
+  useEffect(() => {
+    if (routeId) {
+      setProjectId(routeId);
+      setCreating(false);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      setCreating(true);
+      try {
+        const project = await createProject({
+          title: '未命名方案',
+          biz_type: '其他',
+          current_step: 'extract',
+        });
+        if (cancelled) return;
+        setProjectId(project.id);
+        setTitle(project.title);
+        setBizKey((project.biz_type as BizKey) || '其他');
+        navigate(`/bids/${project.id}/extract`, { replace: true });
+      } catch (err) {
+        if (!cancelled) {
+          const msg = err instanceof ApiError ? err.message : '创建项目失败';
+          message.error(msg);
+        }
+      } finally {
+        if (!cancelled) setCreating(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [routeId, navigate]);
 
   const [basis, setBasis] = useState<(typeof basisModes)[number]>(basisModes[0]);
   const [overview, setOverview] = useState('');
@@ -262,7 +300,7 @@ export function WritingEntryPage() {
     }, 700);
   };
 
-  const goNext = () => {
+  const goNext = async () => {
     if (!fileName) {
       message.error('请先上传招标文件');
       return;
@@ -279,18 +317,28 @@ export function WritingEntryPage() {
       message.error('请先完成工程概况与工程量清单提取');
       return;
     }
-    const id = routeId || bidId;
-    if (!routeId) {
-      navigate(`/bids/${id}/plan`, { replace: false });
-    } else {
+    const id = projectId || routeId;
+    if (!id) {
+      message.error('项目尚未创建完成，请稍后重试');
+      return;
+    }
+    try {
+      await updateProject(id, {
+        title: title.trim(),
+        biz_type: bizKey,
+        current_step: 'plan',
+      });
       navigate(`/bids/${id}/plan`);
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '保存项目失败';
+      message.error(msg);
     }
   };
 
   return (
     <WritingShell
       step="extract"
-      bidId={routeId || bidId}
+      bidId={bidId}
       reached="extract"
       footer={
         <WritingFooterBar
@@ -298,13 +346,13 @@ export function WritingEntryPage() {
             <Space>
               <Button
                 icon={<ReloadOutlined />}
-                disabled={!fileName}
+                disabled={!fileName || creating}
                 loading={recognizing}
                 onClick={() => runRecognize(fileName)}
               >
                 重编
               </Button>
-              <Button type="primary" size="large" onClick={goNext}>
+              <Button type="primary" size="large" loading={creating} onClick={() => void goNext()}>
                 生成项目规划
               </Button>
             </Space>
