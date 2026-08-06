@@ -1,0 +1,104 @@
+"""目录 Job 处理器。"""
+
+from __future__ import annotations
+
+import json
+import logging
+
+from sqlalchemy.orm import Session
+
+from app.domains.jobs.models import Job
+from app.domains.plan.context import build_parse_context
+from app.domains.plan.models import WritingPlan
+from app.domains.outline.repository import OutlineRepository
+from app.domains.outline.tree import nodes_from_llm_text
+from app.domains.settings_ai.repository import SettingsAiRepository
+from app.integrations.llm.base import ChatMessage, LlmError
+from app.integrations.llm.credentials import resolve_llm_for_user
+from app.integrations.llm import openai_compat
+
+logger = logging.getLogger(__name__)
+
+
+class OutlineJobError(Exception):
+    def __init__(self, message: str) -> None:
+        self.message = message
+        super().__init__(message)
+
+
+def handle_gen_outline(db: Session, job: Job) -> dict:
+    project_id = job.project_id
+    user_id = job.user_id
+    if not project_id:
+        raise OutlineJobError("Job 缺少 project_id")
+    if not user_id:
+        raise OutlineJobError("Job 缺少 user_id")
+
+    payload = json.loads(job.payload_json or "{}")
+    model_ref_override = payload.get("model_ref")
+
+    defaults = SettingsAiRepository(db).get_defaults(user_id)
+    default_ref = defaults.write_model_ref if defaults else None
+    if not default_ref and defaults:
+        default_ref = defaults.plan_model_ref
+
+    try:
+        resolved = resolve_llm_for_user(
+            db,
+            user_id,
+            model_ref=model_ref_override,
+            default_ref=default_ref,
+        )
+    except LlmError as exc:
+        raise OutlineJobError(exc.message) from exc
+
+    plan = db.get(WritingPlan, project_id)
+    plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划，请结合招文自拟目录。）"
+    parse_ctx = build_parse_context(db, project_id, md_limit=4000)
+
+    messages = [
+        ChatMessage(
+            role="system",
+            content=(
+                "你是投标技术标目录专家。仅输出 JSON 数组，不要 Markdown 说明。"
+                '每项字段：title（字符串）、level（1-3 整数）、target_words（整数，可选）。'
+                "层级用 level 表示，数组顺序即文档顺序。"
+            ),
+        ),
+        ChatMessage(
+            role="user",
+            content=(
+                f"写作规划：\n{plan_text[:4000]}\n\n招文信息：\n{parse_ctx}\n\n"
+                "请生成 8-25 个节点的技术标目录 JSON 数组。"
+            ),
+        ),
+    ]
+
+    try:
+        raw = openai_compat.chat(
+            messages=messages,
+            model=resolved.model_id,
+            base_url=resolved.base_url,
+            api_key=resolved.api_key,
+        )
+    except LlmError as exc:
+        raise OutlineJobError(exc.message) from exc
+
+    repo = OutlineRepository(db)
+    try:
+        nodes = nodes_from_llm_text(
+            project_id,
+            raw,
+            repo.dumps_score_refs,
+        )
+    except LlmError as exc:
+        raise OutlineJobError(exc.message) from exc
+
+    repo.replace_all(project_id, nodes)
+    db.commit()
+
+    return {
+        "project_id": project_id,
+        "node_count": len(nodes),
+        "model_ref": resolved.model_ref,
+    }

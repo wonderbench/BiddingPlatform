@@ -1,0 +1,66 @@
+"""写作规划 HTTP。"""
+
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+
+from app.core.db import get_db
+from app.core.response import success
+from app.domains.auth.deps import get_current_user
+from app.domains.auth.models import User
+from app.domains.plan.schemas import PlanGenerateRequest, PlanSaveRequest
+from app.domains.plan.service import PlanService
+
+router = APIRouter(prefix="/projects", tags=["plan"])
+
+
+@router.post("/{project_id}/plan/generate")
+def generate_plan(
+    project_id: str,
+    payload: PlanGenerateRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = PlanService(db).generate(user.id, project_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.get("/{project_id}/plan")
+def get_plan(
+    project_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = PlanService(db).get_plan(user.id, project_id)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.put("/{project_id}/plan")
+def put_plan(
+    project_id: str,
+    payload: PlanSaveRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = PlanService(db).save_plan(user.id, project_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.patch("/{project_id}/plan")
+def patch_plan(
+    project_id: str,
+    payload: PlanSaveRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = PlanService(db).save_plan(user.id, project_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/{project_id}/plan/confirm")
+def confirm_plan(
+    project_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = PlanService(db).confirm_plan(user.id, project_id)
+    return success(data=data.model_dump(mode="json"))

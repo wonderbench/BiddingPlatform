@@ -10,8 +10,13 @@ from app.models import Base
 
 # 确保域模型进入 metadata
 import app.domains.auth.models  # noqa: F401
+import app.domains.jobs.models  # noqa: F401
+import app.domains.outline.models  # noqa: F401
+import app.domains.parse.models  # noqa: F401
+import app.domains.plan.models  # noqa: F401
 import app.domains.projects.models  # noqa: F401
 import app.domains.settings_ai.models  # noqa: F401
+import app.domains.sources.models  # noqa: F401
 
 config = context.config
 if config.config_file_name is not None:

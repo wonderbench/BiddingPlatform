@@ -3,7 +3,9 @@ from fastapi import APIRouter
 from app.api.health import router as health_router
 from app.domains.auth.api import router as auth_router
 from app.domains.jobs.api import router as jobs_router
+from app.domains.outline.api import router as outline_router
 from app.domains.parse.api import router as parse_router
+from app.domains.plan.api import router as plan_router
 from app.domains.projects.api import router as projects_router
 from app.domains.settings_ai.api import router as settings_ai_router
 
@@ -13,4 +15,6 @@ api_router.include_router(auth_router)
 api_router.include_router(projects_router)
 api_router.include_router(settings_ai_router)
 api_router.include_router(parse_router)
+api_router.include_router(plan_router)
+api_router.include_router(outline_router)
 api_router.include_router(jobs_router)

@@ -1,0 +1,29 @@
+"""目录节点持久化。"""
+
+from sqlalchemy import ForeignKey, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models.base import Base
+
+
+class OutlineNode(Base):
+    __tablename__ = "outline_nodes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    parent_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("outline_nodes.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    title: Mapped[str] = mapped_column(String(512), nullable=False)
+    level: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    target_words: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    score_refs_json: Mapped[str | None] = mapped_column(Text, nullable=True)

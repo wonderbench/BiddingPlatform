@@ -16,12 +16,14 @@ from app.core.db import get_session_factory, init_db_engine
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.models import Job
 from app.domains.jobs.repository import JobRepository
+from app.domains.outline.handlers import OutlineJobError, handle_gen_outline
 from app.domains.parse.handlers import (
     ParseJobError,
     handle_extract_structure,
     handle_parse_markdown,
     handle_parse_mineru,
 )
+from app.domains.plan.handlers import PlanJobError, handle_gen_plan
 
 # 确保模型注册
 import app.domains.auth.models  # noqa: F401
@@ -29,6 +31,8 @@ import app.domains.jobs.models  # noqa: F401
 import app.domains.parse.models  # noqa: F401
 import app.domains.projects.models  # noqa: F401
 import app.domains.settings_ai.models  # noqa: F401
+import app.domains.outline.models  # noqa: F401
+import app.domains.plan.models  # noqa: F401
 import app.domains.sources.models  # noqa: F401
 
 HEARTBEAT_INTERVAL_SEC = 5
@@ -43,6 +47,8 @@ HANDLERS: dict[str, Handler] = {
     JobType.PARSE_MARKDOWN.value: handle_parse_markdown,
     JobType.PARSE_MINERU.value: handle_parse_mineru,
     JobType.EXTRACT_STRUCTURE.value: handle_extract_structure,
+    JobType.GEN_PLAN.value: handle_gen_plan,
+    JobType.GEN_OUTLINE.value: handle_gen_outline,
 }
 
 
@@ -64,7 +70,7 @@ def process_one(db: Session, worker_id: str) -> bool:
         result = handler(db, job)
         repo.mark_succeeded(job, json.dumps(result, ensure_ascii=False))
         logger.info("job succeeded id=%s", job.id)
-    except ParseJobError as exc:
+    except (ParseJobError, PlanJobError, OutlineJobError) as exc:
         repo.mark_failed(job, exc.message)
         logger.warning("job failed id=%s: %s", job.id, exc.message)
     except Exception as exc:  # noqa: BLE001 — 终端化，避免租约悬挂

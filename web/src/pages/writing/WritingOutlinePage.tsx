@@ -1,85 +1,192 @@
-import {
-  CopyOutlined,
-  DeleteOutlined,
-  DiffOutlined,
-  DownOutlined,
-  HolderOutlined,
-  PlusOutlined,
-  ReloadOutlined,
-  RightOutlined,
-} from '@ant-design/icons';
-import { Button, Dropdown, Space, Tree, message } from 'antd';
+import { DownOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Alert, Button, Dropdown, Input, Space, Spin, Tree, message } from 'antd';
 import type { DataNode } from 'antd/es/tree';
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import {
+  ApiError,
+  confirmOutline,
+  flattenOutlineNodes,
+  generateOutline,
+  getOutline,
+  pollJobUntilDone,
+  saveOutline,
+  type OutlineNodePublic,
+} from '../../api/client';
 import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 
-const chapters = [
-  { title: '第1章 养护质量', key: 'c1' },
-  { title: '第2章 内业资料', key: 'c2' },
-  { title: '第3章 标准化管理', key: 'c3' },
-  { title: '第4章 网格化与投诉处置', key: 'c4' },
-];
-
-const treeData: DataNode[] = [
-  {
-    key: '1',
-    title: '一、养护质量',
-    children: [
-      {
-        key: '1-1',
-        title: '（一）清扫保洁',
-        children: [
-          {
-            key: '1-1-1',
-            title: '1. 垃圾废料清运闭环管理',
-            children: [{ key: '1-1-1-1', title: '(1) 清运路线规划与时段安排' }],
-          },
-        ],
-      },
-      { key: '1-2', title: '（二）路面病害处置' },
-    ],
-  },
-  {
-    key: '2',
-    title: '二、内业资料',
-    children: [{ key: '2-1', title: '（一）台账与巡查记录' }],
-  },
-];
-
-function NodeTitle({ title }: { title: string }) {
-  return (
-    <div className="outline-row">
-      <span className="outline-row-title">{title}</span>
-      <span className="outline-row-actions">
-        <Button type="link" size="small" icon={<PlusOutlined />}>
-          增加节点
-        </Button>
-        <Button type="link" size="small">
-          目录优化
-        </Button>
-        <Button type="link" size="small" icon={<DiffOutlined />}>
-          差异化
-        </Button>
-        <Button type="text" size="small" danger icon={<DeleteOutlined />} />
-        <HolderOutlined className="drag-handle" />
-      </span>
-    </div>
-  );
+function toTreeData(nodes: OutlineNodePublic[]): DataNode[] {
+  return nodes.map((n) => ({
+    key: n.id,
+    title: n.title,
+    children: n.children?.length ? toTreeData(n.children) : undefined,
+  }));
 }
 
-function mapTree(nodes: DataNode[]): DataNode[] {
-  return nodes.map((n) => ({
-    ...n,
-    title: <NodeTitle title={String(n.title)} />,
-    children: n.children ? mapTree(n.children) : undefined,
+function updateTitleInTree(nodes: OutlineNodePublic[], id: string, title: string): OutlineNodePublic[] {
+  return nodes.map((n) => {
+    if (n.id === id) return { ...n, title };
+    if (n.children?.length) {
+      return { ...n, children: updateTitleInTree(n.children, id, title) };
+    }
+    return n;
+  });
+}
+
+function mapTreeEditable(
+  nodes: DataNode[],
+  editId: string | null,
+  editTitle: string,
+  setEditId: (id: string | null) => void,
+  setEditTitle: (t: string) => void,
+  onCommit: (id: string, title: string) => void,
+): DataNode[] {
+  return nodes.map((node) => ({
+    ...node,
+    title:
+      editId === node.key ? (
+        <Input
+          size="small"
+          value={editTitle}
+          autoFocus
+          onChange={(e) => setEditTitle(e.target.value)}
+          onBlur={() => {
+            if (editId) onCommit(editId, editTitle.trim() || String(node.title));
+            setEditId(null);
+          }}
+          onPressEnter={() => {
+            if (editId) onCommit(editId, editTitle.trim() || String(node.title));
+            setEditId(null);
+          }}
+        />
+      ) : (
+        <span
+          role="button"
+          tabIndex={0}
+          onDoubleClick={() => {
+            setEditId(String(node.key));
+            setEditTitle(String(node.title));
+          }}
+        >
+          {node.title as string}
+        </span>
+      ),
+    children: node.children
+      ? mapTreeEditable(
+          node.children,
+          editId,
+          editTitle,
+          setEditId,
+          setEditTitle,
+          onCommit,
+        )
+      : undefined,
   }));
 }
 
 export function WritingOutlinePage() {
-  const { id = 'bid-001' } = useParams();
+  const { id = '' } = useParams();
   const navigate = useNavigate();
-  const [expandedChapters, setExpandedChapters] = useState(true);
+  const [tree, setTree] = useState<OutlineNodePublic[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [generating, setGenerating] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [empty, setEmpty] = useState(true);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+
+  const loadOutline = useCallback(async () => {
+    if (!id) return;
+    setLoading(true);
+    try {
+      const data = await getOutline(id);
+      setTree(data.nodes);
+      setEmpty(data.nodes.length === 0);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        setTree([]);
+        setEmpty(true);
+      } else {
+        const msg = err instanceof ApiError ? err.message : '加载失败';
+        message.error(msg);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    void loadOutline();
+  }, [loadOutline]);
+
+  const treeData = useMemo(() => {
+    const base = toTreeData(tree);
+    return mapTreeEditable(
+      base,
+      editId,
+      editTitle,
+      setEditId,
+      setEditTitle,
+      (nodeId, title) => setTree((prev) => updateTitleInTree(prev, nodeId, title)),
+    );
+  }, [tree, editId, editTitle]);
+
+  const nodeCount = useMemo(() => flattenOutlineNodes(tree).length, [tree]);
+
+  const onGenerate = async () => {
+    if (!id) return;
+    setGenerating(true);
+    try {
+      const { job_id } = await generateOutline(id);
+      const job = await pollJobUntilDone(job_id);
+      if (job.status === 'failed') {
+        message.error(job.error || '生成失败，可手动编辑后保存');
+        return;
+      }
+      await loadOutline();
+      message.success('目录已生成');
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '生成失败';
+      message.error(msg);
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const onSave = async () => {
+    if (!id) return;
+    setSaving(true);
+    try {
+      const nodes = flattenOutlineNodes(tree);
+      await saveOutline(id, { nodes });
+      message.success('已保存');
+      setEmpty(nodes.length === 0);
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '保存失败';
+      message.error(msg);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const onConfirmNext = async () => {
+    if (!id) return;
+    if (nodeCount === 0) {
+      message.warning('请先生成或编写目录');
+      return;
+    }
+    setSaving(true);
+    try {
+      await saveOutline(id, { nodes: flattenOutlineNodes(tree) });
+      await confirmOutline(id);
+      navigate(`/bids/${id}/write`);
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '无法进入下一步';
+      message.error(msg);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <WritingShell
@@ -105,84 +212,46 @@ export function WritingOutlinePage() {
           }
           center={
             <Space>
-              <Button icon={<ReloadOutlined />} onClick={() => message.success('已重新生成')}>
-                重新生成
+              <Button icon={<ReloadOutlined />} loading={generating} onClick={() => void onGenerate()}>
+                {empty ? '生成目录' : '重新生成'}
               </Button>
-              <Button icon={<DiffOutlined />}>一键差异化</Button>
-              <Button type="primary" size="large" onClick={() => navigate(`/bids/${id}/write`)}>
+              <Button type="primary" size="large" loading={saving} onClick={() => void onConfirmNext()}>
                 下一步：生成方案正文
               </Button>
             </Space>
           }
-          right={<Button onClick={() => message.success('已保存')}>保存</Button>}
+          right={
+            <Button onClick={() => void onSave()} loading={saving}>
+              保存
+            </Button>
+          }
         />
       }
     >
-      <div className="writing-split has-aside">
-        <aside className="wc-side-nav">
-          <div className="wc-side-title">道路综合养护</div>
-          <div className="wc-side-group">
-            <button
-              type="button"
-              className="wc-side-group-head"
-              onClick={() => setExpandedChapters((v) => !v)}
-            >
-              <span>目录编写方向</span>
-              <RightOutlined rotate={expandedChapters ? 90 : 0} />
-            </button>
-            {expandedChapters
-              ? chapters.map((c) => (
-                  <div key={c.key} className="wc-side-sub">
-                    <span>{c.title}</span>
-                    <Button type="link" size="small">
-                      修改
-                    </Button>
-                  </div>
-                ))
-              : null}
-          </div>
-          {['按技术评分项', '工程概况', '工程量清单'].map((item) => (
-            <button key={item} type="button" className="wc-side-item">
-              <span>{item}</span>
-              <RightOutlined />
-            </button>
-          ))}
-        </aside>
-
+      <Spin spinning={loading || generating}>
         <div className="wc-doc-panel">
+          {empty ? (
+            <Alert
+              type="info"
+              showIcon
+              message="尚无方案目录"
+              description="可点击「生成目录」，或先在规划页确认后再生成。失败时可联系管理员配置模型，或后续版本支持手动录入。"
+              style={{ marginBottom: 12 }}
+            />
+          ) : null}
           <div className="wc-doc-head">
-            <Space>
-              <strong>预览目录</strong>
-              <Dropdown menu={{ items: [{ key: '1', label: '全部展开' }, { key: '2', label: '全部折叠' }] }}>
-                <Button size="small">
-                  层级操作 <DownOutlined />
-                </Button>
-              </Dropdown>
-              <Button size="small" icon={<CopyOutlined />}>
-                复制目录
-              </Button>
-              <Button size="small" danger icon={<DeleteOutlined />}>
-                删除目录
-              </Button>
-            </Space>
-            <div className="outline-stats">
-              <span>全部节点 570</span>
-              <span>正文节点 459</span>
-              <span>预估字数 550,800</span>
-              <span>预估页数 882</span>
-            </div>
+            <strong>预览目录</strong>
+            <span className="meta">节点 {nodeCount}</span>
           </div>
           <div className="outline-tree-wrap">
-            <Tree
-              showLine
-              defaultExpandAll
-              selectable={false}
-              treeData={mapTree(treeData)}
-              blockNode
-            />
+            {tree.length > 0 ? (
+              <Tree showLine defaultExpandAll selectable={false} treeData={treeData} blockNode />
+            ) : (
+              <span className="meta">暂无目录节点</span>
+            )}
           </div>
         </div>
-      </div>
+      </Spin>
     </WritingShell>
   );
 }

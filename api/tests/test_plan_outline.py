@@ -1,0 +1,208 @@
+"""M4：规划/目录保存确认（不依赖真实 LLM）。"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Generator
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.core.config import get_settings
+from app.core.db import get_db
+from app.domains.jobs.models import Job
+from app.domains.jobs.repository import JobRepository
+from app.domains.outline.tree import nodes_from_llm_text
+from app.domains.plan.handlers import handle_gen_plan
+from app.integrations.llm import openai_compat
+from app.main import app
+from app.models import Base
+
+
+@pytest.fixture()
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient, None, None]:
+    files_root = tmp_path / "files"
+    files_root.mkdir()
+    monkeypatch.setenv("FILES_ROOT", str(files_root))
+    get_settings.cache_clear()
+
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+    def _override_db() -> Generator[Session, None, None]:
+        session = TestingSession()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    app.dependency_overrides[get_db] = _override_db
+    with TestClient(app) as test_client:
+        test_client.sync_session_factory = TestingSession  # type: ignore[attr-defined]
+        yield test_client
+    app.dependency_overrides.clear()
+    get_settings.cache_clear()
+
+
+def _token(client: TestClient) -> str:
+    phone = "13800139999"
+    password = "Passw0rd1"
+    client.post("/api/v1/auth/register", json={"phone": phone, "password": password})
+    login = client.post("/api/v1/auth/login", json={"phone": phone, "password": password})
+    return login.json()["data"]["access_token"]
+
+
+def _seed_parse(client: TestClient, headers: dict[str, str]) -> str:
+    created = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={"title": "M4 样例", "biz_type": "工程", "current_step": "extract"},
+    )
+    project_id = created.json()["data"]["id"]
+    client.patch(
+        f"/api/v1/projects/{project_id}/parse-result",
+        headers=headers,
+        json={
+            "overview": {"title": "道路养护", "summary": "一年期养护服务"},
+            "markdown_text": "# 招标\n\n## 评分\n质量保证（6分）",
+        },
+    )
+    client.post(f"/api/v1/projects/{project_id}/parse-result/confirm", headers=headers, json={})
+    return project_id
+
+
+def test_plan_save_and_confirm_without_llm(client: TestClient) -> None:
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id = _seed_parse(client, headers)
+
+    missing = client.get(f"/api/v1/projects/{project_id}/plan", headers=headers)
+    assert missing.status_code == 404
+
+    saved = client.put(
+        f"/api/v1/projects/{project_id}/plan",
+        headers=headers,
+        json={"content_md": "# 手动规划\n\n## 章节思路\n按评分项展开。"},
+    )
+    assert saved.status_code == 200
+    assert "章节思路" in saved.json()["data"]["content_md"]
+
+    confirm = client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={})
+    assert confirm.status_code == 200
+    assert confirm.json()["data"]["confirmed"] is True
+
+    proj = client.get(f"/api/v1/projects/{project_id}", headers=headers)
+    assert proj.json()["data"]["current_step"] == "outline"
+
+
+def test_outline_save_and_confirm_without_llm(client: TestClient) -> None:
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id = _seed_parse(client, headers)
+    client.put(
+        f"/api/v1/projects/{project_id}/plan",
+        headers=headers,
+        json={"content_md": "规划摘要"},
+    )
+    client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={})
+
+    put = client.put(
+        f"/api/v1/projects/{project_id}/outline",
+        headers=headers,
+        json={
+            "nodes": [
+                {"title": "第一章 养护质量", "level": 1, "target_words": 3000, "sort": 0},
+                {
+                    "title": "第一节 清扫保洁",
+                    "level": 2,
+                    "target_words": 1200,
+                    "sort": 1,
+                    "parent_id": None,
+                },
+            ]
+        },
+    )
+    assert put.status_code == 200
+    assert len(put.json()["data"]["nodes"]) >= 1
+
+    got = client.get(f"/api/v1/projects/{project_id}/outline", headers=headers)
+    assert got.status_code == 200
+
+    confirm = client.post(f"/api/v1/projects/{project_id}/outline/confirm", headers=headers, json={})
+    assert confirm.status_code == 200
+    assert confirm.json()["data"]["confirmed"] is True
+
+    proj = client.get(f"/api/v1/projects/{project_id}", headers=headers)
+    assert proj.json()["data"]["current_step"] == "write"
+
+
+def test_gen_plan_job_with_fake_llm(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_chat(**_kwargs: object) -> str:
+        return "# AI 规划\n\n自动生成段落。"
+
+    monkeypatch.setattr(openai_compat, "chat", fake_chat)
+
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id = _seed_parse(client, headers)
+
+    # 配置 provider + 默认模型
+    provider = client.post(
+        "/api/v1/settings/providers",
+        headers=headers,
+        json={
+            "name": "DeepSeek",
+            "protocol": "openai",
+            "base_url": "https://api.deepseek.com",
+            "api_key": "sk-test-key",
+        },
+    )
+    pid = provider.json()["data"]["id"]
+    model = client.post(
+        f"/api/v1/settings/providers/{pid}/models",
+        headers=headers,
+        json={"model_id": "deepseek-chat", "display_name": "Chat"},
+    )
+    mid = model.json()["data"]["id"]
+    client.put(
+        "/api/v1/settings/defaults",
+        headers=headers,
+        json={"plan_model": f"{pid}:{mid}", "write_model": f"{pid}:{mid}"},
+    )
+
+    started = client.post(
+        f"/api/v1/projects/{project_id}/plan/generate",
+        headers=headers,
+        json={},
+    )
+    assert started.status_code == 200
+    job_id = started.json()["data"]["job_id"]
+
+    SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
+    session: Session = SessionLocal()
+    try:
+        job = session.get(Job, job_id)
+        assert job is not None
+        result = handle_gen_plan(session, job)
+        JobRepository(session).mark_succeeded(job, json.dumps(result, ensure_ascii=False))
+    finally:
+        session.close()
+
+    plan = client.get(f"/api/v1/projects/{project_id}/plan", headers=headers)
+    assert plan.status_code == 200
+    assert "AI 规划" in plan.json()["data"]["content_md"]
+
+
+def test_nodes_from_llm_json() -> None:
+    raw = """```json
+[{"title":"第一章","level":1},{"title":"第一节","level":2}]
+```"""
+    nodes = nodes_from_llm_text("p1", raw, lambda x: None)
+    assert len(nodes) == 2
+    assert nodes[1].parent_id == nodes[0].id

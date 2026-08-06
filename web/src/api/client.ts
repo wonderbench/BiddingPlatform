@@ -403,8 +403,139 @@ export async function pollJobUntilDone(
     const job = await getJob(jobId);
     if (job.status === 'succeeded' || job.status === 'failed') return job;
     if (Date.now() - started > timeoutMs) {
-      throw new ApiError('解析超时，请稍后重试或改用 Markdown / 手动补录', 40810, 408);
+      throw new ApiError('任务超时，请稍后重试或改用手动编辑保存', 40810, 408);
     }
     await new Promise((r) => window.setTimeout(r, intervalMs));
   }
+}
+
+export type PlanPublic = {
+  project_id: string;
+  content_md: string;
+  model_ref: string | null;
+  confirmed: boolean;
+  updated_at: string | null;
+};
+
+export type OutlineNodePublic = {
+  id: string;
+  parent_id: string | null;
+  title: string;
+  level: number;
+  target_words: number;
+  sort: number;
+  score_refs?: string[] | null;
+  children?: OutlineNodePublic[];
+};
+
+export type OutlineTreePublic = {
+  project_id: string;
+  nodes: OutlineNodePublic[];
+  confirmed: boolean;
+};
+
+export function generatePlan(
+  projectId: string,
+  payload?: { model_ref?: string },
+): Promise<{ job_id: string }> {
+  return apiRequest<{ job_id: string }>(`/projects/${projectId}/plan/generate`, {
+    method: 'POST',
+    body: payload ?? {},
+  });
+}
+
+export function getPlan(projectId: string): Promise<PlanPublic> {
+  return apiRequest<PlanPublic>(`/projects/${projectId}/plan`);
+}
+
+export function savePlan(
+  projectId: string,
+  payload: { content_md: string; confirmed?: boolean },
+): Promise<PlanPublic> {
+  return apiRequest<PlanPublic>(`/projects/${projectId}/plan`, {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
+export function confirmPlan(projectId: string): Promise<PlanPublic> {
+  return apiRequest<PlanPublic>(`/projects/${projectId}/plan/confirm`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export function generateOutline(
+  projectId: string,
+  payload?: { model_ref?: string },
+): Promise<{ job_id: string }> {
+  return apiRequest<{ job_id: string }>(`/projects/${projectId}/outline/generate`, {
+    method: 'POST',
+    body: payload ?? {},
+  });
+}
+
+export function getOutline(projectId: string): Promise<OutlineTreePublic> {
+  return apiRequest<OutlineTreePublic>(`/projects/${projectId}/outline`);
+}
+
+export function saveOutline(
+  projectId: string,
+  payload: {
+    nodes: Array<{
+      id?: string;
+      parent_id?: string | null;
+      title: string;
+      level: number;
+      target_words?: number;
+      sort?: number;
+    }>;
+  },
+): Promise<OutlineTreePublic> {
+  return apiRequest<OutlineTreePublic>(`/projects/${projectId}/outline`, {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
+export function confirmOutline(projectId: string): Promise<OutlineTreePublic> {
+  return apiRequest<OutlineTreePublic>(`/projects/${projectId}/outline/confirm`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export function flattenOutlineNodes(
+  nodes: OutlineNodePublic[],
+  parentId: string | null = null,
+): Array<{
+  id: string;
+  parent_id: string | null;
+  title: string;
+  level: number;
+  target_words: number;
+  sort: number;
+}> {
+  const out: Array<{
+    id: string;
+    parent_id: string | null;
+    title: string;
+    level: number;
+    target_words: number;
+    sort: number;
+  }> = [];
+  nodes.forEach((node, idx) => {
+    out.push({
+      id: node.id,
+      parent_id: parentId,
+      title: node.title,
+      level: node.level,
+      target_words: node.target_words,
+      sort: node.sort ?? idx,
+    });
+    if (node.children?.length) {
+      out.push(...flattenOutlineNodes(node.children, node.id));
+    }
+  });
+  return out;
 }

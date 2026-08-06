@@ -1,27 +1,104 @@
 import { DownOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
-import { Button, Dropdown, Input, Space, message } from 'antd';
-import { useState } from 'react';
+import { Alert, Button, Dropdown, Input, Space, Spin, message } from 'antd';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import {
+  ApiError,
+  confirmPlan,
+  generatePlan,
+  getPlan,
+  pollJobUntilDone,
+  savePlan,
+} from '../../api/client';
 import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 
-const refs = ['按技术评分项', '工程概况', '工程量清单'];
-
-const planDraft = `道路综合养护项目技术实施规划
-
-一、项目概况与总体目标
-本项目位于上海市浦东新区唐镇，服务期自 2026 年 9 月起共 1 年。养护范围涵盖镇级道路 55 条及相关附属设施，工作内容包括市政、绿化、排水等综合养护。
-
-质量目标：严格遵循 JTGH10-2009 等规范要求，路面状况指数、桥梁技术状况等级达到约定指标。
-
-二、组织机构与资源配置
-1. 人员配置
-成立项目部，配置项目经理、技术负责人等管理岗位，明确岗位职责与到岗要求。`;
-
 export function WritingPlanPage() {
-  const { id = 'bid-001' } = useParams();
+  const { id = '' } = useParams();
   const navigate = useNavigate();
-  const [activeRef, setActiveRef] = useState(refs[0]);
-  const [content, setContent] = useState(planDraft);
+  const [content, setContent] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [generating, setGenerating] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [empty, setEmpty] = useState(true);
+
+  const loadPlan = useCallback(async () => {
+    if (!id) return;
+    setLoading(true);
+    try {
+      const plan = await getPlan(id);
+      setContent(plan.content_md);
+      setEmpty(false);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        setContent('');
+        setEmpty(true);
+      } else {
+        const msg = err instanceof ApiError ? err.message : '加载失败';
+        message.error(msg);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    void loadPlan();
+  }, [loadPlan]);
+
+  const onGenerate = async () => {
+    if (!id) return;
+    setGenerating(true);
+    try {
+      const { job_id } = await generatePlan(id);
+      const job = await pollJobUntilDone(job_id);
+      if (job.status === 'failed') {
+        message.error(job.error || '生成失败，可手动编辑后保存');
+        return;
+      }
+      await loadPlan();
+      message.success('规划已生成');
+      setEmpty(false);
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '生成失败';
+      message.error(msg);
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const onSave = async () => {
+    if (!id) return;
+    setSaving(true);
+    try {
+      await savePlan(id, { content_md: content });
+      message.success('已保存');
+      setEmpty(false);
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '保存失败';
+      message.error(msg);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const onConfirmNext = async () => {
+    if (!id) return;
+    if (!content.trim()) {
+      message.warning('请先编写或生成规划内容');
+      return;
+    }
+    setSaving(true);
+    try {
+      await savePlan(id, { content_md: content });
+      await confirmPlan(id);
+      navigate(`/bids/${id}/outline`);
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '无法进入下一步';
+      message.error(msg);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <WritingShell
@@ -47,16 +124,13 @@ export function WritingPlanPage() {
           }
           center={
             <Space>
-              <Button
-                icon={<ReloadOutlined />}
-                onClick={() => {
-                  setContent(planDraft);
-                  message.success('已重编');
-                }}
-              >
-                重编
+              <Button icon={<ReloadOutlined />} loading={generating} onClick={() => void onGenerate()}>
+                {empty ? '生成规划' : '重新生成'}
               </Button>
-              <Button type="primary" size="large" onClick={() => navigate(`/bids/${id}/outline`)}>
+              <Button onClick={() => void onSave()} loading={saving}>
+                保存
+              </Button>
+              <Button type="primary" size="large" loading={saving} onClick={() => void onConfirmNext()}>
                 下一步：生成方案目录
               </Button>
             </Space>
@@ -64,35 +138,32 @@ export function WritingPlanPage() {
         />
       }
     >
-      <div className="writing-split has-aside">
-        <aside className="wc-side-nav">
-          <div className="wc-side-title">道路综合养护</div>
-          {refs.map((item) => (
-            <button
-              key={item}
-              type="button"
-              className={`wc-side-item ${activeRef === item ? 'is-active' : ''}`}
-              onClick={() => setActiveRef(item)}
-            >
-              <span>{item}</span>
-              <RightOutlined />
-            </button>
-          ))}
-        </aside>
-
-        <div className="wc-doc-panel">
-          <div className="wc-doc-head">
-            <strong>项目规划</strong>
-            <span className="meta">{content.length}/8000</span>
+      <Spin spinning={loading || generating}>
+        <div className="writing-split">
+          {empty ? (
+            <Alert
+              type="info"
+              showIcon
+              message="尚无写作规划"
+              description="可点击「生成规划」调用 AI，或直接在下方编辑后保存。"
+              style={{ marginBottom: 12 }}
+            />
+          ) : null}
+          <div className="wc-doc-panel">
+            <div className="wc-doc-head">
+              <strong>项目规划</strong>
+              <span className="meta">{content.length}/8000</span>
+            </div>
+            <Input.TextArea
+              value={content}
+              onChange={(e) => setContent(e.target.value.slice(0, 8000))}
+              className="wc-doc-editor"
+              autoSize={{ minRows: 22 }}
+              placeholder="在此编写或粘贴写作规划…"
+            />
           </div>
-          <Input.TextArea
-            value={content}
-            onChange={(e) => setContent(e.target.value.slice(0, 8000))}
-            className="wc-doc-editor"
-            autoSize={{ minRows: 22 }}
-          />
         </div>
-      </div>
+      </Spin>
     </WritingShell>
   );
 }
