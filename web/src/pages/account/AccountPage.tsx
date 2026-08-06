@@ -1,12 +1,47 @@
-import { Avatar, Button, Form, Input, Switch, Upload, message } from 'antd';
+import { App, Avatar, Button, Form, Input, Switch, Upload } from 'antd';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { clearStoredToken } from '../../api/client';
-import { currentUser } from '../../data/mock';
+import {
+  ApiError,
+  clearStoredToken,
+  fetchMe,
+  updateMe,
+  type UserPublic,
+} from '../../api/client';
 import { useUserAvatar } from '../../hooks/useUserAvatar';
 
 export function AccountPage() {
   const navigate = useNavigate();
+  const { message } = App.useApp();
   const { avatarUrl, updateAvatarFromFile, resetAvatar } = useUserAvatar();
+  const [user, setUser] = useState<UserPublic | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [form] = Form.useForm<{ nickname: string; phone: string }>();
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const me = await fetchMe();
+        if (cancelled) return;
+        setUser(me);
+        form.setFieldsValue({
+          nickname: me.nickname || '',
+          phone: me.phone,
+        });
+      } catch (err) {
+        if (!cancelled) {
+          message.error(err instanceof ApiError ? err.message : '加载失败');
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [form, message]);
 
   return (
     <div className="page page-narrow">
@@ -19,10 +54,23 @@ export function AccountPage() {
           基本资料
         </div>
         <Form
+          form={form}
           layout="vertical"
           style={{ maxWidth: 400 }}
-          initialValues={{ nickname: currentUser.nickname, phone: currentUser.phone }}
-          onFinish={() => message.success('已保存')}
+          onFinish={(values) => {
+            void (async () => {
+              setSaving(true);
+              try {
+                const updated = await updateMe({ nickname: values.nickname });
+                setUser(updated);
+                message.success('已保存');
+              } catch (err) {
+                message.error(err instanceof ApiError ? err.message : '保存失败');
+              } finally {
+                setSaving(false);
+              }
+            })();
+          }}
         >
           <Form.Item label="头像">
             <div className="account-avatar-row">
@@ -44,22 +92,29 @@ export function AccountPage() {
                 >
                   <Button type="primary">上传图片</Button>
                 </Upload>
-                <Button onClick={() => {
-                  resetAvatar();
-                  message.success('已恢复默认头像');
-                }}>
+                <Button
+                  onClick={() => {
+                    resetAvatar();
+                    message.success('已恢复默认头像');
+                  }}
+                >
                   恢复默认
                 </Button>
               </div>
             </div>
           </Form.Item>
-          <Form.Item name="nickname" label="昵称" rules={[{ required: true }]}>
-            <Input maxLength={20} />
+          <Form.Item name="nickname" label="昵称" rules={[{ required: true, message: '请输入昵称' }]}>
+            <Input maxLength={20} disabled={loading} />
           </Form.Item>
           <Form.Item name="phone" label="手机号">
             <Input disabled />
           </Form.Item>
-          <Button type="primary" htmlType="submit">
+          {user ? (
+            <div style={{ marginBottom: 16, color: 'var(--color-text-tertiary)', fontSize: 12 }}>
+              账号 ID：{user.id}
+            </div>
+          ) : null}
+          <Button type="primary" htmlType="submit" loading={saving} disabled={loading}>
             保存
           </Button>
         </Form>
@@ -69,29 +124,17 @@ export function AccountPage() {
         <div className="section-title" style={{ marginBottom: 16 }}>
           安全
         </div>
-        <Form
-          layout="vertical"
-          style={{ maxWidth: 400 }}
-          onFinish={() => message.success('密码已更新')}
-        >
-          <Form.Item
-            name="old"
-            label="当前密码"
-            rules={[{ required: true, message: '请输入当前密码' }]}
-          >
+        <div style={{ color: 'var(--color-text-tertiary)', fontSize: 13, marginBottom: 12 }}>
+          修改密码尚未开通，请通过重新注册或联系管理员处理。
+        </div>
+        <Form layout="vertical" style={{ maxWidth: 400 }} disabled>
+          <Form.Item name="old" label="当前密码">
             <Input.Password />
           </Form.Item>
-          <Form.Item
-            name="next"
-            label="新密码"
-            rules={[
-              { required: true },
-              { min: 8, message: '至少 8 位' },
-            ]}
-          >
+          <Form.Item name="next" label="新密码">
             <Input.Password />
           </Form.Item>
-          <Button htmlType="submit">修改密码</Button>
+          <Button disabled>修改密码</Button>
         </Form>
       </div>
 

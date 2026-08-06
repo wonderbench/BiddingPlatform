@@ -121,6 +121,10 @@ export function fetchMe(): Promise<UserPublic> {
   return apiRequest<UserPublic>('/auth/me');
 }
 
+export function updateMe(payload: { nickname?: string | null }): Promise<UserPublic> {
+  return apiRequest<UserPublic>('/auth/me', { method: 'PATCH', body: payload });
+}
+
 export function listProjects(): Promise<ProjectPublic[]> {
   return apiRequest<ProjectPublic[]>('/projects');
 }
@@ -663,4 +667,27 @@ export async function downloadExportFile(exportId: string, filename?: string): P
   anchor.download = filename ?? `export-${exportId}.docx`;
   anchor.click();
   URL.revokeObjectURL(url);
+}
+
+export type KnowledgeItemPublic = {
+  id: string;
+  title: string;
+  status: 'ready' | 'failed';
+  size: number | null;
+  created_at: string;
+  file_ext: string | null;
+};
+
+export function listKnowledge(): Promise<KnowledgeItemPublic[]> {
+  return apiRequest<KnowledgeItemPublic[]>('/knowledge');
+}
+
+export function uploadKnowledge(file: File): Promise<KnowledgeItemPublic> {
+  const form = new FormData();
+  form.append('file', file);
+  return apiMultipart<KnowledgeItemPublic>('/knowledge', form);
+}
+
+export function deleteKnowledge(id: string): Promise<null> {
+  return apiRequest<null>(`/knowledge/${id}`, { method: 'DELETE' });
 }

@@ -33,3 +33,7 @@ class UserPublic(BaseModel):
     phone: str
     nickname: str | None
     created_at: datetime
+
+
+class UserUpdateRequest(BaseModel):
+    nickname: str | None = Field(default=None, max_length=64)

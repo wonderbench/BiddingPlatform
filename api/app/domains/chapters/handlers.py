@@ -11,6 +11,7 @@ from app.domains.chapters.enums import ChapterStatus
 from app.domains.chapters.models import Chapter
 from app.domains.chapters.repository import ChapterRepository, leaf_outline_nodes
 from app.domains.jobs.models import Job
+from app.domains.knowledge.repository import KnowledgeRepository
 from app.domains.outline.models import OutlineNode
 from app.domains.outline.repository import OutlineRepository
 from app.domains.plan.context import build_parse_context
@@ -24,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 PLAN_EXCERPT_LIMIT = 4000
 PARSE_SNIPPET_LIMIT = 4000
+KNOWLEDGE_TITLE_LIMIT = 10
 
 
 class ChapterJobError(Exception):
@@ -40,6 +42,13 @@ def _plan_excerpt(db: Session, project_id: str) -> str:
     if len(text) > PLAN_EXCERPT_LIMIT:
         return text[:PLAN_EXCERPT_LIMIT] + "\n…（规划已截断）"
     return text
+
+
+def _knowledge_titles(db: Session, user_id: str) -> str:
+    titles = KnowledgeRepository(db).list_ready_titles(user_id, limit=KNOWLEDGE_TITLE_LIMIT)
+    if not titles:
+        return "（暂无知识库资料）"
+    return "\n".join(f"- {t}" for t in titles)
 
 
 def _node_title(nodes: dict[str, OutlineNode], node_id: str) -> str:
@@ -71,6 +80,7 @@ def _generate_chapter_content(
 
     parse_ctx = build_parse_context(db, project_id, md_limit=PARSE_SNIPPET_LIMIT)
     plan_ctx = _plan_excerpt(db, project_id)
+    knowledge_ctx = _knowledge_titles(db, user_id)
     action = "重写" if rewrite else "撰写"
     messages = [
         ChatMessage(
@@ -87,6 +97,7 @@ def _generate_chapter_content(
                 f"## 章节标题\n{node_title}\n\n"
                 f"## 写作规划摘录\n{plan_ctx}\n\n"
                 f"## 招文与解析摘录\n{parse_ctx}\n\n"
+                f"## 可用知识库资料（仅标题，供参考）\n{knowledge_ctx}\n\n"
                 f"请{action}本章正文。"
             ),
         ),
