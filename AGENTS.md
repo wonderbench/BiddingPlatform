@@ -168,7 +168,7 @@ Suggested backend domains for this product (create only when needed):
 - `settings_ai`
 - `export`
 - `jobs`
-- `cost`
+- `cost`（仅内部 `CostLedger` Token 计量日志；**不是**计费/套餐/余额；P0 可先最小写入，无用户侧账单页）
 - `audit`（P1 质检，不进 P0 阻塞）
 
 Cross-cutting config, auth, logging, exceptions, DB sessions, and external adapters live in the framework layer.
@@ -220,7 +220,7 @@ Backend implementation must preserve these core rules from `BACKEND_CORE_RULES.e
 - 写标步骤推进以服务端项目/方案状态为准；前端本地 Mock 门禁仅用于演示，联调后必须替换。
 - 推荐步骤状态（可按专项方案细化）：解析确认 → 规划已保存 → 目录已保存 → 正文可导出。
 - Job 类型最小集：`parse_mineru` | `parse_markdown` | `extract_structure` | `gen_plan` | `gen_outline` | `write_chapters` | `rewrite_chapter` | `export_docx`。
-- Worker 以租约方式认领任务；支持有限重试；终端状态可查询。
+- Worker 以 **Job 认领租约**（lease）防止双消费者；支持有限重试；终端状态可查询。这与另一产品的 revision/G 门禁租约无关。
 - 解析失败必须可走 MD 上传或手动补录，不得把用户堵死在唯一自动解析路径。
 - 目录/正文保存应有明确脏检查与覆盖策略；需要回退时写历史或软策略，不静默丢数据。
 - SQLite 连接启用 foreign keys、busy timeout、WAL；数据库放本机磁盘或 named volume，不放 NFS/SMB。
@@ -271,7 +271,10 @@ Read `DESIGN.md` before creating or changing a page.
 
 ## 12. Small-Step Delivery and Acceptance Gates
 
-Historical sibling-project stages (T0–T10 / G1–G4) **do not apply** here. Use the milestones in the architecture doc and `docs/实施路线与缺口说明.md`:
+Historical sibling-project stages (T0–T10 / G1–G4) **do not apply** here.
+
+**Milestone source of truth:** `docs/实施路线与缺口说明.md` §3.  
+`docs/标书AI产品开发文档-技术架构.md` §11 的 M0–M7 编号与内容划分不一致时，**以实施路线为准**（架构文 §11 仅作早期草稿参考，实施前应回写对齐）。
 
 ```text
 M0 骨架 → M1 鉴权/项目 → M2 AI 设置 → M3 解析 → M4 规划/目录 → M5 撰写 → M6 导出 → M7 P0 收尾

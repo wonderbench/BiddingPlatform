@@ -3,8 +3,9 @@
 > 文档版本：V1.1  
 > 编制日期：2026-08-06  
 > 来源：参考 CSS 设计稿（1920×1080 工作台）提炼，去除绝对定位与业务文案，仅保留可复用风格  
-> 用途：开发时作为 CSS Variables / Ant Design Theme / Tailwind 配置的单一来源  
+> 用途：颜色、文案密度、组件规格的详细草稿  
 > 配套：`标书AI产品前端界面深化设计.md`  
+> **权威基线**：仓库根目录 `DESIGN.md` + `web/src/styles/tokens.css`。若本文与之冲突（尤其是 Header/Sider 尺寸），**以 DESIGN.md / tokens.css 为准**（实现为 Header 56 / Sider 220；本文稿面 72 / 284 仅作历史参考）。  
 > **强制约束**：见 §1.1 文案与信息密度——页面以干净整洁为先，禁止堆砌 subtitle / 二次说明废话
 
 ---
