@@ -1,0 +1,152 @@
+:root {
+  /* Color · Brand */
+  --color-brand-primary: #3e7bfa;
+  --color-brand-link: #0063f7;
+  --color-brand-deep: #1d51bc;
+  --color-brand-mid: #0079d8;
+  --color-brand-soft: #9fbeff;
+
+  /* Color · Neutrals */
+  --color-bg-page: #f6f7fb;
+  --color-bg-muted: #f5f5f5;
+  --color-bg-surface: #ffffff;
+  --color-bg-overlay-soft: rgba(255, 255, 255, 0.26);
+
+  --color-text-primary: #1c1c28;
+  --color-text-secondary: #555770;
+  --color-text-tertiary: #606677;
+  --color-text-quaternary: #a9a9af;
+  --color-text-inverse: #ffffff;
+  --color-text-inverse-muted: rgba(255, 255, 255, 0.5);
+
+  --color-border: #dadce1;
+  --color-border-soft: #dde6e9;
+  --color-divider-ghost: rgba(96, 97, 112, 0.16);
+  --color-icon-muted: #999999;
+  --color-icon-dark: #1c1c28;
+
+  /* Color · Status */
+  --color-danger: #ff3b3b;
+  --color-danger-badge: #ff3f68;
+  --color-success: #06c270;
+  --color-warning: #ff8800;
+  --color-warning-soft: #ffcc00;
+
+  /* Gradient */
+  --gradient-brand-blue-soft: linear-gradient(
+    180deg,
+    #ffffff 0%,
+    #fcfeff 50%,
+    #f4f8ff 80%,
+    #e9f1ff 100%
+  );
+  --gradient-avatar-blue: linear-gradient(31.2deg, #3068d5 29.51%, #35adfd 94.46%);
+  --gradient-login-bg: linear-gradient(160deg, #eef4ff 0%, #f6f7fb 45%, #e8f0ff 100%);
+
+  /* Typography */
+  --font-sans: 'PingFang SC', 'Microsoft YaHei UI', 'Helvetica Neue', Arial, sans-serif;
+  --font-size-xs: 12px;
+  --font-size-sm: 13px;
+  --font-size-md: 14px;
+  --font-size-base: 16px;
+  --font-size-lg: 20px;
+  --font-size-xl: 24px;
+  --font-size-2xl: 28px;
+  --font-size-3xl: 30px;
+
+  --line-height-xs: 15px;
+  --line-height-sm: 17px;
+  --line-height-md: 18px;
+  --line-height-base: 20px;
+  --line-height-lg: 25px;
+  --line-height-xl: 30px;
+  --line-height-2xl: 36px;
+  --line-height-3xl: 38px;
+
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+
+  /* Shadow */
+  --shadow-card: 0 20px 32px rgba(96, 97, 112, 0.102);
+  --shadow-dropdown: 0 16px 24px rgba(96, 97, 112, 0.161);
+  --shadow-btn: 0 4px 8px rgba(96, 97, 112, 0.161);
+
+  /* Radius */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+
+  /* Spacing */
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-40: 40px;
+  --space-48: 48px;
+
+  /* Layout · product deep design */
+  --layout-header-h: 56px;
+  --layout-sider-w: 220px;
+  --layout-sider-collapsed-w: 64px;
+  --layout-content-gutter: 24px;
+  --layout-card-gap: 16px;
+  --layout-section-gap: 24px;
+  --layout-footer-bar-h: 64px;
+  --layout-step-h: 52px;
+
+  /* Motion */
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --duration-fast: 150ms;
+  --duration-normal: 240ms;
+}
+
+[data-theme='dark'] {
+  --color-brand-primary: #4d88ff;
+  --color-brand-link: #6ba1ff;
+  --color-brand-deep: #3e7bfa;
+  --color-brand-mid: #4d88ff;
+  --color-brand-soft: #3a5080;
+
+  --color-bg-page: #12141a;
+  --color-bg-muted: #1a1d26;
+  --color-bg-surface: #1c1f28;
+  --color-bg-overlay-soft: rgba(28, 31, 40, 0.72);
+
+  --color-text-primary: #e8eaed;
+  --color-text-secondary: #b0b3bd;
+  --color-text-tertiary: #8b8f9a;
+  --color-text-quaternary: #6b6f7a;
+  --color-text-inverse: #ffffff;
+  --color-text-inverse-muted: rgba(255, 255, 255, 0.55);
+
+  --color-border: #3a3d46;
+  --color-border-soft: #2f323a;
+  --color-divider-ghost: rgba(255, 255, 255, 0.1);
+  --color-icon-muted: #8b8f9a;
+  --color-icon-dark: #e8eaed;
+
+  --color-danger: #ff5c5c;
+  --color-danger-badge: #ff5c7a;
+  --color-success: #1dd68a;
+  --color-warning: #ff9f1a;
+  --color-warning-soft: #e6b800;
+
+  --gradient-brand-blue-soft: linear-gradient(
+    180deg,
+    #1c1f28 0%,
+    #1a2030 50%,
+    #161c28 80%,
+    #12141a 100%
+  );
+  --gradient-avatar-blue: linear-gradient(31.2deg, #3068d5 29.51%, #35adfd 94.46%);
+  --gradient-login-bg: linear-gradient(160deg, #151821 0%, #12141a 45%, #182033 100%);
+
+  --shadow-card: 0 20px 32px rgba(0, 0, 0, 0.45);
+  --shadow-dropdown: 0 16px 24px rgba(0, 0, 0, 0.5);
+  --shadow-btn: 0 4px 8px rgba(0, 0, 0, 0.35);
+}

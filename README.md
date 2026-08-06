@@ -1,39 +1,43 @@
-# BiddingPlatform
+# BiddingPlatform · 标书 AI
 
-#### 介绍
-{**以下是 Gitee 平台说明，您可以替换此简介**
-Gitee 是 OSCHINA 推出的基于 Git 的代码托管平台（同时支持 SVN）。专为开发者提供稳定、高效、安全的云端软件开发协作平台
-无论是个人、团队、或是企业，都能够用 Gitee 实现代码托管、项目管理、协作开发。企业项目请看 [https://gitee.com/enterprises](https://gitee.com/enterprises)}
+路润集团智慧投标管理系统（标书 AI）——面向投标团队的 AI 写标工作台。
 
-#### 软件架构
-软件架构说明
+## 当前阶段
 
+- **前端**：`web/` 已完成主要页面与交互壳（Mock 数据）
+- **后端**：尚未落地；按 `docs/实施路线与缺口说明.md` 从 M0 开始
+- **产品范围**：见 `docs/标书AI产品功能清单与页面结构.md`
 
-#### 安装教程
+## 文档入口
 
-1.  xxxx
-2.  xxxx
-3.  xxxx
+| 文档 | 说明 |
+|---|---|
+| `docs/实施路线与缺口说明.md` | 实施步骤与「本期不纳入」缺口 |
+| `docs/标书AI产品功能清单与页面结构.md` | 功能蓝图与分期 |
+| `docs/标书AI产品开发文档-技术架构.md` | 技术栈与部署 |
+| `docs/标书AI产品前端界面深化设计.md` | 分页详设 |
+| `DESIGN.md` | 设计基线 |
+| `AGENTS.md` | Agent / 开发工程约束 |
+| `BACKEND_CORE_RULES.en.md` | 后端通用基线 |
 
-#### 使用说明
+## 前端本地运行
 
-1.  xxxx
-2.  xxxx
-3.  xxxx
+```bash
+cd web
+npm install
+npm run dev
+```
 
-#### 参与贡献
+浏览器打开 Vite 提示的本地地址（默认 `http://localhost:5173`）。
 
-1.  Fork 本仓库
-2.  新建 Feat_xxx 分支
-3.  提交代码
-4.  新建 Pull Request
+## 技术栈（已确认）
 
+- 前端：React + TypeScript + Vite + Ant Design
+- 后端（规划）：Python 3.12 + FastAPI + SQLAlchemy + Alembic + SQLite WAL
+- 异步：DB Job + 单 Worker
+- 外部：MinerU、OpenAI/Anthropic 兼容 LLM（DeepSeek / Kimi）
+- 部署：Docker Compose
 
-#### 特技
+## 仓库
 
-1.  使用 Readme\_XXX.md 来支持不同的语言，例如 Readme\_en.md, Readme\_zh.md
-2.  Gitee 官方博客 [blog.gitee.com](https://blog.gitee.com)
-3.  你可以 [https://gitee.com/explore](https://gitee.com/explore) 这个地址来了解 Gitee 上的优秀开源项目
-4.  [GVP](https://gitee.com/gvp) 全称是 Gitee 最有价值开源项目，是综合评定出的优秀开源项目
-5.  Gitee 官方提供的使用手册 [https://gitee.com/help](https://gitee.com/help)
-6.  Gitee 封面人物是一档用来展示 Gitee 会员风采的栏目 [https://gitee.com/gitee-stars/](https://gitee.com/gitee-stars/)
+https://gitee.com/wu-ben-c-language/bidding-platform
