@@ -5,7 +5,7 @@
 ## 当前阶段
 
 - **前端**：`web/` 已完成主要页面与交互壳（Mock 数据）
-- **后端**：尚未落地；按 `docs/实施路线与缺口说明.md` 从 M0 开始
+- **后端**：M0 骨架（`api/`：健康检查、SQLite WAL、Worker 心跳桩）
 - **产品范围**：见 `docs/标书AI产品功能清单与页面结构.md`
 
 ## 文档入口
@@ -28,7 +28,22 @@ npm install
 npm run dev
 ```
 
-浏览器打开 Vite 提示的本地地址（默认 `http://localhost:5173`）。
+浏览器打开 Vite 提示的本地地址（默认 `http://localhost:5173`）。开发时 Vite 将 `/api` 代理到 `http://127.0.0.1:8000`。
+
+## 后端本地运行（M0）
+
+```bash
+cp .env.example .env
+cd api
+uv sync
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+健康检查：`curl -s http://127.0.0.1:8000/api/v1/health`
+
+Worker 桩：`uv run python -m app.worker`
+
+Docker：`docker compose up --build api worker`（数据目录 `./data`）
 
 ## 技术栈（已确认）
 

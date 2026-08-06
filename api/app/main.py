@@ -1,0 +1,49 @@
+"""FastAPI 应用入口。"""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api.router import api_router
+from app.core.config import get_settings
+from app.core.db import init_db_engine
+from app.core.errors import register_exception_handlers
+from app.models import Base
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+    sqlite_parent = Path(settings.SQLITE_PATH).parent
+    sqlite_parent.mkdir(parents=True, exist_ok=True)
+    Path(settings.FILES_ROOT).mkdir(parents=True, exist_ok=True)
+
+    engine = init_db_engine()
+    # M0：尚无迁移表，用 create_all 初始化空元数据
+    Base.metadata.create_all(bind=engine)
+
+    yield
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    app = FastAPI(title="标书 AI API", version="0.1.0", lifespan=lifespan)
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins_list,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    register_exception_handlers(app)
+    app.include_router(api_router, prefix="/api/v1")
+
+    return app
+
+
+app = create_app()

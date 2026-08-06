@@ -1,0 +1,31 @@
+[project]
+name = "bidding-platform-api"
+version = "0.1.0"
+description = "标书 AI 后端 API + Worker"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0,<0.116",
+    "uvicorn[standard]>=0.32.0,<0.33",
+    "pydantic-settings>=2.6.0,<3",
+    "sqlalchemy>=2.0.36,<3",
+    "alembic>=1.14.0,<2",
+    "httpx>=0.28.0,<0.29",
+    "python-multipart>=0.0.17,<0.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0,<9",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

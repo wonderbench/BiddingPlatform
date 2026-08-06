@@ -1,0 +1,25 @@
+services:
+  api:
+    build: ./api
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/data
+    environment:
+      APP_ENV: dev
+      SECRET_KEY: change-me
+      SQLITE_PATH: /data/sqlite/bid.db
+      FILES_ROOT: /data/files
+      CORS_ORIGINS: http://localhost:5173,http://localhost:8080
+    command: uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+  worker:
+    build: ./api
+    volumes:
+      - ./data:/data
+    environment:
+      APP_ENV: dev
+      SECRET_KEY: change-me
+      SQLITE_PATH: /data/sqlite/bid.db
+      FILES_ROOT: /data/files
+    command: uv run python -m app.worker
