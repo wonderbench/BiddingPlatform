@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.domains.parse.models import ParseResult
 from app.domains.parse.score_items import format_scores_for_prompt, normalize_score_items
+from app.domains.plan.truncate import PLAN_CHAR_LIMIT
 
 # 与提取页 basis_mode 对齐
 _BASIS_LABELS = {
@@ -92,6 +94,125 @@ def format_catalog_block(mode: str, lines: list[str]) -> str:
     return f"目录依据模式：{label}\n目录依据（须优先对齐）：\n{body}"
 
 
+def extract_hard_facts(
+    *,
+    title: str | None = None,
+    summary: str | None = None,
+    md_excerpt: str | None = None,
+    lot_label: str | None = None,
+) -> list[str]:
+    """从概况/招文摘录抽取须写入规划正文的硬指标（规则抽取，不调 LLM）。"""
+    blob = "\n".join(
+        x for x in (title or "", summary or "", (md_excerpt or "")[:4000]) if x
+    )
+    facts: list[str] = []
+    seen: set[str] = set()
+
+    def add(label: str, value: str) -> None:
+        value = re.sub(r"\s+", " ", value).strip(" 。；;，,")
+        if not value or len(value) > 120:
+            return
+        key = f"{label}:{value}"
+        if key in seen:
+            return
+        seen.add(key)
+        facts.append(f"{label}：{value}")
+
+    if title and str(title).strip():
+        add("项目名称", str(title).strip())
+    if lot_label:
+        add("写作标段", lot_label)
+
+    # 概况中「1. 项目名称：…」类条目优先保留
+    for m in re.finditer(
+        r"(?:^|\n)\s*\d+[\.、]\s*((?:项目名称|采购编号|项目编号|招标编号|采购单位|"
+        r"项目地点|服务期限|项目内容|预算金额|预算)[^\n]{2,100})",
+        summary or "",
+    ):
+        line = m.group(1).strip()
+        if "：" in line:
+            if line not in seen:
+                seen.add(line)
+                facts.append(line)
+        elif ":" in line:
+            normalized = line.replace(":", "：", 1)
+            if normalized not in seen:
+                seen.add(normalized)
+                facts.append(normalized)
+
+    for m in re.finditer(
+        r"(?:采购编号|项目编号|招标编号)[：:\s]*([A-Za-z0-9][A-Za-z0-9\-–—]{5,})",
+        blob,
+    ):
+        add("项目编号", m.group(1))
+
+    for m in re.finditer(
+        r"(?:预算金额|合同估算价|最高限价|预算)[^\d\n]{0,16}([\d,，]+\.?\d*)\s*元",
+        blob,
+    ):
+        add("金额", m.group(0)[:80].replace("，", ","))
+
+    for m in re.finditer(r"约?\s*([\d.]+)\s*(?:km|公里)", blob, flags=re.IGNORECASE):
+        add("服务范围里程", f"{m.group(1)}km")
+
+    for m in re.finditer(
+        r"((?:CJJ|GB/T|GB|JTG|JTJ)\s*[\dA-Za-z\-–—]+)",
+        blob,
+    ):
+        add("技术规范", re.sub(r"\s+", "", m.group(1)))
+
+    deduped: list[str] = []
+    seen_line: set[str] = set()
+    for f in facts:
+        if f in seen_line:
+            continue
+        seen_line.add(f)
+        deduped.append(f)
+    return deduped[:28]
+
+
+def format_hard_facts_block(facts: list[str]) -> str:
+    if not facts:
+        return (
+            "硬指标摘录：（未能自动抽出编号/金额/里程等；"
+            "请仅使用下文概况与招文中确有的事实，缺项写「招文未载明」。）"
+        )
+    body = "\n".join(f"- {x}" for x in facts)
+    return (
+        "硬指标摘录（须写入「一、项目总体认知与响应」，禁止空话替代；"
+        "上下文无则写「招文未载明」，禁止编造）：\n" + body
+    )
+
+
+def plan_system_prompt(*, char_limit: int = PLAN_CHAR_LIMIT) -> str:
+    """规划生成系统提示：读者向「项目规划方案」，对齐小晓长文而非内部作战表。"""
+    soft = max(char_limit - 200, 1000)
+    return (
+        "你是投标技术标顾问。根据招文解析信息，输出一份中文 Markdown「项目规划方案」"
+        "（面向评审可读的方案骨架，不是内部写作备忘，也不是评分对照大表）。\n"
+        "推荐结构（可按招文微调，但须保留前三块）：\n"
+        "1. 一级标题：`# {项目名}（标段）项目规划方案`\n"
+        "2. `## 一、项目总体认知与响应`：用完整段落嵌入硬指标"
+        "（项目编号、预算/限价、服务范围与里程、适用规范、关键承诺如分包/人员年龄/车辆/应急时效等）；\n"
+        "3. `## 二、总体安排与服务（或施工）分段`：组织节奏、片区/路段划分、阶段安排；\n"
+        "4. `## 三、组织机构与人员配置`：可核验的岗位与人数（招文有则照录）；\n"
+        "5. 其后按评分要点与目录依据展开质量、安全、进度、应急等节；"
+        "评分响应融入各节叙述，可用短列表，但禁止「章节×评分项×分值×篇幅」宽表充当正文。\n"
+        f"全文控制在约 {soft} 字以内，结构完整，可直接指导后续目录与正文。\n"
+        "若上下文含「目录依据」，后续章节标题须优先对齐该依据。\n"
+        "硬指标摘录与招文中的数字、编号、规范号必须写入正文；"
+        "不要编造与招文矛盾的硬性指标。"
+    )
+
+
+def plan_user_prompt(context: str) -> str:
+    return (
+        "请生成「项目规划方案」Markdown。"
+        "开篇须有认知与响应节，并落实硬指标摘录中的条目。\n\n"
+        f"{context}"
+    )
+
+
 def build_parse_context(
     db: Session,
     project_id: str,
@@ -108,9 +229,16 @@ def build_parse_context(
     parts: list[str] = []
     mode = "score"
     catalog: list[str] = []
+    title: str | None = None
+    summary: str | None = None
+    lot_label: str | None = None
+    md_excerpt: str | None = None
+
     if isinstance(overview, dict):
-        title = overview.get("title") or overview.get("name")
-        summary = overview.get("summary") or overview.get("desc")
+        raw_title = overview.get("title") or overview.get("name")
+        title = str(raw_title).strip() if raw_title else None
+        raw_summary = overview.get("summary") or overview.get("desc")
+        summary = str(raw_summary) if raw_summary else None
         if title:
             parts.append(f"项目名称：{title}")
         if summary:
@@ -123,11 +251,33 @@ def build_parse_context(
             if hit:
                 name = hit.get("name") or sel
                 att = hit.get("attachment") or ""
-                parts.append(f"写作标段：{name}" + (f"（{att}）" if att else ""))
+                lot_label = str(name) + (f"（{att}）" if att else "")
+                parts.append(f"写作标段：{lot_label}")
         mode, catalog = resolve_catalog_basis(overview)
         parts.append(format_catalog_block(mode, catalog))
     elif overview:
         parts.append(str(overview))
+
+    if row.markdown_path:
+        files_root = Path(get_settings().FILES_ROOT)
+        md_path = files_root / row.markdown_path
+        if md_path.is_file():
+            text = md_path.read_text(encoding="utf-8", errors="replace")
+            md_excerpt = text[:md_limit]
+            if len(text) > md_limit:
+                md_excerpt += "\n…（后文已截断）"
+
+    facts = extract_hard_facts(
+        title=title,
+        summary=summary,
+        md_excerpt=md_excerpt,
+        lot_label=lot_label,
+    )
+    # 硬指标紧挨概况之后，便于模型优先落地
+    parts.insert(
+        min(2, len(parts)),
+        format_hard_facts_block(facts),
+    )
 
     scores = _loads(row.scores_json, [])
     score_block = format_scores_for_prompt(
@@ -140,15 +290,8 @@ def build_parse_context(
     elif normalize_score_items(scores):
         parts.append("评分要点：（已录入但格式异常，请重新保存评分项）")
 
-    if row.markdown_path:
-        files_root = Path(get_settings().FILES_ROOT)
-        md_path = files_root / row.markdown_path
-        if md_path.is_file():
-            text = md_path.read_text(encoding="utf-8", errors="replace")
-            excerpt = text[:md_limit]
-            if len(text) > md_limit:
-                excerpt += "\n…（后文已截断）"
-            parts.append("招文摘录：\n" + excerpt)
+    if md_excerpt:
+        parts.append("招文摘录：\n" + md_excerpt)
 
     return "\n\n".join(parts) if parts else "（解析内容为空，请结合项目自行拟定。）"
 

@@ -1767,6 +1767,77 @@ button {
   font-family: inherit;
 }
 
+/* 规划稿 Markdown 预览：克制纸感，对齐小晓可读层级 */
+.plan-md-preview {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 40px 32px;
+  background: var(--color-bg-surface);
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--color-text-primary);
+}
+
+.plan-md-preview.is-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 280px;
+}
+
+.plan-md-preview h1 {
+  font-size: 22px;
+  font-weight: 600;
+  margin: 0 0 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--color-border-soft);
+}
+
+.plan-md-preview h2 {
+  font-size: 17px;
+  font-weight: 600;
+  margin: 24px 0 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--color-divider-ghost);
+}
+
+.plan-md-preview h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 18px 0 8px;
+}
+
+.plan-md-preview p {
+  margin: 0 0 12px;
+}
+
+.plan-md-preview ul,
+.plan-md-preview ol {
+  margin: 0 0 12px;
+  padding-left: 1.4em;
+}
+
+.plan-md-preview table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 16px;
+  font-size: 13px;
+}
+
+.plan-md-preview th,
+.plan-md-preview td {
+  border: 1px solid var(--color-border-soft);
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.plan-md-preview th {
+  background: var(--color-bg-muted);
+  font-weight: 600;
+}
+
 .writing-split.has-editor-aside {
   grid-template-columns: 1fr minmax(240px, 530px);
 }
