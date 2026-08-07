@@ -17,6 +17,7 @@ import {
 } from '../../api/client';
 import { PlanMarkdownPreview } from '../../components/PlanMarkdownPreview';
 import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
+import { extractPlanOutline } from '../../utils/planOutline';
 import { coerceScoreItems, type ScoreItem } from '../../utils/scoreItems';
 
 const PLAN_POLL_MS = 400;
@@ -45,7 +46,7 @@ export function WritingPlanPage() {
   const [empty, setEmpty] = useState(true);
   const [truncated, setTruncated] = useState(false);
   const [projectTitle, setProjectTitle] = useState('');
-  const [ctxOpen, setCtxOpen] = useState<CtxKey | null>('score');
+  const [ctxOpen, setCtxOpen] = useState<CtxKey | null>(null);
   const [overview, setOverview] = useState('');
   const [scoreItems, setScoreItems] = useState<ScoreItem[]>([]);
   const [boqItems, setBoqItems] = useState<BoqItem[]>([]);
@@ -55,6 +56,8 @@ export function WritingPlanPage() {
   const [catalogLevel, setCatalogLevel] = useState(4);
   /** 默认预览：生成中看层级；改稿切编辑 */
   const [viewMode, setViewMode] = useState<ViewMode>('preview');
+  /** 规划大纲（从正文标题抽出）默认展开，位于左栏最上 */
+  const [outlineOpen, setOutlineOpen] = useState(true);
   const autoStartedRef = useRef(false);
   const generatingRef = useRef(false);
 
@@ -289,6 +292,17 @@ export function WritingPlanPage() {
     setCtxOpen((prev) => (prev === key ? null : key));
   };
 
+  const planOutline = extractPlanOutline(content);
+
+  const jumpToOutline = (index: number) => {
+    setViewMode('preview');
+    window.setTimeout(() => {
+      document
+        .getElementById(`plan-outline-${index}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
+
   const statusHint =
     streamPhase === 'queued'
       ? '排队中，等待 Worker 认领…'
@@ -360,6 +374,38 @@ export function WritingPlanPage() {
             <div className="wc-side-title" title={projectTitle}>
               {projectTitle || '本方案'}
             </div>
+            <button
+              type="button"
+              className={`wc-side-group-head ${outlineOpen ? 'is-open' : ''}`}
+              onClick={() => setOutlineOpen((v) => !v)}
+            >
+              <span>规划大纲</span>
+              {outlineOpen ? <DownOutlined /> : <RightOutlined />}
+            </button>
+            {outlineOpen ? (
+              <div className="plan-context-body plan-outline-body">
+                {planOutline.length ? (
+                  <ul className="plan-outline-list">
+                    {planOutline.map((item, index) => (
+                      <li key={`${item.level}-${index}-${item.title}`}>
+                        <button
+                          type="button"
+                          className={`plan-outline-item level-${item.level}`}
+                          title={item.title}
+                          onClick={() => jumpToOutline(index)}
+                        >
+                          {item.title}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <span className="meta">
+                    {generating ? '生成中，大纲将随正文出现…' : '暂无大纲（生成或编辑标题后显示）'}
+                  </span>
+                )}
+              </div>
+            ) : null}
             <button
               type="button"
               className={`wc-side-group-head ${ctxOpen === 'score' ? 'is-open' : ''}`}
