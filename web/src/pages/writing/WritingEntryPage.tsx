@@ -1631,16 +1631,23 @@ export function WritingEntryPage() {
                       title: '',
                       width: 48,
                       render: (_: unknown, row: ScoreItem) => (
-                        <Button
-                          type="link"
-                          size="small"
-                          danger
-                          onClick={() =>
+                        <Popconfirm
+                          title="确认删除该评分项？"
+                          okText="删除"
+                          cancelText="取消"
+                          okButtonProps={{ danger: true }}
+                          onConfirm={() =>
                             setScoreItems((prev) => prev.filter((it) => it.id !== row.id))
                           }
                         >
-                          删
-                        </Button>
+                          <Button
+                            type="link"
+                            size="small"
+                            danger
+                            aria-label="删除评分项"
+                            icon={<DeleteOutlined />}
+                          />
+                        </Popconfirm>
                       ),
                     },
                   ]}
