@@ -50,7 +50,7 @@ import app.domains.audit.models  # noqa: F401
 import app.domains.knowledge.models  # noqa: F401
 
 HEARTBEAT_INTERVAL_SEC = 5
-IDLE_SLEEP_SEC = 2
+IDLE_SLEEP_SEC = 0.4
 
 logger = logging.getLogger(__name__)
 
