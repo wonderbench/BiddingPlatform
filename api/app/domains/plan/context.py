@@ -433,6 +433,43 @@ def outline_system_prompt(basis_mode: str) -> str:
     )
 
 
+def directions_system_prompt() -> str:
+    return (
+        "你是投标技术标撰写顾问。仅输出 JSON 数组，不要 Markdown 说明。"
+        "每项字段：title（字符串，与给定章名一致或高度对应）、"
+        "content（字符串，该章编写方向，80-200 个汉字）。"
+        "数组顺序须与给定章序一致，章数与输入一致。"
+    )
+
+
+def directions_user_prompt(
+    chapters: list[str],
+    plan_excerpt: str,
+    parse_ctx: str,
+) -> str:
+    chapter_lines = "\n".join(f"{i + 1}. {t}" for i, t in enumerate(chapters))
+    plan = (plan_excerpt or "（尚无写作规划）")[:4000]
+    return (
+        "请为下列各章生成编写方向（写作侧重点、须响应的要点与叙述策略，非正文）。\n"
+        "输出 JSON 数组：[{\"title\":\"章名\",\"content\":\"…\"}]，"
+        "content 每章 80-200 个汉字。\n\n"
+        f"章序与章名：\n{chapter_lines}\n\n"
+        f"写作规划摘录：\n{plan}\n\n"
+        f"招文信息：\n{parse_ctx}"
+    )
+
+
+def format_directions_block(items: list[tuple[str, str]]) -> str:
+    """将章级编写方向格式化为目录生成 prompt 前缀。"""
+    if not items:
+        return ""
+    lines = []
+    for idx, (title, content) in enumerate(items):
+        body = (content or "").strip() or "（待补充）"
+        lines.append(f"{idx + 1}. {title}：{body}")
+    return "编写方向摘要：\n" + "\n".join(lines) + "\n\n"
+
+
 def outline_user_prompt(
     *,
     plan_text: str,
@@ -442,6 +479,7 @@ def outline_user_prompt(
     catalog_level: int | None = None,
     chapter_depths: dict[str, int] | None = None,
     catalog_chapters: list[str] | None = None,
+    directions_block: str | None = None,
 ) -> str:
     if basis_mode == "score":
         trail = "请生成 8-25 个节点的技术标目录 JSON 数组；招文中的评分要点已带 [id]，请在 score_refs 中引用。"
@@ -457,7 +495,10 @@ def outline_user_prompt(
         catalog_chapters=catalog_chapters,
         plan_text=plan_text,
     )
-    return f"{prefs}写作规划：\n{plan_text[:4000]}\n\n招文信息：\n{parse_ctx}\n\n{trail}"
+    head = directions_block or ""
+    return (
+        f"{head}{prefs}写作规划：\n{plan_text[:4000]}\n\n招文信息：\n{parse_ctx}\n\n{trail}"
+    )
 
 
 # 目录风格短约束（与前端卡片文案对齐；无 VIP 档）

@@ -43,4 +43,21 @@ class OutlineReplaceRequest(BaseModel):
     confirmed: bool | None = None
 
 
+class OutlineDirectionPublic(BaseModel):
+    id: str
+    sort: int
+    title: str
+    content_md: str
+
+
+class OutlineDirectionListPublic(BaseModel):
+    project_id: str
+    items: list[OutlineDirectionPublic] = Field(default_factory=list)
+
+
+class OutlineDirectionUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=512)
+    content_md: str = Field(default="", max_length=50_000)
+
+
 OutlineNodePublic.model_rebuild()

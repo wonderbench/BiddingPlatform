@@ -1,0 +1,208 @@
+"""编写方向：章名解析、列表/更新与 prompt（零 LLM）。"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Generator
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.core.config import get_settings
+from app.core.db import get_db
+from app.domains.auth.enums import UserRole
+from app.domains.auth.models import User
+from app.domains.outline.chapter_titles import resolve_outline_chapter_titles
+from app.domains.outline.errors import OutlineGenerateError
+from app.domains.outline.schemas import OutlineDirectionUpdateRequest, OutlineGenerateRequest
+from app.domains.outline.service import OutlineService
+from app.domains.plan.context import directions_user_prompt, outline_user_prompt
+from app.domains.plan.models import WritingPlan
+from app.main import app
+from app.models import Base
+from tests.auth_helpers import create_user, login_token
+
+
+@pytest.fixture()
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient, None, None]:
+    files_root = tmp_path / "files"
+    files_root.mkdir()
+    monkeypatch.setenv("FILES_ROOT", str(files_root))
+    get_settings.cache_clear()
+
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+    def _override_db() -> Generator[Session, None, None]:
+        session = TestingSession()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    app.dependency_overrides[get_db] = _override_db
+    with TestClient(app) as test_client:
+        test_client.sync_session_factory = TestingSession  # type: ignore[attr-defined]
+        yield test_client
+    app.dependency_overrides.clear()
+    get_settings.cache_clear()
+
+
+def _worker_user(session: Session) -> User:
+    return create_user(session, "dir_worker", UserRole.WORKER.value, password="Passw0rd1")
+
+
+def test_resolve_chapter_titles_from_plan_meta(session: Session) -> None:
+    from app.domains.projects.models import Project
+
+    user = _worker_user(session)
+    project = Project(
+        id="proj-dir-1",
+        user_id=user.id,
+        title="样例",
+        biz_type="工程",
+        current_step="outline",
+    )
+    session.add(project)
+    session.add(
+        WritingPlan(
+            project_id=project.id,
+            content_md="# 规划",
+            meta_json=json.dumps({"catalog_chapters": ["第一章 概况", "第二章 质量"]}),
+        )
+    )
+    session.commit()
+    titles = resolve_outline_chapter_titles(session, project.id)
+    assert titles == ["第一章 概况", "第二章 质量"]
+
+
+def test_list_directions_empty(client: TestClient) -> None:
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session = factory()
+    try:
+        user = _worker_user(session)
+        session.commit()
+    finally:
+        session.close()
+    token = login_token(client, "dir_worker", "Passw0rd1")
+    headers = {"Authorization": f"Bearer {token}"}
+    created = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={"title": "方向空列表", "biz_type": "工程"},
+    )
+    project_id = created.json()["data"]["id"]
+    listed = client.get(f"/api/v1/projects/{project_id}/outline/directions", headers=headers)
+    assert listed.status_code == 200
+    body = listed.json()["data"]
+    assert body["project_id"] == project_id
+    assert body["items"] == []
+
+
+def test_seed_and_update_direction_via_service(client: TestClient) -> None:
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session = factory()
+    try:
+        user = _worker_user(session)
+        from app.domains.projects.models import Project
+
+        project = Project(
+            id="proj-dir-2",
+            user_id=user.id,
+            title="种子",
+            biz_type="工程",
+            current_step="plan",
+        )
+        session.add(project)
+        session.add(
+            WritingPlan(
+                project_id=project.id,
+                content_md="# 规划正文",
+                meta_json=json.dumps({"catalog_chapters": ["章A", "章B"]}),
+            )
+        )
+        session.commit()
+        svc = OutlineService(session)
+        job_resp = svc.generate_directions(user, project.id, OutlineGenerateRequest())
+        assert job_resp.job_id
+        listed = svc.list_directions(user, project.id)
+        assert len(listed.items) == 2
+        assert listed.items[0].title == "章A"
+        assert listed.items[0].content_md == ""
+        row_id = listed.items[1].id
+        updated = svc.update_direction(
+            user,
+            project.id,
+            row_id,
+            OutlineDirectionUpdateRequest(content_md="强调质量体系与验收闭环。"),
+        )
+        assert "质量体系" in updated.content_md
+    finally:
+        session.close()
+
+
+def test_generate_directions_errors_without_titles(client: TestClient) -> None:
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session = factory()
+    try:
+        user = _worker_user(session)
+        from app.domains.projects.models import Project
+
+        project = Project(
+            id="proj-dir-3",
+            user_id=user.id,
+            title="无章",
+            biz_type="工程",
+            current_step="draft",
+        )
+        session.add(project)
+        session.commit()
+        svc = OutlineService(session)
+        try:
+            svc.generate_directions(user, project.id, OutlineGenerateRequest())
+            assert False, "expected error"
+        except OutlineGenerateError as exc:
+            assert "章名" in exc.message
+    finally:
+        session.close()
+
+
+def test_directions_user_prompt_contains_direction_keyword() -> None:
+    text = directions_user_prompt(
+        ["第一章", "第二章"],
+        "规划摘录",
+        "招文 ctx",
+    )
+    assert "编写方向" in text
+    assert "第一章" in text
+
+
+def test_outline_user_prompt_includes_directions_block() -> None:
+    block = "编写方向摘要：\n1. 章A：侧重响应评分要点。\n\n"
+    user = outline_user_prompt(
+        plan_text="规划",
+        parse_ctx="ctx",
+        basis_mode="score",
+        directions_block=block,
+    )
+    assert user.startswith("编写方向摘要")
+    assert "章A" in user
+
+
+@pytest.fixture()
+def session(client: TestClient) -> Generator[Session, None, None]:
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session = factory()
+    try:
+        yield session
+    finally:
+        session.close()

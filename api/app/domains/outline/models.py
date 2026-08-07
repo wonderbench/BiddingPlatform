@@ -1,4 +1,4 @@
-"""目录节点持久化。"""
+"""目录节点与编写方向持久化。"""
 
 from sqlalchemy import ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -27,3 +27,20 @@ class OutlineNode(Base):
     target_words: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     score_refs_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class OutlineDirection(Base):
+    """章级编写方向（Step3 左栏）；与预览树分表。"""
+
+    __tablename__ = "outline_directions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    title: Mapped[str] = mapped_column(String(512), nullable=False)
+    content_md: Mapped[str] = mapped_column(Text, nullable=False, default="")

@@ -1,0 +1,67 @@
+"""解析目录分章标题：优先 Step2 落库的 catalog_chapters，否则评分项/目录依据。"""
+
+from __future__ import annotations
+
+import json
+import re
+
+from sqlalchemy.orm import Session
+
+from app.domains.parse.models import ParseResult
+from app.domains.parse.score_items import normalize_score_items
+from app.domains.plan.context import load_catalog_basis
+from app.domains.plan.models import WritingPlan
+
+_NON_CHAPTER_SCORE_RE = re.compile(r"价格|报价|商务标")
+_QUALIFICATION_SCORE_RE = re.compile(r"负责人|技术人员|车辆情况|类似项目|体系认证|业绩|资质")
+
+
+def _is_chapter_score_name(name: str) -> bool:
+    n = name.strip()
+    if not n:
+        return False
+    if _NON_CHAPTER_SCORE_RE.search(n):
+        return False
+    if _QUALIFICATION_SCORE_RE.search(n):
+        return False
+    return True
+
+
+def resolve_outline_chapter_titles(db: Session, project_id: str) -> list[str]:
+    """与前端 resolveCatalogChapters 对齐的章名列表。"""
+    plan = db.get(WritingPlan, project_id)
+    if plan and plan.meta_json:
+        try:
+            meta = json.loads(plan.meta_json)
+            if isinstance(meta, dict):
+                raw = meta.get("catalog_chapters")
+                if isinstance(raw, list):
+                    titles = [
+                        str(x).strip()[:200]
+                        for x in raw[:80]
+                        if isinstance(x, (str, int, float)) and str(x).strip()
+                    ]
+                    if titles:
+                        return titles
+        except json.JSONDecodeError:
+            pass
+
+    basis_mode, catalog = load_catalog_basis(db, project_id)
+    if basis_mode == "score" or not catalog:
+        row = db.get(ParseResult, project_id)
+        if row and row.scores_json:
+            try:
+                scores = normalize_score_items(json.loads(row.scores_json))
+            except (json.JSONDecodeError, TypeError):
+                scores = []
+            names = [
+                str(s.get("name") or "").strip()
+                for s in scores
+                if isinstance(s, dict) and _is_chapter_score_name(str(s.get("name") or ""))
+            ]
+            names = [n for n in names if n]
+            if names:
+                return names
+    if catalog:
+        return [c.strip()[:200] for c in catalog if c and str(c).strip()][:80]
+    return []

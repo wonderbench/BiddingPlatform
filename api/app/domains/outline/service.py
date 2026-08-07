@@ -11,12 +11,20 @@ from app.domains.chapters.service import ChapterService
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
-from app.domains.outline.errors import OutlineGenerateError, OutlineNotFoundError
-from app.domains.outline.models import OutlineNode
+from app.domains.outline.chapter_titles import resolve_outline_chapter_titles
+from app.domains.outline.errors import (
+    OutlineDirectionNotFoundError,
+    OutlineGenerateError,
+    OutlineNotFoundError,
+)
+from app.domains.outline.models import OutlineDirection, OutlineNode
 from app.domains.outline.repository import OutlineRepository
 from app.domains.outline.schemas import (
     OutlineGenerateRequest,
     OutlineGenerateResponse,
+    OutlineDirectionListPublic,
+    OutlineDirectionPublic,
+    OutlineDirectionUpdateRequest,
     OutlineNodeInput,
     OutlineNodePublic,
     OutlineReplaceRequest,
@@ -56,6 +64,85 @@ class OutlineService:
                 payload={"model_ref": payload.model_ref} if payload.model_ref else {},
             )
         )
+        return OutlineGenerateResponse(job_id=job.id)
+
+    def list_directions(self, user: User, project_id: str) -> OutlineDirectionListPublic:
+        assert_project_access(self._db, user, project_id, write=False)
+        rows = self._outline.list_directions(project_id)
+        return OutlineDirectionListPublic(
+            project_id=project_id,
+            items=[
+                OutlineDirectionPublic(
+                    id=r.id,
+                    sort=r.sort,
+                    title=r.title,
+                    content_md=r.content_md or "",
+                )
+                for r in rows
+            ],
+        )
+
+    def update_direction(
+        self,
+        user: User,
+        project_id: str,
+        direction_id: str,
+        payload: OutlineDirectionUpdateRequest,
+    ) -> OutlineDirectionPublic:
+        assert_project_access(self._db, user, project_id, write=True)
+        row = self._outline.get_direction(project_id, direction_id)
+        if row is None:
+            raise OutlineDirectionNotFoundError()
+        if payload.title is not None:
+            row.title = payload.title.strip()
+        row.content_md = payload.content_md
+        self._db.commit()
+        return OutlineDirectionPublic(
+            id=row.id,
+            sort=row.sort,
+            title=row.title,
+            content_md=row.content_md or "",
+        )
+
+    def generate_directions(
+        self,
+        user: User,
+        project_id: str,
+        payload: OutlineGenerateRequest,
+    ) -> OutlineGenerateResponse:
+        project = assert_project_access(self._db, user, project_id, write=True)
+        titles = resolve_outline_chapter_titles(self._db, project_id)
+        if not titles:
+            raise OutlineGenerateError("无法解析章名，请先配置目录分章或完成解析")
+
+        rows = [
+            OutlineDirection(
+                id=str(uuid4()),
+                project_id=project_id,
+                sort=idx,
+                title=title,
+                content_md="",
+            )
+            for idx, title in enumerate(titles)
+        ]
+        self._outline.replace_directions(project_id, rows)
+
+        if project.current_step in (
+            ProjectStep.DRAFT.value,
+            ProjectStep.EXTRACT.value,
+            ProjectStep.PLAN.value,
+        ):
+            project.current_step = ProjectStep.OUTLINE.value
+
+        job = self._jobs.create_job(
+            JobCreateInput(
+                type=JobType.GEN_OUTLINE_DIRECTIONS.value,
+                project_id=project_id,
+                user_id=user.id,
+                payload={"model_ref": payload.model_ref} if payload.model_ref else {},
+            )
+        )
+        self._db.commit()
         return OutlineGenerateResponse(job_id=job.id)
 
     def get_outline(self, user: User, project_id: str) -> OutlineTreePublic:

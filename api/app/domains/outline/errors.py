@@ -11,3 +11,8 @@ class OutlineNotFoundError(AppError):
 class OutlineGenerateError(AppError):
     def __init__(self, message: str = "无法启动目录生成") -> None:
         super().__init__(message=message, code=40051, http_status=400)
+
+
+class OutlineDirectionNotFoundError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="编写方向不存在", code=40452, http_status=404)
