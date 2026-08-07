@@ -4,6 +4,7 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { ParseResultPatchRequestBoqItems } from './parseResultPatchRequestBoqItems';
 import type { ParseResultPatchRequestOverview } from './parseResultPatchRequestOverview';
 import type { ParseResultPatchRequestQuality } from './parseResultPatchRequestQuality';
 import type { ParseResultPatchRequestScores } from './parseResultPatchRequestScores';
@@ -11,6 +12,7 @@ import type { ParseResultPatchRequestVeto } from './parseResultPatchRequestVeto'
 
 export interface ParseResultPatchRequest {
   boq?: string | null;
+  boq_items?: ParseResultPatchRequestBoqItems;
   /** 手动补录 Markdown 正文；写入 FILES_ROOT 并更新 markdown_path */
   markdown_text?: string | null;
   overview?: ParseResultPatchRequestOverview;

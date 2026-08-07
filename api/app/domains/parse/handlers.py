@@ -181,6 +181,7 @@ def handle_parse_markdown(db: Session, job: Job) -> dict:
         veto=structure["veto"],
         quality=structure["quality"],
         boq=structure.get("boq"),
+        boq_items=structure.get("boq_items"),
         markdown_path=source.path,
         parse_status=ParseStatus.SUCCEEDED.value,
     )
@@ -235,6 +236,7 @@ def handle_extract_structure(db: Session, job: Job) -> dict:
         veto=structure["veto"],
         quality=structure["quality"],
         boq=structure.get("boq"),
+        boq_items=structure.get("boq_items"),
         markdown_path=markdown_path,
         parse_status=ParseStatus.SUCCEEDED.value,
     )
@@ -350,6 +352,7 @@ def handle_parse_mineru(db: Session, job: Job) -> dict:
         veto=structure["veto"],
         quality=structure["quality"],
         boq=structure.get("boq"),
+        boq_items=structure.get("boq_items"),
         markdown_path=md_rel,
         parse_status=ParseStatus.SUCCEEDED.value,
     )

@@ -1444,6 +1444,21 @@
             ],
             "title": "Boq"
           },
+          "boq_items": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boq Items"
+          },
           "markdown_text": {
             "anyOf": [
               {
@@ -1536,6 +1551,22 @@
             ],
             "default": null,
             "title": "Boq"
+          },
+          "boq_items": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Boq Items"
           },
           "markdown_path": {
             "anyOf": [

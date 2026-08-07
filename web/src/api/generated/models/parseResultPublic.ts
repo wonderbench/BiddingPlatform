@@ -4,6 +4,7 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { ParseResultPublicBoqItems } from './parseResultPublicBoqItems';
 import type { ParseResultPublicOverview } from './parseResultPublicOverview';
 import type { ParseResultPublicQuality } from './parseResultPublicQuality';
 import type { ParseResultPublicScores } from './parseResultPublicScores';
@@ -11,6 +12,7 @@ import type { ParseResultPublicVeto } from './parseResultPublicVeto';
 
 export interface ParseResultPublic {
   boq?: string | null;
+  boq_items?: ParseResultPublicBoqItems;
   markdown_path?: string | null;
   overview?: ParseResultPublicOverview;
   project_id: string;
