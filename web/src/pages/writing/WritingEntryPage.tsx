@@ -1,7 +1,10 @@
 import {
   CheckOutlined,
   CloudUploadOutlined,
+  CompressOutlined,
+  DeleteOutlined,
   DownOutlined,
+  ExpandOutlined,
   ExperimentOutlined,
   EyeOutlined,
   FastForwardOutlined,
@@ -11,12 +14,10 @@ import {
   ReloadOutlined,
   RocketOutlined,
   ThunderboltOutlined,
-  CompressOutlined,
-  ExpandOutlined,
   TrophyOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Dropdown, Input, InputNumber, Modal, Radio, Select, Space, Table, Upload, Tooltip, message } from 'antd';
+import { Alert, Button, Dropdown, Input, InputNumber, Modal, Popconfirm, Radio, Select, Space, Table, Upload, Tooltip, message } from 'antd';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAppSider } from '../../contexts/AppSiderContext';
