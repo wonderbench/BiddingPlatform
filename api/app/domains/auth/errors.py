@@ -26,3 +26,8 @@ class ForbiddenRoleError(AppError):
 class ViewerWriteForbiddenError(AppError):
     def __init__(self) -> None:
         super().__init__(message="观察端账号禁止写入", code=40313, http_status=403)
+
+
+class InvalidOldPasswordError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="原密码不正确", code=40102, http_status=401)

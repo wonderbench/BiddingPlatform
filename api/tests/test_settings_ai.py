@@ -42,14 +42,20 @@ def client(db_session: Session) -> Generator[TestClient, None, None]:
     app.dependency_overrides.clear()
 
 
-def _token(client: TestClient, db_session: Session, username: str = "settings_worker") -> str:
+def _admin_token(client: TestClient, db_session: Session, username: str = "settings_admin") -> str:
+    password = "Passw0rd1"
+    create_user(db_session, username, UserRole.ADMIN.value, password=password)
+    return login_token(client, username, password)
+
+
+def _worker_token(client: TestClient, db_session: Session, username: str = "settings_worker") -> str:
     password = "Passw0rd1"
     create_user(db_session, username, UserRole.WORKER.value, password=password)
     return login_token(client, username, password)
 
 
 def test_provider_create_lists_masked_key(client: TestClient, db_session: Session) -> None:
-    token = _token(client, db_session)
+    token = _admin_token(client, db_session)
     fake_key = "sk-fake-secret-key-ab12"
     created = client.post(
         "/api/v1/settings/providers",
@@ -83,8 +89,31 @@ def test_provider_create_lists_masked_key(client: TestClient, db_session: Sessio
     assert fake_key not in str(test_conn.json())
 
 
+def test_worker_lists_providers_without_key_hint(client: TestClient, db_session: Session) -> None:
+    admin_token = _admin_token(client, db_session, "prov_admin")
+    client.post(
+        "/api/v1/settings/providers",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "name": "Shared",
+            "protocol": "openai",
+            "base_url": "https://api.example.com/v1",
+            "api_key": "sk-worker-hidden",
+        },
+    )
+    worker_token = _worker_token(client, db_session)
+    listed = client.get(
+        "/api/v1/settings/providers",
+        headers={"Authorization": f"Bearer {worker_token}"},
+    )
+    assert listed.status_code == 200
+    item = listed.json()["data"][0]
+    assert "api_key_hint" not in item
+    assert "sk-worker-hidden" not in str(listed.json())
+
+
 def test_mineru_settings_masked(client: TestClient, db_session: Session) -> None:
-    token = _token(client, db_session, "settings_mineru")
+    token = _admin_token(client, db_session, "settings_mineru")
     fake_token = "mineru-token-xy99"
     saved = client.put(
         "/api/v1/settings/mineru",

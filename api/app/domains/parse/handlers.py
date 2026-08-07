@@ -16,6 +16,8 @@ from app.domains.parse.enums import ParseStatus
 from app.domains.parse.service import upsert_parse_result
 from app.domains.parse.structure import extract_structure_from_markdown
 from app.domains.settings_ai.repository import SettingsAiRepository
+from app.domains.admin.logging import record_usage
+from app.domains.auth.models import User
 from app.domains.sources.models import SourceFile
 from app.integrations.mineru import MineruError, parse_document_to_markdown
 
@@ -147,6 +149,17 @@ def handle_parse_mineru(db: Session, job: Job) -> dict:
             model_version=mineru_row.model_version or "pipeline",
         )
     except MineruError as exc:
+        actor = db.get(User, user_id)
+        record_usage(
+            db,
+            user_id=user_id,
+            username=actor.username if actor else None,
+            project_id=project_id,
+            job_id=job.id,
+            operation="mineru_parse",
+            status="failed",
+            error_code="mineru_error",
+        )
         # 标记项目失败，便于前端展示兜底入口
         from app.domains.projects.models import Project
 
@@ -155,6 +168,17 @@ def handle_parse_mineru(db: Session, job: Job) -> dict:
             project.parse_status = ParseStatus.FAILED.value
             db.commit()
         raise ParseJobError(str(exc)) from exc
+
+    actor = db.get(User, user_id)
+    record_usage(
+        db,
+        user_id=user_id,
+        username=actor.username if actor else None,
+        project_id=project_id,
+        job_id=job.id,
+        operation="mineru_parse",
+        status="succeeded",
+    )
 
     md_rel = f"projects/{project_id}/parse_mineru_{uuid4().hex[:8]}.md"
     md_abs = files_root / md_rel

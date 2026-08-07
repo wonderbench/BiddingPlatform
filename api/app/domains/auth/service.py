@@ -1,18 +1,28 @@
 """鉴权用例。"""
 
+import mimetypes
+from pathlib import Path
+from uuid import uuid4
+
 from sqlalchemy.orm import Session
 
-from app.domains.auth.errors import InvalidCredentialsError, RegisterClosedError
+from app.core.config import get_settings
+from app.domains.admin.logging import record_activity
+from app.domains.auth.errors import InvalidCredentialsError, InvalidOldPasswordError, RegisterClosedError
 from app.domains.auth.models import User
 from app.domains.auth.repository import UserRepository
 from app.domains.auth.schemas import (
     LoginRequest,
+    PasswordChangeRequest,
     RegisterRequest,
     TokenData,
     UserPublic,
     UserUpdateRequest,
 )
-from app.domains.auth.security import create_access_token, verify_password
+from app.domains.auth.security import create_access_token, hash_password, verify_password
+
+_AVATAR_MAX_BYTES = 2 * 1024 * 1024
+_AVATAR_TYPES = frozenset({"image/png", "image/jpeg", "image/webp"})
 
 
 class AuthService:
@@ -23,11 +33,29 @@ class AuthService:
     def register(self, payload: RegisterRequest) -> UserPublic:
         raise RegisterClosedError()
 
-    def login(self, payload: LoginRequest) -> TokenData:
+    def login(self, payload: LoginRequest, *, ip: str | None = None) -> TokenData:
         username = payload.username.strip().lower()
         user = self._users.get_by_username(username)
         if user is None or not verify_password(payload.password, user.password_hash):
+            record_activity(
+                self._db,
+                actor_user_id=user.id if user else None,
+                actor_username=username,
+                action="auth.login_failed",
+                summary="登录失败",
+                ip=ip,
+            )
+            self._db.commit()
             raise InvalidCredentialsError()
+        record_activity(
+            self._db,
+            actor_user_id=user.id,
+            actor_username=user.username,
+            action="auth.login",
+            summary="登录成功",
+            ip=ip,
+        )
+        self._db.commit()
         return TokenData(access_token=create_access_token(user.id))
 
     def get_me(self, user: User) -> UserPublic:
@@ -39,6 +67,68 @@ class AuthService:
             user.nickname = nickname or None
             self._db.commit()
             self._db.refresh(user)
+            record_activity(
+                self._db,
+                actor_user_id=user.id,
+                actor_username=user.username,
+                action="auth.profile_update",
+                summary="更新个人资料",
+            )
+            self._db.commit()
+        return self._to_public(user)
+
+    def change_password(self, user: User, payload: PasswordChangeRequest) -> None:
+        if not verify_password(payload.old_password, user.password_hash):
+            raise InvalidOldPasswordError()
+        user.password_hash = hash_password(payload.new_password)
+        self._db.commit()
+        record_activity(
+            self._db,
+            actor_user_id=user.id,
+            actor_username=user.username,
+            action="auth.password_change",
+            summary="修改密码",
+        )
+        self._db.commit()
+
+    def upload_avatar(
+        self,
+        user: User,
+        *,
+        filename: str,
+        content_type: str | None,
+        data: bytes,
+    ) -> UserPublic:
+        if len(data) > _AVATAR_MAX_BYTES:
+            msg = "头像文件不能超过 2MB"
+            raise ValueError(msg)
+        guessed = content_type or mimetypes.guess_type(filename)[0] or ""
+        if guessed not in _AVATAR_TYPES:
+            msg = "仅支持 png、jpeg、webp 格式头像"
+            raise ValueError(msg)
+        ext = {
+            "image/png": ".png",
+            "image/jpeg": ".jpg",
+            "image/webp": ".webp",
+        }[guessed]
+        settings = get_settings()
+        rel_dir = Path("avatars") / user.id
+        abs_dir = Path(settings.FILES_ROOT) / rel_dir
+        abs_dir.mkdir(parents=True, exist_ok=True)
+        rel_path = rel_dir / f"{uuid4().hex}{ext}"
+        abs_path = Path(settings.FILES_ROOT) / rel_path
+        abs_path.write_bytes(data)
+        user.avatar_url = f"/files/{rel_path.as_posix()}"
+        self._db.commit()
+        self._db.refresh(user)
+        record_activity(
+            self._db,
+            actor_user_id=user.id,
+            actor_username=user.username,
+            action="auth.avatar_update",
+            summary="更新头像",
+        )
+        self._db.commit()
         return self._to_public(user)
 
     @staticmethod

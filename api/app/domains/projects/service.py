@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.domains.auth.enums import UserRole
 from app.domains.auth.errors import ViewerWriteForbiddenError
 from app.domains.auth.models import User
+from app.domains.admin.logging import record_activity
 from app.domains.projects.access import assert_project_access
 from app.domains.projects.errors import ProjectDeleteForbiddenError
 from app.domains.projects.models import Project
@@ -45,6 +46,17 @@ class ProjectService:
         self._projects.add(project)
         self._db.commit()
         self._db.refresh(project)
+        record_activity(
+            self._db,
+            actor_user_id=user.id,
+            actor_username=user.username,
+            action="project.create",
+            resource_type="project",
+            resource_id=project.id,
+            project_id=project.id,
+            summary=f"创建项目「{project.title}」",
+        )
+        self._db.commit()
         return self._to_public(project)
 
     def get_project(self, user: User, project_id: str) -> ProjectPublic:
@@ -72,13 +84,36 @@ class ProjectService:
             project.parse_status = data["parse_status"]
         self._db.commit()
         self._db.refresh(project)
+        record_activity(
+            self._db,
+            actor_user_id=user.id,
+            actor_username=user.username,
+            action="project.update",
+            resource_type="project",
+            resource_id=project.id,
+            project_id=project.id,
+            summary=f"更新项目「{project.title}」",
+        )
+        self._db.commit()
         return self._to_public(project)
 
     def delete_project(self, user: User, project_id: str) -> None:
         if user.role != UserRole.ADMIN.value:
             raise ProjectDeleteForbiddenError()
         project = assert_project_access(self._db, user, project_id, write=False)
+        title = project.title
         self._projects.delete(project)
+        self._db.commit()
+        record_activity(
+            self._db,
+            actor_user_id=user.id,
+            actor_username=user.username,
+            action="project.delete",
+            resource_type="project",
+            resource_id=project_id,
+            project_id=project_id,
+            summary=f"删除项目「{title}」",
+        )
         self._db.commit()
 
     @staticmethod

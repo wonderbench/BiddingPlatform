@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from sqlalchemy import inspect, text
 
@@ -25,6 +26,7 @@ import app.domains.export.models  # noqa: F401
 import app.domains.knowledge.models  # noqa: F401
 import app.domains.projects.models  # noqa: F401
 import app.domains.settings_ai.models  # noqa: F401
+import app.domains.admin.models  # noqa: F401
 import app.domains.sources.models  # noqa: F401
 
 
@@ -62,6 +64,10 @@ def create_app() -> FastAPI:
 
     register_exception_handlers(app)
     app.include_router(api_router, prefix="/api/v1")
+
+    avatars_dir = Path(settings.FILES_ROOT) / "avatars"
+    avatars_dir.mkdir(parents=True, exist_ok=True)
+    app.mount("/files/avatars", StaticFiles(directory=str(avatars_dir)), name="avatars")
 
     return app
 

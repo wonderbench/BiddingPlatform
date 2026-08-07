@@ -6,6 +6,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.crypto import decrypt_secret, encrypt_secret, mask_secret
+from app.domains.admin.logging import record_activity
+from app.domains.auth.enums import UserRole
+from app.domains.auth.models import User
 from app.domains.settings_ai.errors import ConnectionTestError, ModelNotFoundError, ProviderNotFoundError
 from app.domains.settings_ai.models import MINERU_SYSTEM_ID, AiProvider, AiProviderModel, MineruSettings, UserAiDefaults
 from app.domains.settings_ai.repository import SettingsAiRepository
@@ -16,12 +19,14 @@ from app.domains.settings_ai.schemas import (
     MineruSettingsPublic,
     MineruSettingsUpdateRequest,
     MineruTestRequest,
+    MineruWorkerPublic,
     ProviderCreateRequest,
     ProviderModelCreateRequest,
     ProviderModelPublic,
     ProviderModelUpdateRequest,
     ProviderPublic,
     ProviderUpdateRequest,
+    ProviderWorkerPublic,
 )
 from app.integrations.llm_provider import test_llm_connection
 from app.integrations.mineru import test_mineru_token
@@ -33,15 +38,17 @@ class SettingsAiService:
         self._repo = SettingsAiRepository(db)
         self._settings = get_settings()
 
-    def list_providers(self, user_id: str) -> list[ProviderPublic]:
-        providers = self._repo.list_providers(user_id)
-        return [self._to_provider_public(p) for p in providers]
+    def list_providers(self, user: User) -> list[ProviderPublic | ProviderWorkerPublic]:
+        providers = self._repo.list_providers(user.id)
+        if user.role == UserRole.ADMIN.value:
+            return [self._to_provider_public(p) for p in providers]
+        return [self._to_provider_worker_public(p) for p in providers]
 
-    def create_provider(self, user_id: str, payload: ProviderCreateRequest) -> ProviderPublic:
+    def create_provider(self, user: User, payload: ProviderCreateRequest) -> ProviderPublic:
         enc = encrypt_secret(payload.api_key, self._settings.SECRET_KEY)
         provider = AiProvider(
             id=str(uuid4()),
-            user_id=user_id,
+            user_id=None,
             name=payload.name.strip(),
             protocol=payload.protocol.value,
             base_url=payload.base_url.strip(),
@@ -51,15 +58,25 @@ class SettingsAiService:
         self._repo.add_provider(provider)
         self._db.commit()
         self._db.refresh(provider)
+        record_activity(
+            self._db,
+            actor_user_id=user.id,
+            actor_username=user.username,
+            action="settings.provider.create",
+            resource_type="ai_provider",
+            resource_id=provider.id,
+            summary=f"新增模型服务商 {provider.name}",
+        )
+        self._db.commit()
         return self._to_provider_public(provider)
 
     def update_provider(
         self,
-        user_id: str,
+        user: User,
         provider_id: str,
         payload: ProviderUpdateRequest,
     ) -> ProviderPublic:
-        provider = self._require_provider(user_id, provider_id)
+        provider = self._require_provider(provider_id)
         data = payload.model_dump(exclude_unset=True)
         if "name" in data and data["name"] is not None:
             provider.name = data["name"].strip()
@@ -73,15 +90,36 @@ class SettingsAiService:
             provider.enabled = data["enabled"]
         self._db.commit()
         self._db.refresh(provider)
+        record_activity(
+            self._db,
+            actor_user_id=user.id,
+            actor_username=user.username,
+            action="settings.provider.update",
+            resource_type="ai_provider",
+            resource_id=provider.id,
+            summary=f"更新模型服务商 {provider.name}",
+        )
+        self._db.commit()
         return self._to_provider_public(provider)
 
-    def delete_provider(self, user_id: str, provider_id: str) -> None:
-        provider = self._require_provider(user_id, provider_id)
+    def delete_provider(self, user: User, provider_id: str) -> None:
+        provider = self._require_provider(provider_id)
+        name = provider.name
         self._repo.delete_provider(provider)
         self._db.commit()
+        record_activity(
+            self._db,
+            actor_user_id=user.id,
+            actor_username=user.username,
+            action="settings.provider.delete",
+            resource_type="ai_provider",
+            resource_id=provider_id,
+            summary=f"删除模型服务商 {name}",
+        )
+        self._db.commit()
 
-    async def test_provider_connection(self, user_id: str, provider_id: str) -> ConnectionTestResult:
-        provider = self._require_provider(user_id, provider_id)
+    async def test_provider_connection(self, user: User, provider_id: str) -> ConnectionTestResult:
+        provider = self._require_provider(provider_id)
         api_key = decrypt_secret(provider.api_key_enc, self._settings.SECRET_KEY)
         ok, message, latency_ms = await test_llm_connection(
             provider.protocol,
@@ -94,11 +132,11 @@ class SettingsAiService:
 
     def create_model(
         self,
-        user_id: str,
+        user: User,
         provider_id: str,
         payload: ProviderModelCreateRequest,
     ) -> ProviderModelPublic:
-        self._require_provider(user_id, provider_id)
+        self._require_provider(provider_id)
         model = AiProviderModel(
             id=str(uuid4()),
             provider_id=provider_id,
@@ -109,16 +147,26 @@ class SettingsAiService:
         self._repo.add_model(model)
         self._db.commit()
         self._db.refresh(model)
+        record_activity(
+            self._db,
+            actor_user_id=user.id,
+            actor_username=user.username,
+            action="settings.provider.model.create",
+            resource_type="ai_provider",
+            resource_id=provider_id,
+            summary=f"新增模型 {model.display_name}",
+        )
+        self._db.commit()
         return self._to_model_public(model)
 
     def update_model(
         self,
-        user_id: str,
+        user: User,
         provider_id: str,
         model_id: str,
         payload: ProviderModelUpdateRequest,
     ) -> ProviderModelPublic:
-        self._require_provider(user_id, provider_id)
+        self._require_provider(provider_id)
         model = self._require_model(provider_id, model_id)
         data = payload.model_dump(exclude_unset=True)
         if "model_id" in data and data["model_id"] is not None:
@@ -131,8 +179,8 @@ class SettingsAiService:
         self._db.refresh(model)
         return self._to_model_public(model)
 
-    def delete_model(self, user_id: str, provider_id: str, model_id: str) -> None:
-        self._require_provider(user_id, provider_id)
+    def delete_model(self, user: User, provider_id: str, model_id: str) -> None:
+        self._require_provider(provider_id)
         model = self._require_model(provider_id, model_id)
         self._repo.delete_model(model)
         self._db.commit()
@@ -147,8 +195,8 @@ class SettingsAiService:
             rewrite_model=row.rewrite_model_ref,
         )
 
-    def update_defaults(self, user_id: str, payload: AiDefaultsUpdateRequest) -> AiDefaultsPublic:
-        existing = self._repo.get_defaults(user_id)
+    def update_defaults(self, user: User, payload: AiDefaultsUpdateRequest) -> AiDefaultsPublic:
+        existing = self._repo.get_defaults(user.id)
         plan = existing.plan_model_ref if existing else None
         write = existing.write_model_ref if existing else None
         rewrite = existing.rewrite_model_ref if existing else None
@@ -160,7 +208,7 @@ class SettingsAiService:
         if "rewrite_model" in data:
             rewrite = data["rewrite_model"]
         row = UserAiDefaults(
-            user_id=user_id,
+            user_id=user.id,
             plan_model_ref=plan,
             write_model_ref=write,
             rewrite_model_ref=rewrite,
@@ -173,19 +221,22 @@ class SettingsAiService:
             rewrite_model=saved.rewrite_model_ref,
         )
 
-    def get_mineru_settings(self, user_id: str) -> MineruSettingsPublic:
+    def get_mineru_settings(self, user: User) -> MineruSettingsPublic | MineruWorkerPublic:
         row = self._repo.get_mineru()
-        if row is None:
-            return MineruSettingsPublic(token_hint="", model_version="pipeline")
-        plain = decrypt_secret(row.token_enc, self._settings.SECRET_KEY)
-        return MineruSettingsPublic(
-            token_hint=mask_secret(plain),
-            model_version=row.model_version,
-        )
+        if user.role == UserRole.ADMIN.value:
+            if row is None:
+                return MineruSettingsPublic(token_hint="", model_version="pipeline")
+            plain = decrypt_secret(row.token_enc, self._settings.SECRET_KEY)
+            return MineruSettingsPublic(
+                token_hint=mask_secret(plain),
+                model_version=row.model_version,
+            )
+        configured = row is not None and bool(row.token_enc)
+        return MineruWorkerPublic(configured=configured)
 
     def update_mineru_settings(
         self,
-        user_id: str,
+        user: User,
         payload: MineruSettingsUpdateRequest,
     ) -> MineruSettingsPublic:
         existing = self._repo.get_mineru()
@@ -210,20 +261,30 @@ class SettingsAiService:
             id=MINERU_SYSTEM_ID,
             token_enc=token_enc,
             model_version=model_version,
-            updated_by=user_id,
+            updated_by=user.id,
         )
         saved = self._repo.upsert_mineru(row)
         self._db.commit()
         plain = decrypt_secret(saved.token_enc, self._settings.SECRET_KEY)
+        record_activity(
+            self._db,
+            actor_user_id=user.id,
+            actor_username=user.username,
+            action="settings.mineru.update",
+            resource_type="mineru_settings",
+            resource_id=MINERU_SYSTEM_ID,
+            summary="更新 MinerU 配置",
+        )
+        self._db.commit()
         return MineruSettingsPublic(
             token_hint=mask_secret(plain),
             model_version=saved.model_version,
         )
 
-    async def test_mineru(self, user_id: str, payload: MineruTestRequest) -> ConnectionTestResult:
+    async def test_mineru(self, user: User, payload: MineruTestRequest) -> ConnectionTestResult:
         token = payload.token
         if token is None:
-            row = self._repo.get_mineru(user_id)
+            row = self._repo.get_mineru()
             if row is None:
                 raise ConnectionTestError(message="请先保存 MinerU Token")
             token = decrypt_secret(row.token_enc, self._settings.SECRET_KEY)
@@ -233,8 +294,8 @@ class SettingsAiService:
             raise ConnectionTestError(message=message)
         return ConnectionTestResult(ok=True, message=message, latency_ms=latency_ms)
 
-    def _require_provider(self, user_id: str, provider_id: str) -> AiProvider:
-        provider = self._repo.get_resolved_provider(provider_id, user_id)
+    def _require_provider(self, provider_id: str) -> AiProvider:
+        provider = self._repo.get_resolved_provider(provider_id, "")
         if provider is None:
             raise ProviderNotFoundError()
         return provider
@@ -254,6 +315,19 @@ class SettingsAiService:
             protocol=provider.protocol,
             base_url=provider.base_url,
             api_key_hint=mask_secret(plain_key),
+            enabled=provider.enabled,
+            models=[self._to_model_public(m) for m in models],
+            created_at=provider.created_at,
+            updated_at=provider.updated_at,
+        )
+
+    def _to_provider_worker_public(self, provider: AiProvider) -> ProviderWorkerPublic:
+        models = self._repo.list_models_for_provider(provider.id)
+        return ProviderWorkerPublic(
+            id=provider.id,
+            name=provider.name,
+            protocol=provider.protocol,
+            base_url=provider.base_url,
             enabled=provider.enabled,
             models=[self._to_model_public(m) for m in models],
             created_at=provider.created_at,

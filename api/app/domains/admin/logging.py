@@ -1,0 +1,85 @@
+"""行为与用量日志写入（失败不阻断主路径）。"""
+
+from __future__ import annotations
+
+import json
+import logging
+from uuid import uuid4
+
+from sqlalchemy.orm import Session
+
+from app.domains.admin.models import ActivityLog, UsageLog
+
+logger = logging.getLogger(__name__)
+
+
+def record_activity(
+    db: Session,
+    *,
+    action: str,
+    summary: str,
+    actor_user_id: str | None = None,
+    actor_username: str | None = None,
+    resource_type: str | None = None,
+    resource_id: str | None = None,
+    project_id: str | None = None,
+    detail: dict | None = None,
+    ip: str | None = None,
+) -> None:
+    try:
+        with db.begin_nested():
+            db.add(
+                ActivityLog(
+                    id=str(uuid4()),
+                    actor_user_id=actor_user_id,
+                    actor_username=actor_username,
+                    action=action,
+                    resource_type=resource_type,
+                    resource_id=resource_id,
+                    project_id=project_id,
+                    summary=summary[:256],
+                    detail_json=json.dumps(detail, ensure_ascii=False) if detail else None,
+                    ip=ip,
+                )
+            )
+    except Exception:
+        logger.exception("写入 activity_logs 失败 action=%s", action)
+
+
+def record_usage(
+    db: Session,
+    *,
+    user_id: str | None,
+    username: str | None,
+    operation: str,
+    status: str,
+    project_id: str | None = None,
+    job_id: str | None = None,
+    provider: str | None = None,
+    model: str | None = None,
+    prompt_tokens: int = 0,
+    completion_tokens: int = 0,
+    total_tokens: int = 0,
+    error_code: str | None = None,
+) -> None:
+    try:
+        with db.begin_nested():
+            db.add(
+                UsageLog(
+                    id=str(uuid4()),
+                    user_id=user_id,
+                    username=username,
+                    project_id=project_id,
+                    job_id=job_id,
+                    provider=provider,
+                    model=model,
+                    operation=operation,
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=completion_tokens,
+                    total_tokens=total_tokens,
+                    status=status,
+                    error_code=error_code,
+                )
+            )
+    except Exception:
+        logger.exception("写入 usage_logs 失败 operation=%s", operation)

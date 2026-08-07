@@ -1,13 +1,19 @@
 """鉴权 HTTP 接口。"""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, Request, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
+from app.core.errors import AppError
 from app.core.response import success
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
-from app.domains.auth.schemas import LoginRequest, RegisterRequest, UserUpdateRequest
+from app.domains.auth.schemas import (
+    LoginRequest,
+    PasswordChangeRequest,
+    RegisterRequest,
+    UserUpdateRequest,
+)
 from app.domains.auth.service import AuthService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -20,8 +26,13 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> dict:
 
 
 @router.post("/login")
-def login(payload: LoginRequest, db: Session = Depends(get_db)) -> dict:
-    data = AuthService(db).login(payload)
+def login(
+    payload: LoginRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict:
+    ip = request.client.host if request.client else None
+    data = AuthService(db).login(payload, ip=ip)
     return success(data=data.model_dump())
 
 
@@ -38,4 +49,33 @@ def update_me(
     db: Session = Depends(get_db),
 ) -> dict:
     data = AuthService(db).update_me(user, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/me/password")
+def change_password(
+    payload: PasswordChangeRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    AuthService(db).change_password(user, payload)
+    return success(data=None)
+
+
+@router.post("/me/avatar")
+async def upload_avatar(
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data_bytes = await file.read()
+    try:
+        data = AuthService(db).upload_avatar(
+            user,
+            filename=file.filename or "avatar",
+            content_type=file.content_type,
+            data=data_bytes,
+        )
+    except ValueError as exc:
+        raise AppError(message=str(exc), code=40022, http_status=400) from exc
     return success(data=data.model_dump(mode="json"))

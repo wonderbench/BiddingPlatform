@@ -71,6 +71,21 @@ class MineruSettingsPublic(BaseModel):
     model_version: str
 
 
+class MineruWorkerPublic(BaseModel):
+    configured: bool
+
+
+class ProviderWorkerPublic(BaseModel):
+    id: str
+    name: str
+    protocol: str
+    base_url: str
+    enabled: bool
+    models: list[ProviderModelPublic]
+    created_at: datetime
+    updated_at: datetime
+
+
 class MineruSettingsUpdateRequest(BaseModel):
     token: str | None = Field(default=None, min_length=1, max_length=512)
     model_version: str | None = Field(default=None, min_length=1, max_length=32)

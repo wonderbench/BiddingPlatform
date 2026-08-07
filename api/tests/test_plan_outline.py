@@ -19,6 +19,7 @@ from app.domains.jobs.repository import JobRepository
 from app.domains.outline.tree import nodes_from_llm_text
 from app.domains.plan.handlers import handle_gen_plan
 from app.integrations.llm import openai_compat
+from app.integrations.llm.base import LlmResult, LlmUsage
 from app.main import app
 from app.models import Base
 from app.domains.auth.enums import UserRole
@@ -149,19 +150,35 @@ def test_outline_save_and_confirm_without_llm(client: TestClient) -> None:
     assert proj.json()["data"]["current_step"] == "write"
 
 
+def _admin_headers(client: TestClient) -> dict[str, str]:
+    password = "Passw0rd1"
+    username = "admin_plan"
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session = factory()
+    try:
+        create_user(session, username, UserRole.ADMIN.value, password=password)
+    finally:
+        session.close()
+    return {"Authorization": f"Bearer {login_token(client, username, password)}"}
+
+
 def test_gen_plan_job_with_fake_llm(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    def fake_chat(**_kwargs: object) -> str:
-        return "# AI 规划\n\n自动生成段落。"
+    def fake_chat(**_kwargs: object) -> LlmResult:
+        return LlmResult(
+            content="# AI 规划\n\n自动生成段落。",
+            usage=LlmUsage(prompt_tokens=10, completion_tokens=20, total_tokens=30),
+        )
 
     monkeypatch.setattr(openai_compat, "chat", fake_chat)
 
     headers = {"Authorization": f"Bearer {_token(client)}"}
     project_id = _seed_parse(client, headers)
 
-    # 配置 provider + 默认模型
+    # 配置 provider + 默认模型（管理端）
+    admin_headers = _admin_headers(client)
     provider = client.post(
         "/api/v1/settings/providers",
-        headers=headers,
+        headers=admin_headers,
         json={
             "name": "DeepSeek",
             "protocol": "openai",
@@ -172,7 +189,7 @@ def test_gen_plan_job_with_fake_llm(client: TestClient, monkeypatch: pytest.Monk
     pid = provider.json()["data"]["id"]
     model = client.post(
         f"/api/v1/settings/providers/{pid}/models",
-        headers=headers,
+        headers=admin_headers,
         json={"model_id": "deepseek-chat", "display_name": "Chat"},
     )
     mid = model.json()["data"]["id"]

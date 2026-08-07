@@ -17,6 +17,8 @@ from app.domains.outline.repository import OutlineRepository
 from app.domains.plan.context import build_parse_context
 from app.domains.plan.models import WritingPlan
 from app.domains.settings_ai.repository import SettingsAiRepository
+from app.domains.admin.logging import record_usage
+from app.domains.auth.models import User
 from app.integrations.llm.base import ChatMessage, LlmError
 from app.integrations.llm.credentials import resolve_llm_for_user
 from app.integrations.llm import openai_compat
@@ -65,6 +67,7 @@ def _generate_chapter_content(
     node_title: str,
     model_ref_override: str | None,
     rewrite: bool,
+    job_id: str | None = None,
 ) -> str:
     defaults = SettingsAiRepository(db).get_defaults(user_id)
     default_ref = defaults.write_model_ref if defaults else None
@@ -102,14 +105,47 @@ def _generate_chapter_content(
             ),
         ),
     ]
-    content = openai_compat.chat(
-        messages=messages,
+    operation = "rewrite_chapter" if rewrite else "write_chapter"
+    try:
+        llm_out = openai_compat.chat(
+            messages=messages,
+            model=resolved.model_id,
+            base_url=resolved.base_url,
+            api_key=resolved.api_key,
+        )
+    except LlmError as exc:
+        actor = db.get(User, user_id)
+        record_usage(
+            db,
+            user_id=user_id,
+            username=actor.username if actor else None,
+            project_id=project_id,
+            job_id=job_id,
+            provider=resolved.model_ref,
+            model=resolved.model_id,
+            operation=operation,
+            status="failed",
+            error_code="llm_error",
+        )
+        raise
+
+    actor = db.get(User, user_id)
+    record_usage(
+        db,
+        user_id=user_id,
+        username=actor.username if actor else None,
+        project_id=project_id,
+        job_id=job_id,
+        provider=resolved.model_ref,
         model=resolved.model_id,
-        base_url=resolved.base_url,
-        api_key=resolved.api_key,
+        operation=operation,
+        prompt_tokens=llm_out.usage.prompt_tokens,
+        completion_tokens=llm_out.usage.completion_tokens,
+        total_tokens=llm_out.usage.total_tokens,
+        status="succeeded",
     )
     chapter.model_used = resolved.model_ref
-    return content
+    return llm_out.content
 
 
 def handle_write_chapters(db: Session, job: Job) -> dict:
@@ -163,6 +199,7 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
                 node_title=node.title,
                 model_ref_override=model_ref_override,
                 rewrite=False,
+                job_id=job.id,
             )
             chapter.content_md = content
             chapter.status = ChapterStatus.DRAFT.value
@@ -221,6 +258,7 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
             node_title=node_title,
             model_ref_override=payload.get("model_ref"),
             rewrite=True,
+            job_id=job.id,
         )
         chapter.content_md = content
         chapter.status = ChapterStatus.DRAFT.value

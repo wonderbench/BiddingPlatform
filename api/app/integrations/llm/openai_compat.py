@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 
-from app.integrations.llm.base import ChatMessage, LlmError
+from app.integrations.llm.base import ChatMessage, LlmError, LlmResult, LlmUsage
 
 
 def _normalize_base_url(base_url: str) -> str:
@@ -25,8 +25,8 @@ def chat(
     api_key: str,
     timeout_sec: float = 120.0,
     temperature: float = 0.4,
-) -> str:
-    """非流式对话，返回 assistant 文本。"""
+) -> LlmResult:
+    """非流式对话，返回 assistant 文本与 token 用量（缺失时记 0）。"""
     url = f"{_normalize_base_url(base_url)}/chat/completions"
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -52,6 +52,13 @@ def chat(
 
     try:
         data = response.json()
-        return str(data["choices"][0]["message"]["content"]).strip()
-    except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
+        content = str(data["choices"][0]["message"]["content"]).strip()
+        usage_raw = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+        usage = LlmUsage(
+            prompt_tokens=int(usage_raw.get("prompt_tokens") or 0),
+            completion_tokens=int(usage_raw.get("completion_tokens") or 0),
+            total_tokens=int(usage_raw.get("total_tokens") or 0),
+        )
+        return LlmResult(content=content, usage=usage)
+    except (KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError) as exc:
         raise LlmError("模型响应格式异常，无法解析正文") from exc

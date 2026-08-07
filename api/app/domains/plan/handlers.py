@@ -12,9 +12,11 @@ from app.domains.plan.context import build_parse_context
 from app.domains.plan.models import WritingPlan
 from app.domains.plan.repository import PlanRepository
 from app.domains.settings_ai.repository import SettingsAiRepository
-from app.integrations.llm.base import ChatMessage, LlmError
+from app.domains.admin.logging import record_usage
+from app.domains.auth.models import User
 from app.integrations.llm.credentials import resolve_llm_for_user
 from app.integrations.llm import openai_compat
+from app.integrations.llm.base import ChatMessage, LlmError
 
 logger = logging.getLogger(__name__)
 
@@ -65,14 +67,44 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
     ]
 
     try:
-        content = openai_compat.chat(
+        llm_out = openai_compat.chat(
             messages=messages,
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
         )
+        content = llm_out.content
     except LlmError as exc:
+        actor = db.get(User, user_id)
+        record_usage(
+            db,
+            user_id=user_id,
+            username=actor.username if actor else None,
+            project_id=project_id,
+            job_id=job.id,
+            provider=resolved.model_ref,
+            model=resolved.model_id,
+            operation="gen_plan",
+            status="failed",
+            error_code="llm_error",
+        )
         raise PlanJobError(exc.message) from exc
+
+    actor = db.get(User, user_id)
+    record_usage(
+        db,
+        user_id=user_id,
+        username=actor.username if actor else None,
+        project_id=project_id,
+        job_id=job.id,
+        provider=resolved.model_ref,
+        model=resolved.model_id,
+        operation="gen_plan",
+        prompt_tokens=llm_out.usage.prompt_tokens,
+        completion_tokens=llm_out.usage.completion_tokens,
+        total_tokens=llm_out.usage.total_tokens,
+        status="succeeded",
+    )
 
     repo = PlanRepository(db)
     row = WritingPlan(

@@ -9,6 +9,19 @@ class ChatMessage:
     content: str
 
 
+@dataclass(frozen=True)
+class LlmUsage:
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+
+
+@dataclass(frozen=True)
+class LlmResult:
+    content: str
+    usage: LlmUsage
+
+
 class LlmError(Exception):
     """LLM 调用失败，可转为 Job 终端错误文案。"""
 

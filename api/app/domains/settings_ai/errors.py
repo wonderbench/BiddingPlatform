@@ -16,3 +16,8 @@ class ModelNotFoundError(AppError):
 class ConnectionTestError(AppError):
     def __init__(self, message: str = "连接测试失败") -> None:
         super().__init__(message=message, code=40021, http_status=400)
+
+
+class ApiKeyConfigForbiddenError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="仅管理端可配置 API Key", code=40312, http_status=403)

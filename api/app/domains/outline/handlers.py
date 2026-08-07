@@ -13,6 +13,8 @@ from app.domains.plan.models import WritingPlan
 from app.domains.outline.repository import OutlineRepository
 from app.domains.outline.tree import nodes_from_llm_text
 from app.domains.settings_ai.repository import SettingsAiRepository
+from app.domains.admin.logging import record_usage
+from app.domains.auth.models import User
 from app.integrations.llm.base import ChatMessage, LlmError
 from app.integrations.llm.credentials import resolve_llm_for_user
 from app.integrations.llm import openai_compat
@@ -75,14 +77,44 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
     ]
 
     try:
-        raw = openai_compat.chat(
+        llm_out = openai_compat.chat(
             messages=messages,
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
         )
+        raw = llm_out.content
     except LlmError as exc:
+        actor = db.get(User, user_id)
+        record_usage(
+            db,
+            user_id=user_id,
+            username=actor.username if actor else None,
+            project_id=project_id,
+            job_id=job.id,
+            provider=resolved.model_ref,
+            model=resolved.model_id,
+            operation="gen_outline",
+            status="failed",
+            error_code="llm_error",
+        )
         raise OutlineJobError(exc.message) from exc
+
+    actor = db.get(User, user_id)
+    record_usage(
+        db,
+        user_id=user_id,
+        username=actor.username if actor else None,
+        project_id=project_id,
+        job_id=job.id,
+        provider=resolved.model_ref,
+        model=resolved.model_id,
+        operation="gen_outline",
+        prompt_tokens=llm_out.usage.prompt_tokens,
+        completion_tokens=llm_out.usage.completion_tokens,
+        total_tokens=llm_out.usage.total_tokens,
+        status="succeeded",
+    )
 
     repo = OutlineRepository(db)
     try:
