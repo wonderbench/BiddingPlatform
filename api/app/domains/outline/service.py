@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from uuid import uuid4
 
 from sqlalchemy.orm import Session
@@ -16,24 +17,42 @@ from app.domains.outline.errors import (
     OutlineDirectionNotFoundError,
     OutlineGenerateError,
     OutlineNotFoundError,
+    OutlinePreviewInvalidError,
 )
 from app.domains.outline.models import OutlineDirection, OutlineNode
 from app.domains.outline.repository import OutlineRepository
 from app.domains.outline.schemas import (
+    OutlineDirectionApplyPreviewRequest,
+    OutlineDirectionApplyPreviewResponse,
+    OutlineDirectionListPublic,
+    OutlineDirectionPreviewRequest,
+    OutlineDirectionPublic,
+    OutlineDirectionRegenerateRequest,
+    OutlineDirectionUpdateRequest,
     OutlineGenerateRequest,
     OutlineGenerateResponse,
-    OutlineDirectionListPublic,
-    OutlineDirectionPublic,
-    OutlineDirectionUpdateRequest,
     OutlineNodeInput,
     OutlineNodePublic,
     OutlineReplaceRequest,
     OutlineTreePublic,
 )
-from app.domains.outline.tree import build_tree
+from app.domains.outline.tree import build_tree, nodes_from_preview_subtree
 from app.domains.parse.models import ParseResult
 from app.domains.projects.access import assert_project_access
 from app.domains.projects.enums import ProjectStep
+
+
+def _direction_public(row: OutlineDirection) -> OutlineDirectionPublic:
+    return OutlineDirectionPublic(
+        id=row.id,
+        sort=row.sort,
+        title=row.title,
+        content_md=row.content_md or "",
+        catalog_style=row.catalog_style,
+        catalog_level=row.catalog_level,
+        extra_require=row.extra_require,
+        preview_json=row.preview_json,
+    )
 
 
 class OutlineService:
@@ -41,6 +60,15 @@ class OutlineService:
         self._db = db
         self._outline = OutlineRepository(db)
         self._jobs = JobService(db)
+
+    def _tree_public(self, project_id: str, project) -> OutlineTreePublic:
+        flat = self._outline.list_flat(project_id)
+        roots = build_tree(flat, self._outline.loads_score_refs) if flat else []
+        confirmed = project.current_step in (
+            ProjectStep.WRITE.value,
+            ProjectStep.EXPORT.value,
+        )
+        return OutlineTreePublic(project_id=project_id, nodes=roots, confirmed=confirmed)
 
     def generate(
         self,
@@ -71,15 +99,7 @@ class OutlineService:
         rows = self._outline.list_directions(project_id)
         return OutlineDirectionListPublic(
             project_id=project_id,
-            items=[
-                OutlineDirectionPublic(
-                    id=r.id,
-                    sort=r.sort,
-                    title=r.title,
-                    content_md=r.content_md or "",
-                )
-                for r in rows
-            ],
+            items=[_direction_public(r) for r in rows],
         )
 
     def update_direction(
@@ -95,13 +115,154 @@ class OutlineService:
             raise OutlineDirectionNotFoundError()
         if payload.title is not None:
             row.title = payload.title.strip()
-        row.content_md = payload.content_md
+        if payload.content_md is not None:
+            row.content_md = payload.content_md
+        if payload.catalog_style is not None:
+            row.catalog_style = payload.catalog_style.strip() or None
+        if payload.catalog_level is not None:
+            row.catalog_level = payload.catalog_level
+        if payload.extra_require is not None:
+            row.extra_require = payload.extra_require.strip() or None
         self._db.commit()
-        return OutlineDirectionPublic(
-            id=row.id,
-            sort=row.sort,
-            title=row.title,
-            content_md=row.content_md or "",
+        return _direction_public(row)
+
+    def regenerate_direction(
+        self,
+        user: User,
+        project_id: str,
+        direction_id: str,
+        payload: OutlineDirectionRegenerateRequest,
+    ) -> OutlineGenerateResponse:
+        assert_project_access(self._db, user, project_id, write=True)
+        if self._outline.get_direction(project_id, direction_id) is None:
+            raise OutlineDirectionNotFoundError()
+        job_payload: dict = {"direction_id": direction_id}
+        if payload.model_ref:
+            job_payload["model_ref"] = payload.model_ref
+        job = self._jobs.create_job(
+            JobCreateInput(
+                type=JobType.GEN_OUTLINE_DIRECTION_ONE.value,
+                project_id=project_id,
+                user_id=user.id,
+                payload=job_payload,
+            )
+        )
+        self._db.commit()
+        return OutlineGenerateResponse(job_id=job.id)
+
+    def preview_direction_chapter(
+        self,
+        user: User,
+        project_id: str,
+        direction_id: str,
+        payload: OutlineDirectionPreviewRequest,
+    ) -> OutlineGenerateResponse:
+        assert_project_access(self._db, user, project_id, write=True)
+        row = self._outline.get_direction(project_id, direction_id)
+        if row is None:
+            raise OutlineDirectionNotFoundError()
+        job_payload: dict = {"direction_id": direction_id}
+        if payload.catalog_style is not None:
+            job_payload["catalog_style"] = payload.catalog_style
+        if payload.catalog_level is not None:
+            job_payload["catalog_level"] = payload.catalog_level
+        if payload.extra_require is not None:
+            job_payload["extra_require"] = payload.extra_require
+        if payload.model_ref:
+            job_payload["model_ref"] = payload.model_ref
+        job = self._jobs.create_job(
+            JobCreateInput(
+                type=JobType.GEN_OUTLINE_CHAPTER_PREVIEW.value,
+                project_id=project_id,
+                user_id=user.id,
+                payload=job_payload,
+            )
+        )
+        self._db.commit()
+        return OutlineGenerateResponse(job_id=job.id)
+
+    def apply_direction_preview(
+        self,
+        user: User,
+        project_id: str,
+        direction_id: str,
+        payload: OutlineDirectionApplyPreviewRequest,
+    ) -> OutlineDirectionApplyPreviewResponse:
+        project = assert_project_access(self._db, user, project_id, write=True)
+        row = self._outline.get_direction(project_id, direction_id)
+        if row is None:
+            raise OutlineDirectionNotFoundError()
+
+        if payload.title is not None:
+            row.title = payload.title.strip()
+        if payload.content_md is not None:
+            row.content_md = payload.content_md
+        if payload.catalog_style is not None:
+            row.catalog_style = payload.catalog_style.strip() or None
+        if payload.catalog_level is not None:
+            row.catalog_level = payload.catalog_level
+        if payload.extra_require is not None:
+            row.extra_require = payload.extra_require.strip() or None
+
+        if not row.preview_json:
+            raise OutlinePreviewInvalidError()
+
+        try:
+            raw = json.loads(row.preview_json)
+        except json.JSONDecodeError:
+            raise OutlinePreviewInvalidError("章目录预览 JSON 解析失败")
+        if not isinstance(raw, list) or not raw:
+            raise OutlinePreviewInvalidError()
+
+        flat = self._outline.list_flat(project_id)
+        l1_nodes = sorted([n for n in flat if n.level == 1], key=lambda n: n.sort)
+
+        root: OutlineNode | None = None
+        if row.sort < len(l1_nodes):
+            root = l1_nodes[row.sort]
+        if root is None:
+            for n in l1_nodes:
+                if n.title.strip() == row.title.strip():
+                    root = n
+                    break
+
+        if root is None:
+            max_sort = max((n.sort for n in l1_nodes), default=-1)
+            root = OutlineNode(
+                id=str(uuid4()),
+                project_id=project_id,
+                parent_id=None,
+                title=row.title.strip(),
+                level=1,
+                target_words=0,
+                sort=row.sort if row.sort >= 0 else max_sort + 1,
+            )
+            self._outline.add_nodes([root])
+        else:
+            root.title = row.title.strip()
+            self._outline.delete_descendants_of(project_id, root.id)
+
+        new_nodes = nodes_from_preview_subtree(
+            project_id,
+            root.id,
+            root.title,
+            raw,
+            self._outline.dumps_score_refs,
+        )
+        if new_nodes:
+            self._outline.add_nodes(new_nodes)
+
+        if project.current_step in (
+            ProjectStep.DRAFT.value,
+            ProjectStep.EXTRACT.value,
+            ProjectStep.PLAN.value,
+        ):
+            project.current_step = ProjectStep.OUTLINE.value
+
+        self._db.commit()
+        return OutlineDirectionApplyPreviewResponse(
+            direction=_direction_public(row),
+            outline=self._tree_public(project_id, project),
         )
 
     def generate_directions(

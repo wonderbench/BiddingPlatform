@@ -48,6 +48,26 @@ class OutlineRepository:
             return None
         return row
 
+    def delete_descendants_of(self, project_id: str, root_id: str) -> None:
+        flat = self.list_flat(project_id)
+        children_map: dict[str, list[str]] = {}
+        for node in flat:
+            if node.parent_id:
+                children_map.setdefault(node.parent_id, []).append(node.id)
+        to_delete: list[str] = []
+        stack = list(children_map.get(root_id, []))
+        while stack:
+            nid = stack.pop()
+            to_delete.append(nid)
+            stack.extend(children_map.get(nid, []))
+        if to_delete:
+            self._db.execute(delete(OutlineNode).where(OutlineNode.id.in_(to_delete)))
+
+    def add_nodes(self, nodes: list[OutlineNode]) -> None:
+        for node in nodes:
+            self._db.add(node)
+        self._db.flush()
+
     @staticmethod
     def dumps_score_refs(refs: list[str] | None) -> str | None:
         if refs is None:

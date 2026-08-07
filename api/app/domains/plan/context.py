@@ -463,6 +463,79 @@ def directions_user_prompt(
     )
 
 
+def direction_one_system_prompt() -> str:
+    return (
+        "你是投标技术标撰写顾问。仅输出 JSON 对象，不要 Markdown 说明。"
+        "字段：content（字符串，该章编写方向，80-300 个汉字）。"
+        "须用「1.」「2.」「3.」等编号条目组织要点，条目间换行；"
+        "侧重写作策略、须响应的评分/技术要点与叙述顺序，非正文。"
+    )
+
+
+def direction_one_user_prompt(
+    chapter_title: str,
+    plan_excerpt: str,
+    parse_ctx: str,
+    current_content: str | None = None,
+    extra_require: str | None = None,
+) -> str:
+    plan = (plan_excerpt or "（尚无写作规划）")[:4000]
+    prior = (current_content or "").strip()
+    extra = (extra_require or "").strip()
+    parts = [
+        f"请为「{chapter_title}」重写一章编写方向。\n"
+        "输出 JSON：{\"content\":\"…\"}，content 80-300 个汉字，用编号条目。\n\n",
+        f"写作规划摘录：\n{plan}\n\n",
+        f"招文信息：\n{parse_ctx}\n",
+    ]
+    if prior:
+        parts.append(f"\n当前编写方向（可参考或改写）：\n{prior}\n")
+    if extra:
+        parts.append(f"\n补充要求：\n{extra}\n")
+    return "".join(parts)
+
+
+def chapter_preview_system_prompt(max_level: int = 4) -> str:
+    level = max(3, min(7, max_level))
+    return (
+        "你是投标技术标目录策划。仅输出 JSON 数组，不要 Markdown 说明。"
+        "每项字段：title（字符串）、level（整数，从 1 起；1 为本章标题或一级节）。"
+        "数组仅包含本章目录节点，按先序排列；可用扁平列表带 level，"
+        f"勿输出其他章；展开深度约 {level} 级（level 最大值宜达到 {level}）。"
+        "一级节标题宜带「一、」「二、」等序号风格（与章内相对，不含全书章号）。"
+    )
+
+
+def chapter_preview_user_prompt(
+    chapter_title: str,
+    direction_content: str,
+    plan_excerpt: str,
+    parse_ctx: str,
+    *,
+    catalog_style: str | None = None,
+    catalog_level: int | None = None,
+    extra_require: str | None = None,
+) -> str:
+    style = _normalize_catalog_style(catalog_style)
+    hint = _CATALOG_STYLE_HINTS.get(style, _CATALOG_STYLE_HINTS["通用"])
+    level = catalog_level if catalog_level is not None else 4
+    level = max(3, min(7, level))
+    plan = (plan_excerpt or "（尚无写作规划）")[:3000]
+    direction = (direction_content or "（待补充）")[:2000]
+    extra = (extra_require or "").strip()
+    body = (
+        f"请生成本章「{chapter_title}」的目录预览 JSON 数组。\n"
+        f"目录风格：{style}——{hint}\n"
+        f"目标层级：约 {level} 级（节点 level 覆盖到该深度）。\n\n"
+        f"本章编写方向：\n{direction}\n\n"
+        f"写作规划摘录：\n{plan}\n\n"
+        f"招文信息：\n{parse_ctx}\n"
+    )
+    if extra:
+        body += f"\n补充要求：\n{extra}\n"
+    return body
+
+
 def format_directions_block(items: list[tuple[str, str]]) -> str:
     """将章级编写方向格式化为目录生成 prompt 前缀。"""
     if not items:

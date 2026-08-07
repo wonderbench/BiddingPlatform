@@ -10,6 +10,8 @@ class JobType(StrEnum):
     GEN_PLAN = "gen_plan"
     GEN_OUTLINE = "gen_outline"
     GEN_OUTLINE_DIRECTIONS = "gen_outline_directions"
+    GEN_OUTLINE_DIRECTION_ONE = "gen_outline_direction_one"
+    GEN_OUTLINE_CHAPTER_PREVIEW = "gen_outline_chapter_preview"
     WRITE_CHAPTERS = "write_chapters"
     REWRITE_CHAPTER = "rewrite_chapter"
     EXPORT_DOCX = "export_docx"

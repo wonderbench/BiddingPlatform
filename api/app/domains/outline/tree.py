@@ -122,3 +122,73 @@ def nodes_from_llm_text(project_id: str, text: str, dumps_refs) -> list[OutlineN
     if not nodes:
         raise LlmError("模型返回的目录为空，请手动编辑保存")
     return nodes
+
+
+def flatten_preview_items(items: list) -> list[dict]:
+    """将带 children 的预览树压平为带 level 的列表。"""
+    out: list[dict] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        base = {k: v for k, v in item.items() if k != "children"}
+        out.append(base)
+        children = item.get("children")
+        if isinstance(children, list):
+            out.extend(flatten_preview_items(children))
+    return out
+
+
+def nodes_from_preview_subtree(
+    project_id: str,
+    root_id: str,
+    root_title: str,
+    preview_items: list[dict],
+    dumps_refs,
+    sort_start: int = 0,
+) -> list[OutlineNode]:
+    """章内预览 level 从 1 起；落库为 L1 根下 level≥2 的子树。"""
+    flat_items = flatten_preview_items(preview_items)
+    stack: list[tuple[int, str]] = []
+    nodes: list[OutlineNode] = []
+    sort_idx = sort_start
+    root_norm = root_title.strip()
+
+    for item in flat_items:
+        title = str(item.get("title") or "").strip()
+        if not title:
+            continue
+        preview_level = int(item.get("level") or 1)
+        preview_level = max(1, min(6, preview_level))
+        if preview_level == 1 and title == root_norm:
+            continue
+        outline_level = preview_level if preview_level >= 2 else 2
+        outline_level = min(6, outline_level)
+
+        while stack and stack[-1][0] >= outline_level:
+            stack.pop()
+        parent_id = stack[-1][1] if stack else root_id
+
+        node_id = str(uuid4())
+        stack.append((outline_level, node_id))
+
+        target_words = int(item.get("target_words") or 0)
+        score_refs = item.get("score_refs")
+        refs: list[str] | None = None
+        if isinstance(score_refs, list):
+            refs = [str(x) for x in score_refs]
+
+        nodes.append(
+            OutlineNode(
+                id=node_id,
+                project_id=project_id,
+                parent_id=parent_id,
+                title=title[:512],
+                level=outline_level,
+                target_words=max(0, target_words),
+                sort=sort_idx,
+                score_refs_json=dumps_refs(refs),
+            )
+        )
+        sort_idx += 1
+
+    return nodes

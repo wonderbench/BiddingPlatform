@@ -16,3 +16,8 @@ class OutlineGenerateError(AppError):
 class OutlineDirectionNotFoundError(AppError):
     def __init__(self) -> None:
         super().__init__(message="编写方向不存在", code=40452, http_status=404)
+
+
+class OutlinePreviewInvalidError(AppError):
+    def __init__(self, message: str = "章目录预览无效或为空") -> None:
+        super().__init__(message=message, code=40052, http_status=400)
