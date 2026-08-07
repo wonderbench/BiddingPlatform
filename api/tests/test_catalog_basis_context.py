@@ -101,8 +101,13 @@ def test_plan_prompts_are_scheme_not_score_table() -> None:
     assert "禁止" in sys and "宽表" in sys
     assert "本章建议" in sys  # 明确禁止口吻
     assert "写作思路" in sys
-    assert "字数硬上限" in sys or "不设字数硬上限" in sys
+    assert "不设字数硬上限" in sys
     assert "7800" not in sys
+    # 通用性：不得把单一行业模板写进 system
+    for banned in ("道路养护", "片区/路段", "井盖", "皮卡", "应急中转站", "施工段划分"):
+        assert banned not in sys, banned
+    assert "自适应" in sys or "项目类型" in sys
     user = plan_user_prompt("硬指标摘录：\n- 项目编号：X-1")
     assert "项目规划方案" in user
     assert "硬指标摘录" in user
+    assert "行业模板" in user
