@@ -232,7 +232,7 @@ Backend implementation must preserve these core rules from `BACKEND_CORE_RULES.e
 The shared Pydantic / OpenAPI contract is the source for:
 
 - committed OpenAPI snapshot（建议路径 `contracts/openapi.json`）；
-- generated frontend TypeScript types（建立生成流之后）；
+- generated frontend TypeScript types：orval types-only 已建立（`web/` 下 `npm run gen:api` / `npm run check:api`，产物在 `web/src/api/generated/`；fetcher 仍用手写 `apiRequest`，不替换 client）；
 - backend request/response validation；
 - HTTP contract tests.
 

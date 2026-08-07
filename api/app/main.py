@@ -11,10 +11,13 @@ from fastapi.staticfiles import StaticFiles
 
 from sqlalchemy import inspect, text
 
+from fastapi.openapi.utils import get_openapi
+
 from app.api.router import api_router
 from app.core.config import get_settings
 from app.core.db import get_session_factory, init_db_engine
 from app.core.errors import register_exception_handlers
+from app.core.openapi_dto import inject_public_dtos
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +97,20 @@ def create_app() -> FastAPI:
     (Path(settings.FILES_ROOT) / "galleries").mkdir(parents=True, exist_ok=True)
     (Path(settings.FILES_ROOT) / "enterprise").mkdir(parents=True, exist_ok=True)
 
+    # 路由注册后再覆盖 openapi：注入 Public DTO，供契约快照与 orval 使用
+    def custom_openapi() -> dict:
+        if app.openapi_schema is not None:
+            return app.openapi_schema
+        schema = get_openapi(
+            title=app.title,
+            version=app.version,
+            routes=app.routes,
+        )
+        inject_public_dtos(schema)
+        app.openapi_schema = schema
+        return app.openapi_schema
+
+    app.openapi = custom_openapi  # type: ignore[method-assign]
     return app
 
 

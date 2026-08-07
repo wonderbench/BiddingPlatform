@@ -20,6 +20,8 @@ web/node_modules/
 web/dist/
 web/dist-ssr/
 web/*.local
+# orval types-only：不提交生成的 client，仅提交 models
+web/src/api/generated/client/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
