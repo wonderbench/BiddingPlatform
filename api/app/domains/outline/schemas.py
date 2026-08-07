@@ -46,6 +46,7 @@ class OutlineNodeInput(BaseModel):
     target_words: int = Field(default=0, ge=0)
     sort: int = Field(default=0, ge=0)
     score_refs: list[str] | None = None
+    word_length_basis: str | None = Field(default=None, max_length=2000)
 
 
 class OutlineNodePublic(BaseModel):
@@ -56,6 +57,7 @@ class OutlineNodePublic(BaseModel):
     target_words: int
     sort: int
     score_refs: list[str] | None = None
+    word_length_basis: str | None = None
     children: list["OutlineNodePublic"] = Field(default_factory=list)
 
 

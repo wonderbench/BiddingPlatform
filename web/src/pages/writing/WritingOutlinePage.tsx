@@ -788,7 +788,11 @@ export function WritingOutlinePage() {
       });
       // 智能分配：等 Job 落叶字数并推进 WRITE 后再进正文
       if (confirmed.job_id) {
-        await waitJobTerminal(confirmed.job_id);
+        const job = await waitJobTerminal(confirmed.job_id);
+        if (job.status === 'failed') {
+          message.error(job.error || '智能分配篇幅失败，请重试');
+          return;
+        }
       }
       setWordLengthMode(value.word_length_mode);
       setSegmentWords(value.segment_word_count);

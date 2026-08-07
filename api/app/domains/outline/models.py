@@ -25,6 +25,7 @@ class OutlineNode(Base):
     title: Mapped[str] = mapped_column(String(512), nullable=False)
     level: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     target_words: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    word_length_basis: Mapped[str | None] = mapped_column(Text, nullable=True)
     sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     score_refs_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 

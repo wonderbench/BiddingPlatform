@@ -533,8 +533,18 @@ class OutlineService:
             nodes=roots,
         )
 
-    def apply_smart_word_length_and_advance(self, project_id: str) -> dict:
-        """Worker：按评分权重落叶字数后推进 WRITE 并建章（第一刀；LLM 选档第二刀）。"""
+    def apply_smart_word_length_and_advance(
+        self,
+        project_id: str,
+        *,
+        user_id: str | None = None,
+        job_id: str | None = None,
+    ) -> dict:
+        """Worker：LLM 选档（失败则权重离散档）后推进 WRITE 并建章。"""
+        from app.domains.jobs.models import Job
+        from app.domains.outline.word_length import apply_llm_gear_assignments, apply_smart_weight_gears
+        from app.domains.outline.word_length_llm import assign_gears_via_llm
+
         project = self._db.get(Project, project_id)
         if project is None:
             raise OutlineGenerateError("项目不存在")
@@ -543,12 +553,32 @@ class OutlineService:
             raise OutlineNotFoundError()
 
         leaves = leaf_nodes(flat)
-        apply_target_words(
-            leaves,
-            mode="smart",
-            segment_word_count=None,
-            score_points=self._score_points_map(project_id),
-        )
+        score_points = self._score_points_map(project_id)
+        assignments: dict[str, tuple[int, str]] = {}
+        used_llm = False
+        job_row = self._db.get(Job, job_id) if job_id else None
+        if user_id and job_row is not None and leaves:
+            try:
+                assignments = assign_gears_via_llm(
+                    self._db,
+                    job_row,
+                    project_id=project_id,
+                    user_id=user_id,
+                    leaves=leaves,
+                    score_points=score_points,
+                    load_refs=self._outline.loads_score_refs,
+                )
+                used_llm = bool(assignments)
+            except Exception:  # noqa: BLE001 — 整单降级为权重档
+                logger = __import__("logging").getLogger(__name__)
+                logger.exception("smart word-length LLM failed project=%s", project_id)
+                assignments = {}
+
+        if assignments:
+            total = apply_llm_gear_assignments(leaves, assignments, score_points=score_points)
+        else:
+            total = apply_smart_weight_gears(leaves, score_points=score_points)
+
         if project.current_step not in (ProjectStep.WRITE.value, ProjectStep.EXPORT.value):
             project.current_step = advance_project_step(project.current_step, ProjectStep.WRITE)
         ChapterService(self._db).ensure_chapters_for_project(project_id)
@@ -556,7 +586,8 @@ class OutlineService:
         return {
             "project_id": project_id,
             "leaf_count": len(leaves),
-            "total_words": sum(int(n.target_words or 0) for n in leaves),
+            "total_words": total,
+            "used_llm": used_llm,
         }
 
     def _score_points_map(self, project_id: str) -> dict[str, float]:
@@ -633,6 +664,7 @@ class OutlineService:
                     target_words=node.target_words,
                     sort=node.sort if node.sort else idx,
                     score_refs=node.score_refs,
+                    word_length_basis=node.word_length_basis,
                 )
             )
             if node.children:

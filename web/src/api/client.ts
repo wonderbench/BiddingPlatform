@@ -894,6 +894,7 @@ export function flattenOutlineNodes(
   target_words: number;
   sort: number;
   score_refs?: string[] | null;
+  word_length_basis?: string | null;
 }> {
   const out: Array<{
     id: string;
@@ -903,6 +904,7 @@ export function flattenOutlineNodes(
     target_words: number;
     sort: number;
     score_refs?: string[] | null;
+    word_length_basis?: string | null;
   }> = [];
   nodes.forEach((node, idx) => {
     out.push({
@@ -914,6 +916,7 @@ export function flattenOutlineNodes(
       sort: node.sort ?? idx,
       // 保留 AI/手填评分映射，避免目录页保存时被静默清空
       score_refs: node.score_refs ?? null,
+      word_length_basis: node.word_length_basis ?? null,
     });
     if (node.children?.length) {
       out.push(...flattenOutlineNodes(node.children, node.id));

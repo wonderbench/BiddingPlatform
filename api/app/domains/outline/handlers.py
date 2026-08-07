@@ -929,12 +929,17 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
 
 
 def handle_alloc_word_length(db: Session, job: Job) -> dict:
-    """智能篇幅：落库叶子字数后同路径推进 WRITE（第一刀为权重算法）。"""
+    """智能篇幅：LLM 批量选离散档 + basis，失败批权重降级；再推进 WRITE。"""
     project_id = job.project_id
+    user_id = job.user_id
     if not project_id:
         raise OutlineJobError("Job 缺少 project_id")
     try:
-        return OutlineService(db).apply_smart_word_length_and_advance(project_id)
+        return OutlineService(db).apply_smart_word_length_and_advance(
+            project_id,
+            user_id=user_id,
+            job_id=job.id,
+        )
     except OutlineNotFoundError as exc:
         raise OutlineJobError(exc.message) from exc
     except OutlineGenerateError as exc:
