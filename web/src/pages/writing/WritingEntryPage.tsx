@@ -136,6 +136,18 @@ const boqEmptyHint = "暂无工程量清单，请从招标文件或附件提取"
 const partBasisHint =
   "展示清单草稿，可手改为分部分项目录；清单→自动成章属后续能力（P2）";
 
+/** 侧栏文本框字数上限：清单原文可很大，勿用统一 8000 硬截断标红 */
+const ASIDE_TEXT_LIMIT: Record<
+  'overview' | 'boq' | 'basis' | 'darkCreate' | 'darkLayout',
+  number
+> = {
+  overview: 20000,
+  boq: 100000,
+  basis: 20000,
+  darkCreate: 12000,
+  darkLayout: 12000,
+};
+
 function preserveWritingMainScroll(run: () => void) {
   const scroller = document.querySelector('.writing-main') as HTMLElement | null;
   const top = scroller?.scrollTop ?? 0;
@@ -1512,9 +1524,13 @@ export function WritingEntryPage() {
                   >
                     新增评分项
                   </Button>
-                ) : (
-                  <span className="meta">{editorValue.length}/8000</span>
-                )}
+                ) : editing === 'boq' && displayedBoqItems.length ? (
+                  <span className="meta">{displayedBoqItems.length} 条</span>
+                ) : editing ? (
+                  <span className="meta">
+                    {editorValue.length}/{ASIDE_TEXT_LIMIT[editing]}
+                  </span>
+                ) : null}
                 <Button type="text" size="small" onClick={() => setEditing(null)}>
                   ×
                 </Button>
@@ -1614,11 +1630,50 @@ export function WritingEntryPage() {
                   }}
                 />
               </div>
+            ) : editing === 'boq' && displayedBoqItems.length ? (
+              <div className="aside-editor-body" style={{ padding: 12, overflow: 'auto' }}>
+                <Table
+                  size="small"
+                  pagination={{ pageSize: 12, size: 'small' }}
+                  rowKey={(_, i) => String(i)}
+                  dataSource={displayedBoqItems}
+                  scroll={{ x: true }}
+                  locale={{ emptyText: boqEmptyHint }}
+                  columns={[
+                    { title: '分部', dataIndex: 'group', width: 110, ellipsis: true },
+                    { title: '序号', dataIndex: 'seq', width: 52 },
+                    { title: '项目名称', dataIndex: 'name', ellipsis: true },
+                    { title: '特征', dataIndex: 'feature', ellipsis: true, width: 140 },
+                    { title: '单位', dataIndex: 'unit', width: 52 },
+                    { title: '工程量', dataIndex: 'qty', width: 72 },
+                    { title: '限价', dataIndex: 'price', width: 80 },
+                  ]}
+                />
+                <div
+                  style={{
+                    marginTop: 10,
+                    color: 'var(--color-text-secondary)',
+                    fontSize: 12,
+                    lineHeight: 1.5,
+                  }}
+                >
+                  清单以结构化表格查看（当前标段 {displayedBoqItems.length}{' '}
+                  条）。下方原文仅作补录/对照，非招文 Markdown 原文。
+                </div>
+                <Input.TextArea
+                  style={{ marginTop: 8 }}
+                  value={boq}
+                  onChange={(e) => setBoq(e.target.value)}
+                  maxLength={ASIDE_TEXT_LIMIT.boq}
+                  autoSize={{ minRows: 3, maxRows: 8 }}
+                  placeholder="可选：补录清单摘要文本（完整条目以表格为准）"
+                />
+              </div>
             ) : (
               <Input.TextArea
                 value={editorValue}
                 onChange={(e) => setEditorValue(e.target.value)}
-                maxLength={8000}
+                maxLength={editing ? ASIDE_TEXT_LIMIT[editing] : undefined}
                 placeholder={`请填写或编辑${editorTitle}`}
                 className="aside-editor-body"
               />
