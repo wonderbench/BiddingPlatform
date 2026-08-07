@@ -16,6 +16,7 @@ from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
 from app.domains.admin.logging import record_activity
 from app.domains.parse.enums import (
+    FALLBACK_MODEL_ID,
     PARSE_MODEL_TIER_MODEL_IDS,
     ParseMode,
     ParseModelTier,
@@ -45,15 +46,53 @@ from app.domains.sources.errors import SourceNotFoundError
 from app.domains.sources.repository import SourceRepository
 
 
-def _resolve_parse_model_ref(db, user_id: str, model_tier: ParseModelTier | str | None) -> str | None:
-    """将 UI 模型档映射为 model_ref；找不到 flash 则回退用户默认。"""
+def resolve_parse_model_selection(
+    db,
+    user_id: str,
+    model_tier: ParseModelTier | str | None,
+) -> tuple[str | None, dict[str, str]]:
+    """UI 档 → model_ref；缺目标型号时回退 flash / 用户默认，并返回解析说明。"""
     tier = (
         model_tier.value
         if isinstance(model_tier, ParseModelTier)
         else (model_tier or ParseModelTier.FLAGSHIP.value)
     )
-    model_id = PARSE_MODEL_TIER_MODEL_IDS.get(tier, "deepseek-v4-flash")
-    return SettingsAiRepository(db).find_model_ref_by_model_id(user_id, model_id)
+    requested = PARSE_MODEL_TIER_MODEL_IDS.get(tier, FALLBACK_MODEL_ID)
+    repo = SettingsAiRepository(db)
+    meta: dict[str, str] = {
+        "model_tier": tier,
+        "model_id_requested": requested,
+    }
+    ref = repo.find_model_ref_by_model_id(user_id, requested)
+    if ref:
+        meta["model_id_resolved"] = requested
+        return ref, meta
+
+    if requested != FALLBACK_MODEL_ID:
+        flash_ref = repo.find_model_ref_by_model_id(user_id, FALLBACK_MODEL_ID)
+        if flash_ref:
+            meta["model_id_resolved"] = FALLBACK_MODEL_ID
+            meta["model_fallback"] = f"{requested}->{FALLBACK_MODEL_ID}"
+            return flash_ref, meta
+
+    defaults = repo.get_defaults(user_id)
+    default_ref = None
+    if defaults:
+        default_ref = defaults.plan_model_ref or defaults.write_model_ref
+    if default_ref:
+        meta["model_id_resolved"] = "user_default"
+        meta["model_fallback"] = f"{requested}->user_default"
+        return default_ref, meta
+
+    meta["model_id_resolved"] = ""
+    meta["model_fallback"] = f"{requested}->none"
+    return None, meta
+
+
+def _resolve_parse_model_ref(db, user_id: str, model_tier: ParseModelTier | str | None) -> str | None:
+    ref, _meta = resolve_parse_model_selection(db, user_id, model_tier)
+    return ref
+
 
 
 class ParseService:
@@ -86,7 +125,9 @@ class ParseService:
         if project.current_step == ProjectStep.DRAFT.value:
             project.current_step = ProjectStep.EXTRACT.value
 
-        model_ref = _resolve_parse_model_ref(self._db, user.id, payload.model_tier)
+        model_ref, model_meta = resolve_parse_model_selection(
+            self._db, user.id, payload.model_tier
+        )
         job = self._jobs.create_job(
             JobCreateInput(
                 type=job_type,
@@ -97,6 +138,7 @@ class ParseService:
                     "quality_tier": payload.quality_tier.value,
                     "model_tier": payload.model_tier.value,
                     "model_ref": model_ref,
+                    "model_resolve": model_meta,
                 },
             )
         )
@@ -135,7 +177,7 @@ class ParseService:
             tier = ParseQualityTier.QUALITY
 
         project.parse_status = ParseStatus.PENDING.value
-        model_ref = _resolve_parse_model_ref(self._db, user.id, model_tier)
+        model_ref, model_meta = resolve_parse_model_selection(self._db, user.id, model_tier)
         job = self._jobs.create_job(
             JobCreateInput(
                 type=JobType.EXTRACT_STRUCTURE.value,
@@ -148,6 +190,7 @@ class ParseService:
                     "refresh_scores": refresh_scores,
                     "model_tier": model_tier.value,
                     "model_ref": model_ref,
+                    "model_resolve": model_meta,
                 },
             )
         )

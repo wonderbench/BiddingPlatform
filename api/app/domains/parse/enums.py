@@ -16,18 +16,25 @@ class ParseQualityTier(StrEnum):
 
 
 class ParseModelTier(StrEnum):
-    """工作模型档（UI）；当前三档均解析为 deepseek-v4-flash。"""
+    """工作模型档（UI）。
+
+    映射表见 PARSE_MODEL_TIER_MODEL_IDS。
+    当前库内仅配置 deepseek-v4-flash，三档暂同指向 flash；
+    更高型号须产品确认后再改映射（§13 节流）。
+    """
 
     STANDARD = "standard"
     FLAGSHIP = "flagship"
     EXPERT = "expert"
 
 
-# 三档暂统一指向 flash，后续再按档位映射不同 model_id
+FALLBACK_MODEL_ID = "deepseek-v4-flash"
+
+# 待拍板前三档均 flash；缺型号时 resolve 会回退 flash 并记 model_fallback
 PARSE_MODEL_TIER_MODEL_IDS: dict[str, str] = {
-    ParseModelTier.STANDARD.value: "deepseek-v4-flash",
-    ParseModelTier.FLAGSHIP.value: "deepseek-v4-flash",
-    ParseModelTier.EXPERT.value: "deepseek-v4-flash",
+    ParseModelTier.STANDARD.value: FALLBACK_MODEL_ID,
+    ParseModelTier.FLAGSHIP.value: FALLBACK_MODEL_ID,
+    ParseModelTier.EXPERT.value: FALLBACK_MODEL_ID,
 }
 
 
