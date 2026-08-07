@@ -81,6 +81,7 @@ def chat_stream(
     api_key: str,
     timeout_sec: float = 120.0,
     temperature: float = 0.4,
+    max_tokens: int | None = None,
     on_delta: Callable[[str], None] | None = None,
 ) -> LlmResult:
     """流式对话：累积正文并回调 on_delta(accumulated)，返回最终 LlmResult。"""
@@ -97,6 +98,8 @@ def chat_stream(
         # 部分厂商会忽略；有则用于最终 usage
         "stream_options": {"include_usage": True},
     }
+    if max_tokens is not None and max_tokens > 0:
+        body["max_tokens"] = int(max_tokens)
 
     accumulated = ""
     usage = LlmUsage(prompt_tokens=0, completion_tokens=0, total_tokens=0)

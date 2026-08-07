@@ -23,6 +23,9 @@ const STYLE_OPTS = [
 
 const LEVEL_OPTS = [3, 4, 5, 6, 7].map((n) => ({ value: n, label: `${n}级` }));
 
+/** 流式落库轮询间隔：与规划页同量级，保证弹窗首字可见 */
+const STREAM_POLL_MS = 300;
+
 type PreviewItem = { title: string; level: number };
 
 function parsePreviewJson(raw: string | null | undefined): PreviewItem[] {
@@ -79,9 +82,33 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
     return data.items.find((d) => d.id === direction.id) ?? null;
   }, [projectId, direction]);
 
+  /** Job 进行中轮询方向行，把流式落库的 content / preview 刷到弹窗 */
+  const pollWhileJob = useCallback(
+    (mode: 'content' | 'preview') => {
+      const tick = async () => {
+        try {
+          const found = await reloadDirectionFields();
+          if (!found) return;
+          if (mode === 'content') {
+            setContentMd(found.content_md);
+          } else {
+            setPreviewJson(found.preview_json ?? null);
+          }
+        } catch {
+          /* 轮询失败忽略，终态仍靠 Job */
+        }
+      };
+      void tick();
+      return window.setInterval(() => void tick(), STREAM_POLL_MS);
+    },
+    [reloadDirectionFields],
+  );
+
   const onRegenerate = async () => {
     if (!projectId || !direction) return;
     setRegenLoading(true);
+    setContentMd('');
+    const timer = pollWhileJob('content');
     try {
       const { job_id } = await regenerateOutlineDirection(projectId, direction.id);
       const job = await waitJobTerminal(job_id);
@@ -99,6 +126,7 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
       const msg = err instanceof ApiError ? err.message : '重新生成失败';
       message.error(msg);
     } finally {
+      window.clearInterval(timer);
       setRegenLoading(false);
     }
   };
@@ -106,6 +134,8 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
   const onPreview = async () => {
     if (!projectId || !direction) return;
     setPreviewLoading(true);
+    setPreviewJson('[]');
+    const timer = pollWhileJob('preview');
     try {
       const { job_id } = await previewOutlineDirectionChapter(projectId, direction.id, {
         catalog_style: catalogStyle,
@@ -126,6 +156,7 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
       const msg = err instanceof ApiError ? err.message : '目录预览生成失败';
       message.error(msg);
     } finally {
+      window.clearInterval(timer);
       setPreviewLoading(false);
     }
   };
@@ -284,7 +315,11 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
               <div className="direction-edit-modal-preview-empty">
                 <Empty
                   image={Empty.PRESENTED_IMAGE_SIMPLE}
-                  description="点击生成目录后预览生成的目录"
+                  description={
+                    previewLoading
+                      ? '目录生成中，节点将陆续出现…'
+                      : '点击生成目录后预览生成的目录'
+                  }
                 />
               </div>
             )}
