@@ -22,7 +22,7 @@ from app.domains.chapters.schemas import ChapterListPublic, ChapterPublic
 from app.domains.export.schemas import ExportPublic
 from app.domains.jobs.schemas import JobPublic
 from app.domains.knowledge.schemas import KnowledgeItemPublic
-from app.domains.outline.schemas import OutlineNodePublic, OutlineTreePublic
+from app.domains.outline.schemas import OutlineConfirmResponse, OutlineNodePublic, OutlineTreePublic
 from app.domains.parse.schemas import ParseResultPublic
 from app.domains.plan.schemas import PlanPublic
 from app.domains.projects.schemas import ProjectPublic
@@ -38,6 +38,7 @@ PUBLIC_DTO_MODELS: tuple[type[BaseModel], ...] = (
     ChapterListPublic,
     OutlineNodePublic,
     OutlineTreePublic,
+    OutlineConfirmResponse,
     ParseResultPublic,
     PlanPublic,
     KnowledgeItemPublic,

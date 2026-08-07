@@ -26,6 +26,7 @@ from app.domains.outline.schemas import (
     OutlineAiExpandRequest,
     OutlineAiOptimizeRequest,
     OutlineConfirmRequest,
+    OutlineConfirmResponse,
     OutlineDirectionApplyPreviewRequest,
     OutlineDirectionApplyPreviewResponse,
     OutlineDirectionListPublic,
@@ -50,6 +51,7 @@ from app.domains.parse.models import ParseResult
 from app.domains.plan.models import WritingPlan
 from app.domains.projects.access import assert_project_access
 from app.domains.projects.enums import ProjectStep, advance_project_step
+from app.domains.projects.models import Project
 
 
 def _validate_outline_parent_refs(nodes: list[OutlineNode]) -> None:
@@ -480,7 +482,7 @@ class OutlineService:
         user: User,
         project_id: str,
         payload: OutlineConfirmRequest | None = None,
-    ) -> OutlineTreePublic:
+    ) -> OutlineConfirmResponse:
         project = assert_project_access(self._db, user, project_id, write=True)
         flat = self._outline.list_flat(project_id)
         if not flat:
@@ -491,13 +493,32 @@ class OutlineService:
         if mode == "fixed" and (segment is None or segment <= 0):
             segment = DEFAULT_SEGMENT_WORDS
 
+        # 智能分配：仅入队 Job，不 advance / 不建章（见技术方案 §7.5.3）
+        if mode == "smart":
+            self._persist_word_length_meta(project_id, mode=mode, segment_word_count=segment)
+            job = self._jobs.create_job(
+                JobCreateInput(
+                    type=JobType.ALLOC_WORD_LENGTH.value,
+                    project_id=project_id,
+                    user_id=user.id,
+                    payload={"word_length_mode": "smart"},
+                ),
+                commit=False,
+            )
+            self._db.commit()
+            return OutlineConfirmResponse(
+                project_id=project_id,
+                confirmed=False,
+                job_id=job.id,
+                nodes=None,
+            )
+
         leaves = leaf_nodes(flat)
-        score_points = self._score_points_map(project_id)
         apply_target_words(
             leaves,
             mode=mode,
             segment_word_count=segment,
-            score_points=score_points,
+            score_points=None,
         )
         self._persist_word_length_meta(project_id, mode=mode, segment_word_count=segment)
 
@@ -505,7 +526,38 @@ class OutlineService:
         ChapterService(self._db).ensure_chapters_for_project(project_id)
         self._db.commit()
         roots = build_tree(flat, self._outline.loads_score_refs)
-        return OutlineTreePublic(project_id=project_id, nodes=roots, confirmed=True)
+        return OutlineConfirmResponse(
+            project_id=project_id,
+            confirmed=True,
+            job_id=None,
+            nodes=roots,
+        )
+
+    def apply_smart_word_length_and_advance(self, project_id: str) -> dict:
+        """Worker：按评分权重落叶字数后推进 WRITE 并建章（第一刀；LLM 选档第二刀）。"""
+        project = self._db.get(Project, project_id)
+        if project is None:
+            raise OutlineGenerateError("项目不存在")
+        flat = self._outline.list_flat(project_id)
+        if not flat:
+            raise OutlineNotFoundError()
+
+        leaves = leaf_nodes(flat)
+        apply_target_words(
+            leaves,
+            mode="smart",
+            segment_word_count=None,
+            score_points=self._score_points_map(project_id),
+        )
+        if project.current_step not in (ProjectStep.WRITE.value, ProjectStep.EXPORT.value):
+            project.current_step = advance_project_step(project.current_step, ProjectStep.WRITE)
+        ChapterService(self._db).ensure_chapters_for_project(project_id)
+        self._db.commit()
+        return {
+            "project_id": project_id,
+            "leaf_count": len(leaves),
+            "total_words": sum(int(n.target_words or 0) for n in leaves),
+        }
 
     def _score_points_map(self, project_id: str) -> dict[str, float]:
         row = self._db.get(ParseResult, project_id)

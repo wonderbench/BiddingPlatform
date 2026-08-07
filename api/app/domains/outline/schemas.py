@@ -78,6 +78,15 @@ class OutlineConfirmRequest(BaseModel):
     segment_word_count: int | None = Field(default=None, ge=0, le=20000)
 
 
+class OutlineConfirmResponse(BaseModel):
+    """fixed：同步返回树；smart：仅返回 job_id，步骤仍为 outline。"""
+
+    project_id: str
+    confirmed: bool
+    job_id: str | None = None
+    nodes: list[OutlineNodePublic] | None = None
+
+
 class OutlineDirectionPublic(BaseModel):
     id: str
     sort: int

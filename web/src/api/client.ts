@@ -863,14 +863,21 @@ export function saveOutline(
   });
 }
 
+export type OutlineConfirmResult = {
+  project_id: string;
+  confirmed: boolean;
+  job_id?: string | null;
+  nodes?: OutlineNodePublic[] | null;
+};
+
 export function confirmOutline(
   projectId: string,
   payload?: {
     word_length_mode?: 'fixed' | 'smart';
     segment_word_count?: number | null;
   },
-): Promise<OutlineTreePublic> {
-  return apiRequest<OutlineTreePublic>(`/projects/${projectId}/outline/confirm`, {
+): Promise<OutlineConfirmResult> {
+  return apiRequest<OutlineConfirmResult>(`/projects/${projectId}/outline/confirm`, {
     method: 'POST',
     body: payload ?? {},
   });

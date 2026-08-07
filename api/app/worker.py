@@ -22,6 +22,7 @@ from app.domains.jobs.repository import JobRepository
 from app.domains.chapters.handlers import ChapterJobError, handle_rewrite_chapter, handle_write_chapters
 from app.domains.outline.handlers import (
     OutlineJobError,
+    handle_alloc_word_length,
     handle_gen_outline,
     handle_gen_outline_chapter_preview,
     handle_gen_outline_direction_one,
@@ -79,6 +80,7 @@ HANDLERS: dict[str, Handler] = {
     JobType.OUTLINE_AI_EXPAND.value: handle_outline_ai_expand,
     JobType.OUTLINE_AI_OPTIMIZE.value: handle_outline_ai_optimize,
     JobType.OUTLINE_AI_DIFF.value: handle_outline_ai_diff,
+    JobType.ALLOC_WORD_LENGTH.value: handle_alloc_word_length,
     JobType.WRITE_CHAPTERS.value: handle_write_chapters,
     JobType.REWRITE_CHAPTER.value: handle_rewrite_chapter,
     JobType.EXPORT_DOCX.value: handle_export_docx,

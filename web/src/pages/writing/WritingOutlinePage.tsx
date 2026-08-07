@@ -782,10 +782,14 @@ export function WritingOutlinePage() {
     setSaving(true);
     try {
       await saveOutline(id, { nodes: flattenOutlineNodes(tree) });
-      await confirmOutline(id, {
+      const confirmed = await confirmOutline(id, {
         word_length_mode: value.word_length_mode,
         segment_word_count: value.segment_word_count,
       });
+      // 智能分配：等 Job 落叶字数并推进 WRITE 后再进正文
+      if (confirmed.job_id) {
+        await waitJobTerminal(confirmed.job_id);
+      }
       setWordLengthMode(value.word_length_mode);
       setSegmentWords(value.segment_word_count);
       setLengthOpen(false);
