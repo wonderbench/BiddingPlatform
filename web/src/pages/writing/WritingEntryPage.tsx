@@ -136,17 +136,6 @@ const boqEmptyHint = "暂无工程量清单，请从招标文件或附件提取"
 const partBasisHint =
   "展示清单草稿，可手改为分部分项目录；清单→自动成章属后续能力（P2）";
 
-/** 侧栏文本框字数上限：清单原文可很大，勿用统一 8000 硬截断标红 */
-const ASIDE_TEXT_LIMIT: Record<
-  'overview' | 'boq' | 'basis' | 'darkCreate' | 'darkLayout',
-  number
-> = {
-  overview: 20000,
-  boq: 100000,
-  basis: 20000,
-  darkCreate: 12000,
-  darkLayout: 12000,
-};
 
 function preserveWritingMainScroll(run: () => void) {
   const scroller = document.querySelector('.writing-main') as HTMLElement | null;
@@ -1526,10 +1515,6 @@ export function WritingEntryPage() {
                   </Button>
                 ) : editing === 'boq' && displayedBoqItems.length ? (
                   <span className="meta">{displayedBoqItems.length} 条</span>
-                ) : editing ? (
-                  <span className="meta">
-                    {editorValue.length}/{ASIDE_TEXT_LIMIT[editing]}
-                  </span>
                 ) : null}
                 <Button type="text" size="small" onClick={() => setEditing(null)}>
                   ×
@@ -1664,7 +1649,6 @@ export function WritingEntryPage() {
                   style={{ marginTop: 8 }}
                   value={boq}
                   onChange={(e) => setBoq(e.target.value)}
-                  maxLength={ASIDE_TEXT_LIMIT.boq}
                   autoSize={{ minRows: 3, maxRows: 8 }}
                   placeholder="可选：补录清单摘要文本（完整条目以表格为准）"
                 />
@@ -1673,7 +1657,6 @@ export function WritingEntryPage() {
               <Input.TextArea
                 value={editorValue}
                 onChange={(e) => setEditorValue(e.target.value)}
-                maxLength={editing ? ASIDE_TEXT_LIMIT[editing] : undefined}
                 placeholder={`请填写或编辑${editorTitle}`}
                 className="aside-editor-body"
               />
