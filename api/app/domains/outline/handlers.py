@@ -36,7 +36,8 @@ from app.domains.outline.stream_peek import (
     peek_direction_content,
     peek_preview_items,
 )
-from app.domains.outline.tree import nodes_from_llm_text
+from app.domains.outline.tree import nodes_from_llm_items, nodes_from_llm_text
+from app.domains.jobs.progress import publish_job_progress
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
@@ -213,6 +214,16 @@ def _llm_direction_content(
         db.commit()
         last_commit_len = len(body)
         last_commit_at = now
+        publish_job_progress(
+            db,
+            job,
+            {
+                "stream": operation,
+                "direction_id": direction_id,
+                "chars": len(body),
+                "stream_text": body[-800:] if len(body) > 800 else body,
+            },
+        )
 
     try:
         llm_out = openai_compat.chat_stream(
@@ -450,6 +461,16 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job) -> dict:
         db.commit()
         last_item_n = len(items)
         last_commit_at = now
+        publish_job_progress(
+            db,
+            job,
+            {
+                "stream": "gen_outline_chapter_preview",
+                "direction_id": direction_row_id,
+                "item_count": last_item_n,
+                "nodes": items,
+            },
+        )
 
     try:
         llm_out = openai_compat.chat_stream(
@@ -521,8 +542,9 @@ def _llm_directions_batch(
     plan_text: str,
     parse_ctx: str,
     operation: str,
+    direction_rows: list[OutlineDirection] | None = None,
 ) -> list[dict]:
-    """一次生成多章编写方向（小批量），返回原始 JSON 对象列表。"""
+    """一次生成多章编写方向（小批量）；流式时按完整对象增量落库。"""
     messages = [
         ChatMessage(role="system", content=directions_system_prompt()),
         ChatMessage(
@@ -530,13 +552,42 @@ def _llm_directions_batch(
             content=directions_user_prompt(chapters, plan_text, parse_ctx),
         ),
     ]
+    last_item_n = 0
+    last_commit_at = 0.0
+    rows = direction_rows or []
+
+    def _on_batch_delta(accumulated: str) -> None:
+        nonlocal last_item_n, last_commit_at
+        if not rows:
+            return
+        items = peek_preview_items(accumulated)
+        if not items:
+            return
+        now = time.monotonic()
+        if len(items) <= last_item_n and (now - last_commit_at) < 0.35:
+            return
+        _apply_directions_llm(rows, items)
+        db.commit()
+        last_item_n = len(items)
+        last_commit_at = now
+        publish_job_progress(
+            db,
+            job,
+            {
+                "stream": "directions_batch",
+                "item_count": last_item_n,
+                "chapter_titles": [d.title for d in rows[: last_item_n]],
+            },
+        )
+
     try:
-        llm_out = openai_compat.chat(
+        llm_out = openai_compat.chat_stream(
             messages=messages,
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
             max_tokens=min(4800, 1400 * max(1, len(chapters))),
+            on_delta=_on_batch_delta if rows else None,
         )
         raw = llm_out.content
     except LlmError as exc:
@@ -573,6 +624,9 @@ def _llm_directions_batch(
     try:
         return extract_json_array(raw, kind="目录")
     except LlmError as exc:
+        peeked = peek_preview_items(raw)
+        if peeked:
+            return peeked
         raise OutlineJobError(exc.message) from exc
 
 
@@ -595,7 +649,7 @@ def handle_gen_outline_directions(db: Session, job: Job) -> dict:
 
     plan = db.get(WritingPlan, project_id)
     plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划。）"
-    parse_ctx = build_parse_context(db, project_id, md_limit=2800, purpose="directions")
+    parse_ctx = build_parse_context(db, project_id, md_limit=1800, purpose="directions")
 
     batch_size = 3
     count = 0
@@ -629,6 +683,7 @@ def handle_gen_outline_directions(db: Session, job: Job) -> dict:
                 plan_text=plan_text,
                 parse_ctx=parse_ctx,
                 operation="gen_outline_directions_batch",
+                direction_rows=chunk,
             )
             _apply_directions_llm(chunk, raw_items)
         except OutlineJobError:
@@ -651,6 +706,8 @@ def handle_gen_outline_directions(db: Session, job: Job) -> dict:
                     current_content=None,
                     extra_require=direction.extra_require,
                     operation="gen_outline_directions",
+                    direction_id=direction.id,
+                    stream_commit=True,
                 )
 
         for direction in chunk:
@@ -668,6 +725,8 @@ def handle_gen_outline_directions(db: Session, job: Job) -> dict:
                     current_content=content or None,
                     extra_require=direction.extra_require,
                     operation="gen_outline_directions",
+                    direction_id=direction.id,
+                    stream_commit=True,
                 )
             count += 1
             if direction_content_is_structured(direction.content_md or ""):
@@ -747,7 +806,7 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
         except json.JSONDecodeError:
             pass
     basis_mode, catalog = load_catalog_basis(db, project_id)
-    parse_ctx = build_parse_context(db, project_id, md_limit=2800, purpose="outline")
+    parse_ctx = build_parse_context(db, project_id, md_limit=1800, purpose="outline")
     repo = OutlineRepository(db)
     dir_rows = repo.list_directions(project_id)
     directions_block: str | None = None
@@ -765,14 +824,44 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
         directions_block=directions_block,
     )
 
+    last_node_n = 0
+    last_commit_at = 0.0
+
+    def _on_outline_delta(accumulated: str) -> None:
+        nonlocal last_node_n, last_commit_at
+        items = peek_preview_items(accumulated)
+        if not items:
+            return
+        now = time.monotonic()
+        try:
+            nodes = nodes_from_llm_items(project_id, items, repo.dumps_score_refs)
+        except LlmError:
+            return
+        if len(nodes) <= last_node_n and (now - last_commit_at) < 0.4:
+            return
+        repo.replace_all(project_id, nodes)
+        db.commit()
+        last_node_n = len(nodes)
+        last_commit_at = now
+        publish_job_progress(
+            db,
+            job,
+            {
+                "stream": "outline_tree",
+                "node_count": last_node_n,
+                "partial": True,
+            },
+        )
+
     try:
-        llm_out = openai_compat.chat(
+        llm_out = openai_compat.chat_stream(
             messages=messages,
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
             # 全书目录较大，仍封顶避免失控长输出
             max_tokens=8000,
+            on_delta=_on_outline_delta,
         )
         raw = llm_out.content
     except LlmError as exc:
@@ -814,7 +903,13 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
             repo.dumps_score_refs,
         )
     except LlmError as exc:
-        raise OutlineJobError(exc.message) from exc
+        peeked = peek_preview_items(raw)
+        if not peeked:
+            raise OutlineJobError(exc.message) from exc
+        try:
+            nodes = nodes_from_llm_items(project_id, peeked, repo.dumps_score_refs)
+        except LlmError as exc2:
+            raise OutlineJobError(exc2.message) from exc2
 
     repo.replace_all(project_id, nodes)
     db.commit()

@@ -70,6 +70,14 @@ class OutlineReplaceRequest(BaseModel):
     confirmed: bool | None = None
 
 
+class OutlineConfirmRequest(BaseModel):
+    """进正文前确认：写入篇幅档并推进步骤。"""
+
+    word_length_mode: Literal["fixed", "smart"] = "fixed"
+    # fixed 时必填（前端档位）；smart 时可空
+    segment_word_count: int | None = Field(default=None, ge=0, le=20000)
+
+
 class OutlineDirectionPublic(BaseModel):
     id: str
     sort: int

@@ -38,3 +38,6 @@ class PlanPublic(BaseModel):
     catalog_level: int | None = None
     chapter_depths: dict[str, int] | None = None
     catalog_chapters: list[str] | None = None
+    # 进正文前预设篇幅（meta_json）
+    word_length_mode: str | None = None
+    segment_word_count: int | None = None

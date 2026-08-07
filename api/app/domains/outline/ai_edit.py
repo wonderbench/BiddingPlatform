@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 
 from sqlalchemy.orm import Session
 
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.domains.jobs.models import Job
+from app.domains.jobs.progress import publish_job_progress
 from app.domains.outline.ai_edit_prompts import (
     diff_system_prompt,
     diff_user_prompt,
@@ -22,12 +24,15 @@ from app.domains.outline.ai_edit_prompts import (
 from app.domains.outline.handlers import OutlineJobError, _resolve_llm
 from app.domains.outline.models import OutlineNode
 from app.domains.outline.repository import OutlineRepository
-from app.integrations.llm.json_util import extract_json_array
+from app.domains.outline.stream_peek import peek_preview_items
 from app.domains.plan.context import build_parse_context
 from app.integrations.llm import openai_compat
 from app.integrations.llm.base import ChatMessage, LlmError
+from app.integrations.llm.json_util import extract_json_array
 
 logger = logging.getLogger(__name__)
+
+_AI_STREAM_MIN_SEC = 0.35
 
 
 def _raw_children(item: dict) -> list:
@@ -68,14 +73,43 @@ def _chat_json_array(
     messages: list[ChatMessage],
     operation: str,
     max_tokens: int | None = None,
+    base_level: int = 1,
+    result_meta: dict | None = None,
 ) -> list[dict]:
+    last_item_n = 0
+    last_commit_at = 0.0
+    meta = result_meta or {}
+
+    def _on_delta(accumulated: str) -> None:
+        nonlocal last_item_n, last_commit_at
+        items = peek_preview_items(accumulated)
+        if not items:
+            return
+        now = time.monotonic()
+        if len(items) <= last_item_n and (now - last_commit_at) < _AI_STREAM_MIN_SEC:
+            return
+        nodes = _nested_to_public_dicts(items, base_level)
+        if not nodes:
+            return
+        last_item_n = len(items)
+        last_commit_at = now
+        payload = {
+            **meta,
+            "partial": True,
+            "stream": operation,
+            "nodes": nodes,
+            "item_count": last_item_n,
+        }
+        publish_job_progress(db, job, payload)
+
     try:
-        llm_out = openai_compat.chat(
+        llm_out = openai_compat.chat_stream(
             messages=messages,
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
             max_tokens=max_tokens,
+            on_delta=_on_delta,
         )
         raw = llm_out.content
     except LlmError as exc:
@@ -113,7 +147,9 @@ def _chat_json_array(
     try:
         raw_items = extract_json_array(raw, kind="目录")
     except LlmError as exc:
-        raise OutlineJobError(exc.message) from exc
+        raw_items = peek_preview_items(raw)
+        if not raw_items:
+            raise OutlineJobError(exc.message) from exc
     if not raw_items:
         raise OutlineJobError("模型返回的目录为空")
     return raw_items
@@ -153,7 +189,7 @@ def handle_outline_ai_expand(db: Session, job: Job) -> dict:
 
     flat = repo.list_flat(project_id)
     subtree_text = serialize_subtree_text(flat, node_id)
-    parse_ctx = build_parse_context(db, project_id, md_limit=2400, purpose="outline")
+    parse_ctx = build_parse_context(db, project_id, md_limit=1600, purpose="outline")
     resolved = _resolve_llm(db, user_id, job, payload)
 
     messages = [
@@ -173,6 +209,7 @@ def handle_outline_ai_expand(db: Session, job: Job) -> dict:
             ),
         ),
     ]
+    base_level = min(6, node.level + 1) if mode == "add_child" else node.level
     raw_items = _chat_json_array(
         db=db,
         job=job,
@@ -182,9 +219,10 @@ def handle_outline_ai_expand(db: Session, job: Job) -> dict:
         messages=messages,
         operation="outline_ai_expand",
         max_tokens=min(2400, 400 + count * 350),
+        base_level=base_level,
+        result_meta={"action": mode, "node_id": node_id},
     )
 
-    base_level = min(6, node.level + 1) if mode == "add_child" else node.level
     nodes = _nested_to_public_dicts(raw_items, base_level)
     if not nodes:
         raise OutlineJobError("模型返回的目录为空")
@@ -218,7 +256,7 @@ def handle_outline_ai_optimize(db: Session, job: Job) -> dict:
 
     flat = repo.list_flat(project_id)
     subtree_text = serialize_subtree_text(flat, node_id)
-    parse_ctx = build_parse_context(db, project_id, md_limit=2400, purpose="outline")
+    parse_ctx = build_parse_context(db, project_id, md_limit=1600, purpose="outline")
     resolved = _resolve_llm(db, user_id, job, payload)
 
     messages = [
@@ -242,6 +280,8 @@ def handle_outline_ai_optimize(db: Session, job: Job) -> dict:
         messages=messages,
         operation="outline_ai_optimize",
         max_tokens=2200,
+        base_level=node.level,
+        result_meta={"action": "optimize", "node_id": node_id},
     )
     nodes = _nested_to_public_dicts(raw_items, node.level)
     if not nodes:
@@ -292,7 +332,7 @@ def handle_outline_ai_diff(db: Session, job: Job) -> dict:
         # 节点差异化返回替换子节点，level 从锚点下一级起
         base_level = min(6, anchor.level + 1)
 
-    parse_ctx = build_parse_context(db, project_id, md_limit=2400, purpose="outline")
+    parse_ctx = build_parse_context(db, project_id, md_limit=1600, purpose="outline")
     resolved = _resolve_llm(db, user_id, job, payload)
 
     messages = [
@@ -318,6 +358,8 @@ def handle_outline_ai_diff(db: Session, job: Job) -> dict:
         messages=messages,
         operation="outline_ai_diff",
         max_tokens=6000 if all_l1 else 2800,
+        base_level=base_level,
+        result_meta={"action": "diff", "node_id": node_id},
     )
     nodes = _nested_to_public_dicts(raw_items, base_level)
     if not nodes:

@@ -570,13 +570,14 @@ export function confirmParseResult(
 
 export async function pollJobUntilDone(
   jobId: string,
-  opts?: { intervalMs?: number; timeoutMs?: number },
+  opts?: { intervalMs?: number; timeoutMs?: number; onUpdate?: (job: JobPublic) => void },
 ): Promise<JobPublic> {
-  const intervalMs = opts?.intervalMs ?? 1000;
+  const intervalMs = opts?.intervalMs ?? 400;
   const timeoutMs = opts?.timeoutMs ?? 120_000;
   const started = Date.now();
   for (;;) {
     const job = await getJob(jobId);
+    opts?.onUpdate?.(job);
     if (job.status === 'succeeded' || job.status === 'failed') return job;
     if (Date.now() - started > timeoutMs) {
       throw new ApiError('任务超时，请稍后重试或改用手动编辑保存', 40810, 408);
@@ -588,10 +589,11 @@ export async function pollJobUntilDone(
 /**
  * 等待 Job 到达终端状态：优先 SSE 订阅，失败（超时/网络/SSE 不可用）回退轮询。
  * 供目录/方向/正文等「生成类 Job 等待」复用，避免各页复制 SSE→轮询回退逻辑。
+ * onUpdate：SSE/轮询中间态（含 partial result / stream_text）回调。
  */
 export async function waitJobTerminal(
   jobId: string,
-  options?: { timeoutMs?: number },
+  options?: { timeoutMs?: number; onUpdate?: (job: JobPublic) => void },
 ): Promise<JobPublic> {
   try {
     return await waitJobTerminalViaSse(jobId, options);
@@ -608,6 +610,8 @@ export type PlanPublic = PlanPublicGenerated & {
   chapter_depths?: Record<string, number> | null;
   catalog_chapters?: string[] | null;
   char_limit?: number;
+  word_length_mode?: 'fixed' | 'smart' | string | null;
+  segment_word_count?: number | null;
 };
 export type OutlineNodePublic = OutlineNodePublicGenerated;
 export type OutlineTreePublic = OutlineTreePublicGenerated;
@@ -859,10 +863,16 @@ export function saveOutline(
   });
 }
 
-export function confirmOutline(projectId: string): Promise<OutlineTreePublic> {
+export function confirmOutline(
+  projectId: string,
+  payload?: {
+    word_length_mode?: 'fixed' | 'smart';
+    segment_word_count?: number | null;
+  },
+): Promise<OutlineTreePublic> {
   return apiRequest<OutlineTreePublic>(`/projects/${projectId}/outline/confirm`, {
     method: 'POST',
-    body: {},
+    body: payload ?? {},
   });
 }
 
@@ -970,10 +980,10 @@ export function startProjectExport(
   });
 }
 
-/** 通过 Job SSE（fetch + Authorization）等待终端状态 */
+/** 通过 Job SSE（fetch + Authorization）等待终端状态；中间态走 onUpdate */
 export async function waitJobTerminalViaSse(
   jobId: string,
-  options?: { timeoutMs?: number },
+  options?: { timeoutMs?: number; onUpdate?: (job: JobPublic) => void },
 ): Promise<JobPublic> {
   const timeoutMs = options?.timeoutMs ?? 120_000;
   const token = getStoredToken();
@@ -1002,6 +1012,7 @@ export async function waitJobTerminalViaSse(
       if (!line) continue;
       const json = line.slice(5).trim();
       last = JSON.parse(json) as JobPublic;
+      options?.onUpdate?.(last);
       if (last.status === 'succeeded' || last.status === 'failed') {
         await reader.cancel();
         return last;

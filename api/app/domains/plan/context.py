@@ -282,21 +282,21 @@ def build_parse_context(
     summary_limit = 0  # 0=不截
     boq_inject_limit = 0
     if purpose == "plan":
-        md_limit = min(md_limit, 2400)
-        score_limit = min(score_limit, 22)
-        score_detail_limit = 140
-        summary_limit = 2200
-    elif purpose == "directions":
-        md_limit = min(md_limit, 2800)
+        md_limit = min(md_limit, 2000)
         score_limit = min(score_limit, 18)
-        score_detail_limit = 140
-        summary_limit = 1400
-        boq_inject_limit = 1600
-    elif purpose == "outline":
-        md_limit = min(md_limit, 2800)
-        score_limit = min(score_limit, 24)
-        score_detail_limit = 160
+        score_detail_limit = 120
         summary_limit = 1600
+    elif purpose == "directions":
+        md_limit = min(md_limit, 1800)
+        score_limit = min(score_limit, 14)
+        score_detail_limit = 100
+        summary_limit = 1000
+        boq_inject_limit = 1200
+    elif purpose == "outline":
+        md_limit = min(md_limit, 1800)
+        score_limit = min(score_limit, 18)
+        score_detail_limit = 120
+        summary_limit = 1200
 
     row = db.get(ParseResult, project_id)
     if row is None:

@@ -157,9 +157,30 @@ def test_outline_save_and_confirm_without_llm(client: TestClient) -> None:
     got = client.get(f"/api/v1/projects/{project_id}/outline", headers=headers)
     assert got.status_code == 200
 
-    confirm = client.post(f"/api/v1/projects/{project_id}/outline/confirm", headers=headers, json={})
+    confirm = client.post(
+        f"/api/v1/projects/{project_id}/outline/confirm",
+        headers=headers,
+        json={"word_length_mode": "fixed", "segment_word_count": 900},
+    )
     assert confirm.status_code == 200
     assert confirm.json()["data"]["confirmed"] is True
+
+    after = client.get(f"/api/v1/projects/{project_id}/outline", headers=headers)
+    assert after.status_code == 200
+
+    def _walk(items: list) -> list:
+        out: list = []
+        for n in items:
+            kids = n.get("children") or []
+            if kids:
+                out.extend(_walk(kids))
+            else:
+                out.append(n)
+        return out
+
+    leaves = _walk(after.json()["data"]["nodes"])
+    assert leaves
+    assert all(n["target_words"] == 900 for n in leaves)
 
     proj = client.get(f"/api/v1/projects/{project_id}", headers=headers)
     assert proj.json()["data"]["current_step"] == "write"
@@ -257,7 +278,7 @@ def test_gen_outline_job_persists_score_refs(
     score_id = "score-outline-a"
     captured_messages: list = []
 
-    def fake_chat(**kwargs: object) -> LlmResult:
+    def fake_chat_stream(**kwargs: object) -> LlmResult:
         captured_messages.append(kwargs.get("messages"))
         body = json.dumps(
             [
@@ -266,12 +287,15 @@ def test_gen_outline_job_persists_score_refs(
             ],
             ensure_ascii=False,
         )
+        on_delta = kwargs.get("on_delta")
+        if callable(on_delta):
+            on_delta(body)
         return LlmResult(
             content=body,
             usage=LlmUsage(prompt_tokens=10, completion_tokens=20, total_tokens=30),
         )
 
-    monkeypatch.setattr(openai_compat, "chat", fake_chat)
+    monkeypatch.setattr(openai_compat, "chat_stream", fake_chat_stream)
 
     headers = {"Authorization": f"Bearer {_token(client)}"}
     project_id = _seed_parse(client, headers)

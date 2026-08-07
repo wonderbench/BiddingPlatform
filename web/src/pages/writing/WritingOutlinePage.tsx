@@ -15,6 +15,13 @@ import type { DataNode, TreeProps } from 'antd/es/tree';
 import { DirectionEditModal } from '../../components/DirectionEditModal';
 import { DirectionsBatchEditModal } from '../../components/DirectionsBatchEditModal';
 import {
+  LengthPresetModal,
+  DEFAULT_SEGMENT_WORDS,
+  PAGE_WORDS,
+  type LengthPresetValue,
+  type WordLengthMode,
+} from '../../components/LengthPresetModal';
+import {
   OutlineAiEditModal,
   type OutlineAiEditMode,
 } from '../../components/OutlineAiEditModal';
@@ -29,6 +36,7 @@ import {
   generateOutlineDirections,
   getOutline,
   getParseResult,
+  getPlan,
   listOutlineDirections,
   saveOutline,
   waitJobTerminal,
@@ -272,6 +280,9 @@ export function WritingOutlinePage() {
   const [aiEditOpen, setAiEditOpen] = useState(false);
   const [aiEditMode, setAiEditMode] = useState<OutlineAiEditMode>('add_child');
   const [aiEditNodeId, setAiEditNodeId] = useState<string | null>(null);
+  const [lengthOpen, setLengthOpen] = useState(false);
+  const [wordLengthMode, setWordLengthMode] = useState<WordLengthMode>('smart');
+  const [segmentWords, setSegmentWords] = useState(DEFAULT_SEGMENT_WORDS);
   /** 左栏 Collapse：默认展开编写方向（对齐小晓） */
   const [ctxActiveKeys, setCtxActiveKeys] = useState<string[]>(['directions']);
   /** 前序阶段上下文：评分 / 概况 / 清单（只读） */
@@ -379,6 +390,17 @@ export function WritingOutlinePage() {
         setProjectTitle(p.title || '');
       } catch {
         /* 标题可选 */
+      }
+      try {
+        const plan = await getPlan(id);
+        if (plan.word_length_mode === 'fixed' || plan.word_length_mode === 'smart') {
+          setWordLengthMode(plan.word_length_mode);
+        }
+        if (typeof plan.segment_word_count === 'number' && plan.segment_word_count > 0) {
+          setSegmentWords(plan.segment_word_count);
+        }
+      } catch {
+        /* 规划可能尚未创建 */
       }
     })();
   }, [id, loadOutline, loadDirections, loadParseContext]);
@@ -652,11 +674,11 @@ export function WritingOutlinePage() {
 
   const nodeCount = useMemo(() => flattenOutlineNodes(tree).length, [tree]);
   const leafCount = useMemo(() => countLeaves(tree), [tree]);
-  /** 与小晓统计口径对齐：单段 1200、每页 625 */
-  const SEGMENT_WORDS = 1200;
-  const PAGE_WORDS = 625;
-  const estWords = leafCount * SEGMENT_WORDS;
+  const estWords =
+    leafCount * (wordLengthMode === 'smart' ? DEFAULT_SEGMENT_WORDS : segmentWords);
   const estPages = leafCount === 0 ? 0 : Math.ceil(estWords / PAGE_WORDS);
+  const segmentHint =
+    wordLengthMode === 'smart' ? '智能分配' : `单段 ${segmentWords} 字`;
 
   const allNodeKeys = useMemo(
     () => flattenOutlineNodes(tree).map((n) => n.id),
@@ -691,7 +713,7 @@ export function WritingOutlinePage() {
       await loadDirections();
       const dirPoll = window.setInterval(() => {
         void loadDirections();
-      }, 800);
+      }, 300);
       let dirJob;
       try {
         dirJob = await waitJobTerminal(dirJobId);
@@ -707,7 +729,15 @@ export function WritingOutlinePage() {
 
       setGenPhase('tree');
       const { job_id: treeJobId } = await generateOutline(id);
-      const treeJob = await waitJobTerminal(treeJobId);
+      const treePoll = window.setInterval(() => {
+        void loadOutline();
+      }, 300);
+      let treeJob;
+      try {
+        treeJob = await waitJobTerminal(treeJobId);
+      } finally {
+        window.clearInterval(treePoll);
+      }
       if (treeJob.status === 'failed') {
         message.error(treeJob.error || '目录树生成失败，可手动编辑后保存');
         return;
@@ -738,16 +768,27 @@ export function WritingOutlinePage() {
     }
   };
 
-  const onConfirmNext = async () => {
+  const onConfirmNext = () => {
     if (!id) return;
     if (nodeCount === 0) {
       message.warning('请先生成或编写目录');
       return;
     }
+    setLengthOpen(true);
+  };
+
+  const onLengthConfirm = async (value: LengthPresetValue) => {
+    if (!id) return;
     setSaving(true);
     try {
       await saveOutline(id, { nodes: flattenOutlineNodes(tree) });
-      await confirmOutline(id);
+      await confirmOutline(id, {
+        word_length_mode: value.word_length_mode,
+        segment_word_count: value.segment_word_count,
+      });
+      setWordLengthMode(value.word_length_mode);
+      setSegmentWords(value.segment_word_count);
+      setLengthOpen(false);
       navigate(`/bids/${id}/write`);
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '无法进入下一步';
@@ -1012,7 +1053,7 @@ export function WritingOutlinePage() {
                       <span className="outline-stat-item outline-stat-item--right">
                         <span className="outline-stat-label">预估字数</span>
                         <span className="outline-stat-value">{estWords.toLocaleString()}</span>
-                        <span className="outline-stat-hint">（单段 {SEGMENT_WORDS} 字）</span>
+                        <span className="outline-stat-hint">（{segmentHint}）</span>
                       </span>
                     </div>
                     <div className="outline-stat-row">
@@ -1087,6 +1128,15 @@ export function WritingOutlinePage() {
         sourceNode={aiSourceNode}
         onCancel={() => setAiEditOpen(false)}
         onApply={onAiApply}
+      />
+      <LengthPresetModal
+        open={lengthOpen}
+        confirmLoading={saving}
+        leafCount={leafCount}
+        initialMode={wordLengthMode}
+        initialSegmentWords={segmentWords}
+        onCancel={() => setLengthOpen(false)}
+        onOk={(v) => void onLengthConfirm(v)}
       />
     </WritingShell>
   );

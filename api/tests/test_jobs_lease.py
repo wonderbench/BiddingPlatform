@@ -108,3 +108,14 @@ def test_mark_failed_or_retry_requeues_until_max(db_session: Session) -> None:
     repo.mark_failed_or_retry(claimed3, "err-3", max_attempts=3)
     db_session.refresh(claimed3)
     assert claimed3.status == JobStatus.FAILED.value
+
+
+def test_set_running_progress_keeps_running(db_session: Session) -> None:
+    job = _make_job(db_session)
+    repo = JobRepository(db_session)
+    claimed = repo.claim_next("worker-a", 60)
+    assert claimed is not None
+    repo.set_running_progress(claimed, '{"partial":true,"chars":12}')
+    db_session.refresh(claimed)
+    assert claimed.status == JobStatus.RUNNING.value
+    assert claimed.result_json == '{"partial":true,"chars":12}'

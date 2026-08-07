@@ -11,6 +11,7 @@ from app.domains.outline.schemas import (
     OutlineAiDiffRequest,
     OutlineAiExpandRequest,
     OutlineAiOptimizeRequest,
+    OutlineConfirmRequest,
     OutlineGenerateRequest,
     OutlineDirectionApplyPreviewRequest,
     OutlineDirectionPreviewRequest,
@@ -58,10 +59,11 @@ def put_outline(
 @router.post("/{project_id}/outline/confirm")
 def confirm_outline(
     project_id: str,
+    payload: OutlineConfirmRequest | None = None,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = OutlineService(db).confirm_outline(user, project_id)
+    data = OutlineService(db).confirm_outline(user, project_id, payload or OutlineConfirmRequest())
     return success(data=data.model_dump(mode="json"))
 
 

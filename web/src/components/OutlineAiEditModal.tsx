@@ -171,7 +171,12 @@ export function OutlineAiEditModal({
         jobId = resp.job_id;
       }
 
-      const job = await waitJobTerminal(jobId);
+      const job = await waitJobTerminal(jobId, {
+        onUpdate: (j) => {
+          const nodes = parseJobNodes(j.result);
+          if (nodes.length) setPreview(nodes);
+        },
+      });
       if (job.status === 'failed') {
         message.error(job.error || '生成失败');
         return;

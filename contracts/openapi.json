@@ -1347,6 +1347,35 @@
         "title": "OutlineAiOptimizeRequest",
         "type": "object"
       },
+      "OutlineConfirmRequest": {
+        "description": "进正文前确认：写入篇幅档并推进步骤。",
+        "properties": {
+          "segment_word_count": {
+            "anyOf": [
+              {
+                "maximum": 20000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segment Word Count"
+          },
+          "word_length_mode": {
+            "default": "fixed",
+            "enum": [
+              "fixed",
+              "smart"
+            ],
+            "title": "Word Length Mode",
+            "type": "string"
+          }
+        },
+        "title": "OutlineConfirmRequest",
+        "type": "object"
+      },
       "OutlineDirectionApplyPreviewRequest": {
         "properties": {
           "catalog_level": {
@@ -2240,6 +2269,18 @@
             "title": "Project Id",
             "type": "string"
           },
+          "segment_word_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Segment Word Count"
+          },
           "truncated": {
             "default": false,
             "title": "Truncated",
@@ -2256,6 +2297,18 @@
               }
             ],
             "title": "Updated At"
+          },
+          "word_length_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Word Length Mode"
           }
         },
         "required": [
@@ -6029,6 +6082,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/OutlineConfirmRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

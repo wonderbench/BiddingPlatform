@@ -60,13 +60,19 @@ def flat_from_inputs(project_id: str, inputs: list[OutlineNodeInput], dumps_refs
     return nodes
 
 
-def nodes_from_llm_text(project_id: str, text: str, dumps_refs) -> list[OutlineNode]:
-    """将 LLM 输出的扁平节点列表转为 OutlineNode（按 level 推断 parent）。"""
-    raw_items = extract_json_array(text, kind="目录", hint="，请手动编辑保存")
+def nodes_from_llm_items(project_id: str, raw_items: list, dumps_refs) -> list[OutlineNode]:
+    """将扁平目录项（含 level）转为 OutlineNode；流式 peek 与终态共用。"""
+    has_nested = any(
+        isinstance(x, dict) and isinstance(x.get("children"), list) and x.get("children")
+        for x in raw_items
+    )
+    flat_items = flatten_preview_items(raw_items) if has_nested else raw_items
     stack: list[tuple[int, str]] = []
     nodes: list[OutlineNode] = []
 
-    for idx, item in enumerate(raw_items):
+    for idx, item in enumerate(flat_items):
+        if not isinstance(item, dict):
+            continue
         title = str(item.get("title") or "").strip()
         if not title:
             continue
@@ -103,6 +109,12 @@ def nodes_from_llm_text(project_id: str, text: str, dumps_refs) -> list[OutlineN
     if not nodes:
         raise LlmError("模型返回的目录为空，请手动编辑保存")
     return nodes
+
+
+def nodes_from_llm_text(project_id: str, text: str, dumps_refs) -> list[OutlineNode]:
+    """将 LLM 输出的扁平节点列表转为 OutlineNode（按 level 推断 parent）。"""
+    raw_items = extract_json_array(text, kind="目录", hint="，请手动编辑保存")
+    return nodes_from_llm_items(project_id, raw_items, dumps_refs)
 
 
 def flatten_preview_items(items: list) -> list[dict]:

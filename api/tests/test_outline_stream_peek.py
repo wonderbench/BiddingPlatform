@@ -31,3 +31,21 @@ def test_peek_preview_items_complete_array() -> None:
     raw = '[{"title":"一、养护","level":1},{"title":"（一）清扫","level":2}]'
     items = peek_preview_items(raw)
     assert len(items) == 2
+
+
+def test_nodes_from_llm_items_builds_parent() -> None:
+    from app.domains.outline.tree import nodes_from_llm_items
+
+    nodes = nodes_from_llm_items(
+        "p1",
+        [
+            {"title": "章一", "level": 1},
+            {"title": "节一", "level": 2},
+            {"title": "章二", "level": 1},
+        ],
+        dumps_refs=lambda refs: None,
+    )
+    assert len(nodes) == 3
+    assert nodes[1].parent_id == nodes[0].id
+    assert nodes[2].parent_id is None
+

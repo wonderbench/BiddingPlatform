@@ -25,6 +25,7 @@ from app.domains.outline.schemas import (
     OutlineAiDiffRequest,
     OutlineAiExpandRequest,
     OutlineAiOptimizeRequest,
+    OutlineConfirmRequest,
     OutlineDirectionApplyPreviewRequest,
     OutlineDirectionApplyPreviewResponse,
     OutlineDirectionListPublic,
@@ -40,7 +41,13 @@ from app.domains.outline.schemas import (
     OutlineTreePublic,
 )
 from app.domains.outline.tree import build_tree, nodes_from_preview_subtree
+from app.domains.outline.word_length import (
+    DEFAULT_SEGMENT_WORDS,
+    apply_target_words,
+    leaf_nodes,
+)
 from app.domains.parse.models import ParseResult
+from app.domains.plan.models import WritingPlan
 from app.domains.projects.access import assert_project_access
 from app.domains.projects.enums import ProjectStep, advance_project_step
 
@@ -468,16 +475,99 @@ class OutlineService:
         )
         return OutlineTreePublic(project_id=project_id, nodes=roots, confirmed=confirmed)
 
-    def confirm_outline(self, user: User, project_id: str) -> OutlineTreePublic:
+    def confirm_outline(
+        self,
+        user: User,
+        project_id: str,
+        payload: OutlineConfirmRequest | None = None,
+    ) -> OutlineTreePublic:
         project = assert_project_access(self._db, user, project_id, write=True)
         flat = self._outline.list_flat(project_id)
         if not flat:
             raise OutlineNotFoundError()
+        req = payload or OutlineConfirmRequest()
+        mode = req.word_length_mode
+        segment = req.segment_word_count
+        if mode == "fixed" and (segment is None or segment <= 0):
+            segment = DEFAULT_SEGMENT_WORDS
+
+        leaves = leaf_nodes(flat)
+        score_points = self._score_points_map(project_id)
+        apply_target_words(
+            leaves,
+            mode=mode,
+            segment_word_count=segment,
+            score_points=score_points,
+        )
+        self._persist_word_length_meta(project_id, mode=mode, segment_word_count=segment)
+
         project.current_step = advance_project_step(project.current_step, ProjectStep.WRITE)
         ChapterService(self._db).ensure_chapters_for_project(project_id)
         self._db.commit()
         roots = build_tree(flat, self._outline.loads_score_refs)
         return OutlineTreePublic(project_id=project_id, nodes=roots, confirmed=True)
+
+    def _score_points_map(self, project_id: str) -> dict[str, float]:
+        row = self._db.get(ParseResult, project_id)
+        if row is None or not row.scores_json:
+            return {}
+        try:
+            raw = json.loads(row.scores_json)
+        except json.JSONDecodeError:
+            return {}
+        if not isinstance(raw, list):
+            return {}
+        out: dict[str, float] = {}
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            sid = str(item.get("id") or "").strip()
+            if not sid:
+                continue
+            try:
+                pts = float(item.get("points") or 0)
+            except (TypeError, ValueError):
+                pts = 0.0
+            out[sid] = pts
+        return out
+
+    def _persist_word_length_meta(
+        self,
+        project_id: str,
+        *,
+        mode: str,
+        segment_word_count: int | None,
+    ) -> None:
+        """篇幅档写入 writing_plans.meta_json，供目录统计与写章顶栏同源。"""
+        plan = self._db.get(WritingPlan, project_id)
+        meta: dict = {}
+        if plan and plan.meta_json:
+            try:
+                parsed = json.loads(plan.meta_json)
+                if isinstance(parsed, dict):
+                    meta = parsed
+            except json.JSONDecodeError:
+                meta = {}
+        meta["word_length_mode"] = mode
+        if mode == "smart":
+            meta["segment_word_count"] = DEFAULT_SEGMENT_WORDS
+        else:
+            meta["segment_word_count"] = (
+                segment_word_count if segment_word_count and segment_word_count > 0 else DEFAULT_SEGMENT_WORDS
+            )
+        blob = json.dumps(meta, ensure_ascii=False)
+        if plan is None:
+            self._db.add(
+                WritingPlan(
+                    project_id=project_id,
+                    content_md="",
+                    meta_json=blob,
+                    model_ref=None,
+                    confirmed=False,
+                )
+            )
+        else:
+            plan.meta_json = blob
 
     def flatten_tree_for_save(self, nodes: list[OutlineNodePublic], parent_id: str | None = None) -> list[OutlineNodeInput]:
         out: list[OutlineNodeInput] = []

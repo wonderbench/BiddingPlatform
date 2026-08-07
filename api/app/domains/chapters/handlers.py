@@ -23,17 +23,18 @@ from app.domains.projects.models import Project
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
+from app.domains.jobs.progress import publish_job_progress
 from app.integrations.llm.base import ChatMessage, LlmError
 from app.integrations.llm.credentials import resolve_llm_for_user
 from app.integrations.llm import openai_compat
 
 logger = logging.getLogger(__name__)
 
-PLAN_EXCERPT_LIMIT = 4000
-PARSE_SNIPPET_LIMIT = 4000
-# 流式撰写：正文增量落库阈值（字数或时间）
-STREAM_COMMIT_MIN_CHARS = 500
-STREAM_COMMIT_MIN_SEC = 1.0
+PLAN_EXCERPT_LIMIT = 2800
+PARSE_SNIPPET_LIMIT = 2800
+# 流式撰写：正文增量落库阈值（字数或时间）— 优先可见进度
+STREAM_COMMIT_MIN_CHARS = 120
+STREAM_COMMIT_MIN_SEC = 0.35
 
 
 class ChapterJobError(Exception):
@@ -114,10 +115,12 @@ def _generate_chapter_content(
     parse_ctx = build_parse_context(db, project_id, md_limit=PARSE_SNIPPET_LIMIT)
     plan_ctx = _plan_excerpt(db, project_id)
     score_refs: list[str] | None = None
+    target_words = 0
     if outline_node_id:
         outline_node = db.get(OutlineNode, outline_node_id)
         if outline_node is not None:
             score_refs = OutlineRepository.loads_score_refs(outline_node.score_refs_json)
+            target_words = int(outline_node.target_words or 0)
     score_section = _chapter_score_prompt_section(db, project_id, score_refs)
     # 先解析评分点文本，再供 FTS5 + 标题分块匹配知识库
     score_query_text = score_section.replace("## 本章须响应的评分点\n", "").strip() or None
@@ -137,6 +140,11 @@ def _generate_chapter_content(
         score_query_text=score_query_text,
         explicit_ids=explicit_ids or None,
     )
+    length_hint = (
+        f"本章目标篇幅约 {target_words} 字，请控制在合理区间内写完，勿无谓注水。"
+        if target_words > 0
+        else ""
+    )
     action = "重写" if rewrite else "撰写"
     system_tail = (
         "必须逐项回应用户消息中「本章须响应的评分点」所列条目，勿遗漏关键要求。"
@@ -151,6 +159,7 @@ def _generate_chapter_content(
                 f"{action}该章节的中文 Markdown 正文。要求条理清晰、贴合招标要求，"
                 "可合理引用知识库中的既有表述，但不编造与招文矛盾的硬性承诺与数据。"
                 f"{system_tail}"
+                f"{length_hint}"
                 "只输出正文 Markdown，不要解释。"
             ),
         ),
@@ -162,7 +171,8 @@ def _generate_chapter_content(
                 f"## 招文与解析摘录\n{parse_ctx}\n\n"
                 + (f"{score_section}\n\n" if score_section else "")
                 + f"## 知识库摘录（FTS5 匹配）\n{knowledge_ctx}\n\n"
-                f"请{action}本章正文。"
+                + (f"## 目标字数\n约 {target_words} 字\n\n" if target_words > 0 else "")
+                + f"请{action}本章正文。"
             ),
         ),
     ]
@@ -172,7 +182,7 @@ def _generate_chapter_content(
     last_commit_at = time.monotonic()
 
     def _commit_partial(accumulated: str) -> None:
-        """流式过程中按阈值增量写入 content_md，状态保持 GENERATING。"""
+        """流式过程中按阈值增量写入 content_md，并推 Job 中间 result。"""
         nonlocal last_commit_len, last_commit_at
         now = time.monotonic()
         grew = len(accumulated) - last_commit_len
@@ -185,6 +195,21 @@ def _generate_chapter_content(
         db.commit()
         last_commit_len = len(accumulated)
         last_commit_at = now
+        if job_id:
+            job_row = db.get(Job, job_id)
+            if job_row is not None:
+                # SSE 推送近期正文尾部，避免整章重复塞满事件
+                tail = accumulated[-1200:] if len(accumulated) > 1200 else accumulated
+                publish_job_progress(
+                    db,
+                    job_row,
+                    {
+                        "stream": operation,
+                        "chapter_id": chapter_id,
+                        "chars": len(accumulated),
+                        "stream_text": tail,
+                    },
+                )
 
     try:
         llm_out = openai_compat.chat_stream(

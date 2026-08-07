@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JOB_LEASE_SECONDS: int = 300
     JOB_MAX_ATTEMPTS: int = 3
+    # 同机并行认领线程数（租约互斥）；SQLite WAL 下建议 1–4
+    JOB_WORKER_PROCESSES: int = 2
+    JOB_WORKER_IDLE_SLEEP_SEC: float = 0.2
 
     @field_validator("FILES_ROOT", mode="before")
     @classmethod
