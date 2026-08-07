@@ -1,5 +1,5 @@
 import { DownOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons';
-import { Alert, Button, Dropdown, Input, Modal, Progress, Space, Spin, message } from 'antd';
+import { Alert, Button, Dropdown, Input, Modal, Progress, Space, Spin, Tag, message } from 'antd';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -21,6 +21,12 @@ import {
   findOutlineNode,
   resolveScoresByRefs,
 } from '../../utils/scoreCoverage';
+import {
+  responseLevelLabel,
+  scanChapterScoreResponses,
+  summarizeChapterResponses,
+  type ScoreResponseLevel,
+} from '../../utils/scoreResponseScan';
 import { coerceScoreItems, type ScoreItem } from '../../utils/scoreItems';
 
 function uiStatus(status: ChapterPublic['status']) {
@@ -32,6 +38,28 @@ function uiStatus(status: ChapterPublic['status']) {
     failed: 'failed',
   } as const;
   return map[status] ?? 'empty';
+}
+
+function levelTagColor(level: ScoreResponseLevel): string {
+  switch (level) {
+    case 'covered':
+      return 'success';
+    case 'weak':
+      return 'warning';
+    case 'missing':
+      return 'error';
+    case 'empty':
+      return 'default';
+    default:
+      return 'default';
+  }
+}
+
+function chapterBadgeLabel(badge: 'ok' | 'weak' | 'missing' | 'empty' | null): string | null {
+  if (badge === 'missing') return '缺';
+  if (badge === 'weak') return '弱';
+  if (badge === 'empty') return '空';
+  return null;
 }
 
 export function WritingWritePage() {
@@ -97,11 +125,49 @@ export function WritingWritePage() {
   const coverageMeta =
     coverage.total > 0 ? `评分映射 ${coverage.mapped}/${coverage.total}` : null;
 
-  const chapterScores = useMemo(() => {
-    if (!active?.outline_node_id) return [];
-    const node = findOutlineNode(outlineNodes, active.outline_node_id);
-    return resolveScoresByRefs(scoreItems, node?.score_refs);
-  }, [active?.outline_node_id, outlineNodes, scoreItems]);
+  const scoresForChapter = useCallback(
+    (chapter: ChapterPublic | null) => {
+      if (!chapter?.outline_node_id) return [] as ScoreItem[];
+      const node = findOutlineNode(outlineNodes, chapter.outline_node_id);
+      return resolveScoresByRefs(scoreItems, node?.score_refs);
+    },
+    [outlineNodes, scoreItems],
+  );
+
+  const chapterScores = useMemo(
+    () => scoresForChapter(active),
+    [scoresForChapter, active],
+  );
+
+  // 扫描当前编辑正文（含未保存修改）
+  const activeHits = useMemo(
+    () => scanChapterScoreResponses(content, chapterScores),
+    [content, chapterScores],
+  );
+
+  const activeSummary = useMemo(
+    () => summarizeChapterResponses(activeHits),
+    [activeHits],
+  );
+
+  const chapterBadges = useMemo(() => {
+    const map = new Map<string, 'ok' | 'weak' | 'missing' | 'empty' | null>();
+    for (const c of chapters) {
+      const items = scoresForChapter(c);
+      if (!items.length) {
+        map.set(c.id, null);
+        continue;
+      }
+      const body = c.id === activeId ? content : c.content_md;
+      map.set(c.id, summarizeChapterResponses(scanChapterScoreResponses(body, items)).badge);
+    }
+    return map;
+  }, [chapters, scoresForChapter, activeId, content]);
+
+  const responseMeta =
+    chapterScores.length > 0
+      ? `响应 ${activeSummary.covered}/${chapterScores.length}`
+      : null;
 
   const selectChapter = (c: ChapterPublic) => {
     setActiveId(c.id);
@@ -243,25 +309,44 @@ export function WritingWritePage() {
               {coverageMeta}
             </div>
           ) : null}
-          {chapters.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              className={`chapter-item ${activeId === c.id ? 'is-active' : ''}`}
-              onClick={() => selectChapter(c)}
-            >
-              <ChapterStatusDot status={uiStatus(c.status)} />
-              <span className="chapter-title">{c.title}</span>
-            </button>
-          ))}
+          {chapters.map((c) => {
+            const badge = chapterBadgeLabel(chapterBadges.get(c.id) ?? null);
+            return (
+              <button
+                key={c.id}
+                type="button"
+                className={`chapter-item ${activeId === c.id ? 'is-active' : ''}`}
+                onClick={() => selectChapter(c)}
+              >
+                <ChapterStatusDot status={uiStatus(c.status)} />
+                <span className="chapter-title">{c.title}</span>
+                {badge ? (
+                  <Tag
+                    className="chapter-score-badge"
+                    color={badge === '缺' ? 'error' : badge === '弱' ? 'warning' : 'default'}
+                    bordered={false}
+                  >
+                    {badge}
+                  </Tag>
+                ) : null}
+              </button>
+            );
+          })}
         </aside>
 
         <div className="wc-doc-panel">
           <div className="wc-doc-head">
             <strong>{active?.title ?? '请选择章节'}</strong>
-            <span className="meta">{content.length} 字</span>
+            <Space size="middle" className="meta">
+              <span>{content.length} 字</span>
+              {responseMeta ? <span>{responseMeta}</span> : null}
+            </Space>
           </div>
-          <AlertNote writing={writing} />
+          <AlertNote
+            writing={writing}
+            weak={activeSummary.weak}
+            missing={activeSummary.missing}
+          />
           <Input.TextArea
             value={content}
             onChange={(e) => setContent(e.target.value)}
@@ -274,20 +359,33 @@ export function WritingWritePage() {
         <aside className="writing-split-aside write-score-panel">
           <div className="aside-editor-head">
             <strong>评分点对照</strong>
-            {coverageMeta ? <span className="meta">{coverageMeta}</span> : null}
+            <span className="meta">{responseMeta ?? coverageMeta}</span>
           </div>
           <div className="aside-editor-body">
             {chapterScores.length === 0 ? (
               <span className="meta">本章未映射评分点</span>
             ) : (
-              chapterScores.map((it) => (
-                <div key={it.id} className="write-score-item">
-                  <div className="write-score-item-head">{it.name}</div>
-                  {it.points != null && it.points !== '' ? (
-                    <div className="write-score-item-meta">{it.points} 分</div>
+              activeHits.map((hit) => (
+                <div key={hit.item.id} className={`write-score-item is-${hit.level}`}>
+                  <div className="write-score-item-head">
+                    <span>{hit.item.name}</span>
+                    <Tag color={levelTagColor(hit.level)} bordered={false}>
+                      {responseLevelLabel(hit.level)}
+                    </Tag>
+                  </div>
+                  {hit.item.points != null && hit.item.points !== '' ? (
+                    <div className="write-score-item-meta">{hit.item.points} 分</div>
                   ) : null}
-                  {(it.detail || '').trim() ? (
-                    <div className="write-score-item-detail">{it.detail}</div>
+                  {(hit.item.detail || '').trim() ? (
+                    <div className="write-score-item-detail">{hit.item.detail}</div>
+                  ) : null}
+                  {hit.hits.length > 0 ? (
+                    <div className="write-score-item-hits">
+                      命中：{hit.hits.slice(0, 4).join('、')}
+                      {hit.hits.length > 4 ? '…' : ''}
+                    </div>
+                  ) : hit.level === 'missing' || hit.level === 'empty' ? (
+                    <div className="write-score-item-hits is-miss">正文未见评分要点关键词</div>
                   ) : null}
                 </div>
               ))
@@ -299,10 +397,25 @@ export function WritingWritePage() {
   );
 }
 
-function AlertNote({ writing }: { writing: boolean }) {
+function AlertNote({
+  writing,
+  weak,
+  missing,
+}: {
+  writing: boolean;
+  weak: number;
+  missing: number;
+}) {
+  const gate =
+    missing > 0
+      ? `${missing} 项未覆盖`
+      : weak > 0
+        ? `${weak} 项弱覆盖`
+        : null;
   return (
     <div className="write-tips">
       {writing ? <span className="write-tip running">正在编写当前章节…</span> : null}
+      {gate ? <span className="write-tip warn">{gate}</span> : null}
       <span className="write-tip">内容由 AI 生成，请人工审核</span>
     </div>
   );
