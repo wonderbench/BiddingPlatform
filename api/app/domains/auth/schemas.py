@@ -28,6 +28,7 @@ class UserPublic(BaseModel):
     nickname: str | None
     role: str
     avatar_url: str | None
+    must_change_password: bool = False
     created_at: datetime
 
 

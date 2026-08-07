@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 from datetime import datetime
+from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
+from app.domains.admin.errors import AdminCannotDisableSelfError, AdminUsernameExistsError
+from app.domains.admin.logging import record_activity
 from app.domains.admin.repository import AdminRepository
 from app.domains.admin.schemas import (
     ActivityLogItem,
     ActivityLogListResponse,
+    AdminUserCreateRequest,
     AdminUserItem,
+    AdminUserUpdateRequest,
     JobSummaryItem,
     JobSummaryResponse,
     UsageAggregateItem,
@@ -18,23 +23,100 @@ from app.domains.admin.schemas import (
     UsageLogItem,
     UsageLogListResponse,
 )
+from app.domains.auth.enums import UserRole
+from app.domains.auth.models import User
+from app.domains.auth.repository import UserRepository
+from app.domains.auth.security import hash_password
 
 
 class AdminService:
     def __init__(self, db: Session) -> None:
         self._db = db
         self._repo = AdminRepository(db)
+        self._users = UserRepository(db)
+
+    @staticmethod
+    def _user_item(u: User) -> AdminUserItem:
+        return AdminUserItem(
+            id=u.id,
+            username=u.username,
+            role=u.role,
+            nickname=u.nickname,
+            is_active=u.is_active,
+            must_change_password=u.must_change_password,
+        )
 
     def list_users(self) -> list[AdminUserItem]:
-        return [
-            AdminUserItem(
-                id=u.id,
-                username=u.username,
-                role=u.role,
-                nickname=u.nickname,
-            )
-            for u in self._repo.list_users()
-        ]
+        return [self._user_item(u) for u in self._repo.list_users()]
+
+    def create_user(self, actor: User, payload: AdminUserCreateRequest) -> AdminUserItem:
+        username = payload.username.strip().lower()
+        if self._users.get_by_username(username) is not None:
+            raise AdminUsernameExistsError()
+        role = payload.role.strip()
+        if role not in {r.value for r in UserRole}:
+            msg = "无效角色"
+            raise ValueError(msg)
+        nickname = payload.nickname.strip() if payload.nickname else None
+        user = User(
+            id=str(uuid4()),
+            username=username,
+            phone=None,
+            password_hash=hash_password(payload.password),
+            nickname=nickname or None,
+            role=role,
+            is_active=True,
+            must_change_password=True,
+        )
+        self._users.add(user)
+        self._db.commit()
+        self._db.refresh(user)
+        record_activity(
+            self._db,
+            actor_user_id=actor.id,
+            actor_username=actor.username,
+            action="admin.user_create",
+            summary=f"创建用户 {username}",
+        )
+        self._db.commit()
+        return self._user_item(user)
+
+    def update_user(
+        self,
+        actor: User,
+        user_id: str,
+        payload: AdminUserUpdateRequest,
+    ) -> AdminUserItem:
+        user = self._users.get_by_id(user_id)
+        if user is None:
+            msg = "用户不存在"
+            raise ValueError(msg)
+        if payload.is_active is False and user.id == actor.id:
+            raise AdminCannotDisableSelfError()
+        if payload.nickname is not None:
+            nickname = payload.nickname.strip()
+            user.nickname = nickname or None
+        if payload.role is not None:
+            role = payload.role.strip()
+            if role not in {r.value for r in UserRole}:
+                msg = "无效角色"
+                raise ValueError(msg)
+            user.role = role
+        if payload.is_active is not None:
+            user.is_active = payload.is_active
+        if payload.must_change_password is not None:
+            user.must_change_password = payload.must_change_password
+        self._db.commit()
+        self._db.refresh(user)
+        record_activity(
+            self._db,
+            actor_user_id=actor.id,
+            actor_username=actor.username,
+            action="admin.user_update",
+            summary=f"更新用户 {user.username}",
+        )
+        self._db.commit()
+        return self._user_item(user)
 
     def usage_aggregate(
         self,

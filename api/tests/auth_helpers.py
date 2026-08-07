@@ -23,6 +23,8 @@ def create_user(
         password_hash=hash_password(password),
         nickname=nickname,
         role=role,
+        is_active=True,
+        must_change_password=False,
     )
     db.add(user)
     db.commit()

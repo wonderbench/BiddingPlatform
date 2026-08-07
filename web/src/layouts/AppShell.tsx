@@ -67,6 +67,9 @@ export function AppShell() {
         { key: '/admin/activities', icon: <UnorderedListOutlined />, label: '行为日志' },
       );
     }
+    if (role === 'admin') {
+      items.push({ key: '/admin/users', icon: <UserOutlined />, label: '用户管理' });
+    }
     if (role === 'viewer' || role === 'admin') {
       items.push({ key: '/observe', icon: <DashboardOutlined />, label: '观察面板' });
     }

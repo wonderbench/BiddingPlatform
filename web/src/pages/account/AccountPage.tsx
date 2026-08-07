@@ -1,6 +1,6 @@
-import { App, Avatar, Button, Form, Input, Switch, Upload } from 'antd';
+import { App, Avatar, Button, Form, Input, Switch, Upload, Alert } from 'antd';
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ApiError,
   changePassword,
@@ -12,6 +12,8 @@ import { useUserAvatar } from '../../hooks/useUserAvatar';
 
 export function AccountPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const forcePassword = searchParams.get('forcePassword') === '1';
   const { message } = App.useApp();
   const { user, refreshMe } = useAuth();
   const { avatarUrl, updateAvatarFromFile } = useUserAvatar();
@@ -35,6 +37,15 @@ export function AccountPage() {
       <div className="page-toolbar">
         <h1 className="page-title">个人中心</h1>
       </div>
+
+      {forcePassword || user.must_change_password ? (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="请先修改密码后再使用系统其他功能"
+        />
+      ) : null}
 
       <div className="card section-block">
         <div className="section-title" style={{ marginBottom: 16 }}>
@@ -119,7 +130,11 @@ export function AccountPage() {
                   new_password: values.new_password,
                 });
                 pwdForm.resetFields();
+                await refreshMe();
                 message.success('密码已修改');
+                if (forcePassword || user.must_change_password) {
+                  navigate('/home');
+                }
               } catch (err) {
                 message.error(err instanceof ApiError ? err.message : '修改失败');
               } finally {

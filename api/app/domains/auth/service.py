@@ -8,7 +8,12 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.domains.admin.logging import record_activity
-from app.domains.auth.errors import InvalidCredentialsError, InvalidOldPasswordError, RegisterClosedError
+from app.domains.auth.errors import (
+    AccountDisabledError,
+    InvalidCredentialsError,
+    InvalidOldPasswordError,
+    RegisterClosedError,
+)
 from app.domains.auth.models import User
 from app.domains.auth.repository import UserRepository
 from app.domains.auth.schemas import (
@@ -47,6 +52,17 @@ class AuthService:
             )
             self._db.commit()
             raise InvalidCredentialsError()
+        if not user.is_active:
+            record_activity(
+                self._db,
+                actor_user_id=user.id,
+                actor_username=user.username,
+                action="auth.login_failed",
+                summary="禁用账号尝试登录",
+                ip=ip,
+            )
+            self._db.commit()
+            raise AccountDisabledError()
         record_activity(
             self._db,
             actor_user_id=user.id,
@@ -81,6 +97,7 @@ class AuthService:
         if not verify_password(payload.old_password, user.password_hash):
             raise InvalidOldPasswordError()
         user.password_hash = hash_password(payload.new_password)
+        user.must_change_password = False
         self._db.commit()
         record_activity(
             self._db,
@@ -139,5 +156,6 @@ class AuthService:
             nickname=user.nickname,
             role=user.role,
             avatar_url=user.avatar_url,
+            must_change_password=user.must_change_password,
             created_at=user.created_at,
         )

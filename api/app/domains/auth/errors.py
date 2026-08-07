@@ -13,6 +13,11 @@ class InvalidCredentialsError(AppError):
         super().__init__(message="用户名或密码错误", code=40101, http_status=401)
 
 
+class AccountDisabledError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="账号已禁用，请联系管理员", code=40103, http_status=401)
+
+
 class UnauthorizedError(AppError):
     def __init__(self, message: str = "未登录或令牌无效") -> None:
         super().__init__(message=message, code=40100, http_status=401)

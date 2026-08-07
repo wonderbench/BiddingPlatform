@@ -6,7 +6,9 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
+from app.core.errors import AppError
 from app.core.response import success
+from app.domains.admin.schemas import AdminUserCreateRequest, AdminUserUpdateRequest
 from app.domains.admin.service import AdminService
 from app.domains.auth.deps import require_roles
 from app.domains.auth.models import User
@@ -14,6 +16,7 @@ from app.domains.auth.models import User
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 _admin_or_viewer = require_roles("admin", "viewer")
+_admin_only = require_roles("admin")
 
 
 @router.get("/users")
@@ -23,6 +26,33 @@ def list_users(
 ) -> dict:
     items = AdminService(db).list_users()
     return success(data=[i.model_dump(mode="json") for i in items])
+
+
+@router.post("/users")
+def create_user(
+    payload: AdminUserCreateRequest,
+    user: User = Depends(_admin_only),
+    db: Session = Depends(get_db),
+) -> dict:
+    try:
+        data = AdminService(db).create_user(user, payload)
+    except ValueError as exc:
+        raise AppError(message=str(exc), code=40020, http_status=400) from exc
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.patch("/users/{user_id}")
+def update_user(
+    user_id: str,
+    payload: AdminUserUpdateRequest,
+    user: User = Depends(_admin_only),
+    db: Session = Depends(get_db),
+) -> dict:
+    try:
+        data = AdminService(db).update_user(user, user_id, payload)
+    except ValueError as exc:
+        raise AppError(message=str(exc), code=40411, http_status=404) from exc
+    return success(data=data.model_dump(mode="json"))
 
 
 @router.get("/usage")

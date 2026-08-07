@@ -23,6 +23,10 @@ export function LoginPage() {
       setStoredToken(data.access_token);
       const me = await fetchMe();
       message.success('登录成功');
+      if (me.must_change_password) {
+        navigate('/account?forcePassword=1');
+        return;
+      }
       if (me.role === 'viewer') {
         navigate('/observe');
         return;

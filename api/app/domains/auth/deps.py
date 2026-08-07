@@ -7,7 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
-from app.domains.auth.errors import ForbiddenRoleError, UnauthorizedError
+from app.domains.auth.errors import AccountDisabledError, ForbiddenRoleError, UnauthorizedError
 from app.domains.auth.models import User
 from app.domains.auth.repository import UserRepository
 from app.domains.auth.security import decode_access_token
@@ -29,6 +29,8 @@ def get_current_user(
     user = UserRepository(db).get_by_id(user_id)
     if user is None:
         raise UnauthorizedError()
+    if not user.is_active:
+        raise AccountDisabledError()
     return user
 
 
