@@ -2,20 +2,34 @@
 
 import jwt
 from collections.abc import Callable
-from fastapi import Depends
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
-from app.domains.auth.errors import AccountDisabledError, ForbiddenRoleError, UnauthorizedError
+from app.domains.auth.errors import (
+    AccountDisabledError,
+    ForbiddenRoleError,
+    MustChangePasswordError,
+    UnauthorizedError,
+)
 from app.domains.auth.models import User
 from app.domains.auth.repository import UserRepository
 from app.domains.auth.security import decode_access_token
 
 _bearer = HTTPBearer(auto_error=False)
 
+# 强制改密期间仅允许查询本人与提交改密
+_MUST_CHANGE_PASSWORD_ALLOW = frozenset(
+    {
+        ("GET", "/api/v1/auth/me"),
+        ("POST", "/api/v1/auth/me/password"),
+    }
+)
+
 
 def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
     db: Session = Depends(get_db),
 ) -> User:
@@ -31,6 +45,10 @@ def get_current_user(
         raise UnauthorizedError()
     if not user.is_active:
         raise AccountDisabledError()
+    if user.must_change_password:
+        key = (request.method.upper(), request.url.path)
+        if key not in _MUST_CHANGE_PASSWORD_ALLOW:
+            raise MustChangePasswordError()
     return user
 
 

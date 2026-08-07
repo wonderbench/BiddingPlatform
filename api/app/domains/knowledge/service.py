@@ -90,7 +90,8 @@ class KnowledgeService:
                         project_id=None,
                         user_id=user_id,
                         payload={"knowledge_item_id": item_id},
-                    )
+                    ),
+                    commit=False,
                 )
             else:
                 # PDF/DOCX：先 processing，解析成功后再 FTS + enrich
@@ -100,8 +101,10 @@ class KnowledgeService:
                         project_id=None,
                         user_id=user_id,
                         payload={"knowledge_item_id": item_id},
-                    )
+                    ),
+                    commit=False,
                 )
+            self._db.commit()
             self._db.refresh(row)
         except Exception:
             self._db.rollback()

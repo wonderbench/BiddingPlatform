@@ -10,3 +10,25 @@ class ProjectStep(StrEnum):
     OUTLINE = "outline"
     WRITE = "write"
     EXPORT = "export"
+
+
+_STEP_RANK: dict[str, int] = {
+    ProjectStep.DRAFT.value: 0,
+    ProjectStep.EXTRACT.value: 1,
+    ProjectStep.PLAN.value: 2,
+    ProjectStep.OUTLINE.value: 3,
+    ProjectStep.WRITE.value: 4,
+    ProjectStep.EXPORT.value: 5,
+}
+
+
+def advance_project_step(current: str | None, target: ProjectStep | str) -> str:
+    """仅允许步骤前进或持平，禁止确认动作把项目打回更早阶段。"""
+    target_value = target.value if isinstance(target, ProjectStep) else target
+    cur_rank = _STEP_RANK.get(current or "", -1)
+    tgt_rank = _STEP_RANK.get(target_value, -1)
+    if tgt_rank < 0:
+        return current or target_value
+    if tgt_rank > cur_rank:
+        return target_value
+    return current or target_value

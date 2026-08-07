@@ -55,7 +55,9 @@ export default function App() {
               <Route path="/assets/images" element={<ImageLibraryPage />} />
               <Route path="/assets/tenders" element={<PlaceholderPage title="招标讯息" />} />
               <Route path="/assets/qualifications" element={<EnterpriseInfoPage />} />
-              <Route path="/audit" element={<BidAuditPage />} />
+              <Route element={<RequireRole allowed={['admin', 'worker']} />}>
+                <Route path="/audit" element={<BidAuditPage />} />
+              </Route>
               <Route element={<RequireRole allowed={['admin', 'worker']} />}>
                 <Route path="/settings/ai" element={<AiSettingsPage />} />
               </Route>

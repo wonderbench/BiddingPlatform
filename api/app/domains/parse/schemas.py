@@ -13,8 +13,8 @@ class ParseStartRequest(BaseModel):
     source_file_id: str | None = None
     # light：仅启发式（目录/清单）；quality：概况 LLM + 评分 LLM
     quality_tier: ParseQualityTier = ParseQualityTier.QUALITY
-    # 工作模型档：见 PARSE_MODEL_TIER_MODEL_IDS（缺型号回退 flash）
-    model_tier: ParseModelTier = ParseModelTier.FLAGSHIP
+    # 默认标准档（flash），与 AGENTS.md 付费节流一致；旗舰需显式选择
+    model_tier: ParseModelTier = ParseModelTier.STANDARD
 
 
 class ParseReExtractRequest(BaseModel):
@@ -24,7 +24,7 @@ class ParseReExtractRequest(BaseModel):
     """
 
     quality_tier: ParseQualityTier = ParseQualityTier.LIGHT
-    model_tier: ParseModelTier = ParseModelTier.FLAGSHIP
+    model_tier: ParseModelTier = ParseModelTier.STANDARD
     refresh_scores: bool = False
 
 

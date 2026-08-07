@@ -42,7 +42,7 @@ from app.domains.outline.schemas import (
 from app.domains.outline.tree import build_tree, nodes_from_preview_subtree
 from app.domains.parse.models import ParseResult
 from app.domains.projects.access import assert_project_access
-from app.domains.projects.enums import ProjectStep
+from app.domains.projects.enums import ProjectStep, advance_project_step
 
 
 def _validate_outline_parent_refs(nodes: list[OutlineNode]) -> None:
@@ -473,7 +473,7 @@ class OutlineService:
         flat = self._outline.list_flat(project_id)
         if not flat:
             raise OutlineNotFoundError()
-        project.current_step = ProjectStep.WRITE.value
+        project.current_step = advance_project_step(project.current_step, ProjectStep.WRITE)
         ChapterService(self._db).ensure_chapters_for_project(project_id)
         self._db.commit()
         roots = build_tree(flat, self._outline.loads_score_refs)

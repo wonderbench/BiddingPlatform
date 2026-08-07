@@ -36,3 +36,8 @@ class ViewerWriteForbiddenError(AppError):
 class InvalidOldPasswordError(AppError):
     def __init__(self) -> None:
         super().__init__(message="原密码不正确", code=40102, http_status=401)
+
+
+class MustChangePasswordError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="请先修改初始密码后再使用系统", code=40314, http_status=403)

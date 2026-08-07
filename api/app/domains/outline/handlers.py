@@ -546,7 +546,22 @@ def handle_gen_outline_directions(db: Session, job: Job) -> dict:
     count = 0
     structured_n = 0
     for start in range(0, len(directions), batch_size):
-        chunk = directions[start : start + batch_size]
+        raw_chunk = directions[start : start + batch_size]
+        # Job 重试时跳过已有结构化内容的章，避免从头重生成
+        chunk = [
+            d
+            for d in raw_chunk
+            if not (
+                (d.content_md or "").strip()
+                and direction_content_is_structured(d.content_md or "")
+            )
+        ]
+        for d in raw_chunk:
+            if d not in chunk and direction_content_is_structured(d.content_md or ""):
+                count += 1
+                structured_n += 1
+        if not chunk:
+            continue
         titles = [d.title for d in chunk]
         try:
             raw_items = _llm_directions_batch(

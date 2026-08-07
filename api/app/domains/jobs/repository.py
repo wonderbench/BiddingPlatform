@@ -38,6 +38,29 @@ class JobRepository:
         stmt = select(Job).where(Job.id == job_id, Job.user_id == user_id)
         return self._db.scalars(stmt).first()
 
+    def find_active(
+        self,
+        *,
+        job_type: str,
+        project_id: str | None,
+        user_id: str | None = None,
+    ) -> Job | None:
+        """查找同类型未结束 Job，用于重复提交去重。"""
+        stmt = select(Job).where(
+            Job.type == job_type,
+            or_(
+                Job.status == JobStatus.PENDING.value,
+                Job.status == JobStatus.RUNNING.value,
+            ),
+        )
+        if project_id is not None:
+            stmt = stmt.where(Job.project_id == project_id)
+        elif user_id is not None:
+            stmt = stmt.where(Job.user_id == user_id, Job.project_id.is_(None))
+        else:
+            return None
+        return self._db.scalars(stmt.order_by(Job.created_at.desc())).first()
+
     def claim_next(self, worker_id: str, lease_seconds: int) -> Job | None:
         """认领一条 pending 或租约过期的 running Job。"""
         now = _utc_now()

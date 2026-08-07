@@ -75,15 +75,20 @@ async def upload_source(
         tmp_path.unlink(missing_ok=True)
         raise SourceUploadError("文件内容为空")
 
-    data = SourceService(db).upload_from_temp_file(
-        user,
-        project_id,
-        kind=kind,
-        filename=filename,
-        tmp_path=tmp_path,
-        size=size,
-        sha256=hasher.hexdigest(),
-    )
+    try:
+        data = SourceService(db).upload_from_temp_file(
+            user,
+            project_id,
+            kind=kind,
+            filename=filename,
+            tmp_path=tmp_path,
+            size=size,
+            sha256=hasher.hexdigest(),
+        )
+    except Exception:
+        # 校验失败或落库前异常时清理暂存，避免攻击者刷盘
+        tmp_path.unlink(missing_ok=True)
+        raise
     return success(data=data.model_dump(mode="json"))
 
 
