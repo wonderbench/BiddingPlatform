@@ -17,7 +17,7 @@ import {
   TrophyOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Dropdown, Input, InputNumber, Modal, Popconfirm, Radio, Select, Space, Table, Upload, Tooltip, message } from 'antd';
+import { Alert, Button, Dropdown, Input, InputNumber, Modal, Popconfirm, Radio, Select, Space, Switch, Table, Upload, Tooltip, message } from 'antd';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAppSider } from '../../contexts/AppSiderContext';
@@ -171,6 +171,8 @@ export function WritingEntryPage() {
   const [extractMode, setExtractMode] = useState<'light' | 'quality'>('quality');
   const [model, setModel] = useState<'standard' | 'flagship' | 'expert'>('flagship');
   const [bizKey, setBizKey] = useState<BizKey | ''>('');
+  /** 开：解析/开关时用关键词启发式写方案类型；关：保留用户手选 */
+  const [bizAutoRecognize, setBizAutoRecognize] = useState(true);
   const [title, setTitle] = useState('');
   const [fileName, setFileName] = useState('');
   const [sourceKind, setSourceKind] = useState<'original' | 'md' | null>(null);
@@ -520,8 +522,10 @@ export function WritingEntryPage() {
 
     if (opts?.preferExistingBiz && opts.existingBiz) {
       setBizKey(opts.existingBiz);
+    } else if (bizAutoRecognize) {
+      setBizKey(guessed);
     } else {
-      // 覆盖默认「其他」，保留用户已选手动类型
+      // 关闭智能识别时：仅在空/「其他」时回填，不覆盖手选
       setBizKey((prev) => (!prev || prev === '其他' ? guessed : prev));
     }
     setTitle((t) => {
@@ -1207,15 +1211,20 @@ export function WritingEntryPage() {
             <SectionBar
               title="方案类型"
               extra={
-                <Button
-                  type="link"
-                  size="small"
-                  loading={recognizing}
-                  disabled={!fileName}
-                  onClick={() => runRecognize()}
-                >
-                  智能识别
-                </Button>
+                <Space size={8} align="center">
+                  <span style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>
+                    智能识别
+                  </span>
+                  <Switch
+                    size="small"
+                    checked={bizAutoRecognize}
+                    disabled={!fileName && !overview.trim() && !title.trim()}
+                    onChange={(checked) => {
+                      setBizAutoRecognize(checked);
+                      if (checked) runRecognize();
+                    }}
+                  />
+                </Space>
               }
             />
             <div className="biz-type-row extract-biz-row">
