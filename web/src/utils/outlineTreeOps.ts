@@ -61,6 +61,39 @@ export function addChildNode(
   });
 }
 
+/** 在指定节点后插入同级节点（level / parent 与目标一致）。 */
+export function addSiblingAfter(
+  nodes: OutlineNodePublic[],
+  targetId: string,
+): OutlineNodePublic[] {
+  const out: OutlineNodePublic[] = [];
+  let inserted = false;
+  for (const node of nodes) {
+    out.push(
+      node.children?.length
+        ? { ...node, children: addSiblingAfter(node.children, targetId) }
+        : node,
+    );
+    if (node.id === targetId) {
+      const sibling: OutlineNodePublic = {
+        id: crypto.randomUUID(),
+        title: '新节点',
+        level: node.level,
+        parent_id: node.parent_id,
+        target_words: 1200,
+        sort: (node.sort ?? 0) + 1,
+        children: [],
+      };
+      out.push(sibling);
+      inserted = true;
+    }
+  }
+  if (inserted) {
+    return out.map((n, i) => ({ ...n, sort: i }));
+  }
+  return out;
+}
+
 export function removeNode(
   nodes: OutlineNodePublic[],
   id: string,

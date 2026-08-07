@@ -6,6 +6,9 @@ import {
   HolderOutlined,
   ReloadOutlined,
   RightOutlined,
+  SisternodeOutlined,
+  StarOutlined,
+  SubnodeOutlined,
 } from '@ant-design/icons';
 import { Alert, Button, Dropdown, Input, Modal, Space, Spin, Tag, Tooltip, Tree, message } from 'antd';
 import { DirectionEditModal } from '../../components/DirectionEditModal';
@@ -39,6 +42,7 @@ import {
 } from '../../utils/scoreCoverage';
 import {
   addChildNode,
+  addSiblingAfter,
   countLeaves,
   formatOutlineText,
   nodeHasDescendants,
@@ -95,6 +99,7 @@ type MapTreeEditableOpts = {
   setEditTitle: (t: string) => void;
   onCommit: (id: string, title: string) => void;
   onAddChild: (id: string) => void;
+  onAddSibling: (id: string) => void;
   onRemove: (id: string) => void;
   nodeLevel: (id: string) => number;
   actionsDisabled: boolean;
@@ -110,6 +115,7 @@ function mapTreeEditable(opts: MapTreeEditableOpts): DataNode[] {
     setEditTitle,
     onCommit,
     onAddChild,
+    onAddSibling,
     onRemove,
     nodeLevel,
     actionsDisabled,
@@ -157,43 +163,57 @@ function mapTreeEditable(opts: MapTreeEditableOpts): DataNode[] {
           {titleCell}
           {editId === node.key ? null : (
             <span className="outline-row-actions">
-              <Button
-                type="link"
-                size="small"
-                disabled={actionsDisabled || !canAddChild}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onAddChild(key);
-                }}
-              >
-                增加节点
-              </Button>
-              <Tooltip title="即将支持">
-                <span className="outline-row-action-disabled">
-                  <Button type="link" size="small" disabled>
-                    目录优化
-                  </Button>
-                </span>
+              <Tooltip title="增加子节点">
+                <Button
+                  type="text"
+                  size="small"
+                  className="outline-row-icon-btn"
+                  icon={<SubnodeOutlined />}
+                  disabled={actionsDisabled || !canAddChild}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onAddChild(key);
+                  }}
+                />
+              </Tooltip>
+              <Tooltip title="增加同级">
+                <Button
+                  type="text"
+                  size="small"
+                  className="outline-row-icon-btn"
+                  icon={<SisternodeOutlined />}
+                  disabled={actionsDisabled}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onAddSibling(key);
+                  }}
+                />
               </Tooltip>
               <Tooltip title="即将支持">
                 <span className="outline-row-action-disabled">
-                  <Button type="link" size="small" disabled>
-                    差异化
-                  </Button>
+                  <Button
+                    type="text"
+                    size="small"
+                    className="outline-row-icon-btn"
+                    icon={<StarOutlined />}
+                    disabled
+                  />
                 </span>
               </Tooltip>
-              <Button
-                type="link"
-                size="small"
-                danger
-                disabled={actionsDisabled}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRemove(key);
-                }}
-              >
-                删除
-              </Button>
+              <Tooltip title="删除">
+                <Button
+                  type="text"
+                  size="small"
+                  className="outline-row-icon-btn"
+                  danger
+                  icon={<DeleteOutlined />}
+                  disabled={actionsDisabled}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRemove(key);
+                  }}
+                />
+              </Tooltip>
               <Tooltip title="即将支持">
                 <span
                   className="outline-drag-handle"
@@ -351,6 +371,11 @@ export function WritingOutlinePage() {
     setEmpty(false);
   }, []);
 
+  const onAddSibling = useCallback((nodeId: string) => {
+    setTree((prev) => addSiblingAfter(prev, nodeId));
+    setEmpty(false);
+  }, []);
+
   const onRemoveNode = useCallback((nodeId: string) => {
     const runRemove = () => {
       setTree((prev) => {
@@ -413,6 +438,7 @@ export function WritingOutlinePage() {
       setEditTitle,
       onCommit: (nodeId, title) => setTree((prev) => updateTitleInTree(prev, nodeId, title)),
       onAddChild,
+      onAddSibling,
       onRemove: onRemoveNode,
       nodeLevel: (id) => levelById.get(id) ?? 1,
       actionsDisabled: generating,
@@ -425,6 +451,7 @@ export function WritingOutlinePage() {
     plainTitleById,
     levelById,
     onAddChild,
+    onAddSibling,
     onRemoveNode,
     generating,
   ]);
@@ -439,6 +466,15 @@ export function WritingOutlinePage() {
 
   const allNodeKeys = useMemo(
     () => flattenOutlineNodes(tree).map((n) => n.id),
+    [tree],
+  );
+
+  /** 展开 level < maxVisible 的节点，使「展示 N 级」时第 N 级可见 */
+  const keysToShowLevel = useCallback(
+    (maxVisibleLevel: number) =>
+      flattenOutlineNodes(tree)
+        .filter((n) => n.level < maxVisibleLevel)
+        .map((n) => n.id),
     [tree],
   );
 
@@ -669,23 +705,35 @@ export function WritingOutlinePage() {
 
           <div className="wc-doc-panel outline-preview-panel">
             <div className="outline-preview-toolbar">
-              <div className="outline-preview-toolbar-main">
+              <div className="outline-preview-toolbar-actions">
                 <strong className="outline-preview-title">预览目录</strong>
-                <Space size={4} wrap>
+                <Space size={8} className="outline-preview-toolbar-btns">
                   <Dropdown
                     menu={{
                       items: [
                         {
-                          key: 'expand',
-                          label: '全部展开',
+                          key: 'expand-all',
+                          label: '展示全部',
                           disabled: tree.length === 0,
                           onClick: () => setExpandedKeys(allNodeKeys),
                         },
                         {
-                          key: 'collapse',
-                          label: '全部收起',
+                          key: 'collapse-all',
+                          label: '折叠全部',
                           disabled: tree.length === 0,
                           onClick: () => setExpandedKeys([]),
+                        },
+                        {
+                          key: 'show-l2',
+                          label: '展示二级',
+                          disabled: tree.length === 0,
+                          onClick: () => setExpandedKeys(keysToShowLevel(2)),
+                        },
+                        {
+                          key: 'show-l3',
+                          label: '展示三级',
+                          disabled: tree.length === 0,
+                          onClick: () => setExpandedKeys(keysToShowLevel(3)),
                         },
                       ],
                     }}
@@ -713,7 +761,6 @@ export function WritingOutlinePage() {
                   </Button>
                 </Space>
               </div>
-              <div className="outline-preview-toolbar-divider" aria-hidden />
               <div className="outline-preview-stats">
                 <div className="outline-stat-row">
                   <span className="outline-stat-item">
