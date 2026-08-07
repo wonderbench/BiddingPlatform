@@ -56,6 +56,8 @@ export * from './enterpriseProfileUpdateRequest';
 export * from './enterpriseProfileUpdateRequestBasicJson';
 export * from './exportPublic';
 export * from './exportStartRequest';
+export * from './formatExistingTocApiV1ProjectsProjectIdParseResultFormatExistingTocPost200';
+export * from './formatExistingTocRequest';
 export * from './galleryCreateRequest';
 export * from './galleryUpdateRequest';
 export * from './generateOutlineApiV1ProjectsProjectIdOutlineGeneratePost200';

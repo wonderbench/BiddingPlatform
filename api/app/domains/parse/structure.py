@@ -10,6 +10,7 @@ import re
 from typing import Any
 
 from app.domains.parse.boq_extract import extract_boq_from_markdown, extract_boq_items
+from app.domains.parse.tech_dir_extract import extract_tech_dir_heuristic
 
 # 文档自带目录常见标题
 _TOC_HEADING_RE = re.compile(
@@ -59,33 +60,40 @@ def extract_structure_from_markdown(text: str, source_name: str | None = None) -
     overview_paras = _overview_paragraphs(lines, limit=40)
     boq_text = extract_boq_from_markdown(text)
     boq_items = extract_boq_items(text)
+    tech_dir, tech_meta = extract_tech_dir_heuristic(text)
 
     overview = {
         "title": title,
         "summary": "\n".join(overview_paras) if overview_paras else title,
-        # sections 与 toc 对齐：兼容旧前端只读 sections
+        # sections 与 toc 对齐：兼容旧前端只读 sections（招文总目录）
         "sections": toc,
         "toc": toc,
+        # 技术标目录模板要求（与 toc 分离；对齐小晓 techRequireDir）
+        "tech_dir": tech_dir,
+        "tech_dir_source": tech_meta.get("tech_dir_source"),
         "clauses": clauses,
         "biz_type": biz_type,
         "source_name": source_name,
     }
+    quality = {
+        "source": "markdown_heuristic",
+        "section_count": len(toc),
+        "clause_count": len(clauses),
+        "toc_source": toc_source,
+        "boq_chars": len(boq_text),
+        "boq_item_count": len(boq_items),
+        "tech_dir_count": len(tech_dir),
+        "char_count": len(text),
+        "notes": "轻量启发式抽取；评分项/否决项/技术标目录要求可由 LLM 增强或手动补录",
+    }
+    quality.update({k: v for k, v in tech_meta.items() if k != "tech_dir_source"})
     return {
         "overview": overview,
         "scores": [],
         "veto": [],
         "boq": boq_text or None,
         "boq_items": boq_items,
-        "quality": {
-            "source": "markdown_heuristic",
-            "section_count": len(toc),
-            "clause_count": len(clauses),
-            "toc_source": toc_source,
-            "boq_chars": len(boq_text),
-            "boq_item_count": len(boq_items),
-            "char_count": len(text),
-            "notes": "轻量启发式抽取；评分项/否决项由 LLM 增强或手动补录",
-        },
+        "quality": quality,
     }
 
 

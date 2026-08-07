@@ -501,6 +501,25 @@ export function reExtractParseStructure(
   });
 }
 
+export function formatExistingToc(
+  projectId: string,
+  payload: {
+    text: string;
+    model_tier?: 'standard' | 'flagship' | 'expert';
+  },
+): Promise<{
+  toc: string[];
+  markdown: string;
+  source: string;
+  model_id?: string | null;
+  note?: string | null;
+}> {
+  return apiRequest(`/projects/${projectId}/parse-result/format-existing-toc`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
 export function getJob(jobId: string): Promise<JobPublic> {
   return apiRequest<JobPublic>(`/jobs/${jobId}`);
 }
