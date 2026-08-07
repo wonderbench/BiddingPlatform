@@ -20,7 +20,7 @@ import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 import { extractPlanOutline } from '../../utils/planOutline';
 import { coerceScoreItems, type ScoreItem } from '../../utils/scoreItems';
 
-const PLAN_POLL_MS = 400;
+const PLAN_POLL_MS = 250;
 const CATALOG_STYLE_OPTS = [
   { value: '通用', label: '通用' },
   { value: '简洁', label: '简洁' },
@@ -58,8 +58,19 @@ export function WritingPlanPage() {
   const [viewMode, setViewMode] = useState<ViewMode>('preview');
   /** 规划大纲（从正文标题抽出）默认展开，位于左栏最上 */
   const [outlineOpen, setOutlineOpen] = useState(true);
+  /** 流式时预览节流，减轻 Markdown 全量重解析卡顿 */
+  const [previewContent, setPreviewContent] = useState('');
   const autoStartedRef = useRef(false);
   const generatingRef = useRef(false);
+
+  useEffect(() => {
+    if (!generating) {
+      setPreviewContent(content);
+      return;
+    }
+    const t = window.setTimeout(() => setPreviewContent(content), 280);
+    return () => window.clearTimeout(t);
+  }, [content, generating]);
 
   const applyPlan = (plan: PlanPublic) => {
     setContent(plan.content_md || '');
@@ -305,7 +316,7 @@ export function WritingPlanPage() {
 
   const statusHint =
     streamPhase === 'queued'
-      ? '排队中，等待 Worker 认领…'
+      ? '排队/连接模型中…'
       : streamPhase === 'streaming'
         ? '输出中…'
         : generating
@@ -507,7 +518,7 @@ export function WritingPlanPage() {
             ) : null}
             {viewMode === 'preview' ? (
               <PlanMarkdownPreview
-                content={content}
+                content={generating ? previewContent : content}
                 emptyHint="点击生成或切换到编辑编写项目规划"
               />
             ) : (

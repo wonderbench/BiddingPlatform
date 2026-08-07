@@ -130,7 +130,13 @@ def has_usable_scores(raw: Any) -> bool:
     return any(bool(x.get("name")) for x in normalize_score_items(raw))
 
 
-def format_scores_for_prompt(raw: Any, *, limit: int = 30, with_ids: bool = True) -> str:
+def format_scores_for_prompt(
+    raw: Any,
+    *,
+    limit: int = 30,
+    with_ids: bool = True,
+    detail_limit: int = 400,
+) -> str:
     """拼装注入 LLM 的编号评分清单。"""
     items = normalize_score_items(raw)[:limit]
     if not items:
@@ -142,9 +148,9 @@ def format_scores_for_prompt(raw: Any, *, limit: int = 30, with_ids: bool = True
         head = f"{idx}. [{item['id']}] {item['name']}{pts_s}" if with_ids else f"{idx}. {item['name']}{pts_s}"
         lines.append(head)
         detail = str(item.get("detail") or "").strip()
-        if detail and detail != item["name"]:
-            # 细则过长时截断，避免撑爆上下文
-            clipped = detail if len(detail) <= 400 else detail[:400] + "…"
+        if detail and detail != item["name"] and detail_limit > 0:
+            # 细则过长时截断，避免撑爆上下文（规划生成宜更短以降低首包延迟）
+            clipped = detail if len(detail) <= detail_limit else detail[:detail_limit] + "…"
             lines.append(f"   细则：{clipped}")
     return "\n".join(lines)
 

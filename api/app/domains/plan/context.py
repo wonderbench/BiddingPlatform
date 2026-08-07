@@ -269,7 +269,21 @@ def build_parse_context(
     md_limit: int = 6000,
     score_limit: int = 30,
     with_score_ids: bool = True,
+    purpose: str = "default",
 ) -> str:
+    """拼装解析上下文。
+
+    purpose=plan 时压缩摘录与评分细则，降低规划流式首包等待（仍保留硬指标与评分骨架）。
+    """
+    # 规划生成：优先短上下文 → 更快 TTFT；硬指标仍从全量摘录抽取
+    score_detail_limit = 400
+    summary_limit = 0  # 0=不截
+    if purpose == "plan":
+        md_limit = min(md_limit, 2400)
+        score_limit = min(score_limit, 22)
+        score_detail_limit = 140
+        summary_limit = 2200
+
     row = db.get(ParseResult, project_id)
     if row is None:
         return "（暂无解析结果，请结合项目名称自行拟定结构。）"
@@ -283,6 +297,7 @@ def build_parse_context(
     lot_label: str | None = None
     lot_budget: str | None = None
     md_excerpt: str | None = None
+    md_full_for_facts: str | None = None
 
     if isinstance(overview, dict):
         raw_title = overview.get("title") or overview.get("name")
@@ -292,7 +307,10 @@ def build_parse_context(
         if title:
             parts.append(f"项目名称：{title}")
         if summary:
-            parts.append(f"概况：{summary}")
+            shown = summary
+            if summary_limit and len(shown) > summary_limit:
+                shown = shown[:summary_limit] + "\n…（概况已截断）"
+            parts.append(f"概况：{shown}")
         # 多标段：写入已选标段，便于规划/目录贴合片区
         lots = overview.get("lots") if isinstance(overview.get("lots"), list) else []
         sel = overview.get("selected_lot_id")
@@ -316,6 +334,8 @@ def build_parse_context(
         md_path = files_root / row.markdown_path
         if md_path.is_file():
             text = md_path.read_text(encoding="utf-8", errors="replace")
+            # 硬指标可用稍长窗；注入 prompt 的摘录用 md_limit
+            md_full_for_facts = text[:8000]
             md_excerpt = text[:md_limit]
             if len(text) > md_limit:
                 md_excerpt += "\n…（后文已截断）"
@@ -324,20 +344,36 @@ def build_parse_context(
     mileage_parts: list[str] = []
     if summary:
         mileage_parts.append(summary)
-    if md_excerpt:
-        mileage_parts.append(md_excerpt)
+    if md_full_for_facts or md_excerpt:
+        mileage_parts.append(md_full_for_facts or md_excerpt or "")
     if getattr(row, "boq_text", None):
         boq_excerpt = str(row.boq_text)[:6000]
         mileage_parts.append(str(row.boq_text))
-    if getattr(row, "boq_items_json", None):
+    # 清单 JSON 很大：仅在尚未抽出里程时再扫，避免无谓拼接
+    need_boq_items_scan = True
+    if any(re.search(r"([\d.]+)\s*(?:km|公里)", p or "", flags=re.I) for p in mileage_parts):
+        # 初步有公里数，仍可能是「方圆5公里」；交给 extract 打分筛选
+        need_boq_items_scan = True
+    if need_boq_items_scan and getattr(row, "boq_items_json", None):
         if not boq_excerpt:
             boq_excerpt = str(row.boq_items_json)[:6000]
-        mileage_parts.append(str(row.boq_items_json))
+        # 规划路径只扫含数字+公里的片段，避免整表进 prompt（不进 parts，仅 mileage）
+        items_raw = str(row.boq_items_json)
+        if purpose == "plan" and len(items_raw) > 24_000:
+            # 抽含 km/公里 的邻域切片
+            slices: list[str] = []
+            for m in re.finditer(r".{0,80}[\d.]+\s*(?:km|公里).{0,40}", items_raw, flags=re.I):
+                slices.append(m.group(0))
+                if len(slices) >= 12:
+                    break
+            mileage_parts.append("\n".join(slices) if slices else items_raw[:8000])
+        else:
+            mileage_parts.append(items_raw)
 
     facts = extract_hard_facts(
         title=title,
         summary=summary,
-        md_excerpt=md_excerpt,
+        md_excerpt=md_full_for_facts or md_excerpt,
         lot_label=lot_label,
         lot_budget=lot_budget,
         boq_excerpt=boq_excerpt,
@@ -354,6 +390,7 @@ def build_parse_context(
         scores,
         limit=score_limit,
         with_ids=with_score_ids,
+        detail_limit=score_detail_limit,
     )
     if score_block:
         parts.append("评分要点：\n" + score_block)

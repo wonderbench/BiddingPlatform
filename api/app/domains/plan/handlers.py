@@ -26,9 +26,9 @@ from app.integrations.llm.base import ChatMessage, LlmError
 
 logger = logging.getLogger(__name__)
 
-# 流式增量落库：首包即写，其后短间隔刷新，保证前端轮询可见
-_STREAM_COMMIT_MIN_CHARS = 64
-_STREAM_COMMIT_MIN_SEC = 0.35
+# 流式增量落库：首包即写；其后更密刷新，缩短前端可见间隔
+_STREAM_COMMIT_MIN_CHARS = 24
+_STREAM_COMMIT_MIN_SEC = 0.2
 
 
 def _merge_meta(raw: str | None, **patch: object) -> str:
@@ -96,7 +96,7 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         existing.confirmed = False
         db.commit()
 
-    context = build_parse_context(db, project_id)
+    context = build_parse_context(db, project_id, purpose="plan")
     messages = [
         ChatMessage(role="system", content=plan_system_prompt()),
         ChatMessage(role="user", content=plan_user_prompt(context)),
