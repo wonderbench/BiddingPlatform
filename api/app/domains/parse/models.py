@@ -20,6 +20,8 @@ class ParseResult(Base):
     scores_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     veto_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     quality_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    # 工程量清单可读文本（启发式从表抽取；可空）
+    boq_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     markdown_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

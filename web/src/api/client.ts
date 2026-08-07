@@ -445,6 +445,10 @@ async function apiMultipart<T>(path: string, form: FormData): Promise<T> {
   return envelope.data;
 }
 
+export function listProjectSources(projectId: string): Promise<SourceFilePublic[]> {
+  return apiRequest<SourceFilePublic[]>(`/projects/${projectId}/sources`);
+}
+
 export function uploadProjectSource(
   projectId: string,
   kind: 'original' | 'md' | 'attach',
@@ -458,7 +462,11 @@ export function uploadProjectSource(
 
 export function startProjectParse(
   projectId: string,
-  payload: { mode: 'mineru' | 'markdown'; source_file_id?: string },
+  payload: {
+    mode: 'mineru' | 'markdown';
+    source_file_id?: string;
+    quality_tier?: 'light' | 'quality';
+  },
 ): Promise<ParseStartResult> {
   return apiRequest<ParseStartResult>(`/projects/${projectId}/parse`, {
     method: 'POST',

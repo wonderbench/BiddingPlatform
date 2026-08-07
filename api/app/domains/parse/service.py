@@ -73,7 +73,10 @@ class ParseService:
                 type=job_type,
                 project_id=project_id,
                 user_id=user.id,
-                payload={"source_file_id": source.id},
+                payload={
+                    "source_file_id": source.id,
+                    "quality_tier": payload.quality_tier.value,
+                },
             )
         )
         return ParseStartResponse(
@@ -121,6 +124,8 @@ class ParseService:
             row.veto_json = json.dumps(normalized_veto, ensure_ascii=False)
         if "quality" in data:
             row.quality_json = json.dumps(data["quality"], ensure_ascii=False)
+        if "boq" in data:
+            row.boq_text = data["boq"]
 
         if "markdown_text" in data and data["markdown_text"] is not None:
             md_rel = self._write_manual_markdown(project_id, data["markdown_text"])
@@ -206,6 +211,7 @@ class ParseService:
             scores=normalize_score_items(raw_scores),
             veto=normalize_score_items(raw_veto),
             quality=self._loads(row.quality_json, {}),
+            boq=row.boq_text,
             markdown_path=row.markdown_path,
             updated_at=row.updated_at,
         )
@@ -221,6 +227,7 @@ def upsert_parse_result(
     quality: Any,
     markdown_path: str | None,
     parse_status: str,
+    boq: str | None = None,
 ) -> None:
     """Worker 写入解析结果并更新项目 parse_status。"""
     from app.domains.projects.models import Project
@@ -232,6 +239,7 @@ def upsert_parse_result(
         scores_json=json.dumps(normalize_score_items(scores, default_source="auto"), ensure_ascii=False),
         veto_json=json.dumps(normalize_score_items(veto, default_source="auto"), ensure_ascii=False),
         quality_json=json.dumps(quality, ensure_ascii=False),
+        boq_text=boq,
         markdown_path=markdown_path,
     )
     repo.upsert(row)

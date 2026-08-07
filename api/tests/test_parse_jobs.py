@@ -97,6 +97,13 @@ def test_upload_md_parse_markdown_creates_result(client: TestClient) -> None:
     source_id = upload.json()["data"]["id"]
     assert upload.json()["data"]["kind"] == "md"
 
+    listed = client.get(f"/api/v1/projects/{project_id}/sources", headers=headers)
+    assert listed.status_code == 200
+    sources = listed.json()["data"]
+    assert isinstance(sources, list) and len(sources) >= 1
+    assert sources[0]["id"] == source_id
+    assert sources[0]["original_name"] == "tender.md"
+
     started = client.post(
         f"/api/v1/projects/{project_id}/parse",
         headers=headers,

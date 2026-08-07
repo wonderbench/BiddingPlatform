@@ -5,12 +5,14 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from app.domains.parse.enums import ParseMode
+from app.domains.parse.enums import ParseMode, ParseQualityTier
 
 
 class ParseStartRequest(BaseModel):
     mode: ParseMode
     source_file_id: str | None = None
+    # light：仅启发式（目录/清单）；quality：再跑 LLM 评分抽取
+    quality_tier: ParseQualityTier = ParseQualityTier.QUALITY
 
 
 class ParseStartResponse(BaseModel):
@@ -25,6 +27,7 @@ class ParseResultPublic(BaseModel):
     scores: list[Any] | dict[str, Any] | None = None
     veto: list[Any] | dict[str, Any] | None = None
     quality: dict[str, Any] | None = None
+    boq: str | None = None
     markdown_path: str | None = None
     updated_at: datetime | None = None
 
@@ -34,6 +37,7 @@ class ParseResultPatchRequest(BaseModel):
     scores: list[Any] | dict[str, Any] | None = None
     veto: list[Any] | dict[str, Any] | None = None
     quality: dict[str, Any] | None = None
+    boq: str | None = None
     markdown_text: str | None = Field(
         default=None,
         description="手动补录 Markdown 正文；写入 FILES_ROOT 并更新 markdown_path",

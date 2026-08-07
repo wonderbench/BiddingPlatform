@@ -23,6 +23,7 @@ import {
   fetchProject,
   getParseResult,
   listKnowledge,
+  listProjectSources,
   patchParseResult,
   pollJobUntilDone,
   startProjectParse,
@@ -104,9 +105,9 @@ const basisModes = [
   '按分部分项',
 ] as const;
 
-function guessBiz(fileName: string): BizKey {
-  const n = fileName.toLowerCase();
-  if (/公路|道路|养护|桥梁|隧道|市政|管网|排水|环卫|建筑|房建|装修/.test(n)) {
+function guessBiz(hint: string): BizKey {
+  const n = hint.toLowerCase();
+  if (/公路|道路|养护|桥梁|隧道|市政|管网|排水|环卫|建筑|房建|装修|施工/.test(n)) {
     return '工程';
   }
   if (/监理/.test(n)) return '监理';
@@ -116,52 +117,8 @@ function guessBiz(fileName: string): BizKey {
   return '工程';
 }
 
-const overviewSeed = `1. 本项目位于苏州市相城区黄埭镇，服务期自 2026 年 1 月起共 1 年。
-2. 养护范围涵盖镇级道路及相关附属设施，工作内容包括市政、绿化、排水等综合养护。
-3. 养护承包单位应及时响应突发事件，按招标文件时限完成抢修与处置。
-4. 投标人须具备相应养护业绩与人员配置，并满足资格审查要求。
-5. 本项目不允许转包；分包须符合招标文件约定并经招标人同意。`;
-
-const boqSeed = `9. 电力电缆头：
-   1. 名称：铜芯电力电缆头制作安装
-   2. 规格：YJLV22-8.7/15kV-3×240
-   3. 单位：个；数量：按实计量
-10. 小电器：
-   1. 名称：开关电源
-   2. 规格：按设计及现场核定
-   3. 单位：套；数量：按实计量
-11. 道路保洁、绿化养护、排水设施维护等综合养护项目，按实计量。`;
-
-const scoreSeed = `第12项 冬季等季节性施工措施（4分）
-方案内容详细完整、措施可行、针对性强、完全满足项目实际需要的，得 4 分；
-方案内容较完整、措施基本可行、能够满足项目实际需要的，得 2 分；
-方案内容简单、措施针对性不强或明显不符合项目实际的，不得分。
-
-第13项 质量保证措施（6分）
-质量目标明确、组织机构健全、过程控制措施齐全的，得 6 分；
-基本满足要求的，得 3 分；不满足要求的，不得分。`;
-
-const tocRequireSeed = `一、总体说明
-二、施工组织与进度计划
-三、质量与安全保证措施
-四、季节性施工与应急预案
-五、人员与设备配置
-……（按技术标目录要求提取，可编辑）`;
-
-const existingTocSeed = `第一章 工程概况及编制依据
-  第一节 工程概况
-  第二节 编制依据
-第二章 总体施工部署
-第三章 主要分部分项施工方案
-……（粘贴或提取已有目录后显示于此）`;
-
-const boqBasisSeed = `依据工程量清单生成分部分项目录：
-1. 综合养护
-2. 道路保洁
-3. 绿化养护
-4. 排水设施维护
-5. 应急抢修
-……`;
+const tocEmptyHint = "暂未抽到目录，请手动补录或重新解析";
+const boqEmptyHint = "暂无工程量清单，请从招标文件或附件提取";
 
 /** 第①步：提取基础信息（服务配置 / 招文 / 类型 / 名称 + 项目信息） */
 export function WritingEntryPage() {
@@ -223,19 +180,53 @@ export function WritingEntryPage() {
     };
   }, [routeId, navigate]);
 
-  // 已有项目：回填标题/类型/知识库引用；并加载可选知识库列表
+  // 已有项目：回填标题/类型/知识库；并恢复源文件与解析结果（避免切页丢失）
   useEffect(() => {
     const id = projectId || routeId;
     if (!id) return;
     let cancelled = false;
     (async () => {
       try {
-        const [project, items] = await Promise.all([fetchProject(id), listKnowledge()]);
+        const [project, items, sources] = await Promise.all([
+          fetchProject(id),
+          listKnowledge(),
+          listProjectSources(id),
+        ]);
         if (cancelled) return;
         setTitle((t) => t || project.title);
         setBizKey((prev) => prev || ((project.biz_type as BizKey) || '其他'));
         setKnowledgeIds(project.knowledge_ids ?? []);
         setKnowledgeOptions(items.filter((it) => it.status === 'ready'));
+
+        const primary =
+          sources.find((s) => s.kind === 'original') ||
+          sources.find((s) => s.kind === 'md') ||
+          sources[0];
+        if (primary) {
+          setSourceFileId(primary.id);
+          setFileName(primary.original_name);
+          setSourceKind(primary.kind === 'md' ? 'md' : 'original');
+        }
+
+        try {
+          const result = await getParseResult(id);
+          if (cancelled) return;
+          applyParseResult(result, primary?.original_name || project.title, {
+            preferExistingBiz: Boolean(project.biz_type && project.biz_type !== '其他'),
+            existingBiz: (project.biz_type as BizKey) || undefined,
+            silent: true,
+          });
+          if (project.parse_status === 'succeeded' || project.parse_status === 'manual') {
+            setJobStatus(project.parse_status);
+          } else if (result) {
+            setJobStatus('succeeded');
+          }
+        } catch (err) {
+          // 40430：尚无解析结果，仅保留已上传源文件
+          if (!(err instanceof ApiError && err.code === 40430)) {
+            /* 非阻断 */
+          }
+        }
       } catch {
         // 非阻断：页面仍可继续上传/补录
       }
@@ -248,6 +239,8 @@ export function WritingEntryPage() {
   const [basis, setBasis] = useState<(typeof basisModes)[number]>(basisModes[0]);
   const [overview, setOverview] = useState('');
   const [boq, setBoq] = useState('');
+  /** 解析得到的真实目录（toc / sections），供目录依据页签使用 */
+  const [tocText, setTocText] = useState('');
   const [scoreItems, setScoreItems] = useState<ScoreItem[]>([]);
   const [darkCreate, setDarkCreate] = useState('');
   const [darkLayout, setDarkLayout] = useState('');
@@ -262,15 +255,16 @@ export function WritingEntryPage() {
       case '按技术评分项':
         return scoreText;
       case '按技术标目录要求':
-        return tocRequireSeed;
       case '按已有目录生成':
-        return existingTocSeed;
+        return tocText.trim() ? tocText : tocEmptyHint;
       case '按分部分项':
-        return boqBasisSeed;
+        return boq.trim()
+          ? `依据工程量清单生成分部分项目录：\n${boq}`
+          : boqEmptyHint;
       default:
         return scoreText;
     }
-  }, [basis, scoreText]);
+  }, [basis, scoreText, tocText, boq]);
 
   const editorValue = useMemo(() => {
     if (editing === 'overview') return overview;
@@ -302,62 +296,87 @@ export function WritingEntryPage() {
     else if (editing === 'darkLayout') setDarkLayout(v);
   };
 
-  const applyParseResult = (result: ParseResultPublic, name: string) => {
+  const applyParseResult = (
+    result: ParseResultPublic,
+    name: string,
+    opts?: { preferExistingBiz?: boolean; existingBiz?: BizKey; silent?: boolean },
+  ) => {
     const ov = result.overview;
     let summary = '';
     let resultTitle = '';
+    let tocTitles: string[] = [];
     if (typeof ov === 'string') {
       summary = ov;
     } else if (ov && typeof ov === 'object') {
       const obj = ov as Record<string, unknown>;
       resultTitle = typeof obj.title === 'string' ? obj.title : '';
       if (typeof obj.summary === 'string') summary = obj.summary;
-      else if (Array.isArray(obj.sections)) summary = (obj.sections as string[]).join('\n');
+      const tocRaw = Array.isArray(obj.toc)
+        ? obj.toc
+        : Array.isArray(obj.sections)
+          ? obj.sections
+          : [];
+      tocTitles = (tocRaw as unknown[])
+        .map((x) => String(x).trim())
+        .filter(Boolean);
     }
     const fromApi = coerceScoreItems(result.scores);
-    const nextScores = fromApi.length > 0 ? fromApi : parseScoreTextToItems(scoreSeed);
+    const guessed = guessBiz(`${name}\n${summary}\n${resultTitle}`);
 
-    setBizKey((prev) => prev || guessBiz(name));
-    setTitle((t) => t.trim() || resultTitle || name.replace(/\.[^.]+$/, '') || '未命名方案');
-    setOverview(summary || overviewSeed);
-    setBoq(boqSeed);
-    setScoreItems(nextScores);
-    setDarkCreate(
-      '全文不得出现投标人名称、人员姓名、特定标识；统一使用“投标人”“项目负责人”等称谓。',
-    );
-    setDarkLayout(
-      '统一字体、字号与行距；禁止彩色标识与企业 Logo；页眉页脚不得含单位信息。',
-    );
+    if (opts?.preferExistingBiz && opts.existingBiz) {
+      setBizKey(opts.existingBiz);
+    } else {
+      // 覆盖默认「其他」，保留用户已选手动类型
+      setBizKey((prev) => (!prev || prev === '其他' ? guessed : prev));
+    }
+    setTitle((t) => {
+      if (t.trim() && t.trim() !== '未命名方案') return t;
+      return resultTitle || name.replace(/\.[^.]+$/, '') || '未命名方案';
+    });
+    // 只展示 API 实抽结果；空则留空，由用户补录（不再灌 seed）
+    setOverview(summary);
+    setTocText(tocTitles.length ? tocTitles.join('\n') : '');
+    setBoq(typeof result.boq === 'string' ? result.boq : '');
+    setScoreItems(fromApi);
+    setDarkCreate('');
+    setDarkLayout('');
     setExtracted(true);
     setEditing('overview');
+
+    if (!opts?.silent) {
+      if (!summary.trim() && fromApi.length === 0) {
+        message.info('解析未抽到概况/评分项，请手动补录或改用 Markdown 后重新解析');
+      } else if (fromApi.length === 0) {
+        message.info('暂未抽到评分项，可在「按技术评分项」中手动补录');
+      }
+    }
   };
 
   const runParse = async (opts: {
     kind: 'original' | 'md';
-    file: File;
-    sourceId?: string;
+    sourceId: string;
+    displayName: string;
   }) => {
     const id = projectId || routeId;
     if (!id) {
       message.error('项目尚未创建完成，请稍后重试');
       return;
     }
+    if (!opts.sourceId) {
+      message.warning('请先上传招标文件');
+      return;
+    }
     setRecognizing(true);
     setParseError(null);
-    setJobStatus('uploading');
+    setJobStatus('pending');
     setExtracted(false);
     try {
-      let sid = opts.sourceId;
-      if (!sid) {
-        const uploaded = await uploadProjectSource(id, opts.kind, opts.file);
-        sid = uploaded.id;
-        setSourceFileId(uploaded.id);
-        setSourceKind(opts.kind);
-        setFileName(uploaded.original_name);
-      }
       const mode = opts.kind === 'md' ? 'markdown' : 'mineru';
-      setJobStatus('pending');
-      const started = await startProjectParse(id, { mode, source_file_id: sid });
+      const started = await startProjectParse(id, {
+        mode,
+        source_file_id: opts.sourceId,
+        quality_tier: extractMode,
+      });
       setJobStatus(started.parse_status || 'running');
       const job = await pollJobUntilDone(started.job_id, {
         intervalMs: 800,
@@ -373,7 +392,7 @@ export function WritingEntryPage() {
         return;
       }
       const result = await getParseResult(id);
-      applyParseResult(result, opts.file.name);
+      applyParseResult(result, opts.displayName);
       message.success(opts.kind === 'md' ? 'Markdown 解析完成' : '解析完成');
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '解析失败';
@@ -385,9 +404,26 @@ export function WritingEntryPage() {
     }
   };
 
+  const startOrRetryParse = () => {
+    if (!sourceFileId || !sourceKind) {
+      message.warning('请先上传招标文件或 Markdown');
+      return;
+    }
+    void runParse({
+      kind: sourceKind,
+      sourceId: sourceFileId,
+      displayName: fileName || '招标文件',
+    });
+  };
+
   const onUpload = (file: File) => {
     if (file.size > 200 * 1024 * 1024) {
       message.error('单文件最大 200MB');
+      return Upload.LIST_IGNORE;
+    }
+    const id = projectId || routeId;
+    if (!id) {
+      message.error('项目尚未创建完成，请稍后重试');
       return Upload.LIST_IGNORE;
     }
     const ext = file.name.toLowerCase().split('.').pop() || '';
@@ -398,16 +434,40 @@ export function WritingEntryPage() {
     setSourceFileId(null);
     setExtracted(false);
     setParseError(null);
-    void runParse({ kind, file });
+    setJobStatus(null);
+    void (async () => {
+      try {
+        const uploaded = await uploadProjectSource(id, kind, file);
+        setSourceFileId(uploaded.id);
+        setSourceKind(kind);
+        setFileName(uploaded.original_name);
+        // 上传仅落盘，不自动解析；可用文件名先猜类型
+        setBizKey((prev) => (!prev || prev === '其他' ? guessBiz(uploaded.original_name) : prev));
+        message.success('文件已上传，请点击「开始解析」');
+      } catch (err) {
+        const msg = err instanceof ApiError ? err.message : '上传失败';
+        message.error(msg);
+        setFileName('');
+        setSourceKind(null);
+      }
+    })();
     return false;
   };
 
   const runRecognize = () => {
-    if (!fileName) {
-      message.warning('请先上传招标文件或 Markdown');
+    if (!fileName && !overview.trim()) {
+      message.warning('请先上传招标文件或完成解析');
       return;
     }
-    message.info('请重新选择文件以上传并解析');
+    const guessed = guessBiz(`${fileName}\n${overview}\n${title}`);
+    setBizKey(guessed);
+    const id = projectId || routeId;
+    if (id) {
+      void updateProject(id, { biz_type: guessed }).catch(() => {
+        /* 非阻断：本地已切换 */
+      });
+    }
+    message.success(`已识别为「${guessed}」`);
   };
 
   const selectBiz = (key: BizKey) => {
@@ -539,11 +599,13 @@ export function WritingEntryPage() {
             <Space>
               <Button
                 icon={<ReloadOutlined />}
-                disabled={!fileName || creating}
+                disabled={!sourceFileId || creating}
                 loading={recognizing}
-                onClick={() => runRecognize()}
+                onClick={() => startOrRetryParse()}
               >
-                重编
+                {extracted || jobStatus === 'succeeded' || jobStatus === 'manual'
+                  ? '重新解析'
+                  : '开始解析'}
               </Button>
               <Button loading={savingManual} disabled={creating || !overview.trim()} onClick={() => void saveManualPatch()}>
                 保存补录
@@ -623,6 +685,15 @@ export function WritingEntryPage() {
                 description={`${parseError} 可改传 Markdown（.md），或直接编辑工程概况后点「保存补录」。`}
               />
             ) : null}
+            {!parseError && sourceFileId && !extracted && !recognizing ? (
+              <Alert
+                type="info"
+                showIcon
+                style={{ marginBottom: 12 }}
+                message="文件已就绪"
+                description="请确认提取方式后点击底部「开始解析」。离开本页再回来会保留已上传文件。"
+              />
+            ) : null}
             {jobStatus && !parseError ? (
               <Alert
                 type={jobStatus === 'succeeded' || jobStatus === 'manual' ? 'success' : 'info'}
@@ -664,7 +735,7 @@ export function WritingEntryPage() {
                   </p>
                   <p className="ant-upload-text">上传招标原件或 Markdown</p>
                   <p className="ant-upload-hint">
-                    支持 PDF / DOC / DOCX / MD，单文件 ≤200MB；MinerU 失败时可改传 MD 或手动补录
+                    支持 PDF / DOC / DOCX / MD，单文件 ≤200MB；上传后请点「开始解析」（不会自动解析）
                   </p>
                 </>
               )}
