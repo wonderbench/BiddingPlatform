@@ -26,6 +26,11 @@ from app.domains.outline.handlers import (
     handle_gen_outline_direction_one,
     handle_gen_outline_directions,
 )
+from app.domains.outline.ai_edit import (
+    handle_outline_ai_diff,
+    handle_outline_ai_expand,
+    handle_outline_ai_optimize,
+)
 from app.domains.parse.handlers import (
     ParseJobError,
     handle_extract_structure,
@@ -71,6 +76,9 @@ HANDLERS: dict[str, Handler] = {
     JobType.GEN_OUTLINE_DIRECTIONS.value: handle_gen_outline_directions,
     JobType.GEN_OUTLINE_DIRECTION_ONE.value: handle_gen_outline_direction_one,
     JobType.GEN_OUTLINE_CHAPTER_PREVIEW.value: handle_gen_outline_chapter_preview,
+    JobType.OUTLINE_AI_EXPAND.value: handle_outline_ai_expand,
+    JobType.OUTLINE_AI_OPTIMIZE.value: handle_outline_ai_optimize,
+    JobType.OUTLINE_AI_DIFF.value: handle_outline_ai_diff,
     JobType.WRITE_CHAPTERS.value: handle_write_chapters,
     JobType.REWRITE_CHAPTER.value: handle_rewrite_chapter,
     JobType.EXPORT_DOCX.value: handle_export_docx,

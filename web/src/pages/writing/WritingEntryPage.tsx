@@ -476,23 +476,22 @@ export function WritingEntryPage() {
       else if (basisMode === 'score') setBasis('按技术评分项');
 
       const rawLots = Array.isArray(obj.lots) ? obj.lots : [];
-      const parsedLots: LotOption[] = rawLots
-        .map((x) => {
-          if (!x || typeof x !== 'object') return null;
-          const row = x as Record<string, unknown>;
-          const id = typeof row.id === 'string' ? row.id : '';
-          const lotName = typeof row.name === 'string' ? row.name : '';
-          if (!id || !lotName) return null;
-          return {
-            id,
-            name: lotName,
-            brief: typeof row.brief === 'string' ? row.brief : null,
-            budget: typeof row.budget === 'string' ? row.budget : null,
-            attachment: typeof row.attachment === 'string' ? row.attachment : null,
-            end_date: typeof row.end_date === 'string' ? row.end_date : null,
-          } satisfies LotOption;
-        })
-        .filter((x): x is LotOption => Boolean(x));
+      const parsedLots: LotOption[] = [];
+      for (const x of rawLots) {
+        if (!x || typeof x !== 'object') continue;
+        const row = x as Record<string, unknown>;
+        const id = typeof row.id === 'string' ? row.id : '';
+        const lotName = typeof row.name === 'string' ? row.name : '';
+        if (!id || !lotName) continue;
+        parsedLots.push({
+          id,
+          name: lotName,
+          brief: typeof row.brief === 'string' ? row.brief : null,
+          budget: typeof row.budget === 'string' ? row.budget : null,
+          attachment: typeof row.attachment === 'string' ? row.attachment : null,
+          end_date: typeof row.end_date === 'string' ? row.end_date : null,
+        });
+      }
       setLots(parsedLots);
       const sel =
         typeof obj.selected_lot_id === 'string' && obj.selected_lot_id

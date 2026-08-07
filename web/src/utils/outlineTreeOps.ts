@@ -94,6 +94,146 @@ export function addSiblingAfter(
   return out;
 }
 
+/** LLM 预览节点（无 id，应用前由前端分配）。 */
+export type OutlinePreviewNode = {
+  title: string;
+  level?: number;
+  children?: OutlinePreviewNode[];
+  sort?: number;
+};
+
+export function assignIdsToPreview(
+  nodes: OutlinePreviewNode[],
+  parentId: string | null,
+  baseLevel: number,
+): OutlineNodePublic[] {
+  const level = Math.max(1, Math.min(6, baseLevel));
+  return nodes.map((node, idx) => {
+    const id = crypto.randomUUID();
+    const nodeLevel = Math.max(1, Math.min(6, node.level ?? level));
+    return {
+      id,
+      parent_id: parentId,
+      title: String(node.title || '').trim() || '新节点',
+      level: nodeLevel,
+      target_words: 1200,
+      sort: node.sort ?? idx,
+      children: assignIdsToPreview(node.children ?? [], id, nodeLevel + 1),
+    };
+  });
+}
+
+/** 优化：保留 id，替换标题与子树。 */
+export function replaceNodeSubtree(
+  tree: OutlineNodePublic[],
+  nodeId: string,
+  nextNode: OutlineNodePublic,
+): OutlineNodePublic[] {
+  return tree.map((node) => {
+    if (node.id === nodeId) {
+      const children = (nextNode.children ?? []).map((c, i) => ({
+        ...c,
+        parent_id: nodeId,
+        sort: i,
+      }));
+      return { ...node, title: nextNode.title, children };
+    }
+    if (node.children?.length) {
+      return { ...node, children: replaceNodeSubtree(node.children, nodeId, nextNode) };
+    }
+    return node;
+  });
+}
+
+export function replaceChildren(
+  tree: OutlineNodePublic[],
+  nodeId: string,
+  children: OutlineNodePublic[],
+): OutlineNodePublic[] {
+  return tree.map((node) => {
+    if (node.id === nodeId) {
+      return {
+        ...node,
+        children: children.map((c, i) => ({ ...c, parent_id: nodeId, sort: i })),
+      };
+    }
+    if (node.children?.length) {
+      return { ...node, children: replaceChildren(node.children, nodeId, children) };
+    }
+    return node;
+  });
+}
+
+export function insertSiblingsAfter(
+  tree: OutlineNodePublic[],
+  nodeId: string,
+  siblings: OutlineNodePublic[],
+): OutlineNodePublic[] {
+  const out: OutlineNodePublic[] = [];
+  let inserted = false;
+  for (const node of tree) {
+    out.push(
+      node.children?.length
+        ? { ...node, children: insertSiblingsAfter(node.children, nodeId, siblings) }
+        : node,
+    );
+    if (node.id === nodeId) {
+      for (const s of siblings) {
+        out.push({
+          ...s,
+          parent_id: node.parent_id,
+          level: node.level,
+        });
+      }
+      inserted = true;
+    }
+  }
+  if (inserted) {
+    return out.map((n, i) => ({ ...n, sort: i }));
+  }
+  return out;
+}
+
+export function appendChildren(
+  tree: OutlineNodePublic[],
+  nodeId: string,
+  children: OutlineNodePublic[],
+): OutlineNodePublic[] {
+  return tree.map((node) => {
+    if (node.id === nodeId) {
+      const existing = node.children ?? [];
+      const appended = children.map((c, i) => ({
+        ...c,
+        parent_id: nodeId,
+        level: Math.min(6, node.level + 1),
+        sort: existing.length + i,
+      }));
+      return { ...node, children: [...existing, ...appended] };
+    }
+    if (node.children?.length) {
+      return { ...node, children: appendChildren(node.children, nodeId, children) };
+    }
+    return node;
+  });
+}
+
+/** 收集需展开的父节点 id（含自身）。 */
+export function collectAncestorKeys(
+  tree: OutlineNodePublic[],
+  targetId: string,
+  trail: string[] = [],
+): string[] | null {
+  for (const node of tree) {
+    const next = [...trail, node.id];
+    if (node.id === targetId) return next;
+    if (node.children?.length) {
+      const found = collectAncestorKeys(node.children, targetId, next);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
 export function removeNode(
   nodes: OutlineNodePublic[],
   id: string,

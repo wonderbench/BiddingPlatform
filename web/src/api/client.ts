@@ -645,6 +645,74 @@ export function generateOutline(
   });
 }
 
+export type OutlineAiExpandPayload = {
+  mode: 'add_child' | 'add_sibling';
+  node_id: string;
+  user_require?: string;
+  catalog_style?: string | null;
+  max_depth?: number;
+  count?: number;
+  model_ref?: string;
+};
+
+export type OutlineAiOptimizePayload = {
+  node_id: string;
+  user_require: string;
+  catalog_style?: string | null;
+  model_ref?: string;
+};
+
+export type OutlineAiDiffPayload = {
+  node_id?: string | null;
+  user_require?: string;
+  catalog_style?: string | null;
+  start_level?: number | null;
+  model_ref?: string;
+};
+
+export type OutlineAiPreviewNode = {
+  title: string;
+  level: number;
+  children?: OutlineAiPreviewNode[];
+  sort?: number;
+};
+
+export type OutlineAiJobResult = {
+  action: 'add_child' | 'add_sibling' | 'optimize' | 'diff';
+  node_id?: string | null;
+  nodes?: OutlineAiPreviewNode[];
+};
+
+export function outlineAiExpand(
+  projectId: string,
+  payload: OutlineAiExpandPayload,
+): Promise<{ job_id: string }> {
+  return apiRequest<{ job_id: string }>(`/projects/${projectId}/outline/ai/expand`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function outlineAiOptimize(
+  projectId: string,
+  payload: OutlineAiOptimizePayload,
+): Promise<{ job_id: string }> {
+  return apiRequest<{ job_id: string }>(`/projects/${projectId}/outline/ai/optimize`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function outlineAiDiff(
+  projectId: string,
+  payload: OutlineAiDiffPayload,
+): Promise<{ job_id: string }> {
+  return apiRequest<{ job_id: string }>(`/projects/${projectId}/outline/ai/diff`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
 export type OutlineDirectionPublic = {
   id: string;
   sort: number;
