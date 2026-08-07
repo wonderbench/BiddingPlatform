@@ -1,4 +1,7 @@
-"""对本地库中已有 markdown_path 的项目执行「仅重抽结构」（不调 MinerU/LLM）。
+"""对本地库中已有 markdown_path 的项目执行「仅重抽结构」（默认 light，不调 MinerU/LLM）。
+
+light：更新标题/目录/清单；若概况已是 LLM 整理则保留。
+quality 请走 API `POST .../parse-result/re-extract` 并传 quality_tier=quality。
 
 用法（在 api/ 目录）:
   SQLITE_PATH=../data/sqlite/bid.db FILES_ROOT=../data/files \\
@@ -13,7 +16,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from sqlalchemy import create_engine, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import sessionmaker
 
 # 保证可从 api/ 根导入 app
 os.chdir(Path(__file__).resolve().parents[1])
@@ -64,7 +67,8 @@ def main() -> None:
             try:
                 result = handle_extract_structure(db, job)
                 print(
-                    f"OK {row.project_id[:8]} sections={result.get('section_count')} "
+                    f"OK {row.project_id[:8]} title={result.get('title')!r} "
+                    f"sections={result.get('section_count')} "
                     f"boq_chars={result.get('boq_chars')} scores={result.get('score_count')}"
                 )
             except Exception as exc:  # noqa: BLE001
