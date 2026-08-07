@@ -626,6 +626,7 @@ export function saveOutline(
       level: number;
       target_words?: number;
       sort?: number;
+      score_refs?: string[] | null;
     }>;
   },
 ): Promise<OutlineTreePublic> {

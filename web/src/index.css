@@ -1692,6 +1692,64 @@ button {
   grid-template-columns: 240px 1fr;
 }
 
+.writing-split.write-layout.has-score-panel {
+  grid-template-columns: 240px minmax(0, 1fr) 280px;
+}
+
+.outline-node-title {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.outline-node-score-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: 4px;
+}
+
+.write-score-panel {
+  align-self: start;
+  max-height: calc(100vh - var(--layout-header-h) - 200px);
+  overflow: auto;
+}
+
+.write-score-panel .aside-editor-body {
+  padding: 12px 16px;
+  overflow: auto;
+}
+
+.write-score-item {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-border-soft);
+}
+
+.write-score-item:last-child {
+  border-bottom: none;
+}
+
+.write-score-item-head {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+}
+
+.write-score-item-meta {
+  font-size: 12px;
+  color: var(--color-text-quaternary);
+  margin-top: 2px;
+}
+
+.write-score-item-detail {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  margin-top: 6px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
 .writing-split-main {
   min-width: 0;
 }
