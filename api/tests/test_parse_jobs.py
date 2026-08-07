@@ -140,7 +140,7 @@ def test_upload_md_parse_markdown_creates_result(client: TestClient) -> None:
     confirm = client.post(
         f"/api/v1/projects/{project_id}/parse-result/confirm",
         headers=headers,
-        json={},
+        json={"acknowledge_empty_scores": True},
     )
     assert confirm.status_code == 200
 

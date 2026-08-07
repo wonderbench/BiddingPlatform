@@ -15,6 +15,7 @@ from app.domains.jobs.models import Job
 from app.domains.parse.enums import ParseStatus
 from app.domains.parse.service import upsert_parse_result
 from app.domains.parse.structure import extract_structure_from_markdown
+from app.domains.parse.score_extract import enrich_structure_with_llm_scores
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
@@ -53,6 +54,14 @@ def handle_parse_markdown(db: Session, job: Job) -> dict:
 
     text = abs_path.read_text(encoding="utf-8", errors="replace")
     structure = extract_structure_from_markdown(text, source.original_name)
+    structure = enrich_structure_with_llm_scores(
+        db,
+        user_id=job.user_id,
+        markdown_text=text,
+        structure=structure,
+        job_id=job.id,
+        project_id=project_id,
+    )
 
     # MD 路径直接复用已上传文件作为 markdown_path
     upsert_parse_result(
@@ -73,7 +82,7 @@ def handle_parse_markdown(db: Session, job: Job) -> dict:
 
 
 def handle_extract_structure(db: Session, job: Job) -> dict:
-    """对已有 markdown_path 再跑一次启发式抽取。"""
+    """对已有 markdown_path 再跑：启发式 + 可选 LLM 评分抽取。"""
     project_id = job.project_id
     if not project_id:
         raise ParseJobError("Job 缺少 project_id")
@@ -90,6 +99,15 @@ def handle_extract_structure(db: Session, job: Job) -> dict:
 
     text = abs_path.read_text(encoding="utf-8", errors="replace")
     structure = extract_structure_from_markdown(text, abs_path.name)
+    # 强制重抽时允许覆盖空启发式结果
+    structure = enrich_structure_with_llm_scores(
+        db,
+        user_id=job.user_id,
+        markdown_text=text,
+        structure=structure,
+        job_id=job.id,
+        project_id=project_id,
+    )
     upsert_parse_result(
         db,
         project_id,
@@ -100,7 +118,11 @@ def handle_extract_structure(db: Session, job: Job) -> dict:
         markdown_path=markdown_path,
         parse_status=ParseStatus.SUCCEEDED.value,
     )
-    return {"project_id": project_id, "markdown_path": markdown_path}
+    return {
+        "project_id": project_id,
+        "markdown_path": markdown_path,
+        "score_count": len(structure.get("scores") or []),
+    }
 
 
 def handle_parse_mineru(db: Session, job: Job) -> dict:
@@ -187,6 +209,14 @@ def handle_parse_mineru(db: Session, job: Job) -> dict:
 
     structure = extract_structure_from_markdown(md_text, source.original_name)
     structure["quality"]["source"] = "mineru"
+    structure = enrich_structure_with_llm_scores(
+        db,
+        user_id=user_id,
+        markdown_text=md_text,
+        structure=structure,
+        job_id=job.id,
+        project_id=project_id,
+    )
     upsert_parse_result(
         db,
         project_id,

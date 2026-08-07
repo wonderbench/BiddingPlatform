@@ -12,7 +12,7 @@ from app.core.db import get_db
 from app.core.response import success
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
-from app.domains.parse.schemas import ParseResultPatchRequest, ParseStartRequest
+from app.domains.parse.schemas import ParseConfirmRequest, ParseResultPatchRequest, ParseStartRequest
 from app.domains.parse.service import ParseService
 from app.domains.sources.errors import SourceUploadError
 from app.domains.sources.service import MAX_UPLOAD_BYTES, SourceService
@@ -106,8 +106,9 @@ def patch_parse_result(
 @router.post("/{project_id}/parse-result/confirm")
 def confirm_parse_result(
     project_id: str,
+    payload: ParseConfirmRequest = ParseConfirmRequest(),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = ParseService(db).confirm_result(user, project_id)
+    data = ParseService(db).confirm_result(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))

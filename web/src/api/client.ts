@@ -519,10 +519,13 @@ export function patchParseResult(
   });
 }
 
-export function confirmParseResult(projectId: string): Promise<ParseResultPublic> {
+export function confirmParseResult(
+  projectId: string,
+  payload?: { acknowledge_empty_scores?: boolean },
+): Promise<ParseResultPublic> {
   return apiRequest<ParseResultPublic>(`/projects/${projectId}/parse-result/confirm`, {
     method: 'POST',
-    body: {},
+    body: payload ?? {},
   });
 }
 

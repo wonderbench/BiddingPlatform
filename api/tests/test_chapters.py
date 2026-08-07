@@ -13,6 +13,12 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.config import get_settings
 from app.core.db import get_db
+from app.domains.auth.models import User
+from app.domains.chapters.handlers import _generate_chapter_content
+from app.domains.chapters.models import Chapter
+from app.integrations.llm import openai_compat
+from app.integrations.llm.base import LlmResult, LlmUsage
+from app.integrations.llm.credentials import ResolvedLlm
 from app.main import app
 from app.models import Base
 from app.domains.auth.enums import UserRole
@@ -73,7 +79,11 @@ def _seed_outline_leaves(client: TestClient, headers: dict[str, str]) -> tuple[s
         headers=headers,
         json={"overview": {"title": "养护"}, "markdown_text": "# 招标"},
     )
-    client.post(f"/api/v1/projects/{project_id}/parse-result/confirm", headers=headers, json={})
+    client.post(
+        f"/api/v1/projects/{project_id}/parse-result/confirm",
+        headers=headers,
+        json={"acknowledge_empty_scores": True},
+    )
     client.put(
         f"/api/v1/projects/{project_id}/plan",
         headers=headers,
@@ -135,3 +145,100 @@ def test_ensure_chapters_and_patch_without_llm(client: TestClient) -> None:
     assert "质量保障" in body["content_md"]
     assert body["status"] == "draft"
     assert body["version"] >= 2
+
+
+def test_generate_chapter_injects_score_section(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    score_id = "score-chapter-a"
+    score_name = "质量保证"
+    captured_messages: list = []
+
+    def fake_chat(**kwargs: object) -> LlmResult:
+        captured_messages.append(kwargs.get("messages"))
+        return LlmResult(
+            content="## 质量\n\n正文段落。",
+            usage=LlmUsage(prompt_tokens=5, completion_tokens=10, total_tokens=15),
+        )
+
+    monkeypatch.setattr(openai_compat, "chat", fake_chat)
+    monkeypatch.setattr(
+        "app.domains.chapters.handlers.resolve_llm_for_user",
+        lambda *args, **kwargs: ResolvedLlm(
+            model_ref="p:m",
+            model_id="deepseek-v4-flash",
+            base_url="https://api.deepseek.com",
+            api_key="sk-test",
+            protocol="openai",
+        ),
+    )
+
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id, _parent_id, leaf_id = _seed_outline_leaves(client, headers)
+    client.patch(
+        f"/api/v1/projects/{project_id}/parse-result",
+        headers=headers,
+        json={
+            "scores": [
+                {
+                    "id": score_id,
+                    "name": score_name,
+                    "points": 6,
+                    "detail": "须说明养护质量保障措施",
+                },
+            ],
+        },
+    )
+    listed = client.get(f"/api/v1/projects/{project_id}/outline", headers=headers)
+    nodes = listed.json()["data"]["nodes"]
+    parent = nodes[0]
+    leaf = parent["children"][0]
+    client.put(
+        f"/api/v1/projects/{project_id}/outline",
+        headers=headers,
+        json={
+            "nodes": [
+                {
+                    "id": parent["id"],
+                    "title": parent["title"],
+                    "level": parent["level"],
+                    "target_words": parent["target_words"],
+                    "sort": parent["sort"],
+                },
+                {
+                    "id": leaf["id"],
+                    "title": leaf["title"],
+                    "level": leaf["level"],
+                    "target_words": leaf["target_words"],
+                    "sort": leaf["sort"],
+                    "parent_id": parent["id"],
+                    "score_refs": [score_id],
+                },
+            ]
+        },
+    )
+
+    SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
+    session: Session = SessionLocal()
+    try:
+        user = session.query(User).filter(User.username == "worker_chapters").one()
+        chapter = session.query(Chapter).filter(Chapter.outline_node_id == leaf_id).one()
+        _generate_chapter_content(
+            session,
+            user_id=user.id,
+            project_id=project_id,
+            chapter=chapter,
+            node_title=leaf["title"],
+            model_ref_override=None,
+            rewrite=False,
+            job_id=None,
+            outline_node_id=leaf_id,
+        )
+    finally:
+        session.close()
+
+    assert captured_messages
+    user_content = next(m.content for m in captured_messages[0] if m.role == "user")
+    assert "本章须响应的评分点" in user_content
+    assert score_name in user_content
