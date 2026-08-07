@@ -6,7 +6,11 @@
  */
 
 /**
- * 工作模型档（UI）；当前三档均解析为 deepseek-v4-flash。
+ * 工作模型档（UI）。
+ *
+ * 映射表见 PARSE_MODEL_TIER_MODEL_IDS：
+ * standard→deepseek-v4-flash；flagship→deepseek-v4-pro；
+ * expert→moonshot-v1-128k（Kimi 预留，API 未接前会回退 flash）。
  */
 export type ParseModelTier = typeof ParseModelTier[keyof typeof ParseModelTier];
 

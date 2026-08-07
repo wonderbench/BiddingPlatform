@@ -877,6 +877,26 @@
         "title": "ExportStartRequest",
         "type": "object"
       },
+      "FormatExistingTocRequest": {
+        "description": "粘贴已有目录 → 智能提取（对齐小晓 F_FORMAT_MK_DIR）。",
+        "properties": {
+          "model_tier": {
+            "$ref": "#/components/schemas/ParseModelTier",
+            "default": "standard"
+          },
+          "text": {
+            "maxLength": 100000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "FormatExistingTocRequest",
+        "type": "object"
+      },
       "GalleryCreateRequest": {
         "properties": {
           "name": {
@@ -1393,7 +1413,7 @@
         "type": "string"
       },
       "ParseModelTier": {
-        "description": "工作模型档（UI）；当前三档均解析为 deepseek-v4-flash。",
+        "description": "工作模型档（UI）。\n\n映射表见 PARSE_MODEL_TIER_MODEL_IDS：\nstandard→deepseek-v4-flash；flagship→deepseek-v4-pro；\nexpert→moonshot-v1-128k（Kimi 预留，API 未接前会回退 flash）。",
         "enum": [
           "standard",
           "flagship",
@@ -5638,6 +5658,66 @@
           }
         ],
         "summary": "Confirm Parse Result",
+        "tags": [
+          "parse"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/parse-result/format-existing-toc": {
+      "post": {
+        "description": "粘贴已有目录 → 智能提取覆盖（对齐小晓「提取已有目录」弹层）。",
+        "operationId": "format_existing_toc_api_v1_projects__project_id__parse_result_format_existing_toc_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FormatExistingTocRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Format Existing Toc Api V1 Projects  Project Id  Parse Result Format Existing Toc Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Format Existing Toc",
         "tags": [
           "parse"
         ]

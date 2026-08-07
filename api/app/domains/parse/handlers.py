@@ -18,6 +18,7 @@ from app.domains.parse.service import upsert_parse_result
 from app.domains.parse.structure import extract_structure_from_markdown
 from app.domains.parse.score_extract import enrich_structure_with_llm_scores
 from app.domains.parse.overview_extract import enrich_structure_with_llm_overview
+from app.domains.parse.tech_dir_extract import enrich_structure_with_llm_tech_dir
 from app.domains.parse.score_items import normalize_score_items
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
@@ -74,6 +75,16 @@ def _enrich_after_heuristic(
             quality_tier=quality_tier,
             model_ref=model_ref,
         )
+        structure = enrich_structure_with_llm_tech_dir(
+            db,
+            user_id=job.user_id,
+            markdown_text=text,
+            structure=structure,
+            job_id=job.id,
+            project_id=job.project_id,
+            quality_tier=quality_tier,
+            model_ref=model_ref,
+        )
 
     if preserve_scores and existing is not None:
         try:
@@ -107,6 +118,21 @@ def _enrich_after_heuristic(
                 overview["summary_source"] = "llm"
                 structure["overview"] = overview
                 quality["overview_extract"] = "preserved_llm"
+            # light：保留已 LLM 抽到的技术标目录要求
+            old_tech = old_ov.get("tech_dir") if isinstance(old_ov, dict) else None
+            new_tech = (structure.get("overview") or {}).get("tech_dir") if isinstance(structure.get("overview"), dict) else None
+            if (
+                isinstance(old_ov, dict)
+                and old_ov.get("tech_dir_source") == "llm"
+                and isinstance(old_tech, list)
+                and len(old_tech) > 0
+                and not (isinstance(new_tech, list) and len(new_tech) > 0)
+            ):
+                overview = dict(structure.get("overview") or {})
+                overview["tech_dir"] = old_tech
+                overview["tech_dir_source"] = "llm"
+                structure["overview"] = overview
+                quality["tech_dir_extract"] = "preserved_llm"
         structure["quality"] = quality
         return structure
 

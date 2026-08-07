@@ -13,7 +13,7 @@ class ParseStartRequest(BaseModel):
     source_file_id: str | None = None
     # light：仅启发式（目录/清单）；quality：概况 LLM + 评分 LLM
     quality_tier: ParseQualityTier = ParseQualityTier.QUALITY
-    # 工作模型档：当前均映射 deepseek-v4-flash
+    # 工作模型档：见 PARSE_MODEL_TIER_MODEL_IDS（缺型号回退 flash）
     model_tier: ParseModelTier = ParseModelTier.FLAGSHIP
 
 
@@ -63,3 +63,19 @@ class ParseConfirmRequest(BaseModel):
     """确认解析并进入规划。评分为空时须 acknowledge_empty_scores=true。"""
 
     acknowledge_empty_scores: bool = False
+
+
+class FormatExistingTocRequest(BaseModel):
+    """粘贴已有目录 → 智能提取（对齐小晓 F_FORMAT_MK_DIR）。"""
+
+    text: str = Field(..., min_length=1, max_length=100_000)
+    model_tier: ParseModelTier = ParseModelTier.STANDARD
+
+
+class FormatExistingTocResponse(BaseModel):
+    toc: list[str]
+    markdown: str
+    source: str
+    model_id: str | None = None
+    note: str | None = None
+    model_resolve: dict[str, str] | None = None

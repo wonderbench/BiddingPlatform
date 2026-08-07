@@ -28,6 +28,7 @@ import {
   patchParseResult,
   pollJobUntilDone,
   reExtractParseStructure,
+  formatExistingToc,
   startProjectParse,
   updateProject,
   uploadProjectSource,
@@ -79,13 +80,13 @@ const modelOptions: {
   {
     key: 'flagship',
     title: '旗舰模型',
-    desc: '暂同 flash（库内未配更高型号；确认后可改映射）。',
+    desc: 'deepseek-v4-pro：AI 设置登记后生效；未登记则回退 flash。',
     icon: <RocketOutlined />,
   },
   {
     key: 'expert',
     title: '专家模型',
-    desc: '暂同 flash（待配置高端型号后再分档）。',
+    desc: 'Kimi（moonshot-v1-128k）预留：API 未接入前回退 flash。',
     icon: <TrophyOutlined />,
   },
 ];
@@ -127,9 +128,12 @@ function coerceBizKey(raw: unknown): BizKey | null {
   return allowed.includes(raw as BizKey) ? (raw as BizKey) : null;
 }
 
-const tocEmptyHint = "暂未抽到目录，请手动补录或重新解析";
-const existingTocHint = "可粘贴已有技术标目录，每行一章";
+const techDirEmptyHint =
+  "暂未抽到技术标目录模板要求（与招文总目录不同）。可手动补录，或高质量解析后由 LLM 补抽。";
+const existingTocHint = "可粘贴已有技术标目录，或点「提取已有目录」智能整理";
 const boqEmptyHint = "暂无工程量清单，请从招标文件或附件提取";
+const partBasisHint =
+  "展示清单草稿，可手改为分部分项目录；清单→自动成章属后续能力（P2）";
 
 function preserveWritingMainScroll(run: () => void) {
   const scroller = document.querySelector('.writing-main') as HTMLElement | null;
@@ -270,12 +274,17 @@ export function WritingEntryPage() {
   const [overview, setOverview] = useState('');
   const [boq, setBoq] = useState('');
   const [boqItems, setBoqItems] = useState<BoqItem[]>([]);
-  /** 解析得到的真实目录（toc / sections）：「按技术标目录要求」 */
+  /** 招文总目录（overview.toc）：对照用，不直接充当「技术标目录要求」 */
   const [tocText, setTocText] = useState('');
+  /** 技术标目录模板要求（overview.tech_dir） */
+  const [techDirText, setTechDirText] = useState('');
   /** 用户粘贴的已有目录：「按已有目录生成」 */
   const [existingTocText, setExistingTocText] = useState('');
   /** 分部分项目录草稿（P2 壳；可手改，默认展示清单） */
   const [partBasisText, setPartBasisText] = useState('');
+  const [existingTocModalOpen, setExistingTocModalOpen] = useState(false);
+  const [existingTocPaste, setExistingTocPaste] = useState('');
+  const [existingTocExtracting, setExistingTocExtracting] = useState(false);
   const [scoreItems, setScoreItems] = useState<ScoreItem[]>([]);
   const [darkCreate, setDarkCreate] = useState('');
   const [darkLayout, setDarkLayout] = useState('');
@@ -290,7 +299,7 @@ export function WritingEntryPage() {
       case '按技术评分项':
         return scoreText;
       case '按技术标目录要求':
-        return tocText.trim() ? tocText : tocEmptyHint;
+        return techDirText.trim() ? techDirText : techDirEmptyHint;
       case '按已有目录生成':
         return existingTocText.trim() ? existingTocText : existingTocHint;
       case '按分部分项':
@@ -304,13 +313,11 @@ export function WritingEntryPage() {
             })
             .join('\n');
         }
-        return boq.trim()
-          ? `依据工程量清单生成分部分项目录：\n${boq}`
-          : boqEmptyHint;
+        return boq.trim() ? `依据工程量清单生成分部分项目录：\n${boq}` : boqEmptyHint;
       default:
         return scoreText;
     }
-  }, [basis, scoreText, tocText, existingTocText, partBasisText, boq, boqItems]);
+  }, [basis, scoreText, techDirText, existingTocText, partBasisText, boq, boqItems]);
 
   /** 右侧编辑区：不把空态提示文案当作可保存正文 */
   const basisEditorValue = useMemo(() => {
@@ -318,7 +325,7 @@ export function WritingEntryPage() {
       case '按技术评分项':
         return scoreText;
       case '按技术标目录要求':
-        return tocText;
+        return techDirText;
       case '按已有目录生成':
         return existingTocText;
       case '按分部分项':
@@ -336,7 +343,7 @@ export function WritingEntryPage() {
       default:
         return scoreText;
     }
-  }, [basis, scoreText, tocText, existingTocText, partBasisText, boq, boqItems]);
+  }, [basis, scoreText, techDirText, existingTocText, partBasisText, boq, boqItems]);
 
   const editorValue = useMemo(() => {
     if (editing === 'overview') return overview;
@@ -365,7 +372,7 @@ export function WritingEntryPage() {
       if (basis === '按技术评分项') {
         setScoreItems(parseScoreTextToItems(v));
       } else if (basis === '按技术标目录要求') {
-        setTocText(v);
+        setTechDirText(v);
       } else if (basis === '按已有目录生成') {
         setExistingTocText(v);
       } else if (basis === '按分部分项') {
@@ -384,6 +391,8 @@ export function WritingEntryPage() {
     let summary = '';
     let resultTitle = '';
     let tocTitles: string[] = [];
+    let techDirTitles: string[] = [];
+    let existingTitles: string[] = [];
     let apiBiz: BizKey | null = null;
     if (typeof ov === 'string') {
       summary = ov;
@@ -400,6 +409,26 @@ export function WritingEntryPage() {
       tocTitles = (tocRaw as unknown[])
         .map((x) => String(x).trim())
         .filter(Boolean);
+      const techRaw = Array.isArray(obj.tech_dir) ? obj.tech_dir : [];
+      techDirTitles = (techRaw as unknown[])
+        .map((x) => String(x).trim())
+        .filter(Boolean);
+      const existingRaw = Array.isArray(obj.existing_toc) ? obj.existing_toc : [];
+      existingTitles = (existingRaw as unknown[])
+        .map((x) => String(x).trim())
+        .filter(Boolean);
+      if (typeof obj.existing_toc_text === 'string' && obj.existing_toc_text.trim()) {
+        // 兼容整段文本存储
+        existingTitles = obj.existing_toc_text.split('\n').map((s) => s.trimEnd()).filter((s) => s.trim());
+      }
+      if (typeof obj.part_basis_text === 'string' && obj.part_basis_text.trim()) {
+        setPartBasisText(obj.part_basis_text);
+      }
+      const basisMode = typeof obj.basis_mode === 'string' ? obj.basis_mode : '';
+      if (basisMode === 'tech_dir') setBasis('按技术标目录要求');
+      else if (basisMode === 'existing') setBasis('按已有目录生成');
+      else if (basisMode === 'part') setBasis('按分部分项');
+      else if (basisMode === 'score') setBasis('按技术评分项');
     }
     const fromApi = coerceScoreItems(result.scores);
     const guessed = apiBiz || guessBiz(`${name}\n${summary}\n${resultTitle}`);
@@ -417,6 +446,10 @@ export function WritingEntryPage() {
     // 只展示 API 实抽结果；空则留空，由用户补录（不再灌 seed）
     setOverview(summary);
     setTocText(tocTitles.length ? tocTitles.join('\n') : '');
+    setTechDirText(techDirTitles.length ? techDirTitles.join('\n') : '');
+    if (existingTitles.length) {
+      setExistingTocText(existingTitles.join('\n'));
+    }
     setBoq(typeof result.boq === 'string' ? result.boq : '');
     const items = Array.isArray(result.boq_items) ? (result.boq_items as BoqItem[]) : [];
     setBoqItems(items);
@@ -625,17 +658,24 @@ export function WritingEntryPage() {
       return;
     }
     if (field === '按技术标目录要求') {
-      message.info(tocText.trim() ? '目录已从招标文件抽取，可在右侧编辑' : '暂未抽到目录，请手动补录或重抽目录');
+      message.info(
+        techDirText.trim()
+          ? '已载入技术标目录模板要求（非招文总目录），可在右侧编辑'
+          : tocText.trim()
+            ? `${techDirEmptyHint}（招文总目录已抽到 ${tocText.split('\n').filter(Boolean).length} 条，仅供对照）`
+            : techDirEmptyHint,
+      );
       return;
     }
     if (field === '按已有目录生成') {
-      message.info('请在右侧粘贴或编辑已有技术标目录');
+      setExistingTocPaste(existingTocText);
+      setExistingTocModalOpen(true);
       return;
     }
     if (field === '按分部分项') {
       message.info(
-        boq.trim()
-          ? '已展示工程量清单，可在右侧改写为分部分项目录（完整自动生成属后续能力）'
+        boq.trim() || boqItems.length
+          ? partBasisHint
           : '暂无清单，请先解析或补录工程量清单',
       );
       return;
@@ -644,24 +684,91 @@ export function WritingEntryPage() {
   };
 
   const buildOverviewPayload = () => {
-    // 按当前目录依据页签决定写入 overview.toc 的来源
-    let tocSource = tocText;
-    if (basis === '按已有目录生成' && existingTocText.trim()) {
-      tocSource = existingTocText;
-    } else if (basis === '按分部分项' && partBasisText.trim()) {
-      tocSource = partBasisText;
-    }
-    const toc = tocSource
+    const docToc = tocText
       .split('\n')
       .map((s) => s.trim())
-      .filter(Boolean)
-      // 去掉「依据工程量清单…」引导行，避免进规划
-      .filter((s) => !s.startsWith('依据工程量清单'));
+      .filter(Boolean);
+    const techDir = techDirText
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const existingToc = existingTocText
+      .split('\n')
+      .map((s) => s.trimEnd())
+      .filter((s) => s.trim());
+    // 按当前目录依据页签决定写入 overview.toc 的来源（供后续规划消费）
+    let basisToc = docToc;
+    let basisMode: 'score' | 'tech_dir' | 'existing' | 'part' = 'score';
+    if (basis === '按技术标目录要求') {
+      basisMode = 'tech_dir';
+      basisToc = techDir.length ? techDir : docToc;
+    } else if (basis === '按已有目录生成') {
+      basisMode = 'existing';
+      basisToc = existingToc.length
+        ? existingToc.map((s) => s.trim()).filter(Boolean)
+        : docToc;
+    } else if (basis === '按分部分项') {
+      basisMode = 'part';
+      const partLines = (partBasisText.trim() ? partBasisText : basisEditorValue)
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .filter((s) => !s.startsWith('依据工程量清单'));
+      basisToc = partLines.length ? partLines : docToc;
+    } else {
+      basisMode = 'score';
+      // 评分项模式仍保留招文 toc，规划侧另读 scores
+      basisToc = docToc;
+    }
     return {
       title: title.trim() || '未命名方案',
       summary: overview.trim(),
-      ...(toc.length ? { toc, sections: toc } : {}),
+      toc: basisToc,
+      sections: basisToc,
+      doc_toc: docToc,
+      tech_dir: techDir,
+      existing_toc: existingToc,
+      existing_toc_text: existingTocText,
+      part_basis_text: partBasisText,
+      basis_mode: basisMode,
     };
+  };
+
+  const runExistingTocExtract = async () => {
+    const id = projectId || routeId;
+    if (!id) {
+      message.error('项目尚未创建完成');
+      return;
+    }
+    const pasted = existingTocPaste.trim();
+    if (!pasted) {
+      message.warning('请先粘贴已有目录纯文本');
+      return;
+    }
+    setExistingTocExtracting(true);
+    try {
+      const result = await formatExistingToc(id, {
+        text: pasted,
+        model_tier: model === 'expert' ? 'expert' : model === 'flagship' ? 'flagship' : 'standard',
+      });
+      const md = (result.markdown || result.toc.join('\n')).trim();
+      if (!md) {
+        message.warning('未解析出目录行，请检查粘贴内容');
+        return;
+      }
+      setExistingTocText(md);
+      setExistingTocModalOpen(false);
+      setEditing('basis');
+      setBasis('按已有目录生成');
+      message.success(
+        result.source === 'llm' ? '已智能提取并覆盖已有目录' : '已本地清洗并覆盖已有目录',
+      );
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '提取已有目录失败';
+      message.error(msg);
+    } finally {
+      setExistingTocExtracting(false);
+    }
   };
 
   const saveManualPatch = async () => {
@@ -1216,7 +1323,7 @@ export function WritingEntryPage() {
                     icon={<FileSearchOutlined />}
                     onClick={() => extractField(basis)}
                   >
-                    从招标文件提取
+                    {basis === '按已有目录生成' ? '提取已有目录' : '从招标文件提取'}
                   </Button>
                 </Space>
               </div>
@@ -1380,6 +1487,42 @@ export function WritingEntryPage() {
           </aside>
         ) : null}
       </div>
+      <Modal
+        title="提取已有目录"
+        open={existingTocModalOpen}
+        onCancel={() => !existingTocExtracting && setExistingTocModalOpen(false)}
+        width={720}
+        destroyOnClose
+        footer={[
+          <Button
+            key="cancel"
+            disabled={existingTocExtracting}
+            onClick={() => setExistingTocModalOpen(false)}
+          >
+            取消
+          </Button>,
+          <Button
+            key="ok"
+            type="primary"
+            loading={existingTocExtracting}
+            onClick={() => void runExistingTocExtract()}
+          >
+            智能提取
+          </Button>,
+        ]}
+      >
+        <p className="meta" style={{ marginBottom: 8 }}>
+          注意：可将已有目录粘贴到以下输入框，仅支持纯文本粘贴；智能提取后将覆盖当前「按已有目录生成」内容。
+        </p>
+        <Input.TextArea
+          rows={14}
+          value={existingTocPaste}
+          onChange={(e) => setExistingTocPaste(e.target.value)}
+          placeholder="将您需要解析的已有目录粘贴到此处"
+          maxLength={100000}
+          showCount
+        />
+      </Modal>
     </WritingShell>
   );
 }

@@ -13,6 +13,7 @@ from app.core.response import success
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
 from app.domains.parse.schemas import (
+    FormatExistingTocRequest,
     ParseConfirmRequest,
     ParseReExtractRequest,
     ParseResultPatchRequest,
@@ -112,6 +113,18 @@ def re_extract_structure(
         model_tier=payload.model_tier,
         refresh_scores=payload.refresh_scores,
     )
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/{project_id}/parse-result/format-existing-toc")
+def format_existing_toc(
+    project_id: str,
+    payload: FormatExistingTocRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """粘贴已有目录 → 智能提取覆盖（对齐小晓「提取已有目录」弹层）。"""
+    data = ParseService(db).format_existing_toc(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
 
 

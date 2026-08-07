@@ -31,6 +31,8 @@ from app.domains.parse.errors import (
 from app.domains.parse.models import ParseResult
 from app.domains.parse.repository import ParseRepository
 from app.domains.parse.schemas import (
+    FormatExistingTocRequest,
+    FormatExistingTocResponse,
     ParseConfirmRequest,
     ParseResultPatchRequest,
     ParseResultPublic,
@@ -198,6 +200,33 @@ class ParseService:
             job_id=job.id,
             job_type=job.type,
             parse_status=project.parse_status or ParseStatus.PENDING.value,
+        )
+
+    def format_existing_toc(
+        self,
+        user: User,
+        project_id: str,
+        payload: FormatExistingTocRequest,
+    ) -> FormatExistingTocResponse:
+        """粘贴文本智能提取为已有目录（项目作用域鉴权）。"""
+        assert_project_access(self._db, user, project_id, write=True)
+        from app.domains.parse.toc_format import format_existing_toc
+
+        result = format_existing_toc(
+            self._db,
+            user_id=user.id,
+            text=payload.text,
+            model_tier=payload.model_tier,
+            project_id=project_id,
+        )
+        self._db.commit()
+        return FormatExistingTocResponse(
+            toc=list(result.get("toc") or []),
+            markdown=str(result.get("markdown") or ""),
+            source=str(result.get("source") or "empty"),
+            model_id=result.get("model_id"),
+            note=result.get("note"),
+            model_resolve=result.get("model_resolve"),
         )
 
     def get_result(self, user: User, project_id: str) -> ParseResultPublic:
