@@ -440,14 +440,6 @@ export function WritingOutlinePage() {
                 {coverageMeta ? <span>{coverageMeta}</span> : null}
               </Space>
             </div>
-            {empty ? (
-              <Alert
-                type="info"
-                showIcon
-                message="生成目录后可在此编辑方案目录"
-                style={{ marginBottom: 12 }}
-              />
-            ) : null}
             {coverage.total > 0 && coverage.mapped < coverage.total ? (
               <Alert
                 type="warning"
