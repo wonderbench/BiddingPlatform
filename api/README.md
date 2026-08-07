@@ -22,6 +22,16 @@ uv run python -m app.worker
 
 健康检查：`curl -s http://127.0.0.1:8000/api/v1/health`
 
+## OpenAPI 快照
+
+契约快照位于仓库根目录 `contracts/openapi.json`。路由或请求体变更后请重新导出并提交：
+
+```bash
+cd api
+uv run python scripts/export_openapi.py
+uv run pytest tests/test_openapi_snapshot.py -q
+```
+
 ## Docker Compose（仓库根目录）
 
 ```bash
