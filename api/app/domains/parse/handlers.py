@@ -29,6 +29,33 @@ from app.integrations.mineru import MineruError, parse_document_to_markdown
 logger = logging.getLogger(__name__)
 
 
+def _preserve_user_overview_fields(structure: dict, existing: ParseResult | None) -> dict:
+    """重抽时保留用户已选标段与目录依据手改字段。"""
+    if existing is None:
+        return structure
+    try:
+        old = json.loads(existing.overview_json or "{}")
+    except json.JSONDecodeError:
+        return structure
+    if not isinstance(old, dict):
+        return structure
+    overview = dict(structure.get("overview") or {})
+    if old.get("selected_lot_id"):
+        overview["selected_lot_id"] = old["selected_lot_id"]
+    for key in (
+        "existing_toc",
+        "existing_toc_text",
+        "basis_mode",
+        "part_basis_text",
+        "doc_toc",
+    ):
+        if key in old and old[key] is not None:
+            overview[key] = old[key]
+    structure = dict(structure)
+    structure["overview"] = overview
+    return structure
+
+
 def _enrich_after_heuristic(
     db: Session,
     *,
@@ -134,7 +161,7 @@ def _enrich_after_heuristic(
                 structure["overview"] = overview
                 quality["tech_dir_extract"] = "preserved_llm"
         structure["quality"] = quality
-        return structure
+        return _preserve_user_overview_fields(structure, existing)
 
     structure = enrich_structure_with_llm_scores(
         db,
@@ -155,7 +182,7 @@ def _enrich_after_heuristic(
         quality["re_extract"] = True
         quality["scores_refreshed"] = True
         structure["quality"] = quality
-    return structure
+    return _preserve_user_overview_fields(structure, existing)
 
 
 class ParseJobError(Exception):

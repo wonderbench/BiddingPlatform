@@ -15,9 +15,13 @@ _BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 _SPACE_RE = re.compile(r"\s+")
 _SEQ_RE = re.compile(r"^\d+(?:\.\d+)*$")
 
-# 清单标题（附件 / 清单及单价）
+# 清单附近标题（展示用）
 _BOQ_TITLE_RE = re.compile(
     r"(?:附件\s*\d+[：:．.]?\s*)?[^\n]{0,40}清单[^\n]{0,40}",
+)
+# 附件锚点：只认「附件N：」标题，避免表内「清单」误命中
+_ATTACHMENT_HEAD_RE = re.compile(
+    r"附件\s*(?P<num>\d+)\s*[：:]",
 )
 _HEADER_HINTS = ("项目名称", "工程量", "最高限价", "限价单价", "计量单位", "项目特征")
 
@@ -155,6 +159,16 @@ def _nearby_title(text: str, table_start: int, window: int = 600) -> str:
     return _SPACE_RE.sub(" ", raw)[:120]
 
 
+def _nearby_attachment(text: str, table_start: int, window: int = 1200) -> str | None:
+    """表前最近「附件N：」标题 → '附件N'；找不到返回 None。"""
+    pre = text[max(0, table_start - window) : table_start]
+    plain = _TAG_RE.sub("", pre).replace("**", "")
+    matches = list(_ATTACHMENT_HEAD_RE.finditer(plain))
+    if not matches:
+        return None
+    return f"附件{matches[-1].group('num')}"
+
+
 def _norm_header_key(text: str) -> str:
     """表头比对：去掉空白与换行拼接符。"""
     return re.sub(r"[\s/]+", "", text)
@@ -217,32 +231,33 @@ def _cell_at(row: list[tuple[str, int]], idx: int | None) -> str | None:
     return t or None
 
 
-def _iter_boq_tables(text: str, *, max_tables: int = 6):
-    """与 extract_boq_from_markdown 相同的表发现逻辑。"""
-    seen_titles: set[str] = set()
+def _iter_boq_tables(text: str, *, max_tables: int = 12):
+    """发现清单表；携带 attachment（附件N）并跨无标题续表向前继承。"""
     count = 0
+    last_attachment: str | None = None
     for m in _TABLE_RE.finditer(text):
         rows = _parse_table(m.group(0))
         if not _is_boq_table(rows):
             continue
         title = _nearby_title(text, m.start())
-        key = title or f"table@{m.start()}"
-        if key in seen_titles:
-            continue
-        seen_titles.add(key)
-        yield title, rows
+        att = _nearby_attachment(text, m.start())
+        if att:
+            last_attachment = att
+        else:
+            att = last_attachment
+        yield title, att, rows
         count += 1
         if count >= max_tables:
             break
 
 
-def extract_boq_items(markdown_text: str, *, max_tables: int = 6) -> list[dict]:
-    """从清单 HTML 表抽取结构化行：group/seq/name/feature/unit/qty/price。"""
+def extract_boq_items(markdown_text: str, *, max_tables: int = 12) -> list[dict]:
+    """从清单 HTML 表抽取结构化行：group/seq/name/…/attachment。"""
     if not markdown_text or "<table" not in markdown_text.lower():
         return []
 
     items: list[dict] = []
-    for _title, rows in _iter_boq_tables(markdown_text, max_tables=max_tables):
+    for _title, attachment, rows in _iter_boq_tables(markdown_text, max_tables=max_tables):
         header_idx = next(
             (i for i, row in enumerate(rows[:8]) if _is_header_row(row)),
             None,
@@ -266,10 +281,8 @@ def extract_boq_items(markdown_text: str, *, max_tables: int = 6) -> list[dict]:
 
             name = _cell_at(row, col_map.get("name"))
             seq = _cell_at(row, col_map.get("seq"))
-            # 无项目名称则跳过噪声行
             if not name:
                 continue
-            # 无序号且不像数据行（缺工程量/限价）时当作分组标题
             qty = _cell_at(row, col_map.get("qty"))
             price = _cell_at(row, col_map.get("price"))
             if not seq and not qty and not price:
@@ -285,18 +298,21 @@ def extract_boq_items(markdown_text: str, *, max_tables: int = 6) -> list[dict]:
                     "unit": _cell_at(row, col_map.get("unit")),
                     "qty": qty,
                     "price": price,
+                    # 所属附件标题锚点，供多标段过滤（L2）
+                    "attachment": attachment,
                 }
             )
     return items
 
 
-def extract_boq_from_markdown(text: str, *, max_tables: int = 6) -> str:
+def extract_boq_from_markdown(text: str, *, max_tables: int = 12) -> str:
     """返回可读清单文本；抽不到则空串。"""
     if not text or "<table" not in text.lower():
         return ""
 
     blocks: list[str] = []
-    for title, rows in _iter_boq_tables(text, max_tables=max_tables):
-        blocks.append(_format_table(title or "工程量清单", rows))
+    for title, attachment, rows in _iter_boq_tables(text, max_tables=max_tables):
+        label = title or attachment or "工程量清单"
+        blocks.append(_format_table(label, rows))
 
     return "\n\n".join(blocks).strip()

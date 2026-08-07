@@ -14,7 +14,7 @@ import {
   TrophyOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Dropdown, Input, InputNumber, Modal, Select, Space, Table, Upload, message } from 'antd';
+import { Alert, Button, Dropdown, Input, InputNumber, Modal, Radio, Select, Space, Table, Upload, message } from 'antd';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -35,6 +35,7 @@ import {
   type KnowledgeItemPublic,
   type ParseResultPublic,
   type BoqItem,
+  type LotOption,
 } from '../../api/client';
 import { SectionBar, WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 import {
@@ -274,6 +275,12 @@ export function WritingEntryPage() {
   const [overview, setOverview] = useState('');
   const [boq, setBoq] = useState('');
   const [boqItems, setBoqItems] = useState<BoqItem[]>([]);
+  /** 多标段识别结果与用户选择（overview.lots / selected_lot_id） */
+  const [lots, setLots] = useState<LotOption[]>([]);
+  const [selectedLotId, setSelectedLotId] = useState<string | null>(null);
+  const [lotRules, setLotRules] = useState('');
+  const [lotModalOpen, setLotModalOpen] = useState(false);
+  const [lotPick, setLotPick] = useState<string | null>(null);
   /** 招文总目录（overview.toc）：对照用，不直接充当「技术标目录要求」 */
   const [tocText, setTocText] = useState('');
   /** 技术标目录模板要求（overview.tech_dir） */
@@ -294,6 +301,19 @@ export function WritingEntryPage() {
 
   const scoreText = useMemo(() => formatScoreItemsText(scoreItems), [scoreItems]);
 
+  const selectedLot = useMemo(
+    () => lots.find((l) => l.id === selectedLotId) || null,
+    [lots, selectedLotId],
+  );
+
+  /** L2：按所选标段的 attachment 过滤清单；未选或多标未选则展示全量 */
+  const displayedBoqItems = useMemo(() => {
+    const att = selectedLot?.attachment;
+    if (!att || lots.length < 2) return boqItems;
+    const filtered = boqItems.filter((it) => it.attachment === att);
+    return filtered.length ? filtered : boqItems;
+  }, [boqItems, selectedLot, lots.length]);
+
   const basisBody = useMemo(() => {
     switch (basis) {
       case '按技术评分项':
@@ -304,8 +324,8 @@ export function WritingEntryPage() {
         return existingTocText.trim() ? existingTocText : existingTocHint;
       case '按分部分项':
         if (partBasisText.trim()) return partBasisText;
-        if (boqItems.length) {
-          return boqItems
+        if (displayedBoqItems.length) {
+          return displayedBoqItems
             .slice(0, 80)
             .map((it) => {
               const g = it.group ? `[${it.group}] ` : '';
@@ -317,7 +337,7 @@ export function WritingEntryPage() {
       default:
         return scoreText;
     }
-  }, [basis, scoreText, techDirText, existingTocText, partBasisText, boq, boqItems]);
+  }, [basis, scoreText, techDirText, existingTocText, partBasisText, boq, displayedBoqItems]);
 
   /** 右侧编辑区：不把空态提示文案当作可保存正文 */
   const basisEditorValue = useMemo(() => {
@@ -330,8 +350,8 @@ export function WritingEntryPage() {
         return existingTocText;
       case '按分部分项':
         if (partBasisText.trim()) return partBasisText;
-        if (boqItems.length) {
-          return boqItems
+        if (displayedBoqItems.length) {
+          return displayedBoqItems
             .slice(0, 80)
             .map((it) => {
               const g = it.group ? `[${it.group}] ` : '';
@@ -343,7 +363,7 @@ export function WritingEntryPage() {
       default:
         return scoreText;
     }
-  }, [basis, scoreText, techDirText, existingTocText, partBasisText, boq, boqItems]);
+  }, [basis, scoreText, techDirText, existingTocText, partBasisText, boq, displayedBoqItems]);
 
   const editorValue = useMemo(() => {
     if (editing === 'overview') return overview;
@@ -429,6 +449,41 @@ export function WritingEntryPage() {
       else if (basisMode === 'existing') setBasis('按已有目录生成');
       else if (basisMode === 'part') setBasis('按分部分项');
       else if (basisMode === 'score') setBasis('按技术评分项');
+
+      const rawLots = Array.isArray(obj.lots) ? obj.lots : [];
+      const parsedLots: LotOption[] = rawLots
+        .map((x) => {
+          if (!x || typeof x !== 'object') return null;
+          const row = x as Record<string, unknown>;
+          const id = typeof row.id === 'string' ? row.id : '';
+          const lotName = typeof row.name === 'string' ? row.name : '';
+          if (!id || !lotName) return null;
+          return {
+            id,
+            name: lotName,
+            brief: typeof row.brief === 'string' ? row.brief : null,
+            budget: typeof row.budget === 'string' ? row.budget : null,
+            attachment: typeof row.attachment === 'string' ? row.attachment : null,
+            end_date: typeof row.end_date === 'string' ? row.end_date : null,
+          } satisfies LotOption;
+        })
+        .filter((x): x is LotOption => Boolean(x));
+      setLots(parsedLots);
+      const sel =
+        typeof obj.selected_lot_id === 'string' && obj.selected_lot_id
+          ? obj.selected_lot_id
+          : null;
+      setSelectedLotId(sel);
+      setLotRules(typeof obj.lot_rules === 'string' ? obj.lot_rules : '');
+      // 多标段且尚未选择 → 强制弹窗
+      if (parsedLots.length >= 2 && !sel) {
+        setLotPick(parsedLots[0]?.id ?? null);
+        setLotModalOpen(true);
+      }
+    } else {
+      setLots([]);
+      setSelectedLotId(null);
+      setLotRules('');
     }
     const fromApi = coerceScoreItems(result.scores);
     const guessed = apiBiz || guessBiz(`${name}\n${summary}\n${resultTitle}`);
@@ -731,7 +786,62 @@ export function WritingEntryPage() {
       existing_toc_text: existingTocText,
       part_basis_text: partBasisText,
       basis_mode: basisMode,
+      lots,
+      lot_rules: lotRules || null,
+      selected_lot_id: selectedLotId,
     };
+  };
+
+  const openLotModal = (reselect: boolean) => {
+    if (lots.length < 2) {
+      message.info('当前招文未识别到多个标段');
+      return;
+    }
+    if (reselect) {
+      Modal.confirm({
+        title: '更换写作标段',
+        content:
+          '改选后仅按新标段重新过滤工程量清单展示；已保存的目录、规划与正文不会自动作废。确认继续？',
+        okText: '继续选择',
+        onOk: () => {
+          setLotPick(selectedLotId || lots[0]?.id || null);
+          setLotModalOpen(true);
+        },
+      });
+      return;
+    }
+    setLotPick(selectedLotId || lots[0]?.id || null);
+    setLotModalOpen(true);
+  };
+
+  const confirmLotSelection = async () => {
+    if (!lotPick) {
+      message.warning('请选择一个标段');
+      return;
+    }
+    const lot = lots.find((l) => l.id === lotPick);
+    setSelectedLotId(lotPick);
+    setLotModalOpen(false);
+    const id = projectId || routeId;
+    if (id) {
+      try {
+        await patchParseResult(id, {
+          overview: {
+            ...buildOverviewPayload(),
+            selected_lot_id: lotPick,
+            lots,
+            lot_rules: lotRules || null,
+          },
+        });
+      } catch {
+        /* 本地已选，下次保存会带上 */
+      }
+    }
+    message.success(
+      lot
+        ? `已选择「${lot.name}」：清单按对应附件过滤；目录与规划不自动作废`
+        : '已保存标段选择',
+    );
   };
 
   const runExistingTocExtract = async () => {
@@ -822,6 +932,11 @@ export function WritingEntryPage() {
     }
     if (!extracted || !overview.trim()) {
       message.error('请先完成解析或手动补录工程概况');
+      return;
+    }
+    if (lots.length >= 2 && !selectedLotId) {
+      message.warning('请先完成分包选择（多标段项目）');
+      openLotModal(false);
       return;
     }
     const id = projectId || routeId;
@@ -1096,6 +1211,25 @@ export function WritingEntryPage() {
               maxLength={50}
               showCount
             />
+            {lots.length >= 2 ? (
+              <div
+                style={{
+                  marginTop: 12,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <span style={{ color: 'var(--color-text-secondary)', fontSize: 13 }}>写作标段</span>
+                <strong style={{ fontSize: 13 }}>
+                  {selectedLot?.name || '未选择（请先分包选择）'}
+                </strong>
+                <Button type="link" size="small" onClick={() => openLotModal(Boolean(selectedLotId))}>
+                  {selectedLotId ? '更换标段' : '分包选择'}
+                </Button>
+              </div>
+            ) : null}
             <div style={{ marginTop: 12 }}>
               <div style={{ marginBottom: 6, color: 'var(--color-text-secondary)', fontSize: 13 }}>
                 引用知识库
@@ -1176,6 +1310,11 @@ export function WritingEntryPage() {
               <div className="info-card-head">
                 <span>
                   <span className="req">*</span> 工程量清单
+                  {selectedLot?.attachment ? (
+                    <span style={{ marginLeft: 8, fontWeight: 400, color: 'var(--color-text-secondary)' }}>
+                      （{selectedLot.attachment} · {displayedBoqItems.length} 条）
+                    </span>
+                  ) : null}
                 </span>
                 <Space size={0} onClick={(e) => e.stopPropagation()}>
                   <Button
@@ -1208,15 +1347,15 @@ export function WritingEntryPage() {
               <div
                 className="info-card-body"
                 onClick={(e) => {
-                  if (boqItems.length) e.stopPropagation();
+                  if (displayedBoqItems.length) e.stopPropagation();
                 }}
               >
-                {boqItems.length ? (
+                {displayedBoqItems.length ? (
                   <Table
                     size="small"
                     pagination={{ pageSize: 8, size: 'small' }}
                     rowKey={(_, i) => String(i)}
-                    dataSource={boqItems}
+                    dataSource={displayedBoqItems}
                     scroll={{ x: true }}
                     columns={[
                       { title: '分部', dataIndex: 'group', width: 120, ellipsis: true },
@@ -1487,6 +1626,89 @@ export function WritingEntryPage() {
           </aside>
         ) : null}
       </div>
+      <Modal
+        title="分包选择"
+        open={lotModalOpen}
+        onCancel={() => {
+          // 首次必选：允许关，但提示未选则清单仍全量
+          setLotModalOpen(false);
+          if (!selectedLotId && lots.length >= 2) {
+            message.info('未选择标段时清单仍显示全量；可随时在方案名称下「分包选择」');
+          }
+        }}
+        width={720}
+        destroyOnClose
+        footer={[
+          <Button key="cancel" onClick={() => setLotModalOpen(false)}>
+            取消
+          </Button>,
+          <Button key="ok" type="primary" onClick={() => void confirmLotSelection()}>
+            确认
+          </Button>,
+        ]}
+      >
+        {lotRules ? (
+          <div style={{ marginBottom: 16 }}>
+            <div style={{ fontWeight: 600, marginBottom: 6 }}>文件规则提醒信息汇总</div>
+            <div
+              style={{
+                maxHeight: 140,
+                overflow: 'auto',
+                color: 'var(--color-text-secondary)',
+                fontSize: 13,
+                lineHeight: 1.6,
+              }}
+            >
+              {lotRules}
+            </div>
+          </div>
+        ) : null}
+        <div style={{ fontWeight: 600, marginBottom: 8 }}>分包列表</div>
+        <Radio.Group
+          style={{ width: '100%' }}
+          value={lotPick || undefined}
+          onChange={(e) => setLotPick(e.target.value)}
+        >
+          <Table
+            size="small"
+            pagination={false}
+            rowKey="id"
+            dataSource={lots}
+            onRow={(row) => ({
+              onClick: () => setLotPick(row.id),
+              style: { cursor: 'pointer' },
+            })}
+            columns={[
+              {
+                title: '',
+                width: 48,
+                render: (_: unknown, row: LotOption) => <Radio value={row.id} />,
+              },
+              { title: '分包名称', dataIndex: 'name' },
+              {
+                title: '分包简介',
+                render: (_: unknown, row: LotOption) => {
+                  const parts = [
+                    row.brief,
+                    row.attachment,
+                    row.budget ? `预算约 ${row.budget} 元` : null,
+                  ].filter(Boolean);
+                  return parts.join(' · ') || '—';
+                },
+              },
+              {
+                title: '投标截止日期',
+                dataIndex: 'end_date',
+                width: 140,
+                render: (v: string | null | undefined) => v || '—',
+              },
+            ]}
+          />
+        </Radio.Group>
+        <p className="meta" style={{ marginTop: 12 }}>
+          确认后仅按所选标段过滤清单；已保存目录/规划不会自动作废。
+        </p>
+      </Modal>
       <Modal
         title="提取已有目录"
         open={existingTocModalOpen}

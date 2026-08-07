@@ -431,6 +431,18 @@ export type BoqItem = {
   unit?: string | null;
   qty?: string | null;
   price?: string | null;
+  /** 所属附件锚点，如「附件1」，供多标段过滤 */
+  attachment?: string | null;
+};
+
+/** 解析识别的标段/分包 */
+export type LotOption = {
+  id: string;
+  name: string;
+  brief?: string | null;
+  budget?: string | null;
+  attachment?: string | null;
+  end_date?: string | null;
 };
 
 async function apiMultipart<T>(path: string, form: FormData): Promise<T> {

@@ -10,6 +10,7 @@ import re
 from typing import Any
 
 from app.domains.parse.boq_extract import extract_boq_from_markdown, extract_boq_items
+from app.domains.parse.lot_extract import extract_lots_heuristic
 from app.domains.parse.tech_dir_extract import extract_tech_dir_heuristic
 
 # 文档自带目录常见标题
@@ -61,6 +62,8 @@ def extract_structure_from_markdown(text: str, source_name: str | None = None) -
     boq_text = extract_boq_from_markdown(text)
     boq_items = extract_boq_items(text)
     tech_dir, tech_meta = extract_tech_dir_heuristic(text)
+    lot_meta = extract_lots_heuristic(text)
+    lots = list(lot_meta.get("lots") or [])
 
     overview = {
         "title": title,
@@ -74,6 +77,10 @@ def extract_structure_from_markdown(text: str, source_name: str | None = None) -
         "clauses": clauses,
         "biz_type": biz_type,
         "source_name": source_name,
+        # 多标段：识别结果；selected_lot_id 由用户选择后写入（L1）
+        "lots": lots,
+        "lot_rules": lot_meta.get("lot_rules"),
+        "selected_lot_id": None,
     }
     quality = {
         "source": "markdown_heuristic",
@@ -83,6 +90,8 @@ def extract_structure_from_markdown(text: str, source_name: str | None = None) -
         "boq_chars": len(boq_text),
         "boq_item_count": len(boq_items),
         "tech_dir_count": len(tech_dir),
+        "lot_count": len(lots),
+        "lot_source": lot_meta.get("lot_source"),
         "char_count": len(text),
         "notes": "轻量启发式抽取；评分项/否决项/技术标目录要求可由 LLM 增强或手动补录",
     }
