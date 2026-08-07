@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.domains.parse.boq_extract import extract_boq_from_markdown
+from app.domains.parse.boq_extract import extract_boq_from_markdown, extract_boq_items
 
 # 文档自带目录常见标题
 _TOC_HEADING_RE = re.compile(
@@ -58,6 +58,7 @@ def extract_structure_from_markdown(text: str, source_name: str | None = None) -
     # 概况取前若干自然段，避免只剩文首碎片
     overview_paras = _overview_paragraphs(lines, limit=40)
     boq_text = extract_boq_from_markdown(text)
+    boq_items = extract_boq_items(text)
 
     overview = {
         "title": title,
@@ -74,12 +75,14 @@ def extract_structure_from_markdown(text: str, source_name: str | None = None) -
         "scores": [],
         "veto": [],
         "boq": boq_text or None,
+        "boq_items": boq_items,
         "quality": {
             "source": "markdown_heuristic",
             "section_count": len(toc),
             "clause_count": len(clauses),
             "toc_source": toc_source,
             "boq_chars": len(boq_text),
+            "boq_item_count": len(boq_items),
             "char_count": len(text),
             "notes": "轻量启发式抽取；评分项/否决项由 LLM 增强或手动补录",
         },
