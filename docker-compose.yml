@@ -22,4 +22,6 @@ services:
       SECRET_KEY: dev-only-change-me-bidding-platform-32b
       SQLITE_PATH: /data/sqlite/bid.db
       FILES_ROOT: /data/files
+      JOB_WORKER_PROCESSES: "2"
+      JOB_WORKER_IDLE_SLEEP_SEC: "0.2"
     command: uv run python -m app.worker

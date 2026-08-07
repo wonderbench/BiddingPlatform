@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import socket
 import threading
 import time
@@ -21,6 +22,7 @@ from app.domains.jobs.repository import JobRepository
 from app.domains.chapters.handlers import ChapterJobError, handle_rewrite_chapter, handle_write_chapters
 from app.domains.outline.handlers import (
     OutlineJobError,
+    handle_alloc_word_length,
     handle_gen_outline,
     handle_gen_outline_chapter_preview,
     handle_gen_outline_direction_one,
@@ -61,7 +63,6 @@ import app.domains.audit.models  # noqa: F401
 import app.domains.knowledge.models  # noqa: F401
 
 HEARTBEAT_INTERVAL_SEC = 5
-IDLE_SLEEP_SEC = 0.4
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +80,7 @@ HANDLERS: dict[str, Handler] = {
     JobType.OUTLINE_AI_EXPAND.value: handle_outline_ai_expand,
     JobType.OUTLINE_AI_OPTIMIZE.value: handle_outline_ai_optimize,
     JobType.OUTLINE_AI_DIFF.value: handle_outline_ai_diff,
+    JobType.ALLOC_WORD_LENGTH.value: handle_alloc_word_length,
     JobType.WRITE_CHAPTERS.value: handle_write_chapters,
     JobType.REWRITE_CHAPTER.value: handle_rewrite_chapter,
     JobType.EXPORT_DOCX.value: handle_export_docx,
@@ -163,19 +165,17 @@ def run_once(worker_id: str | None = None) -> bool:
         session.close()
 
 
-def main() -> None:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
+def _run_loop(slot: int = 0) -> None:
     settings = get_settings()
     init_db_engine()
-    worker_id = f"{socket.gethostname()}-{uuid.uuid4().hex[:8]}"
+    idle_sleep = max(0.05, float(settings.JOB_WORKER_IDLE_SLEEP_SEC))
+    worker_id = f"{socket.gethostname()}-{os.getpid()}-{slot}-{uuid.uuid4().hex[:6]}"
     logger.info(
-        "Worker started id=%s env=%s sqlite=%s",
+        "Worker started id=%s env=%s sqlite=%s slot=%s",
         worker_id,
         settings.APP_ENV,
         settings.SQLITE_PATH,
+        slot,
     )
 
     last_heartbeat = 0.0
@@ -192,7 +192,30 @@ def main() -> None:
             last_heartbeat = now
 
         if not did:
-            time.sleep(IDLE_SLEEP_SEC)
+            time.sleep(idle_sleep)
+
+
+def main() -> None:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+    settings = get_settings()
+    n = max(1, min(4, int(settings.JOB_WORKER_PROCESSES)))
+    if n == 1:
+        _run_loop(0)
+        return
+
+    # 同进程多线程认领：LLM I/O 可并行，租约保证同一 Job 不被双消费
+    # （避免 macOS spawn 多进程在 -m 启动下静默挂死）
+    logger.info("spawning %s worker threads", n)
+    threads: list[threading.Thread] = []
+    for slot in range(n):
+        t = threading.Thread(target=_run_loop, args=(slot,), name=f"job-worker-{slot}", daemon=False)
+        t.start()
+        threads.append(t)
+    for t in threads:
+        t.join()
 
 
 if __name__ == "__main__":

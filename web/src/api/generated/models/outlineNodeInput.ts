@@ -23,4 +23,5 @@ export interface OutlineNodeInput {
      * @maxLength 512
      */
   title: string;
+  word_length_basis?: string | null;
 }

@@ -115,6 +115,26 @@ class JobRepository:
         self._db.refresh(job)
         return job
 
+    def set_running_progress(self, job: Job, result_json: str) -> None:
+        """流式过程写入中间 result，供 SSE/轮询读取；不改变 RUNNING。"""
+        now = _utc_now()
+        owner = job.lease_owner
+        filters = [Job.id == job.id, Job.status == JobStatus.RUNNING.value]
+        if owner:
+            filters.append(Job.lease_owner == owner)
+        result = self._db.execute(
+            update(Job)
+            .where(*filters)
+            .values(result_json=result_json, updated_at=now),
+            execution_options={"synchronize_session": False},
+        )
+        if result.rowcount != 1:
+            self._db.rollback()
+            return
+        self._db.commit()
+        job.result_json = result_json
+        job.updated_at = now
+
     def mark_succeeded(self, job: Job, result_json: str) -> None:
         """仅当前租约持有者可将 RUNNING 置为成功；无租约时保留测试直写路径。"""
         now = _utc_now()

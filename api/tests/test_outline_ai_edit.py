@@ -156,7 +156,7 @@ def test_outline_ai_expand_optimize_diff(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def fake_chat(**_kwargs: object) -> LlmResult:
+    def fake_chat_stream(**kwargs: object) -> LlmResult:
         body = json.dumps(
             [
                 {
@@ -166,12 +166,15 @@ def test_outline_ai_expand_optimize_diff(
             ],
             ensure_ascii=False,
         )
+        on_delta = kwargs.get("on_delta")
+        if callable(on_delta):
+            on_delta(body)
         return LlmResult(
             content=body,
             usage=LlmUsage(prompt_tokens=5, completion_tokens=8, total_tokens=13),
         )
 
-    monkeypatch.setattr(openai_compat, "chat", fake_chat)
+    monkeypatch.setattr(openai_compat, "chat_stream", fake_chat_stream)
 
     headers = _worker_headers(client)
     project_id, root_id = _seed_outline_project(client, headers)

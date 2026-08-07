@@ -1347,6 +1347,81 @@
         "title": "OutlineAiOptimizeRequest",
         "type": "object"
       },
+      "OutlineConfirmRequest": {
+        "description": "进正文前确认：写入篇幅档并推进步骤。",
+        "properties": {
+          "segment_word_count": {
+            "anyOf": [
+              {
+                "maximum": 20000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segment Word Count"
+          },
+          "word_length_mode": {
+            "default": "fixed",
+            "enum": [
+              "fixed",
+              "smart"
+            ],
+            "title": "Word Length Mode",
+            "type": "string"
+          }
+        },
+        "title": "OutlineConfirmRequest",
+        "type": "object"
+      },
+      "OutlineConfirmResponse": {
+        "description": "fixed：同步返回树；smart：仅返回 job_id，步骤仍为 outline。",
+        "properties": {
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Job Id"
+          },
+          "nodes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OutlineNodePublic"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Nodes"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "confirmed"
+        ],
+        "title": "OutlineConfirmResponse",
+        "type": "object"
+      },
       "OutlineDirectionApplyPreviewRequest": {
         "properties": {
           "catalog_level": {
@@ -1650,6 +1725,18 @@
             "minLength": 1,
             "title": "Title",
             "type": "string"
+          },
+          "word_length_basis": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Word Length Basis"
           }
         },
         "required": [
@@ -1712,6 +1799,18 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "word_length_basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Word Length Basis"
           }
         },
         "required": [
@@ -2240,6 +2339,18 @@
             "title": "Project Id",
             "type": "string"
           },
+          "segment_word_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Segment Word Count"
+          },
           "truncated": {
             "default": false,
             "title": "Truncated",
@@ -2256,6 +2367,18 @@
               }
             ],
             "title": "Updated At"
+          },
+          "word_length_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Word Length Mode"
           }
         },
         "required": [
@@ -6029,6 +6152,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/OutlineConfirmRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

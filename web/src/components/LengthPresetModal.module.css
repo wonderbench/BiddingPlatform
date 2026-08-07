@@ -1,0 +1,144 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.title {
+  font-size: var(--font-size-lg, 16px);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  line-height: 1.3;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 8px);
+}
+
+.groupHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+}
+
+.groupTitle {
+  font-size: var(--font-size-sm, 12px);
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+
+.badge {
+  font-size: 11px;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: 4px;
+  color: var(--color-brand-deep);
+  background: color-mix(in srgb, var(--color-brand-primary) 12%, white);
+  border: 1px solid color-mix(in srgb, var(--color-brand-primary) 28%, white);
+}
+
+.current {
+  margin-left: auto;
+  font-size: var(--font-size-sm, 12px);
+  color: var(--color-brand-deep);
+  font-weight: 600;
+}
+
+.smartCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.smartCard:hover {
+  border-color: var(--color-brand-soft);
+}
+
+.smartCardActive {
+  border-color: var(--color-brand-primary);
+  box-shadow: inset 0 0 0 1px var(--color-brand-primary);
+  color: var(--color-brand-deep);
+  font-weight: 600;
+}
+
+.smartHint {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--color-text-tertiary);
+}
+
+.gearCheck {
+  position: absolute;
+  right: 10px;
+  top: 12px;
+  font-size: 12px;
+  color: var(--color-brand-primary);
+}
+
+.sliderWrap {
+  padding: 0 4px 2px;
+  background: transparent;
+}
+
+.sliderWrapActive {
+  /* 无灰底；仅靠把手与轨道色表达选中 */
+}
+
+.sliderWrap :global(.ant-slider) {
+  margin: 8px 6px 12px;
+}
+
+.sliderWrap :global(.ant-slider-horizontal.ant-slider-with-marks) {
+  margin-bottom: 14px;
+}
+
+/* 隐藏步进圆点；底标数字保留 */
+.sliderWrap :global(.ant-slider-dot),
+.sliderWrap :global(.ant-slider-dot-active) {
+  display: none;
+}
+
+.sliderWrap :global(.ant-slider-mark-text) {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  top: 14px;
+  line-height: 1.2;
+}
+
+.sliderWrapActive :global(.ant-slider-mark-text-active) {
+  color: var(--color-brand-deep);
+}
+
+/* 与上一组（大篇幅）间距合计约 50px：body gap 20 + 此处 30 */
+.predict {
+  margin-top: 30px;
+  padding: var(--space-3, 12px);
+  border-radius: var(--radius-sm, 6px);
+  background: color-mix(in srgb, var(--color-brand-primary) 6%, white);
+  border: 1px solid color-mix(in srgb, var(--color-brand-primary) 18%, white);
+}
+
+.predictTitle {
+  font-size: var(--font-size-sm, 12px);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  margin-bottom: 6px;
+}
+
+.predictBody {
+  font-size: var(--font-size-sm, 12px);
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+}

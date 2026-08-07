@@ -173,6 +173,14 @@ export function DirectionsBatchEditModal({
   const onRegenAll = async () => {
     if (!projectId) return;
     setRegenAllLoading(true);
+    const timer = window.setInterval(() => {
+      void listOutlineDirections(projectId)
+        .then((listed) => {
+          setRows(toDrafts(listed.items));
+          onChanged(listed.items);
+        })
+        .catch(() => undefined);
+    }, 300);
     try {
       const { job_id } = await generateOutlineDirections(projectId);
       const job = await waitJobTerminal(job_id);
@@ -191,6 +199,7 @@ export function DirectionsBatchEditModal({
       const msg = err instanceof ApiError ? err.message : '重新生成失败';
       message.error(msg);
     } finally {
+      window.clearInterval(timer);
       setRegenAllLoading(false);
     }
   };

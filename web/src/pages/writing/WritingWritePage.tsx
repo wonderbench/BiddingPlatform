@@ -137,7 +137,7 @@ export function WritingWritePage() {
   /** 生成中：轮询章节列表，当前章为 generating 时同步编辑器 */
   const waitWriteJobWithPoll = useCallback(
     async (jobId: string, timeoutMs: number): Promise<JobPublic> => {
-      const timer = window.setInterval(() => {
+      const refreshChapters = () => {
         if (!id) return;
         void listChapters(id)
           .then((data) => {
@@ -152,18 +152,26 @@ export function WritingWritePage() {
           .catch(() => {
             /* 轮询失败忽略，终态仍靠 Job */
           });
-      }, 1500);
+      };
+      const timer = window.setInterval(refreshChapters, 400);
 
       try {
         try {
-          const viaSse = await waitJobTerminalViaSse(jobId, { timeoutMs });
+          const viaSse = await waitJobTerminalViaSse(jobId, {
+            timeoutMs,
+            onUpdate: () => refreshChapters(),
+          });
           if (viaSse.status === 'succeeded' || viaSse.status === 'failed') {
             return viaSse;
           }
         } catch {
           /* SSE 不可用时回退轮询 */
         }
-        return await pollJobUntilDone(jobId, { intervalMs: 800, timeoutMs });
+        return await pollJobUntilDone(jobId, {
+          intervalMs: 400,
+          timeoutMs,
+          onUpdate: () => refreshChapters(),
+        });
       } finally {
         window.clearInterval(timer);
       }

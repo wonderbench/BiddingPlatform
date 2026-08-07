@@ -189,6 +189,8 @@ class PlanService:
         catalog_level = None
         chapter_depths = None
         catalog_chapters = None
+        word_length_mode = None
+        segment_word_count = None
         meta = _loads_meta(row.meta_json)
         generating = bool(meta.get("generating"))
         truncated = bool(meta.get("truncated"))
@@ -202,6 +204,10 @@ class PlanService:
             catalog_chapters = _sanitize_catalog_chapters(
                 [str(x) for x in meta["catalog_chapters"]]
             )
+        if isinstance(meta.get("word_length_mode"), str):
+            word_length_mode = meta["word_length_mode"]
+        if isinstance(meta.get("segment_word_count"), int):
+            segment_word_count = meta["segment_word_count"]
         return PlanPublic(
             project_id=row.project_id,
             content_md=row.content_md,
@@ -214,4 +220,6 @@ class PlanService:
             catalog_level=catalog_level,
             chapter_depths=chapter_depths,
             catalog_chapters=catalog_chapters,
+            word_length_mode=word_length_mode,
+            segment_word_count=segment_word_count,
         )
