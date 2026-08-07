@@ -755,19 +755,6 @@ export function startProjectExport(
   });
 }
 
-export type JobPublic = {
-  id: string;
-  type: string;
-  project_id: string | null;
-  user_id: string | null;
-  status: string;
-  attempts: number;
-  error: string | null;
-  result: Record<string, unknown> | null;
-  created_at: string;
-  updated_at: string;
-};
-
 /** 通过 Job SSE（fetch + Authorization）等待终端状态 */
 export async function waitJobTerminalViaSse(
   jobId: string,
