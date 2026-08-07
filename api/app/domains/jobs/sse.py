@@ -1,0 +1,36 @@
+"""Job 状态 SSE 推送。"""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Iterator
+
+from sqlalchemy.orm import Session
+
+from app.domains.jobs.enums import JobStatus
+from app.domains.jobs.errors import JobNotFoundError
+from app.domains.jobs.service import JobService
+
+_TERMINAL = frozenset({JobStatus.SUCCEEDED.value, JobStatus.FAILED.value})
+_POLL_INTERVAL_SEC = 1.0
+_MAX_WAIT_SEC = 600.0
+
+
+def iter_job_status_events(db: Session, user_id: str, job_id: str) -> Iterator[str]:
+    """轮询 DB 并以 SSE data 行推送任务状态，直至终端态或超时。"""
+    started = time.monotonic()
+    last_status: str | None = None
+    while True:
+        public = JobService(db).get_job_for_user(user_id, job_id)
+        payload = public.model_dump(mode="json")
+        status = public.status
+        if status != last_status:
+            yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+            last_status = status
+        if status in _TERMINAL:
+            break
+        if time.monotonic() - started > _MAX_WAIT_SEC:
+            break
+        time.sleep(_POLL_INTERVAL_SEC)
+        db.expire_all()

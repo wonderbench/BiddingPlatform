@@ -90,6 +90,7 @@ export type UserPublic = {
   nickname: string | null;
   role: UserRole;
   avatar_url: string | null;
+  must_change_password: boolean;
   created_at: string;
 };
 
@@ -131,6 +132,8 @@ export type AdminUserItem = {
   username: string;
   role: string;
   nickname: string | null;
+  is_active: boolean;
+  must_change_password: boolean;
 };
 
 export type UsageAggregateItem = {
@@ -179,6 +182,27 @@ export type JobSummaryResponse = {
 
 export function listAdminUsers(): Promise<AdminUserItem[]> {
   return apiRequest<AdminUserItem[]>('/admin/users');
+}
+
+export function createAdminUser(payload: {
+  username: string;
+  password: string;
+  role: string;
+  nickname?: string;
+}): Promise<AdminUserItem> {
+  return apiRequest<AdminUserItem>('/admin/users', { method: 'POST', body: payload });
+}
+
+export function updateAdminUser(
+  userId: string,
+  payload: {
+    is_active?: boolean;
+    nickname?: string | null;
+    role?: string;
+    must_change_password?: boolean;
+  },
+): Promise<AdminUserItem> {
+  return apiRequest<AdminUserItem>(`/admin/users/${userId}`, { method: 'PATCH', body: payload });
 }
 
 export function fetchAdminUsage(params?: {
@@ -721,11 +745,69 @@ export type ExportStartResult = {
   export_id: string;
 };
 
-export function startProjectExport(projectId: string): Promise<ExportStartResult> {
+export function startProjectExport(
+  projectId: string,
+  options?: { blind_mode?: boolean },
+): Promise<ExportStartResult> {
   return apiRequest<ExportStartResult>(`/projects/${projectId}/export`, {
     method: 'POST',
-    body: {},
+    body: { blind_mode: options?.blind_mode ?? false },
   });
+}
+
+export type JobPublic = {
+  id: string;
+  type: string;
+  project_id: string | null;
+  user_id: string | null;
+  status: string;
+  attempts: number;
+  error: string | null;
+  result: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+};
+
+/** 通过 Job SSE（fetch + Authorization）等待终端状态 */
+export async function waitJobTerminalViaSse(
+  jobId: string,
+  options?: { timeoutMs?: number },
+): Promise<JobPublic> {
+  const timeoutMs = options?.timeoutMs ?? 120_000;
+  const token = getStoredToken();
+  if (!token) {
+    throw new ApiError('未登录', 40100, 401);
+  }
+  const started = Date.now();
+  const response = await fetch(`/api/v1/jobs/${jobId}/events`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
+  });
+  if (!response.ok || !response.body) {
+    throw new ApiError('无法订阅任务进度', 50000, response.status);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let last: JobPublic | null = null;
+  while (Date.now() - started < timeoutMs) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split('\n\n');
+    buffer = parts.pop() ?? '';
+    for (const part of parts) {
+      const line = part.split('\n').find((l) => l.startsWith('data:'));
+      if (!line) continue;
+      const json = line.slice(5).trim();
+      last = JSON.parse(json) as JobPublic;
+      if (last.status === 'succeeded' || last.status === 'failed') {
+        await reader.cancel();
+        return last;
+      }
+    }
+  }
+  if (last) return last;
+  throw new ApiError('任务进度订阅超时', 40800, 408);
 }
 
 export function getExport(exportId: string): Promise<ExportPublic> {

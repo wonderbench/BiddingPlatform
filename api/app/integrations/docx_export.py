@@ -7,11 +7,16 @@ from pathlib import Path
 
 from docx import Document
 from docx.enum.text import WD_BREAK
+from docx.shared import Pt
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _UL_RE = re.compile(r"^[-*]\s+(.*)$")
 _OL_RE = re.compile(r"^\d+\.\s+(.*)$")
 _INLINE_RE = re.compile(r"(\*\*[^*]+\*\*|\*[^*]+\*)")
+# 暗标：弱化正文中常见企业称谓片段
+_BLIND_ORG_RE = re.compile(
+    r"[\u4e00-\u9fff]{2,20}(?:有限公司|股份有限公司|有限责任公司|集团公司)"
+)
 
 
 def _add_inline_runs(paragraph, text: str) -> None:
@@ -92,18 +97,45 @@ def _add_body_paragraphs(doc: Document, content_md: str) -> None:
             _add_body_block(doc, paragraph)
 
 
+def _sanitize_blind_text(text: str) -> str:
+    return _BLIND_ORG_RE.sub("【已隐去】", text)
+
+
+def _apply_blind_styles(doc: Document) -> None:
+    """暗标：正文与标题统一宋体、固定字号，避免封面式主标题。"""
+    normal = doc.styles["Normal"]
+    normal.font.name = "宋体"
+    normal.font.size = Pt(12)
+    for style_name in ("Heading 1", "Heading 2", "Heading 3"):
+        if style_name in doc.styles:
+            style = doc.styles[style_name]
+            style.font.name = "宋体"
+            style.font.size = Pt(14 if style_name == "Heading 1" else 12)
+
+
 def build_project_docx(
     project_title: str,
     sections: list[tuple[int, str, str | None]],
+    *,
+    blind_mode: bool = False,
 ) -> Document:
     """sections: (outline_level, title, optional chapter content_md)."""
     doc = Document()
-    doc.add_heading(project_title.strip() or "投标文件", level=0)
+    if blind_mode:
+        _apply_blind_styles(doc)
+        # 暗标不输出可识别项目/单位主标题
+        doc.add_heading("投标文件", level=0)
+    else:
+        doc.add_heading(project_title.strip() or "投标文件", level=0)
     for level, title, content_md in sections:
         heading_level = min(max(level, 1), 9)
-        doc.add_heading(title.strip() or "未命名", level=heading_level)
+        heading_text = title.strip() or "未命名"
+        if blind_mode:
+            heading_text = _sanitize_blind_text(heading_text)
+        doc.add_heading(heading_text, level=heading_level)
         if content_md:
-            _add_body_paragraphs(doc, content_md)
+            body = _sanitize_blind_text(content_md) if blind_mode else content_md
+            _add_body_paragraphs(doc, body)
     return doc
 
 

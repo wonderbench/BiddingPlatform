@@ -1,13 +1,16 @@
 """Job HTTP 接口。"""
 
 from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.core.response import success
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
+from app.domains.jobs.errors import JobNotFoundError
 from app.domains.jobs.service import JobService
+from app.domains.jobs.sse import iter_job_status_events
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -20,3 +23,28 @@ def get_job(
 ) -> dict:
     data = JobService(db).get_job_for_user(user.id, job_id)
     return success(data=data.model_dump(mode="json"))
+
+
+@router.get("/{job_id}/events")
+def stream_job_events(
+    job_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    # 先校验可见性，避免对不存在任务开流
+    try:
+        JobService(db).get_job_for_user(user.id, job_id)
+    except JobNotFoundError:
+        raise
+
+    def _generate():
+        try:
+            yield from iter_job_status_events(db, user.id, job_id)
+        except JobNotFoundError:
+            return
+
+    return StreamingResponse(
+        _generate(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

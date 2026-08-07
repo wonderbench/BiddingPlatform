@@ -72,6 +72,8 @@ def handle_export_docx(db: Session, job: Job) -> dict:
             db.commit()
             raise ExportJobError("没有可导出的章节正文")
 
+        blind_mode = bool(payload.get("blind_mode"))
+
         sections: list[tuple[int, str, str | None]] = []
         for node in flat:
             chapter = by_outline.get(node.id)
@@ -80,7 +82,7 @@ def handle_export_docx(db: Session, job: Job) -> dict:
                 content = chapter.content_md
             sections.append((node.level, node.title, content))
 
-        doc = build_project_docx(project.title, sections)
+        doc = build_project_docx(project.title, sections, blind_mode=blind_mode)
         out_path = ExportService.export_file_path(project_id, export_id)
         save_docx(doc, out_path)
 

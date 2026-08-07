@@ -8,6 +8,7 @@ from app.core.db import get_db
 from app.core.response import success
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
+from app.domains.export.schemas import ExportStartRequest
 from app.domains.export.service import ExportService
 
 router = APIRouter(tags=["export"])
@@ -16,10 +17,12 @@ router = APIRouter(tags=["export"])
 @router.post("/projects/{project_id}/export")
 def start_project_export(
     project_id: str,
+    payload: ExportStartRequest | None = None,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = ExportService(db).start_export(user, project_id)
+    body = payload or ExportStartRequest()
+    data = ExportService(db).start_export(user, project_id, blind_mode=body.blind_mode)
     return success(data=data.model_dump(mode="json"))
 
 

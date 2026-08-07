@@ -10,6 +10,10 @@ class ExportStartResponse(BaseModel):
     export_id: str
 
 
+class ExportStartRequest(BaseModel):
+    blind_mode: bool = False
+
+
 class ExportPublic(BaseModel):
     id: str
     project_id: str

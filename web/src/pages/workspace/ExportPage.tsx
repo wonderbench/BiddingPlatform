@@ -19,6 +19,7 @@ import {
   downloadExportFile,
   pollExportUntilDone,
   startProjectExport,
+  waitJobTerminalViaSse,
 } from '../../api/client';
 import { StickyActions } from '../../components/StickyActions';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
@@ -36,6 +37,7 @@ export function ExportPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const [exporting, setExporting] = useState(false);
+  const [blindMode, setBlindMode] = useState(false);
   const [history, setHistory] = useState<HistoryRow[]>([]);
 
   const startExport = useCallback(async () => {
@@ -49,8 +51,15 @@ export function ExportPage() {
           throw err;
         }
       }
-      const { export_id: exportId } = await startProjectExport(id);
+      const { export_id: exportId, job_id: jobId } = await startProjectExport(id, {
+        blind_mode: blindMode,
+      });
       message.info('正在生成 DOCX，请稍候…');
+      try {
+        await waitJobTerminalViaSse(jobId);
+      } catch {
+        /* 回退轮询导出记录 */
+      }
       const result = await pollExportUntilDone(exportId);
       if (result.status === 'failed') {
         message.error(result.error || '导出失败');
@@ -61,7 +70,7 @@ export function ExportPage() {
         {
           key: exportId,
           time: stamp,
-          template: '普通模板',
+          template: blindMode ? '暗标模板' : '普通模板',
           name: `技术标_${exportId.slice(0, 8)}.docx`,
           exportId,
           status: result.status,
@@ -75,7 +84,7 @@ export function ExportPage() {
     } finally {
       setExporting(false);
     }
-  }, [id]);
+  }, [id, blindMode]);
 
   const onDownload = useCallback(async (row: HistoryRow) => {
     try {
@@ -155,6 +164,10 @@ export function ExportPage() {
               </Form.Item>
               <Form.Item name="include_static_toc" label="静态目录页" valuePropName="checked">
                 <Switch disabled />
+              </Form.Item>
+
+              <Form.Item label="暗标模式" tooltip="隐藏主标题中的项目名并弱化正文中的企业称谓">
+                <Switch checked={blindMode} onChange={setBlindMode} />
               </Form.Item>
 
               <Button type="primary" block style={{ marginTop: 24 }} loading={exporting} onClick={startExport}>

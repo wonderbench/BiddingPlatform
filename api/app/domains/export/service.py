@@ -14,7 +14,7 @@ from app.domains.export.enums import ExportStatus
 from app.domains.export.errors import ExportBlockedError, ExportNotFoundError, ExportNotReadyError
 from app.domains.export.models import Export
 from app.domains.export.repository import ExportRepository
-from app.domains.export.schemas import ExportPublic, ExportStartResponse
+from app.domains.export.schemas import ExportPublic, ExportStartRequest, ExportStartResponse
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
@@ -48,7 +48,13 @@ class ExportService:
             download_ready=ready,
         )
 
-    def start_export(self, user: User, project_id: str) -> ExportStartResponse:
+    def start_export(
+        self,
+        user: User,
+        project_id: str,
+        *,
+        blind_mode: bool = False,
+    ) -> ExportStartResponse:
         assert_project_access(self._db, user, project_id, write=True)
 
         flat = self._outline.list_flat(project_id)
@@ -73,7 +79,7 @@ class ExportService:
                 type=JobType.EXPORT_DOCX.value,
                 project_id=project_id,
                 user_id=user.id,
-                payload={"export_id": export_id},
+                payload={"export_id": export_id, "blind_mode": blind_mode},
             )
         )
         self._db.commit()
