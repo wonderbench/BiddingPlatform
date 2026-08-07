@@ -160,7 +160,9 @@ def test_direction_one_user_prompt_numbered_style() -> None:
         current_content="旧方向",
         extra_require="补充",
     )
-    assert "编号条目" in text
+    assert "主题块" in text
+    assert "(1)" in text
+    assert "400-1200" in text
     assert "第二章 质量" in text
     assert "旧方向" in text
     assert "补充" in text

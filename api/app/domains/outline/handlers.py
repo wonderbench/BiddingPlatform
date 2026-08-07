@@ -181,7 +181,7 @@ def handle_gen_outline_direction_one(db: Session, job: Job) -> dict:
 
     plan = db.get(WritingPlan, project_id)
     plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划。）"
-    parse_ctx = build_parse_context(db, project_id, md_limit=4000)
+    parse_ctx = build_parse_context(db, project_id, md_limit=6000, purpose="directions")
     messages = [
         ChatMessage(role="system", content=direction_one_system_prompt()),
         ChatMessage(
@@ -394,7 +394,7 @@ def handle_gen_outline_directions(db: Session, job: Job) -> dict:
     plan = db.get(WritingPlan, project_id)
     plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划。）"
     chapters = [d.title for d in directions]
-    parse_ctx = build_parse_context(db, project_id, md_limit=4000)
+    parse_ctx = build_parse_context(db, project_id, md_limit=6000, purpose="directions")
     messages = [
         ChatMessage(role="system", content=directions_system_prompt()),
         ChatMessage(
