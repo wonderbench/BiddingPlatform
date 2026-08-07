@@ -22,9 +22,22 @@ from app.integrations.llm.base import ChatMessage, LlmError
 
 logger = logging.getLogger(__name__)
 
-# 流式过程中增量落库阈值（与写章同量级，便于前端轮询预览）
-_STREAM_COMMIT_MIN_CHARS = 400
-_STREAM_COMMIT_MIN_SEC = 1.0
+# 流式增量落库：首包即写，其后短间隔刷新，保证前端轮询可见
+_STREAM_COMMIT_MIN_CHARS = 64
+_STREAM_COMMIT_MIN_SEC = 0.35
+
+
+def _merge_meta(raw: str | None, **patch: object) -> str:
+    data: dict = {}
+    if raw:
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                data = parsed
+        except json.JSONDecodeError:
+            pass
+    data.update(patch)
+    return json.dumps(data, ensure_ascii=False)
 
 
 class PlanJobError(Exception):
@@ -57,17 +70,27 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
     except LlmError as exc:
         raise PlanJobError(exc.message) from exc
 
-    # 先占位落库，便于生成中前端轮询预览
+    # 先占位已由 PlanService.generate 完成；此处确保 Worker 侧仍有 generating 行
     repo = PlanRepository(db)
-    row = WritingPlan(
-        project_id=project_id,
-        content_md="",
-        meta_json=json.dumps({"generating": True}, ensure_ascii=False),
-        model_ref=resolved.model_ref,
-        confirmed=False,
-    )
-    repo.upsert(row)
-    db.commit()
+    existing = db.get(WritingPlan, project_id)
+    if existing is None:
+        existing = WritingPlan(
+            project_id=project_id,
+            content_md="",
+            meta_json=json.dumps({"generating": True}, ensure_ascii=False),
+            model_ref=resolved.model_ref,
+            confirmed=False,
+        )
+        repo.upsert(existing)
+        db.commit()
+    else:
+        existing.model_ref = resolved.model_ref
+        # 保留目录偏好等 meta，仅刷新 generating
+        existing.meta_json = _merge_meta(existing.meta_json, generating=True, failed=False)
+        # 重新生成时清空旧稿，避免旧文与流式片段交错
+        existing.content_md = ""
+        existing.confirmed = False
+        db.commit()
 
     context = build_parse_context(db, project_id)
     messages = [
@@ -88,19 +111,26 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
     ]
 
     last_commit_len = 0
-    last_commit_at = time.monotonic()
+    last_commit_at = 0.0  # 迫使首包立刻落库
 
     def _commit_partial(accumulated: str) -> None:
         nonlocal last_commit_len, last_commit_at
+        if not accumulated:
+            return
         now = time.monotonic()
         grew = len(accumulated) - last_commit_len
-        if grew < _STREAM_COMMIT_MIN_CHARS and (now - last_commit_at) < _STREAM_COMMIT_MIN_SEC:
+        first = last_commit_len == 0
+        if (
+            not first
+            and grew < _STREAM_COMMIT_MIN_CHARS
+            and (now - last_commit_at) < _STREAM_COMMIT_MIN_SEC
+        ):
             return
         current = db.get(WritingPlan, project_id)
         if current is None:
             return
         current.content_md = accumulated
-        current.meta_json = json.dumps({"generating": True}, ensure_ascii=False)
+        current.meta_json = _merge_meta(current.meta_json, generating=True)
         db.commit()
         last_commit_len = len(accumulated)
         last_commit_at = now
@@ -131,7 +161,7 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         # 保留已落库片段，去掉 generating 标记
         failed = db.get(WritingPlan, project_id)
         if failed is not None:
-            failed.meta_json = json.dumps({"generating": False, "failed": True}, ensure_ascii=False)
+            failed.meta_json = _merge_meta(failed.meta_json, generating=False, failed=True)
             db.commit()
         raise PlanJobError(exc.message) from exc
 
@@ -156,9 +186,12 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
     final.content_md = content
     final.model_ref = resolved.model_ref
     final.confirmed = False
-    final.meta_json = json.dumps(
-        {"generating": False, "truncated": truncated, "char_limit": PLAN_CHAR_LIMIT},
-        ensure_ascii=False,
+    final.meta_json = _merge_meta(
+        final.meta_json,
+        generating=False,
+        truncated=truncated,
+        char_limit=PLAN_CHAR_LIMIT,
+        failed=False,
     )
     repo.upsert(final)
     db.commit()

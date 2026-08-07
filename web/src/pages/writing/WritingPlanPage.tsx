@@ -1,16 +1,17 @@
 import { DownOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
-import { Button, Dropdown, Input, Space, Spin, Table, message } from 'antd';
-import { useCallback, useEffect, useState } from 'react';
+import { Button, Dropdown, Input, Modal, Select, Space, Spin, Table, message } from 'antd';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ApiError,
   confirmPlan,
   fetchProject,
   generatePlan,
-  getJob,
-  getParseResult,
   getPlan,
+  getParseResult,
+  pollJobUntilDone,
   savePlan,
+  waitJobTerminalViaSse,
   type BoqItem,
   type PlanPublic,
 } from '../../api/client';
@@ -18,12 +19,18 @@ import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 import { coerceScoreItems, type ScoreItem } from '../../utils/scoreItems';
 
 const PLAN_CHAR_LIMIT = 8000;
+const PLAN_POLL_MS = 400;
+const CATALOG_STYLE_OPTS = [
+  { value: '通用', label: '通用' },
+  { value: '简洁', label: '简洁' },
+  { value: '专业', label: '专业' },
+];
 
 type CtxKey = 'score' | 'overview' | 'boq';
 
 /**
  * Step2 项目规划：左栏只读 Step1 上下文，右栏规划稿。
- * 生成走 Job + 流式落库，前端短轮询 getPlan 预览。
+ * 生成：Worker 流式落库 + 前端短轮询预览；Job 终态用 SSE（失败则轮询），与写章同构。
  */
 export function WritingPlanPage() {
   const { id = '' } = useParams();
@@ -31,6 +38,8 @@ export function WritingPlanPage() {
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
+  /** 空稿生成中：区分排队与已有字流出 */
+  const [streamPhase, setStreamPhase] = useState<'idle' | 'queued' | 'streaming'>('idle');
   const [saving, setSaving] = useState(false);
   const [empty, setEmpty] = useState(true);
   const [truncated, setTruncated] = useState(false);
@@ -40,15 +49,22 @@ export function WritingPlanPage() {
   const [scoreItems, setScoreItems] = useState<ScoreItem[]>([]);
   const [boqItems, setBoqItems] = useState<BoqItem[]>([]);
   const [boqText, setBoqText] = useState('');
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [catalogStyle, setCatalogStyle] = useState('通用');
+  const [catalogLevel, setCatalogLevel] = useState(4);
+  const autoStartedRef = useRef(false);
+  const generatingRef = useRef(false);
 
   const applyPlan = (plan: PlanPublic) => {
     setContent(plan.content_md || '');
     setEmpty(!plan.content_md?.trim());
     setTruncated(Boolean(plan.truncated));
+    if (plan.catalog_style) setCatalogStyle(plan.catalog_style);
+    if (typeof plan.catalog_level === 'number') setCatalogLevel(plan.catalog_level);
   };
 
   const loadPlan = useCallback(async () => {
-    if (!id) return;
+    if (!id) return null as PlanPublic | null;
     setLoading(true);
     try {
       const [plan, project] = await Promise.all([
@@ -81,68 +97,146 @@ export function WritingPlanPage() {
       } catch {
         /* 无解析结果时左栏空态即可 */
       }
+      return plan;
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '加载失败';
       message.error(msg);
+      return null;
     } finally {
       setLoading(false);
     }
   }, [id]);
 
-  useEffect(() => {
-    void loadPlan();
-  }, [loadPlan]);
+  /** 生成中轮询正文；与 Job SSE/轮询并行 */
+  const pollPlanWhileGenerating = useCallback(
+    (signal: { stopped: boolean }) => {
+      const tick = async () => {
+        if (!id || signal.stopped) return;
+        try {
+          const preview = await getPlan(id);
+          if (signal.stopped) return;
+          if (preview.content_md) {
+            setContent(preview.content_md);
+            setEmpty(false);
+            setStreamPhase('streaming');
+          } else if (preview.generating) {
+            setStreamPhase((p) => (p === 'streaming' ? p : 'queued'));
+          }
+          if (preview.truncated) setTruncated(true);
+        } catch {
+          /* 404/短暂失败：保持排队态 */
+        }
+      };
+      void tick();
+      return window.setInterval(() => void tick(), PLAN_POLL_MS);
+    },
+    [id],
+  );
 
-  const onGenerate = async () => {
-    if (!id) return;
+  const waitJobDone = useCallback(async (jobId: string) => {
+    const timeoutMs = 10 * 60 * 1000;
+    try {
+      const viaSse = await waitJobTerminalViaSse(jobId, { timeoutMs });
+      if (viaSse.status === 'succeeded' || viaSse.status === 'failed') {
+        return viaSse;
+      }
+    } catch {
+      /* SSE 不可用时回退轮询 */
+    }
+    return pollJobUntilDone(jobId, { intervalMs: 800, timeoutMs });
+  }, []);
+
+  const onGenerate = useCallback(async () => {
+    if (!id || generatingRef.current) return;
+    generatingRef.current = true;
     setGenerating(true);
     setContent('');
     setEmpty(true);
     setTruncated(false);
+    setStreamPhase('queued');
+    const signal = { stopped: false };
+    const timer = pollPlanWhileGenerating(signal);
     try {
       const { job_id } = await generatePlan(id);
-      // 生成中轮询落库预览（Worker 流式增量写入 content_md）
-      const started = Date.now();
-      for (;;) {
-        if (Date.now() - started > 10 * 60 * 1000) {
-          message.warning('生成超时，请稍后刷新或手动编辑');
-          await loadPlan();
-          return;
-        }
-        await new Promise((r) => window.setTimeout(r, 900));
-        try {
-          const preview = await getPlan(id);
-          if (preview.content_md) {
-            setContent(preview.content_md);
-            setEmpty(false);
-          }
-        } catch {
-          /* 尚无行或 404：继续等 */
-        }
-        const job = await getJob(job_id);
-        if (job.status === 'failed') {
-          message.error(job.error || '生成失败，可手动编辑后保存');
-          await loadPlan();
-          return;
-        }
-        if (job.status === 'succeeded') {
-          const plan = await getPlan(id);
-          applyPlan(plan);
-          if (plan.truncated) {
-            message.warning('已达字数上限，已按段落边界截断');
-          } else {
-            message.success('规划已生成');
-          }
-          return;
-        }
+      const job = await waitJobDone(job_id);
+      signal.stopped = true;
+      window.clearInterval(timer);
+      if (job.status === 'failed') {
+        message.error(job.error || '生成失败，可手动编辑后保存');
+        await loadPlan();
+        return;
+      }
+      const plan = await getPlan(id);
+      applyPlan(plan);
+      if (plan.truncated) {
+        message.warning('已达字数上限，已按段落边界截断');
+      } else {
+        message.success('规划已生成');
       }
     } catch (err) {
+      signal.stopped = true;
+      window.clearInterval(timer);
       const msg = err instanceof ApiError ? err.message : '生成失败';
       message.error(msg);
     } finally {
+      signal.stopped = true;
+      window.clearInterval(timer);
+      generatingRef.current = false;
       setGenerating(false);
+      setStreamPhase('idle');
     }
-  };
+  }, [id, loadPlan, pollPlanWhileGenerating, waitJobDone]);
+
+  // 进页：加载；无稿则自动开流一次；若服务端仍 generating 则跟到结束
+  useEffect(() => {
+    if (!id) return;
+    let cancelled = false;
+    void (async () => {
+      const plan = await loadPlan();
+      if (cancelled || autoStartedRef.current) return;
+      autoStartedRef.current = true;
+      if (plan?.generating) {
+        // 刷新后仍 generating：只跟预览，不重复 create（无 job_id 时轮询到 generating=false）
+        setGenerating(true);
+        generatingRef.current = true;
+        setStreamPhase(plan.content_md?.trim() ? 'streaming' : 'queued');
+        const signal = { stopped: false };
+        const timer = pollPlanWhileGenerating(signal);
+        const deadline = Date.now() + 10 * 60 * 1000;
+        while (!cancelled && Date.now() < deadline) {
+          await new Promise((r) => window.setTimeout(r, PLAN_POLL_MS));
+          try {
+            const cur = await getPlan(id);
+            if (cur.content_md) {
+              setContent(cur.content_md);
+              setEmpty(false);
+              setStreamPhase('streaming');
+            }
+            if (!cur.generating) {
+              applyPlan(cur);
+              break;
+            }
+          } catch {
+            /* continue */
+          }
+        }
+        signal.stopped = true;
+        window.clearInterval(timer);
+        generatingRef.current = false;
+        setGenerating(false);
+        setStreamPhase('idle');
+        return;
+      }
+      if (!plan?.content_md?.trim()) {
+        void onGenerate();
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // 仅挂载时跑；onGenerate/loadPlan 稳定依赖 id
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 进页一次性
+  }, [id]);
 
   const onSave = async () => {
     if (!id) return;
@@ -165,10 +259,20 @@ export function WritingPlanPage() {
       message.warning('请先编写或生成规划内容');
       return;
     }
+    setCatalogOpen(true);
+  };
+
+  const onCatalogOk = async () => {
+    if (!id) return;
     setSaving(true);
     try {
-      await savePlan(id, { content_md: content });
+      await savePlan(id, {
+        content_md: content,
+        catalog_style: catalogStyle,
+        catalog_level: catalogLevel,
+      });
       await confirmPlan(id);
+      setCatalogOpen(false);
       navigate(`/bids/${id}/outline`);
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '无法进入下一步';
@@ -181,6 +285,15 @@ export function WritingPlanPage() {
   const toggleCtx = (key: CtxKey) => {
     setCtxOpen((prev) => (prev === key ? null : key));
   };
+
+  const statusHint =
+    streamPhase === 'queued'
+      ? '排队中，等待 Worker 认领…'
+      : streamPhase === 'streaming'
+        ? '输出中…'
+        : generating
+          ? '项目规划生成中，请勿离开…'
+          : null;
 
   return (
     <WritingShell
@@ -208,7 +321,7 @@ export function WritingPlanPage() {
           }
           center={
             generating ? (
-              <span className="meta">项目规划生成中，请勿离开…</span>
+              <span className="meta">{statusHint}</span>
             ) : (
               <Space>
                 <Button
@@ -321,8 +434,16 @@ export function WritingPlanPage() {
               <span className="meta">
                 {content.length}/{PLAN_CHAR_LIMIT}
                 {truncated ? ' · 已截断' : ''}
+                {streamPhase === 'queued' ? ' · 排队中' : ''}
+                {streamPhase === 'streaming' ? ' · 输出中' : ''}
               </span>
             </div>
+            {generating && !content.trim() ? (
+              <div className="plan-stream-placeholder meta" style={{ padding: '24px 12px' }}>
+                <Spin size="small" />{' '}
+                {streamPhase === 'streaming' ? '正在写入…' : '排队中，即将开始输出…'}
+              </div>
+            ) : null}
             <Input.TextArea
               value={content}
               onChange={(e) => setContent(e.target.value)}
@@ -334,6 +455,41 @@ export function WritingPlanPage() {
           </div>
         </div>
       </Spin>
+
+      <Modal
+        title="目录生成配置"
+        open={catalogOpen}
+        onCancel={() => setCatalogOpen(false)}
+        onOk={() => void onCatalogOk()}
+        confirmLoading={saving}
+        okText="确认并进入目录"
+        destroyOnClose
+      >
+        <Space direction="vertical" style={{ width: '100%' }} size="middle">
+          <div>
+            <div className="meta" style={{ marginBottom: 6 }}>
+              目录风格
+            </div>
+            <Select
+              style={{ width: '100%' }}
+              value={catalogStyle}
+              options={CATALOG_STYLE_OPTS}
+              onChange={setCatalogStyle}
+            />
+          </div>
+          <div>
+            <div className="meta" style={{ marginBottom: 6 }}>
+              目录层级（3–7）
+            </div>
+            <Select
+              style={{ width: '100%' }}
+              value={catalogLevel}
+              options={[3, 4, 5, 6, 7].map((n) => ({ value: n, label: `${n} 级` }))}
+              onChange={setCatalogLevel}
+            />
+          </div>
+        </Space>
+      </Modal>
     </WritingShell>
   );
 }
