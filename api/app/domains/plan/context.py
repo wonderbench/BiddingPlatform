@@ -441,6 +441,7 @@ def outline_user_prompt(
     catalog_style: str | None = None,
     catalog_level: int | None = None,
     chapter_depths: dict[str, int] | None = None,
+    catalog_chapters: list[str] | None = None,
 ) -> str:
     if basis_mode == "score":
         trail = "请生成 8-25 个节点的技术标目录 JSON 数组；招文中的评分要点已带 [id]，请在 score_refs 中引用。"
@@ -453,6 +454,7 @@ def outline_user_prompt(
         catalog_style=catalog_style,
         catalog_level=catalog_level,
         chapter_depths=chapter_depths,
+        catalog_chapters=catalog_chapters,
         plan_text=plan_text,
     )
     return f"{prefs}写作规划：\n{plan_text[:4000]}\n\n招文信息：\n{parse_ctx}\n\n{trail}"
@@ -469,7 +471,7 @@ _CATALOG_STYLE_HINTS: dict[str, str] = {
 
 
 def extract_plan_chapter_titles(md: str) -> list[str]:
-    """从规划稿抽取章标题：优先一级标题，否则二级。"""
+    """规划稿回退：优先二级标题；跳过文档大标题式 H1。"""
     level1: list[str] = []
     level2: list[str] = []
     for raw in (md or "").splitlines():
@@ -485,7 +487,16 @@ def extract_plan_chapter_titles(md: str) -> list[str]:
             level1.append(title)
         elif depth == 2:
             level2.append(title)
-    return level1 or level2
+    if level2:
+        return level2
+    return [t for t in level1 if not _looks_like_plan_doc_title(t)]
+
+
+def _looks_like_plan_doc_title(title: str) -> bool:
+    t = title.strip()
+    if not t:
+        return True
+    return ("规划方案" in t or "项目规划" in t) and len(t) >= 16
 
 
 def _normalize_catalog_style(style: str | None) -> str:
@@ -500,6 +511,7 @@ def _format_catalog_prefs(
     catalog_style: str | None,
     catalog_level: int | None,
     chapter_depths: dict[str, int] | None,
+    catalog_chapters: list[str] | None,
     plan_text: str,
 ) -> str:
     if not catalog_style and catalog_level is None and not chapter_depths:
@@ -511,7 +523,10 @@ def _format_catalog_prefs(
         f"目录偏好：风格「{style}」——{hint}",
         f"全局目标层级约 {level} 级（节点 level 尽量覆盖到该深度）。",
     ]
-    chapters = extract_plan_chapter_titles(plan_text)
+    # 优先用配置弹窗落库的评分项/依据章名，避免误用规划稿文档标题
+    chapters = [c.strip() for c in (catalog_chapters or []) if isinstance(c, str) and c.strip()]
+    if not chapters:
+        chapters = extract_plan_chapter_titles(plan_text)
     if chapters and chapter_depths:
         detail_parts: list[str] = []
         for idx, title in enumerate(chapters):

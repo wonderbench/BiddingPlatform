@@ -45,6 +45,7 @@ def _outline_messages(
     catalog_style: str | None = None,
     catalog_level: int | None = None,
     chapter_depths: dict[str, int] | None = None,
+    catalog_chapters: list[str] | None = None,
 ) -> list[ChatMessage]:
     """按目录依据模式组装 prompt：score 走评分骨架，其余走目录列表骨架。"""
     # 非 score 但依据列表为空时回退评分骨架，避免空壳提示
@@ -60,6 +61,7 @@ def _outline_messages(
                 catalog_style=catalog_style,
                 catalog_level=catalog_level,
                 chapter_depths=chapter_depths,
+                catalog_chapters=catalog_chapters,
             ),
         ),
     ]
@@ -119,6 +121,7 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
     catalog_style: str | None = None
     catalog_level: int | None = None
     chapter_depths: dict[str, int] | None = None
+    catalog_chapters: list[str] | None = None
     if plan and plan.meta_json:
         try:
             meta = json.loads(plan.meta_json)
@@ -140,6 +143,14 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
                         if 3 <= n <= 7:
                             cleaned[key] = n
                     chapter_depths = cleaned or None
+                raw_chapters = meta.get("catalog_chapters")
+                if isinstance(raw_chapters, list):
+                    titles = [
+                        str(x).strip()[:200]
+                        for x in raw_chapters[:80]
+                        if isinstance(x, str) and str(x).strip()
+                    ]
+                    catalog_chapters = titles or None
         except json.JSONDecodeError:
             pass
     basis_mode, catalog = load_catalog_basis(db, project_id)
@@ -152,6 +163,7 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
         catalog_style=catalog_style,
         catalog_level=catalog_level,
         chapter_depths=chapter_depths,
+        catalog_chapters=catalog_chapters,
     )
 
     try:

@@ -1764,6 +1764,21 @@
       },
       "PlanPublic": {
         "properties": {
+          "catalog_chapters": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Catalog Chapters"
+          },
           "catalog_level": {
             "anyOf": [
               {
@@ -1861,6 +1876,20 @@
       },
       "PlanSaveRequest": {
         "properties": {
+          "catalog_chapters": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalog Chapters"
+          },
           "catalog_level": {
             "anyOf": [
               {

@@ -52,6 +52,19 @@ def _sanitize_chapter_depths(raw: dict[str, int] | None) -> dict[str, int] | Non
     return out or None
 
 
+def _sanitize_catalog_chapters(raw: list[str] | None) -> list[str] | None:
+    if not raw:
+        return None
+    out: list[str] = []
+    for item in raw[:80]:
+        if not isinstance(item, str):
+            continue
+        title = item.strip()[:200]
+        if title:
+            out.append(title)
+    return out or None
+
+
 class PlanService:
     def __init__(self, db: Session) -> None:
         self._db = db
@@ -138,6 +151,12 @@ class PlanService:
                 meta["chapter_depths"] = cleaned
             else:
                 meta.pop("chapter_depths", None)
+        if payload.catalog_chapters is not None:
+            chapters = _sanitize_catalog_chapters(payload.catalog_chapters)
+            if chapters is not None:
+                meta["catalog_chapters"] = chapters
+            else:
+                meta.pop("catalog_chapters", None)
         row.content_md = content
         row.meta_json = json.dumps(meta, ensure_ascii=False)
         if payload.confirmed is not None:
@@ -169,6 +188,7 @@ class PlanService:
         catalog_style = None
         catalog_level = None
         chapter_depths = None
+        catalog_chapters = None
         meta = _loads_meta(row.meta_json)
         generating = bool(meta.get("generating"))
         truncated = bool(meta.get("truncated"))
@@ -178,6 +198,10 @@ class PlanService:
             catalog_level = meta["catalog_level"]
         if isinstance(meta.get("chapter_depths"), dict):
             chapter_depths = _sanitize_chapter_depths(meta["chapter_depths"])
+        if isinstance(meta.get("catalog_chapters"), list):
+            catalog_chapters = _sanitize_catalog_chapters(
+                [str(x) for x in meta["catalog_chapters"]]
+            )
         return PlanPublic(
             project_id=row.project_id,
             content_md=row.content_md,
@@ -189,4 +213,5 @@ class PlanService:
             catalog_style=catalog_style,
             catalog_level=catalog_level,
             chapter_depths=chapter_depths,
+            catalog_chapters=catalog_chapters,
         )
