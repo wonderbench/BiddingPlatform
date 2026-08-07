@@ -466,6 +466,7 @@ export function startProjectParse(
     mode: 'mineru' | 'markdown';
     source_file_id?: string;
     quality_tier?: 'light' | 'quality';
+    model_tier?: 'standard' | 'flagship' | 'expert';
   },
 ): Promise<ParseStartResult> {
   return apiRequest<ParseStartResult>(`/projects/${projectId}/parse`, {
@@ -474,10 +475,17 @@ export function startProjectParse(
   });
 }
 
-/** 复用已落盘 MD，仅重抽目录/清单（不调 MinerU/LLM） */
-export function reExtractParseStructure(projectId: string): Promise<ParseStartResult> {
+/** 复用已落盘 MD 重抽目录/清单；quality 可额外整理概况 */
+export function reExtractParseStructure(
+  projectId: string,
+  payload?: {
+    quality_tier?: 'light' | 'quality';
+    model_tier?: 'standard' | 'flagship' | 'expert';
+  },
+): Promise<ParseStartResult> {
   return apiRequest<ParseStartResult>(`/projects/${projectId}/parse-result/re-extract`, {
     method: 'POST',
+    body: payload ?? {},
   });
 }
 

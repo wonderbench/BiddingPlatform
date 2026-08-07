@@ -108,14 +108,21 @@ const basisModes = [
 
 function guessBiz(hint: string): BizKey {
   const n = hint.toLowerCase();
-  if (/公路|道路|养护|桥梁|隧道|市政|管网|排水|环卫|建筑|房建|装修|施工/.test(n)) {
+  // 工程关键词优先于「服务类」标签，避免「道路养护服务」误判为服务
+  if (/监理/.test(n)) return '监理';
+  if (/公路|道路|养护|桥梁|隧道|市政|管网|排水|环卫|建筑|房建|装修|施工|工程/.test(n)) {
     return '工程';
   }
-  if (/监理/.test(n)) return '监理';
-  if (/货物|设备|采购|物资/.test(n)) return '货物';
-  if (/信息|软件|系统|it|智能/.test(n)) return 'IT信息';
+  if (/信息系统|软件开发|信息化|智能化|软件|系统|it/.test(n)) return 'IT信息';
+  if (/货物|设备采购|物资/.test(n)) return '货物';
   if (/服务|运维|咨询/.test(n)) return '服务';
   return '工程';
+}
+
+function coerceBizKey(raw: unknown): BizKey | null {
+  if (typeof raw !== 'string') return null;
+  const allowed: BizKey[] = ['工程', '服务', '货物', '监理', 'IT信息', '其他'];
+  return allowed.includes(raw as BizKey) ? (raw as BizKey) : null;
 }
 
 const tocEmptyHint = "暂未抽到目录，请手动补录或重新解析";
@@ -306,12 +313,14 @@ export function WritingEntryPage() {
     let summary = '';
     let resultTitle = '';
     let tocTitles: string[] = [];
+    let apiBiz: BizKey | null = null;
     if (typeof ov === 'string') {
       summary = ov;
     } else if (ov && typeof ov === 'object') {
       const obj = ov as Record<string, unknown>;
       resultTitle = typeof obj.title === 'string' ? obj.title : '';
       if (typeof obj.summary === 'string') summary = obj.summary;
+      apiBiz = coerceBizKey(obj.biz_type);
       const tocRaw = Array.isArray(obj.toc)
         ? obj.toc
         : Array.isArray(obj.sections)
@@ -322,7 +331,7 @@ export function WritingEntryPage() {
         .filter(Boolean);
     }
     const fromApi = coerceScoreItems(result.scores);
-    const guessed = guessBiz(`${name}\n${summary}\n${resultTitle}`);
+    const guessed = apiBiz || guessBiz(`${name}\n${summary}\n${resultTitle}`);
 
     if (opts?.preferExistingBiz && opts.existingBiz) {
       setBizKey(opts.existingBiz);
@@ -377,6 +386,7 @@ export function WritingEntryPage() {
         mode,
         source_file_id: opts.sourceId,
         quality_tier: extractMode,
+        model_tier: model,
       });
       setJobStatus(started.parse_status || 'running');
       const job = await pollJobUntilDone(started.job_id, {

@@ -67,6 +67,30 @@ class SettingsAiRepository:
         )
         return list(self._db.scalars(stmt).all())
 
+    def find_model_ref_by_model_id(self, user_id: str, model_id: str) -> str | None:
+        """按供应商 model_id（如 deepseek-v4-flash）解析为 provider_id:row_id。"""
+        needle = (model_id or "").strip().lower()
+        if not needle:
+            return None
+        exact: str | None = None
+        partial: str | None = None
+        for provider in self.list_providers(user_id):
+            if not provider.enabled:
+                continue
+            for model in self.list_models_for_provider(provider.id):
+                if not model.enabled:
+                    continue
+                mid = (model.model_id or "").lower()
+                ref = f"{provider.id}:{model.id}"
+                if mid == needle:
+                    exact = ref
+                    break
+                if partial is None and needle in mid:
+                    partial = ref
+            if exact:
+                break
+        return exact or partial
+
     def get_model(self, model_id: str, provider_id: str) -> AiProviderModel | None:
         stmt = select(AiProviderModel).where(
             AiProviderModel.id == model_id,

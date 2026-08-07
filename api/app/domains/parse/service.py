@@ -15,7 +15,13 @@ from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
 from app.domains.admin.logging import record_activity
-from app.domains.parse.enums import ParseMode, ParseQualityTier, ParseStatus
+from app.domains.parse.enums import (
+    PARSE_MODEL_TIER_MODEL_IDS,
+    ParseMode,
+    ParseModelTier,
+    ParseQualityTier,
+    ParseStatus,
+)
 from app.domains.parse.errors import (
     EmptyScoresConfirmRequiredError,
     ParseResultNotFoundError,
@@ -33,9 +39,21 @@ from app.domains.parse.schemas import (
 from app.domains.parse.score_items import has_usable_scores, normalize_score_items
 from app.domains.projects.access import assert_project_access
 from app.domains.projects.enums import ProjectStep
+from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.sources.enums import SourceKind
 from app.domains.sources.errors import SourceNotFoundError
 from app.domains.sources.repository import SourceRepository
+
+
+def _resolve_parse_model_ref(db, user_id: str, model_tier: ParseModelTier | str | None) -> str | None:
+    """将 UI 模型档映射为 model_ref；找不到 flash 则回退用户默认。"""
+    tier = (
+        model_tier.value
+        if isinstance(model_tier, ParseModelTier)
+        else (model_tier or ParseModelTier.FLAGSHIP.value)
+    )
+    model_id = PARSE_MODEL_TIER_MODEL_IDS.get(tier, "deepseek-v4-flash")
+    return SettingsAiRepository(db).find_model_ref_by_model_id(user_id, model_id)
 
 
 class ParseService:
@@ -68,6 +86,7 @@ class ParseService:
         if project.current_step == ProjectStep.DRAFT.value:
             project.current_step = ProjectStep.EXTRACT.value
 
+        model_ref = _resolve_parse_model_ref(self._db, user.id, payload.model_tier)
         job = self._jobs.create_job(
             JobCreateInput(
                 type=job_type,
@@ -76,6 +95,8 @@ class ParseService:
                 payload={
                     "source_file_id": source.id,
                     "quality_tier": payload.quality_tier.value,
+                    "model_tier": payload.model_tier.value,
+                    "model_ref": model_ref,
                 },
             )
         )
@@ -89,8 +110,11 @@ class ParseService:
         self,
         user: User,
         project_id: str,
+        *,
+        quality_tier: ParseQualityTier = ParseQualityTier.LIGHT,
+        model_tier: ParseModelTier = ParseModelTier.FLAGSHIP,
     ) -> ParseStartResponse:
-        """仅重抽 toc/clauses/boq：复用已落盘 MD，默认 light 且保留评分。"""
+        """仅重抽结构；quality 档额外跑概况 LLM，默认 light 且保留评分。"""
         project = assert_project_access(self._db, user, project_id, write=True)
         row = self._parse.get(project_id)
         if row is None or not row.markdown_path:
@@ -101,6 +125,7 @@ class ParseService:
             raise ParseStartError(f"Markdown 文件缺失: {row.markdown_path}")
 
         project.parse_status = ParseStatus.PENDING.value
+        model_ref = _resolve_parse_model_ref(self._db, user.id, model_tier)
         job = self._jobs.create_job(
             JobCreateInput(
                 type=JobType.EXTRACT_STRUCTURE.value,
@@ -108,8 +133,10 @@ class ParseService:
                 user_id=user.id,
                 payload={
                     "markdown_path": row.markdown_path,
-                    "quality_tier": ParseQualityTier.LIGHT.value,
+                    "quality_tier": quality_tier.value,
                     "preserve_scores": True,
+                    "model_tier": model_tier.value,
+                    "model_ref": model_ref,
                 },
             )
         )

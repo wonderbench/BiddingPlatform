@@ -5,10 +5,12 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { ParseMode } from './parseMode';
+import type { ParseModelTier } from './parseModelTier';
 import type { ParseQualityTier } from './parseQualityTier';
 
 export interface ParseStartRequest {
   mode: ParseMode;
+  model_tier?: ParseModelTier;
   quality_tier?: ParseQualityTier;
   source_file_id?: string | null;
 }

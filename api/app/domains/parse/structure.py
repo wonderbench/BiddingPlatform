@@ -35,12 +35,24 @@ _CLAUSE_RE = re.compile(
 )
 # 章级标题特征
 _CHAPTER_RE = re.compile(r"第[一二三四五六七八九十百千零〇两\d]+[章节篇]")
+# 写标方案名：优先正文标签字段，避免误用「第一章…」
+_LABEL_PROJECT_NAME_RE = re.compile(
+    r"(?:项目名称|采购内容|采购项目名称)\s*[：:]\s*[《「]?([^\n《」》]{4,80})"
+)
+_LABEL_BIZ_RE = re.compile(r"采购类别\s*[：:]\s*([^\n]{2,20})")
+_ENGINEERING_HINT_RE = re.compile(
+    r"公路|道路|养护|桥梁|隧道|市政|管网|排水|环卫|建筑|房建|装修|施工|工程"
+)
+_SUPERVISION_HINT_RE = re.compile(r"工程监理|监理服务|监理项目|招标代理监理")
+_GOODS_HINT_RE = re.compile(r"货物|设备采购|物资")
+_IT_HINT_RE = re.compile(r"信息系统|软件开发|信息化|智能化")
 
 
 def extract_structure_from_markdown(text: str, source_name: str | None = None) -> dict[str, Any]:
     """从 Markdown 抽最小结构，供后续规划步骤使用。"""
     lines = [ln.rstrip() for ln in text.splitlines()]
-    title = _first_heading(lines) or (source_name or "未命名招文")
+    title = _project_title(text, lines, source_name)
+    biz_type = _guess_biz_type(text, title)
     toc, toc_source = _resolve_toc(lines)
     clauses = _extract_clauses(lines, toc)
     # 概况取前若干自然段，避免只剩文首碎片
@@ -54,6 +66,7 @@ def extract_structure_from_markdown(text: str, source_name: str | None = None) -
         "sections": toc,
         "toc": toc,
         "clauses": clauses,
+        "biz_type": biz_type,
         "source_name": source_name,
     }
     return {
@@ -81,6 +94,66 @@ def _clean_title(raw: str) -> str:
     s = re.sub(r"</?[^>]+>", "", s)
     s = re.sub(r"\s+", " ", s).strip()
     return s
+
+
+def _is_chapter_like_title(title: str) -> bool:
+    t = title.strip()
+    if _CHAPTER_RE.search(t):
+        return True
+    if re.match(r"^第.+[章节篇]", t):
+        return True
+    return False
+
+
+def _project_title(text: str, lines: list[str], source_name: str | None) -> str:
+    """方案名：项目名称/采购内容标签 > 非章级标题 > 源文件名。"""
+    for m in _LABEL_PROJECT_NAME_RE.finditer(text[:20000]):
+        candidate = _clean_title(m.group(1))
+        # 去掉尾部标点与过长噪声
+        candidate = re.sub(r"[。；;]+$", "", candidate).strip()
+        if 4 <= len(candidate) <= 60 and not _is_chapter_like_title(candidate):
+            return candidate
+
+    heading = _first_heading(lines)
+    if heading and not _is_chapter_like_title(heading):
+        return heading[:60]
+
+    if source_name:
+        stem = re.sub(r"\.[^.]+$", "", source_name).strip()
+        stem = _clean_title(stem)
+        if stem:
+            return stem[:60]
+    return "未命名招文"
+
+
+def _guess_biz_type(text: str, title: str) -> str:
+    """方案类型启发式：工程关键词优先；裸「监理」不因排斥条款误判。"""
+    sample = f"{title}\n{text[:12000]}"
+    # 标题含监理 → 监理类（强于工程弱匹配）
+    if "监理" in title:
+        return "监理"
+    if _ENGINEERING_HINT_RE.search(sample):
+        return "工程"
+    if _SUPERVISION_HINT_RE.search(sample):
+        return "监理"
+    if _IT_HINT_RE.search(sample):
+        return "IT信息"
+    if _GOODS_HINT_RE.search(sample):
+        return "货物"
+    m = _LABEL_BIZ_RE.search(sample)
+    if m:
+        label = _clean_title(m.group(1))
+        if "工程" in label:
+            return "工程"
+        if "货物" in label:
+            return "货物"
+        if "服务" in label:
+            return "服务"
+        if "监理" in label:
+            return "监理"
+    if re.search(r"服务|运维|咨询", sample):
+        return "服务"
+    return "工程"
 
 
 def _first_heading(lines: list[str]) -> str | None:
