@@ -110,3 +110,110 @@ def test_patch_text_blob_enters_parse_context(client: TestClient) -> None:
         db.close()
     assert "评分要点" in ctx
     assert "质量保证" in ctx or "6" in ctx
+
+
+def test_parse_markdown_llm_score_extract(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.domains.jobs.models import Job
+    from app.domains.jobs.repository import JobRepository
+    from app.domains.parse.handlers import handle_parse_markdown
+    from app.integrations.llm import openai_compat
+    from app.integrations.llm.base import LlmResult, LlmUsage
+
+    def fake_chat(**_kwargs: object) -> LlmResult:
+        return LlmResult(
+            content=json.dumps(
+                {
+                    "scores": [
+                        {
+                            "name": "质量保证措施",
+                            "points": 6,
+                            "detail": "方案完整得 6 分",
+                            "confidence": 0.9,
+                        }
+                    ],
+                    "veto": [{"name": "弄虚作假", "detail": "取消投标资格", "confidence": 0.8}],
+                },
+                ensure_ascii=False,
+            ),
+            usage=LlmUsage(prompt_tokens=5, completion_tokens=10, total_tokens=15),
+        )
+
+    monkeypatch.setattr(openai_compat, "chat", fake_chat)
+
+    password = "Passw0rd1"
+    username = "worker_extract"
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session = factory()
+    try:
+        create_user(session, username, UserRole.WORKER.value, password=password)
+    finally:
+        session.close()
+    headers = {"Authorization": f"Bearer {login_token(client, username, password)}"}
+
+    # 配置可用默认模型，否则 enrich 会跳过
+    admin_name = "admin_extract"
+    session = factory()
+    try:
+        create_user(session, admin_name, UserRole.ADMIN.value, password=password)
+    finally:
+        session.close()
+    admin_headers = {"Authorization": f"Bearer {login_token(client, admin_name, password)}"}
+    provider = client.post(
+        "/api/v1/settings/providers",
+        headers=admin_headers,
+        json={
+            "name": "DeepSeek",
+            "protocol": "openai",
+            "base_url": "https://api.deepseek.com",
+            "api_key": "sk-test-key",
+        },
+    )
+    pid = provider.json()["data"]["id"]
+    model = client.post(
+        f"/api/v1/settings/providers/{pid}/models",
+        headers=admin_headers,
+        json={"model_id": "deepseek-v4-flash", "display_name": "Flash"},
+    )
+    mid = model.json()["data"]["id"]
+    client.put(
+        "/api/v1/settings/defaults",
+        headers=headers,
+        json={"plan_model": f"{pid}:{mid}", "write_model": f"{pid}:{mid}"},
+    )
+
+    created = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={"title": "LLM 评分抽取", "biz_type": "工程", "current_step": "extract"},
+    )
+    project_id = created.json()["data"]["id"]
+    md_body = "# 招标\n\n## 评分办法\n质量保证措施（6分）\n"
+    upload = client.post(
+        f"/api/v1/projects/{project_id}/sources",
+        headers=headers,
+        data={"kind": "md"},
+        files={"file": ("tender.md", md_body.encode("utf-8"), "text/markdown")},
+    )
+    source_id = upload.json()["data"]["id"]
+    started = client.post(
+        f"/api/v1/projects/{project_id}/parse",
+        headers=headers,
+        json={"mode": "markdown", "source_file_id": source_id},
+    )
+    job_id = started.json()["data"]["job_id"]
+
+    db: Session = factory()
+    try:
+        job = db.get(Job, job_id)
+        assert job is not None
+        result = handle_parse_markdown(db, job)
+        JobRepository(db).mark_succeeded(job, json.dumps(result, ensure_ascii=False))
+    finally:
+        db.close()
+
+    pr = client.get(f"/api/v1/projects/{project_id}/parse-result", headers=headers)
+    assert pr.status_code == 200
+    scores = pr.json()["data"]["scores"]
+    assert isinstance(scores, list) and scores
+    assert any("质量保证" in str(s.get("name", "")) for s in scores)
+    assert pr.json()["data"]["quality"].get("score_extract") == "llm"

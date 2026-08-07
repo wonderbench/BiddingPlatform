@@ -27,7 +27,7 @@ def extract_structure_from_markdown(text: str, source_name: str | None = None) -
             "source": "markdown_heuristic",
             "section_count": len(sections),
             "char_count": len(text),
-            "notes": "轻量启发式抽取；评分项/否决项需手动补录或后续增强",
+            "notes": "轻量启发式抽取；评分项/否决项由 LLM 增强或手动补录",
         },
     }
 
