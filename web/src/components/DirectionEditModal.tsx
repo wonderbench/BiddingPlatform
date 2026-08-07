@@ -178,6 +178,7 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
       width={960}
       destroyOnClose
       onCancel={onCancel}
+      rootClassName="direction-edit-modal-root"
       footer={[
         <Button key="cancel" onClick={onCancel} disabled={confirmLoading}>
           取消
@@ -190,7 +191,7 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
       <div className="direction-edit-modal">
         <div className="direction-edit-modal-left">
           <div className="direction-edit-modal-field">
-            <div className="direction-edit-modal-label">章节标题</div>
+            <label className="direction-edit-modal-label">章节标题</label>
             <Input
               value={title}
               maxLength={100}
@@ -200,12 +201,13 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
             />
           </div>
 
-          <div className="direction-edit-modal-field">
+          <div className="direction-edit-modal-field direction-edit-modal-field-grow">
             <div className="direction-edit-modal-label-row">
-              <span className="direction-edit-modal-label">目录编写方向</span>
+              <label className="direction-edit-modal-label">目录编写方向</label>
               <Button
                 type="link"
                 size="small"
+                className="direction-edit-modal-regen"
                 icon={<ReloadOutlined />}
                 loading={regenLoading}
                 disabled={previewLoading || confirmLoading}
@@ -216,7 +218,8 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
             </div>
             <Input.TextArea
               value={contentMd}
-              rows={8}
+              rows={9}
+              className="direction-edit-modal-direction-textarea"
               onChange={(e) => setContentMd(e.target.value)}
               disabled={regenLoading || previewLoading || confirmLoading}
             />
@@ -224,19 +227,21 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
 
           <div className="direction-edit-modal-row">
             <div className="direction-edit-modal-field direction-edit-modal-field-inline">
-              <div className="direction-edit-modal-label">标题风格</div>
+              <label className="direction-edit-modal-label">标题风格</label>
               <Select
                 value={catalogStyle}
                 options={STYLE_OPTS}
+                style={{ width: '100%' }}
                 onChange={setCatalogStyle}
                 disabled={regenLoading || previewLoading || confirmLoading}
               />
             </div>
             <div className="direction-edit-modal-field direction-edit-modal-field-inline">
-              <div className="direction-edit-modal-label">目录层级</div>
+              <label className="direction-edit-modal-label">目录层级</label>
               <Select
                 value={catalogLevel}
                 options={LEVEL_OPTS}
+                style={{ width: '100%' }}
                 onChange={setCatalogLevel}
                 disabled={regenLoading || previewLoading || confirmLoading}
               />
@@ -244,13 +249,13 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
           </div>
 
           <div className="direction-edit-modal-field">
-            <div className="direction-edit-modal-label">目录编写要求</div>
+            <label className="direction-edit-modal-label">目录编写要求</label>
             <Input.TextArea
               value={extraRequire}
               maxLength={2000}
               showCount
-              rows={4}
-              placeholder="请输入本章目录生成的补充要求"
+              rows={3}
+              placeholder="补充本章目录生成要求"
               onChange={(e) => setExtraRequire(e.target.value)}
               disabled={regenLoading || previewLoading || confirmLoading}
             />
@@ -284,9 +289,7 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
                 ))}
               </ul>
             ) : (
-              <div className="meta direction-edit-modal-preview-empty">
-                点击生成目录后预览生成的目录
-              </div>
+              <div className="direction-edit-modal-preview-empty">点击「生成目录」后在此预览</div>
             )}
           </div>
         </div>
