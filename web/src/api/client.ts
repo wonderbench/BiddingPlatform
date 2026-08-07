@@ -650,6 +650,30 @@ export type OutlineDirectionPublic = {
   sort: number;
   title: string;
   content_md: string;
+  catalog_style?: string | null;
+  catalog_level?: number | null;
+  extra_require?: string | null;
+  preview_json?: string | null;
+};
+
+export type OutlineDirectionUpdatePayload = {
+  title?: string;
+  content_md?: string;
+  catalog_style?: string;
+  catalog_level?: number;
+  extra_require?: string;
+};
+
+export type OutlineDirectionPreviewPayload = {
+  catalog_style?: string;
+  catalog_level?: number;
+  extra_require?: string;
+  model_ref?: string;
+};
+
+export type OutlineDirectionApplyPreviewResponse = {
+  direction: OutlineDirectionPublic;
+  outline: OutlineTreePublic;
 };
 
 export type OutlineDirectionListPublic = {
@@ -676,11 +700,44 @@ export function generateOutlineDirections(
 export function updateOutlineDirection(
   projectId: string,
   directionId: string,
-  payload: { title?: string; content_md: string },
+  payload: OutlineDirectionUpdatePayload,
 ): Promise<OutlineDirectionPublic> {
   return apiRequest<OutlineDirectionPublic>(
     `/projects/${projectId}/outline/directions/${directionId}`,
     { method: 'PUT', body: payload },
+  );
+}
+
+export function regenerateOutlineDirection(
+  projectId: string,
+  directionId: string,
+  payload?: { model_ref?: string },
+): Promise<{ job_id: string }> {
+  return apiRequest<{ job_id: string }>(
+    `/projects/${projectId}/outline/directions/${directionId}/regenerate`,
+    { method: 'POST', body: payload ?? {} },
+  );
+}
+
+export function previewOutlineDirectionChapter(
+  projectId: string,
+  directionId: string,
+  payload?: OutlineDirectionPreviewPayload,
+): Promise<{ job_id: string }> {
+  return apiRequest<{ job_id: string }>(
+    `/projects/${projectId}/outline/directions/${directionId}/preview`,
+    { method: 'POST', body: payload ?? {} },
+  );
+}
+
+export function applyOutlineDirectionPreview(
+  projectId: string,
+  directionId: string,
+  payload: OutlineDirectionUpdatePayload,
+): Promise<OutlineDirectionApplyPreviewResponse> {
+  return apiRequest<OutlineDirectionApplyPreviewResponse>(
+    `/projects/${projectId}/outline/directions/${directionId}/apply-preview`,
+    { method: 'POST', body: payload },
   );
 }
 

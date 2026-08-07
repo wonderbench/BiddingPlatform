@@ -1,0 +1,296 @@
+import { ReloadOutlined } from '@ant-design/icons';
+import { Button, Input, Modal, Select, message } from 'antd';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ApiError,
+  applyOutlineDirectionPreview,
+  listOutlineDirections,
+  pollJobUntilDone,
+  previewOutlineDirectionChapter,
+  regenerateOutlineDirection,
+  updateOutlineDirection,
+  waitJobTerminalViaSse,
+  type OutlineDirectionPublic,
+  type OutlineTreePublic,
+} from '../api/client';
+
+const STYLE_OPTS = [
+  { value: '通用', label: '通用' },
+  { value: '简洁', label: '简洁' },
+  { value: '专业', label: '专业' },
+  { value: '拆解', label: '拆解' },
+  { value: '承诺', label: '承诺' },
+];
+
+const LEVEL_OPTS = [3, 4, 5, 6, 7].map((n) => ({ value: n, label: `${n}级` }));
+
+type PreviewItem = { title: string; level: number };
+
+function parsePreviewJson(raw: string | null | undefined): PreviewItem[] {
+  if (!raw?.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (x): x is PreviewItem =>
+        x != null &&
+        typeof x === 'object' &&
+        typeof (x as PreviewItem).title === 'string' &&
+        typeof (x as PreviewItem).level === 'number',
+    );
+  } catch {
+    return [];
+  }
+}
+
+async function waitJob(jobId: string) {
+  try {
+    return await waitJobTerminalViaSse(jobId);
+  } catch {
+    return pollJobUntilDone(jobId);
+  }
+}
+
+type Props = {
+  open: boolean;
+  projectId: string;
+  direction: OutlineDirectionPublic | null;
+  onCancel: () => void;
+  onApplied: (direction: OutlineDirectionPublic, outline?: OutlineTreePublic) => void;
+};
+
+export function DirectionEditModal({ open, projectId, direction, onCancel, onApplied }: Props) {
+  const [title, setTitle] = useState('');
+  const [contentMd, setContentMd] = useState('');
+  const [catalogStyle, setCatalogStyle] = useState('通用');
+  const [catalogLevel, setCatalogLevel] = useState(5);
+  const [extraRequire, setExtraRequire] = useState('');
+  const [previewJson, setPreviewJson] = useState<string | null>(null);
+  const [regenLoading, setRegenLoading] = useState(false);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [confirmLoading, setConfirmLoading] = useState(false);
+
+  useEffect(() => {
+    if (!direction) return;
+    setTitle(direction.title);
+    setContentMd(direction.content_md);
+    setCatalogStyle(direction.catalog_style?.trim() || '通用');
+    setCatalogLevel(direction.catalog_level ?? 5);
+    setExtraRequire(direction.extra_require ?? '');
+    setPreviewJson(direction.preview_json ?? null);
+  }, [direction]);
+
+  const previewItems = useMemo(() => parsePreviewJson(previewJson), [previewJson]);
+
+  const reloadDirectionFields = useCallback(async () => {
+    if (!projectId || !direction) return null;
+    const data = await listOutlineDirections(projectId);
+    return data.items.find((d) => d.id === direction.id) ?? null;
+  }, [projectId, direction]);
+
+  const onRegenerate = async () => {
+    if (!projectId || !direction) return;
+    setRegenLoading(true);
+    try {
+      const { job_id } = await regenerateOutlineDirection(projectId, direction.id);
+      const job = await waitJob(job_id);
+      if (job.status === 'failed') {
+        message.error(job.error || '重新生成失败');
+        return;
+      }
+      const found = await reloadDirectionFields();
+      if (found) {
+        setContentMd(found.content_md);
+        setPreviewJson(found.preview_json ?? null);
+      }
+      message.success('编写方向已重新生成');
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '重新生成失败';
+      message.error(msg);
+    } finally {
+      setRegenLoading(false);
+    }
+  };
+
+  const onPreview = async () => {
+    if (!projectId || !direction) return;
+    setPreviewLoading(true);
+    try {
+      const { job_id } = await previewOutlineDirectionChapter(projectId, direction.id, {
+        catalog_style: catalogStyle,
+        catalog_level: catalogLevel,
+        extra_require: extraRequire.trim() || undefined,
+      });
+      const job = await waitJob(job_id);
+      if (job.status === 'failed') {
+        message.error(job.error || '目录预览生成失败');
+        return;
+      }
+      const found = await reloadDirectionFields();
+      if (found) {
+        setPreviewJson(found.preview_json ?? null);
+      }
+      message.success('章目录预览已生成');
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '目录预览生成失败';
+      message.error(msg);
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const onConfirm = async () => {
+    if (!projectId || !direction) return;
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
+      message.warning('请填写章节标题');
+      return;
+    }
+    setConfirmLoading(true);
+    try {
+      const payload = {
+        title: trimmedTitle,
+        content_md: contentMd,
+        catalog_style: catalogStyle,
+        catalog_level: catalogLevel,
+        extra_require: extraRequire.trim() || undefined,
+      };
+      const hasPreview = parsePreviewJson(previewJson).length > 0;
+      if (hasPreview) {
+        const result = await applyOutlineDirectionPreview(projectId, direction.id, payload);
+        onApplied(result.direction, result.outline);
+      } else {
+        const updated = await updateOutlineDirection(projectId, direction.id, payload);
+        onApplied(updated);
+      }
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '更新失败';
+      message.error(msg);
+    } finally {
+      setConfirmLoading(false);
+    }
+  };
+
+  return (
+    <Modal
+      title="修改目录编写方向"
+      open={open}
+      width={960}
+      destroyOnClose
+      onCancel={onCancel}
+      footer={[
+        <Button key="cancel" onClick={onCancel} disabled={confirmLoading}>
+          取消
+        </Button>,
+        <Button key="ok" type="primary" loading={confirmLoading} onClick={() => void onConfirm()}>
+          确认更新
+        </Button>,
+      ]}
+    >
+      <div className="direction-edit-modal">
+        <div className="direction-edit-modal-left">
+          <div className="direction-edit-modal-field">
+            <div className="direction-edit-modal-label">章节标题</div>
+            <Input
+              value={title}
+              maxLength={100}
+              showCount
+              onChange={(e) => setTitle(e.target.value)}
+              disabled={regenLoading || previewLoading || confirmLoading}
+            />
+          </div>
+
+          <div className="direction-edit-modal-field">
+            <div className="direction-edit-modal-label-row">
+              <span className="direction-edit-modal-label">目录编写方向</span>
+              <Button
+                type="link"
+                size="small"
+                icon={<ReloadOutlined />}
+                loading={regenLoading}
+                disabled={previewLoading || confirmLoading}
+                onClick={() => void onRegenerate()}
+              >
+                重新生成
+              </Button>
+            </div>
+            <Input.TextArea
+              value={contentMd}
+              rows={8}
+              onChange={(e) => setContentMd(e.target.value)}
+              disabled={regenLoading || previewLoading || confirmLoading}
+            />
+          </div>
+
+          <div className="direction-edit-modal-row">
+            <div className="direction-edit-modal-field direction-edit-modal-field-inline">
+              <div className="direction-edit-modal-label">标题风格</div>
+              <Select
+                value={catalogStyle}
+                options={STYLE_OPTS}
+                onChange={setCatalogStyle}
+                disabled={regenLoading || previewLoading || confirmLoading}
+              />
+            </div>
+            <div className="direction-edit-modal-field direction-edit-modal-field-inline">
+              <div className="direction-edit-modal-label">目录层级</div>
+              <Select
+                value={catalogLevel}
+                options={LEVEL_OPTS}
+                onChange={setCatalogLevel}
+                disabled={regenLoading || previewLoading || confirmLoading}
+              />
+            </div>
+          </div>
+
+          <div className="direction-edit-modal-field">
+            <div className="direction-edit-modal-label">目录编写要求</div>
+            <Input.TextArea
+              value={extraRequire}
+              maxLength={2000}
+              showCount
+              rows={4}
+              placeholder="请输入本章目录生成的补充要求"
+              onChange={(e) => setExtraRequire(e.target.value)}
+              disabled={regenLoading || previewLoading || confirmLoading}
+            />
+          </div>
+
+          <div className="direction-edit-modal-left-actions">
+            <Button
+              type="primary"
+              loading={previewLoading}
+              disabled={regenLoading || confirmLoading}
+              onClick={() => void onPreview()}
+            >
+              生成目录
+            </Button>
+          </div>
+        </div>
+
+        <div className="direction-edit-modal-right">
+          <div className="direction-edit-modal-preview-title">章目录预览</div>
+          <div className="direction-edit-modal-preview-body">
+            {previewItems.length > 0 ? (
+              <ul className="direction-edit-modal-preview-list">
+                {previewItems.map((item, idx) => (
+                  <li
+                    key={`${item.level}-${idx}-${item.title}`}
+                    className="direction-edit-modal-preview-item"
+                    style={{ paddingLeft: `${(item.level - 1) * 16}px` }}
+                  >
+                    {item.title}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="meta direction-edit-modal-preview-empty">
+                点击生成目录后预览生成的目录
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}

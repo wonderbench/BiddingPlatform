@@ -1,5 +1,6 @@
 import { DownOutlined, EditOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
 import { Alert, Button, Dropdown, Input, Modal, Space, Spin, Tag, Tree, message } from 'antd';
+import { DirectionEditModal } from '../../components/DirectionEditModal';
 import type { DataNode } from 'antd/es/tree';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -15,10 +16,10 @@ import {
   listOutlineDirections,
   pollJobUntilDone,
   saveOutline,
-  updateOutlineDirection,
   waitJobTerminalViaSse,
   type OutlineDirectionPublic,
   type OutlineNodePublic,
+  type OutlineTreePublic,
 } from '../../api/client';
 import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 import {
@@ -206,7 +207,6 @@ export function WritingOutlinePage() {
   const [editTitle, setEditTitle] = useState('');
   const [scoreItems, setScoreItems] = useState<ScoreItem[]>([]);
   const [editDir, setEditDir] = useState<OutlineDirectionPublic | null>(null);
-  const [editDirText, setEditDirText] = useState('');
   /** 左栏「目录编写方向」折叠，默认展开（对齐小晓） */
   const [dirPanelOpen, setDirPanelOpen] = useState(true);
 
@@ -214,7 +214,16 @@ export function WritingOutlinePage() {
 
   const openDirectionEditor = (d: OutlineDirectionPublic) => {
     setEditDir(d);
-    setEditDirText(d.content_md);
+  };
+
+  const onDirectionApplied = (updated: OutlineDirectionPublic, outline?: OutlineTreePublic) => {
+    setDirections((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+    if (outline) {
+      setTree(outline.nodes);
+      setEmpty(outline.nodes.length === 0);
+    }
+    setEditDir(null);
+    message.success('已更新编写方向');
   };
 
   const loadDirections = useCallback(async () => {
@@ -466,25 +475,6 @@ export function WritingOutlinePage() {
     }
   };
 
-  const onSaveDirection = async () => {
-    if (!id || !editDir) return;
-    setSaving(true);
-    try {
-      const updated = await updateOutlineDirection(id, editDir.id, {
-        title: editDir.title,
-        content_md: editDirText,
-      });
-      setDirections((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
-      setEditDir(null);
-      message.success('已更新编写方向');
-    } catch (err) {
-      const msg = err instanceof ApiError ? err.message : '保存失败';
-      message.error(msg);
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const hasDirections = directions.length > 0;
   const dirsFilled = directions.some((d) => d.content_md.trim());
 
@@ -664,40 +654,13 @@ export function WritingOutlinePage() {
         </div>
       </Spin>
 
-      <Modal
-        title={editDir ? `修改 · 第${(editDir.sort ?? 0) + 1}章` : '修改编写方向'}
+      <DirectionEditModal
         open={Boolean(editDir)}
+        projectId={id}
+        direction={editDir}
         onCancel={() => setEditDir(null)}
-        onOk={() => void onSaveDirection()}
-        confirmLoading={saving}
-        okText="保存"
-        destroyOnClose
-      >
-        {editDir ? (
-          <Space direction="vertical" style={{ width: '100%' }} size="middle">
-            <div>
-              <div className="meta" style={{ marginBottom: 6 }}>
-                章标题
-              </div>
-              <Input
-                value={editDir.title}
-                onChange={(e) => setEditDir({ ...editDir, title: e.target.value })}
-              />
-            </div>
-            <div>
-              <div className="meta" style={{ marginBottom: 6 }}>
-                编写方向
-              </div>
-              <Input.TextArea
-                value={editDirText}
-                onChange={(e) => setEditDirText(e.target.value)}
-                autoSize={{ minRows: 6, maxRows: 16 }}
-                placeholder="本章写作要点、响应重点…"
-              />
-            </div>
-          </Space>
-        ) : null}
-      </Modal>
+        onApplied={onDirectionApplied}
+      />
     </WritingShell>
   );
 }
