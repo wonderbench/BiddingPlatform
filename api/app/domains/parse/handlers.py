@@ -37,20 +37,43 @@ def _enrich_after_heuristic(
     quality_tier: str,
     model_ref: str | None,
     preserve_scores: bool = False,
+    refresh_scores: bool = False,
 ) -> dict:
-    """启发式之后：可选概况 LLM、评分 LLM；可保留已有评分。"""
-    existing = db.get(ParseResult, job.project_id) if preserve_scores else None
+    """启发式之后：可选概况 LLM、评分 LLM；可保留已有评分。
 
-    structure = enrich_structure_with_llm_overview(
-        db,
-        user_id=job.user_id,
-        markdown_text=text,
-        structure=structure,
-        job_id=job.id,
-        project_id=job.project_id,
-        quality_tier=quality_tier,
-        model_ref=model_ref,
+    refresh_scores：保留库内概况，只重跑评分多段抽取（避免多耗一次概况 LLM）。
+    """
+    existing = (
+        db.get(ParseResult, job.project_id)
+        if (preserve_scores or refresh_scores)
+        else None
     )
+
+    if refresh_scores and existing is not None:
+        try:
+            old_ov = json.loads(existing.overview_json or "{}")
+        except json.JSONDecodeError:
+            old_ov = {}
+        if isinstance(old_ov, dict) and isinstance(old_ov.get("summary"), str) and old_ov["summary"].strip():
+            overview = dict(structure.get("overview") or {})
+            overview["summary"] = old_ov["summary"]
+            if old_ov.get("summary_source"):
+                overview["summary_source"] = old_ov["summary_source"]
+            structure["overview"] = overview
+            quality = dict(structure.get("quality") or {})
+            quality["overview_extract"] = "preserved_on_score_refresh"
+            structure["quality"] = quality
+    else:
+        structure = enrich_structure_with_llm_overview(
+            db,
+            user_id=job.user_id,
+            markdown_text=text,
+            structure=structure,
+            job_id=job.id,
+            project_id=job.project_id,
+            quality_tier=quality_tier,
+            model_ref=model_ref,
+        )
 
     if preserve_scores and existing is not None:
         try:
@@ -100,6 +123,11 @@ def _enrich_after_heuristic(
     if preserve_scores:
         quality = dict(structure.get("quality") or {})
         quality["re_extract"] = True
+        structure["quality"] = quality
+    if refresh_scores:
+        quality = dict(structure.get("quality") or {})
+        quality["re_extract"] = True
+        quality["scores_refreshed"] = True
         structure["quality"] = quality
     return structure
 
@@ -176,6 +204,7 @@ def handle_extract_structure(db: Session, job: Job) -> dict:
     markdown_path = payload.get("markdown_path")
     quality_tier = payload.get("quality_tier") or "light"
     preserve_scores = payload.get("preserve_scores", True)
+    refresh_scores = bool(payload.get("refresh_scores"))
     model_ref = payload.get("model_ref")
     if not markdown_path:
         raise ParseJobError("Job payload 缺少 markdown_path")
@@ -195,6 +224,7 @@ def handle_extract_structure(db: Session, job: Job) -> dict:
         quality_tier=quality_tier,
         model_ref=model_ref,
         preserve_scores=preserve_scores,
+        refresh_scores=refresh_scores,
     )
 
     upsert_parse_result(
