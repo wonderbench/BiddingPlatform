@@ -198,6 +198,11 @@ class ParseService:
             row.quality_json = json.dumps(data["quality"], ensure_ascii=False)
         if "boq" in data:
             row.boq_text = data["boq"]
+        if "boq_items" in data:
+            items = data["boq_items"]
+            row.boq_items_json = (
+                json.dumps(items, ensure_ascii=False) if items is not None else None
+            )
 
         if "markdown_text" in data and data["markdown_text"] is not None:
             md_rel = self._write_manual_markdown(project_id, data["markdown_text"])
@@ -276,6 +281,9 @@ class ParseService:
     def _to_public(self, row: ParseResult) -> ParseResultPublic:
         raw_scores = self._loads(row.scores_json, [])
         raw_veto = self._loads(row.veto_json, [])
+        raw_items = self._loads(row.boq_items_json or "null", None)
+        if not isinstance(raw_items, list):
+            raw_items = None
         return ParseResultPublic(
             project_id=row.project_id,
             overview=self._loads(row.overview_json, {}),
@@ -284,6 +292,7 @@ class ParseService:
             veto=normalize_score_items(raw_veto),
             quality=self._loads(row.quality_json, {}),
             boq=row.boq_text,
+            boq_items=raw_items,
             markdown_path=row.markdown_path,
             updated_at=row.updated_at,
         )
@@ -300,6 +309,7 @@ def upsert_parse_result(
     markdown_path: str | None,
     parse_status: str,
     boq: str | None = None,
+    boq_items: list | None = None,
 ) -> None:
     """Worker 写入解析结果并更新项目 parse_status。"""
     from app.domains.projects.models import Project
@@ -312,6 +322,9 @@ def upsert_parse_result(
         veto_json=json.dumps(normalize_score_items(veto, default_source="auto"), ensure_ascii=False),
         quality_json=json.dumps(quality, ensure_ascii=False),
         boq_text=boq,
+        boq_items_json=(
+            json.dumps(boq_items, ensure_ascii=False) if boq_items is not None else None
+        ),
         markdown_path=markdown_path,
     )
     repo.upsert(row)

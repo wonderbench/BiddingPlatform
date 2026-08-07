@@ -41,6 +41,7 @@ class ParseResultPublic(BaseModel):
     veto: list[Any] | dict[str, Any] | None = None
     quality: dict[str, Any] | None = None
     boq: str | None = None
+    boq_items: list[dict[str, Any]] | None = None
     markdown_path: str | None = None
     updated_at: datetime | None = None
 
@@ -51,6 +52,7 @@ class ParseResultPatchRequest(BaseModel):
     veto: list[Any] | dict[str, Any] | None = None
     quality: dict[str, Any] | None = None
     boq: str | None = None
+    boq_items: list[dict[str, Any]] | None = None
     markdown_text: str | None = Field(
         default=None,
         description="手动补录 Markdown 正文；写入 FILES_ROOT 并更新 markdown_path",

@@ -422,6 +422,17 @@ export type ParseStartResult = {
 
 export type ParseResultPublic = ParseResultPublicGenerated;
 
+/** 结构化清单行（与 parse.boq_items 对齐；gen:api 后也可走生成类型） */
+export type BoqItem = {
+  group?: string | null;
+  seq?: string | null;
+  name?: string | null;
+  feature?: string | null;
+  unit?: string | null;
+  qty?: string | null;
+  price?: string | null;
+};
+
 async function apiMultipart<T>(path: string, form: FormData): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   const token = getStoredToken();
@@ -506,6 +517,7 @@ export function patchParseResult(
     veto?: unknown;
     quality?: Record<string, unknown>;
     boq?: string | null;
+    boq_items?: BoqItem[] | null;
     markdown_text?: string;
   },
 ): Promise<ParseResultPublic> {

@@ -33,6 +33,7 @@ import {
   uploadProjectSource,
   type KnowledgeItemPublic,
   type ParseResultPublic,
+  type BoqItem,
 } from '../../api/client';
 import { SectionBar, WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 import {
@@ -268,6 +269,7 @@ export function WritingEntryPage() {
   const [basis, setBasis] = useState<(typeof basisModes)[number]>(basisModes[0]);
   const [overview, setOverview] = useState('');
   const [boq, setBoq] = useState('');
+  const [boqItems, setBoqItems] = useState<BoqItem[]>([]);
   /** 解析得到的真实目录（toc / sections）：「按技术标目录要求」 */
   const [tocText, setTocText] = useState('');
   /** 用户粘贴的已有目录：「按已有目录生成」 */
@@ -293,13 +295,22 @@ export function WritingEntryPage() {
         return existingTocText.trim() ? existingTocText : existingTocHint;
       case '按分部分项':
         if (partBasisText.trim()) return partBasisText;
+        if (boqItems.length) {
+          return boqItems
+            .slice(0, 80)
+            .map((it) => {
+              const g = it.group ? `[${it.group}] ` : '';
+              return `${g}${it.seq || ''} ${it.name || ''} ${it.unit || ''} ${it.qty || ''}`.trim();
+            })
+            .join('\n');
+        }
         return boq.trim()
           ? `依据工程量清单生成分部分项目录：\n${boq}`
           : boqEmptyHint;
       default:
         return scoreText;
     }
-  }, [basis, scoreText, tocText, existingTocText, partBasisText, boq]);
+  }, [basis, scoreText, tocText, existingTocText, partBasisText, boq, boqItems]);
 
   /** 右侧编辑区：不把空态提示文案当作可保存正文 */
   const basisEditorValue = useMemo(() => {
@@ -312,11 +323,20 @@ export function WritingEntryPage() {
         return existingTocText;
       case '按分部分项':
         if (partBasisText.trim()) return partBasisText;
+        if (boqItems.length) {
+          return boqItems
+            .slice(0, 80)
+            .map((it) => {
+              const g = it.group ? `[${it.group}] ` : '';
+              return `${g}${it.seq || ''} ${it.name || ''} ${it.unit || ''} ${it.qty || ''}`.trim();
+            })
+            .join('\n');
+        }
         return boq.trim() ? `依据工程量清单生成分部分项目录：\n${boq}` : '';
       default:
         return scoreText;
     }
-  }, [basis, scoreText, tocText, existingTocText, partBasisText, boq]);
+  }, [basis, scoreText, tocText, existingTocText, partBasisText, boq, boqItems]);
 
   const editorValue = useMemo(() => {
     if (editing === 'overview') return overview;
@@ -398,6 +418,8 @@ export function WritingEntryPage() {
     setOverview(summary);
     setTocText(tocTitles.length ? tocTitles.join('\n') : '');
     setBoq(typeof result.boq === 'string' ? result.boq : '');
+    const items = Array.isArray(result.boq_items) ? (result.boq_items as BoqItem[]) : [];
+    setBoqItems(items);
     setScoreItems(fromApi);
     setDarkCreate('');
     setDarkLayout('');
@@ -1076,9 +1098,34 @@ export function WritingEntryPage() {
                   </Button>
                 </Space>
               </div>
-              <pre className="info-card-body pre">
-                {boq || '暂无内容，请从招标文件或附件提取'}
-              </pre>
+              <div
+                className="info-card-body"
+                onClick={(e) => {
+                  if (boqItems.length) e.stopPropagation();
+                }}
+              >
+                {boqItems.length ? (
+                  <Table
+                    size="small"
+                    pagination={{ pageSize: 8, size: 'small' }}
+                    rowKey={(_, i) => String(i)}
+                    dataSource={boqItems}
+                    scroll={{ x: true }}
+                    columns={[
+                      { title: '分部', dataIndex: 'group', width: 120, ellipsis: true },
+                      { title: '序号', dataIndex: 'seq', width: 56 },
+                      { title: '项目名称', dataIndex: 'name', ellipsis: true },
+                      { title: '单位', dataIndex: 'unit', width: 56 },
+                      { title: '工程量', dataIndex: 'qty', width: 72 },
+                      { title: '限价', dataIndex: 'price', width: 80 },
+                    ]}
+                  />
+                ) : (
+                  <pre className="info-card-body pre" style={{ margin: 0, border: 'none', padding: 0 }}>
+                    {boq || '暂无内容，请从招标文件或附件提取'}
+                  </pre>
+                )}
+              </div>
             </div>
           </section>
 
