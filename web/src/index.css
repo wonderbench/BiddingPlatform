@@ -1767,6 +1767,52 @@ button {
   font-family: inherit;
 }
 
+.plan-outline-body {
+  max-height: 320px;
+}
+
+.plan-outline-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.plan-outline-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm, 4px);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-outline-item:hover {
+  background: var(--color-bg-muted);
+  color: var(--color-text-primary);
+}
+
+.plan-outline-item.level-1 {
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.plan-outline-item.level-2 {
+  padding-left: 14px;
+}
+
+.plan-outline-item.level-3 {
+  padding-left: 26px;
+  font-size: 11px;
+}
+
 /* 规划稿 Markdown 预览：克制纸感，对齐小晓可读层级 */
 .plan-md-preview {
   flex: 1;
