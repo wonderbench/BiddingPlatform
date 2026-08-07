@@ -7,14 +7,44 @@ import {
   outlineAiExpand,
   outlineAiOptimize,
   waitJobTerminal,
+  type OutlineAiJobResult,
   type OutlineAiPreviewNode,
   type OutlineNodePublic,
 } from '../api/client';
-import { formatOutlineText } from '../utils/outlineTreeOps';
+import { formatOutlineText, type OutlinePreviewNode } from '../utils/outlineTreeOps';
 import { OutlineMiniTree, previewToMini, toMiniNodes, type MiniNode } from './OutlineMiniTree';
 import { STYLE_OPTS, StyleCards } from './StyleCards';
 
 export type OutlineAiEditMode = 'add_child' | 'add_sibling' | 'optimize' | 'diff';
+
+function modeTitle(mode: OutlineAiEditMode, nodeId: string | null): string {
+  if (mode === 'add_child') return '增加子节点';
+  if (mode === 'add_sibling') return '增加同级节点';
+  if (mode === 'optimize') return '目录优化';
+  return nodeId ? '差异化' : '一键差异化';
+}
+
+function previewToOutline(nodes: OutlinePreviewNode[]): OutlineNodePublic[] {
+  return nodes.map((n, idx) => ({
+    id: `preview-${idx}-${n.title}`,
+    parent_id: null,
+    title: n.title,
+    level: n.level ?? 1,
+    target_words: 0,
+    sort: n.sort ?? idx,
+    children: previewToOutline(n.children ?? []),
+  }));
+}
+
+function parseJobNodes(result: unknown): OutlineAiPreviewNode[] {
+  if (!result || typeof result !== 'object') return [];
+  const nodes = (result as OutlineAiJobResult).nodes;
+  if (!Array.isArray(nodes)) return [];
+  return nodes.filter(
+    (x): x is OutlineAiPreviewNode =>
+      x != null && typeof x === 'object' && typeof (x as OutlineAiPreviewNode).title === 'string',
+  );
+}
 
 type Props = {
   open: boolean;

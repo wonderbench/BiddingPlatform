@@ -343,6 +343,11 @@ Rules:
 - authz, job state-machine, secret handling, and formal-export tests cannot be skipped.
 - **付费外部 API 节流（DeepSeek / MinerU）：** `apikey/` 下的密钥仅用于确有必要的真机联调或验收；禁止在单元/契约测试、反复试错、批量脚本或无关探索中频繁实调，以免消耗额度。默认用 mock / fake / 已落盘样例替代真实调用。确需调用 DeepSeek 时**优先使用 `deepseek-v4-flash`**，非用户明确要求不得改用更贵型号（如 `deepseek-v4-pro`）。
 
+### Verification discipline（防再犯）
+
+- **前端类型检查必须用 `npx tsc -p tsconfig.app.json --noEmit`（或 `npx tsc -b --noEmit`），禁止只用裸 `npx tsc --noEmit`。** 本仓库根 `tsconfig.json` 是 solution-style（`files: []` + references），裸 `tsc --noEmit` 只加载空根配置、**不编译任何源文件**，会产生假绿灯（历史上曾因此漏检误删的组件函数，靠 `vite build` 也查不出函数体内的未定义标识符）。
+- 改动提交前至少跑：后端 `pytest`、前端 `tsc -p tsconfig.app.json --noEmit`、`vite build`、`npm run check:api`；说明验证手段与结果，不得以「tsc 通过」指代空检查。
+
 ## 14. Blocking and Repeated-Test-Failure Protocol
 
 Do not respond to repeated failure by continuously adding tests and local patches.
