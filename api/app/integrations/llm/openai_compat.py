@@ -36,6 +36,7 @@ def chat(
     api_key: str,
     timeout_sec: float = 120.0,
     temperature: float = 0.4,
+    max_tokens: int | None = None,
 ) -> LlmResult:
     """非流式对话，返回 assistant 文本与 token 用量（缺失时记 0）。"""
     url = f"{_normalize_base_url(base_url)}/chat/completions"
@@ -49,6 +50,8 @@ def chat(
         "temperature": temperature,
         "stream": False,
     }
+    if max_tokens is not None and max_tokens > 0:
+        body["max_tokens"] = int(max_tokens)
     try:
         with httpx.Client(timeout=timeout_sec) as client:
             response = client.post(url, headers=headers, json=body)

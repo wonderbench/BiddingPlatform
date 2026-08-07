@@ -9,6 +9,19 @@ from app.domains.jobs.enums import JobStatus
 from app.domains.jobs.models import Job
 
 
+def _utc_now() -> datetime:
+    """SQLite 对 DateTime(timezone=True) 常回读为 naive；统一写 naive UTC。"""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _as_naive_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
 class JobRepository:
     def __init__(self, db: Session) -> None:
         self._db = db
@@ -27,41 +40,45 @@ class JobRepository:
 
     def claim_next(self, worker_id: str, lease_seconds: int) -> Job | None:
         """认领一条 pending 或租约过期的 running Job。"""
-        now = datetime.now(timezone.utc)
-        stmt = (
+        now = _utc_now()
+        # 先取候选再在 Python 侧比较租约，避免 SQLite naive/aware 混比在 ORM 同步阶段崩溃
+        candidates = self._db.scalars(
             select(Job)
             .where(
                 or_(
                     Job.status == JobStatus.PENDING.value,
-                    (Job.status == JobStatus.RUNNING.value)
-                    & ((Job.lease_until.is_(None)) | (Job.lease_until < now)),
+                    Job.status == JobStatus.RUNNING.value,
                 )
             )
             .order_by(Job.created_at.asc())
-            .limit(1)
-        )
-        job = self._db.scalars(stmt).first()
+            .limit(32)
+        ).all()
+
+        job: Job | None = None
+        for cand in candidates:
+            if cand.status == JobStatus.PENDING.value:
+                job = cand
+                break
+            until = _as_naive_utc(cand.lease_until)
+            if until is None or until < now:
+                job = cand
+                break
         if job is None:
             return None
 
-        lease_until = datetime.fromtimestamp(now.timestamp() + lease_seconds, tz=timezone.utc)
+        expected_status = job.status
+        lease_until = datetime.fromtimestamp(now.timestamp() + lease_seconds)
         result = self._db.execute(
             update(Job)
-            .where(
-                Job.id == job.id,
-                or_(
-                    Job.status == JobStatus.PENDING.value,
-                    (Job.status == JobStatus.RUNNING.value)
-                    & ((Job.lease_until.is_(None)) | (Job.lease_until < now)),
-                ),
-            )
+            .where(Job.id == job.id, Job.status == expected_status)
             .values(
                 status=JobStatus.RUNNING.value,
                 lease_owner=worker_id,
                 lease_until=lease_until,
                 attempts=Job.attempts + 1,
                 updated_at=now,
-            )
+            ),
+            execution_options={"synchronize_session": False},
         )
         if result.rowcount != 1:
             self._db.rollback()
@@ -71,7 +88,7 @@ class JobRepository:
         return job
 
     def mark_succeeded(self, job: Job, result_json: str) -> None:
-        now = datetime.now(timezone.utc)
+        now = _utc_now()
         job.status = JobStatus.SUCCEEDED.value
         job.result_json = result_json
         job.error = None
@@ -82,11 +99,8 @@ class JobRepository:
 
     def renew_lease(self, job_id: str, worker_id: str, lease_seconds: int) -> bool:
         """续租：仅当当前租约持有者与 status=running 时延长 lease_until。"""
-        now = datetime.now(timezone.utc)
-        lease_until = datetime.fromtimestamp(
-            now.timestamp() + lease_seconds,
-            tz=timezone.utc,
-        )
+        now = _utc_now()
+        lease_until = datetime.fromtimestamp(now.timestamp() + lease_seconds)
         result = self._db.execute(
             update(Job)
             .where(
@@ -94,7 +108,8 @@ class JobRepository:
                 Job.lease_owner == worker_id,
                 Job.status == JobStatus.RUNNING.value,
             )
-            .values(lease_until=lease_until, updated_at=now)
+            .values(lease_until=lease_until, updated_at=now),
+            execution_options={"synchronize_session": False},
         )
         if result.rowcount != 1:
             self._db.rollback()
@@ -103,7 +118,7 @@ class JobRepository:
         return True
 
     def mark_failed(self, job: Job, error: str) -> None:
-        now = datetime.now(timezone.utc)
+        now = _utc_now()
         job.status = JobStatus.FAILED.value
         job.error = error
         job.lease_owner = None
@@ -113,7 +128,7 @@ class JobRepository:
 
     def mark_failed_or_retry(self, job: Job, error: str, max_attempts: int) -> None:
         """未达最大认领次数则回到 pending 等待重试，否则终端失败。"""
-        now = datetime.now(timezone.utc)
+        now = _utc_now()
         job.error = error
         job.lease_owner = None
         job.lease_until = None
