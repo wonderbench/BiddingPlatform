@@ -70,18 +70,24 @@ def test_extract_hard_facts_from_huangdai_like_summary() -> None:
 
 1. 项目名称：2026年黄埭镇道路养护服务
 2. 采购编号：JSZC-320507-WYJS-G2026-0006
-3. 预算金额：2918513.52 元
-4. 服务范围约 67.118km，执行 CJJ36-2016《城镇道路养护技术规范》。
+3. 服务期限：自合同签订之日起1年。
+4. 为应急考虑，投标人需在距离本项目作业范围内方圆5公里以内设立应急中转站。
 """
+    boq = "第一标段黄埭片区养护里程约 67.118km，含道路人行道桥梁排水。"
     facts = extract_hard_facts(
         title="2026年黄埭镇道路养护服务",
         summary=summary,
         lot_label="第一标段（黄埭片区）",
+        lot_budget="2918513.52",
+        boq_excerpt="运距：5km 废弃土方",
+        mileage_scan=summary + "\n" + boq,
+        md_excerpt="执行 CJJ36-2016《城镇道路养护技术规范》。",
     )
     joined = "\n".join(facts)
     assert "JSZC-320507-WYJS-G2026-0006" in joined
     assert "2918513.52" in joined
     assert "67.118" in joined
+    assert "5km" not in joined  # 排除方圆5公里
     assert "CJJ36-2016" in joined
     block = format_hard_facts_block(facts)
     assert "硬指标摘录" in block
@@ -93,6 +99,8 @@ def test_plan_prompts_are_scheme_not_score_table() -> None:
     assert "项目规划方案" in sys
     assert "总体认知与响应" in sys
     assert "禁止" in sys and "宽表" in sys
+    assert "本章建议" in sys  # 明确禁止口吻
+    assert "写作思路" in sys
     user = plan_user_prompt("硬指标摘录：\n- 项目编号：X-1")
     assert "项目规划方案" in user
     assert "硬指标摘录" in user
