@@ -368,7 +368,7 @@ export function WritingPlanPage() {
         />
       }
     >
-      <Spin spinning={loading}>
+      <Spin spinning={loading} className="plan-spin" wrapperClassName="plan-spin">
         <div className={`writing-split has-aside plan-layout${generating ? ' is-generating' : ''}`}>
           <aside className="wc-side-nav plan-context-nav">
             <div className="wc-side-title" title={projectTitle}>

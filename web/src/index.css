@@ -1737,13 +1737,45 @@ button {
   grid-template-columns: 320px 1fr;
 }
 
+/* 规划页：主区不整体滚动；左右等高；上下边距对称 */
+.writing-main:has(.plan-layout) {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 20px;
+}
+
+.writing-main:has(.plan-layout) > .plan-spin.ant-spin-nested-loading,
+.writing-main:has(.plan-layout) .plan-spin .ant-spin-container {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
 .plan-layout {
+  flex: 1;
   height: 100%;
   min-height: 0;
+  align-items: stretch;
 }
 
 .plan-layout .wc-doc-panel {
   min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* 左栏卡片拉满可用高度，内部自行滚动 */
+.plan-layout .plan-context-nav.wc-side-nav {
+  align-self: stretch;
+  height: 100%;
+  max-height: none;
+  min-height: 0;
+  overflow: auto;
   display: flex;
   flex-direction: column;
 }
@@ -1761,6 +1793,10 @@ button {
   line-height: 1.6;
 }
 
+.plan-layout .plan-context-body {
+  max-height: min(42vh, 420px);
+}
+
 .plan-context-body.pre {
   margin: 0;
   white-space: pre-wrap;
@@ -1769,6 +1805,11 @@ button {
 
 .plan-outline-body {
   max-height: 320px;
+}
+
+.plan-layout .plan-outline-body {
+  max-height: min(48vh, 480px);
+  flex: 1 1 auto;
 }
 
 .plan-outline-list {
@@ -1813,7 +1854,7 @@ button {
   font-size: 11px;
 }
 
-/* 规划稿 Markdown 预览：克制纸感，对齐小晓可读层级 */
+/* 规划稿 Markdown 预览：克制纸感；正文区独立滑动 */
 .plan-md-preview {
   flex: 1;
   min-height: 0;
@@ -1823,6 +1864,14 @@ button {
   font-size: 14px;
   line-height: 1.8;
   color: var(--color-text-primary);
+}
+
+.plan-layout .wc-doc-editor {
+  flex: 1 !important;
+  min-height: 0 !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow: auto !important;
 }
 
 .plan-md-preview.is-empty {
