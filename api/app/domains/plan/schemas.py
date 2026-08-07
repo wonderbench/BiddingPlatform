@@ -24,3 +24,6 @@ class PlanPublic(BaseModel):
     model_ref: str | None
     confirmed: bool
     updated_at: datetime | None
+    # 来自 meta_json：生成中 / 是否触达篇幅上限
+    generating: bool = False
+    truncated: bool = False

@@ -585,7 +585,10 @@ export async function pollJobUntilDone(
   }
 }
 
-export type PlanPublic = PlanPublicGenerated;
+export type PlanPublic = PlanPublicGenerated & {
+  generating?: boolean;
+  truncated?: boolean;
+};
 export type OutlineNodePublic = OutlineNodePublicGenerated;
 export type OutlineTreePublic = OutlineTreePublicGenerated;
 
