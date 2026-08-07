@@ -20,8 +20,14 @@ from app.domains.outline.chapter_titles import resolve_outline_chapter_titles
 from app.domains.outline.errors import OutlineGenerateError
 from app.domains.outline.schemas import OutlineDirectionUpdateRequest, OutlineGenerateRequest
 from app.domains.outline.service import OutlineService
-from app.domains.plan.context import directions_user_prompt, outline_user_prompt
+from app.domains.plan.context import (
+    build_parse_context,
+    directions_user_prompt,
+    outline_user_prompt,
+)
 from app.domains.plan.models import WritingPlan
+from app.domains.parse.models import ParseResult
+from app.domains.projects.models import Project
 from app.main import app
 from app.models import Base
 from tests.auth_helpers import create_user, login_token
@@ -219,6 +225,55 @@ def test_directions_user_prompt_contains_direction_keyword() -> None:
     )
     assert "编写方向" in text
     assert "第一章" in text
+    assert "400-1200" in text
+    assert "(1)" in text
+    assert "工程量清单关键工序" in text
+
+
+def test_directions_system_prompt_asks_structured_agenda() -> None:
+    from app.domains.plan.context import directions_system_prompt
+
+    text = directions_system_prompt()
+    assert "400-1200" in text
+    assert "(1)" in text
+    assert "80-200" not in text
+
+
+def test_format_directions_block_truncates_long_body() -> None:
+    from app.domains.plan.context import format_directions_block
+
+    long_body = "要点" * 1200
+    block = format_directions_block([("章A", long_body)])
+    assert block.startswith("编写方向摘要")
+    assert "章A" in block
+    assert "…" in block
+    assert len(block) < len(long_body) + 80
+
+
+def test_build_parse_context_directions_injects_boq(session: Session) -> None:
+    user = _worker_user(session)
+    project = Project(
+        id="proj-dir-boq",
+        user_id=user.id,
+        title="清单样例",
+        biz_type="工程",
+        current_step="outline",
+    )
+    session.add(project)
+    session.add(
+        ParseResult(
+            project_id=project.id,
+            overview_json=json.dumps({"title": "养护", "summary": "黄埭片区"}),
+            scores_json="[]",
+            boq_text="HDPE双壁波纹管维修更换；GQF型钢伸缩缝",
+        )
+    )
+    session.commit()
+    default_ctx = build_parse_context(session, project.id, md_limit=1000)
+    dir_ctx = build_parse_context(session, project.id, md_limit=1000, purpose="directions")
+    assert "工程量清单摘录" not in default_ctx
+    assert "工程量清单摘录" in dir_ctx
+    assert "HDPE" in dir_ctx
 
 
 def test_outline_user_prompt_includes_directions_block() -> None:
