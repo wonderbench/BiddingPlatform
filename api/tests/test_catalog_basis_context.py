@@ -48,19 +48,26 @@ def test_resolve_score_has_empty_catalog() -> None:
 
 
 def test_outline_prompts_branch_by_mode() -> None:
-    score_sys = outline_system_prompt("score")
-    tech_sys = outline_system_prompt("tech_dir")
+    score_sys = outline_system_prompt("score", max_level=5)
+    tech_sys = outline_system_prompt("tech_dir", max_level=4)
     assert "以评分项为骨架" in score_sys
     assert "目录模板要求" in tech_sys
     assert "不要抛开目录依据" in tech_sys
+    assert "level（1-5" in score_sys
+    assert "禁止把多个评分章合并" in score_sys
 
     user = outline_user_prompt(
         plan_text="规划",
         parse_ctx="目录依据模式：按已有目录生成",
         basis_mode="existing",
+        catalog_level=4,
+        catalog_chapters=["章A", "章B"],
     )
-    assert "必须覆盖「目录依据」" in user
+    assert "目录依据" in user
     assert "写作规划" in user
+    assert "8-25" not in user
+    assert "不少于" in user
+    assert "一级节点" in user
 
 
 def test_outline_user_prompt_includes_catalog_prefs() -> None:

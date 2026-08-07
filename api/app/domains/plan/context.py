@@ -403,18 +403,22 @@ def build_parse_context(
     return "\n\n".join(parts) if parts else "（解析内容为空，请结合项目自行拟定。）"
 
 
-def outline_system_prompt(basis_mode: str) -> str:
+def outline_system_prompt(basis_mode: str, *, max_level: int = 5) -> str:
     """目录生成系统提示：按依据模式切换骨架策略。"""
+    depth = max(3, min(6, int(max_level or 5)))
     base = (
         "你是投标技术标目录专家。仅输出 JSON 数组，不要 Markdown 说明。"
-        "每项字段：title（字符串）、level（1-3 整数）、target_words（整数，可选）、"
+        f"每项字段：title（字符串）、level（1-{depth} 整数）、target_words（整数，可选）、"
         "score_refs（字符串数组，元素为招文「评分要点」列表中的 [id]）。"
         "层级用 level 表示，数组顺序即文档顺序。"
+        "一级章标题用「一、」「二、」等中文序数前缀，标题须对应各评分章/依据章原文要点；"
+        "二级用「（一）」「（二）」；三级及以下用「1.」「2.」或「1.1」等惯用编号。"
+        "禁止把多个评分章合并进少数笼统大章；每一评分章/依据章必须各自作为一级节点充分展开。"
     )
     if basis_mode == "score":
         return (
             base
-            + "以评分项为骨架逐项响应；每个叶子或相关节点应引用对应 score id；"
+            + "以评分项为骨架逐项成章并向下展开；每个叶子或相关节点应引用对应 score id；"
             "无法映射时可置 score_refs 为空数组。"
         )
     if basis_mode == "tech_dir":
@@ -481,12 +485,24 @@ def outline_user_prompt(
     catalog_chapters: list[str] | None = None,
     directions_block: str | None = None,
 ) -> str:
+    level = catalog_level if catalog_level is not None else 4
+    level = max(3, min(6, level))
+    chapter_n = 0
+    if catalog_chapters:
+        chapter_n = len([c for c in catalog_chapters if isinstance(c, str) and c.strip()])
+    # 按章充分展开：章数×8 为下限暗示，避免旧版 8–25 总节点压扁树
+    min_nodes = max(40, chapter_n * 8) if chapter_n else 40
     if basis_mode == "score":
-        trail = "请生成 8-25 个节点的技术标目录 JSON 数组；招文中的评分要点已带 [id]，请在 score_refs 中引用。"
+        trail = (
+            f"请生成技术标目录 JSON 数组：一级节点须与各评分章/编写方向一一对应并展开到约 {level} 级；"
+            f"总节点数宜不少于 {min_nodes}，勿压成扁平短列表；"
+            "招文中的评分要点已带 [id]，请在 score_refs 中引用。"
+        )
     else:
         trail = (
-            "请生成 8-25 个节点的技术标目录 JSON 数组；"
-            "必须覆盖「目录依据」中的主要条目；评分 [id] 能映射则写入 score_refs。"
+            f"请生成技术标目录 JSON 数组：一级节点须覆盖「目录依据」主要条目并展开到约 {level} 级；"
+            f"总节点数宜不少于 {min_nodes}，勿压成扁平短列表；"
+            "评分 [id] 能映射则写入 score_refs。"
         )
     prefs = _format_catalog_prefs(
         catalog_style=catalog_style,
