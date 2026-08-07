@@ -17,14 +17,16 @@ from app.domains.plan.context import (
     chapter_preview_user_prompt,
     direction_one_system_prompt,
     direction_one_user_prompt,
-    directions_system_prompt,
-    directions_user_prompt,
     format_directions_block,
     load_catalog_basis,
     outline_system_prompt,
     outline_user_prompt,
 )
 from app.domains.plan.models import WritingPlan
+from app.domains.outline.direction_structure import (
+    STRUCTURE_RETRY_HINT,
+    direction_content_is_structured,
+)
 from app.domains.outline.models import OutlineDirection, OutlineNode
 from app.domains.outline.repository import OutlineRepository
 from app.domains.outline.tree import _extract_json_array, nodes_from_llm_text
@@ -161,6 +163,143 @@ def _resolve_llm(db: Session, user_id: str, job: Job, payload: dict) -> tuple:
     return resolved
 
 
+def _llm_direction_content(
+    *,
+    db: Session,
+    job: Job,
+    user_id: str,
+    project_id: str,
+    resolved,
+    chapter_title: str,
+    plan_text: str,
+    parse_ctx: str,
+    current_content: str | None,
+    extra_require: str | None,
+    operation: str,
+) -> str:
+    """单章编写方向一次 LLM 调用，返回 content 正文。"""
+    messages = [
+        ChatMessage(role="system", content=direction_one_system_prompt()),
+        ChatMessage(
+            role="user",
+            content=direction_one_user_prompt(
+                chapter_title,
+                plan_text,
+                parse_ctx,
+                current_content=current_content,
+                extra_require=extra_require,
+            ),
+        ),
+    ]
+    try:
+        llm_out = openai_compat.chat(
+            messages=messages,
+            model=resolved.model_id,
+            base_url=resolved.base_url,
+            api_key=resolved.api_key,
+        )
+        raw = llm_out.content
+    except LlmError as exc:
+        actor = db.get(User, user_id)
+        record_usage(
+            db,
+            user_id=user_id,
+            username=actor.username if actor else None,
+            project_id=project_id,
+            job_id=job.id,
+            provider=resolved.model_ref,
+            model=resolved.model_id,
+            operation=operation,
+            status="failed",
+            error_code="llm_error",
+        )
+        raise OutlineJobError(exc.message) from exc
+
+    actor = db.get(User, user_id)
+    record_usage(
+        db,
+        user_id=user_id,
+        username=actor.username if actor else None,
+        project_id=project_id,
+        job_id=job.id,
+        provider=resolved.model_ref,
+        model=resolved.model_id,
+        operation=operation,
+        prompt_tokens=llm_out.usage.prompt_tokens,
+        completion_tokens=llm_out.usage.completion_tokens,
+        total_tokens=llm_out.usage.total_tokens,
+        status="succeeded",
+    )
+
+    try:
+        obj = _extract_json_object(raw)
+    except LlmError as exc:
+        raise OutlineJobError(exc.message) from exc
+
+    content = str(obj.get("content") or obj.get("content_md") or "").strip()
+    if not content:
+        raise OutlineJobError("模型未返回编写方向正文")
+    return content
+
+
+def _generate_direction_content_with_retry(
+    *,
+    db: Session,
+    job: Job,
+    user_id: str,
+    project_id: str,
+    resolved,
+    chapter_title: str,
+    plan_text: str,
+    parse_ctx: str,
+    current_content: str | None,
+    extra_require: str | None,
+    operation: str,
+) -> str:
+    """生成单章方向；结构不合格时带 STRUCTURE_RETRY_HINT 再试一次。"""
+    content = _llm_direction_content(
+        db=db,
+        job=job,
+        user_id=user_id,
+        project_id=project_id,
+        resolved=resolved,
+        chapter_title=chapter_title,
+        plan_text=plan_text,
+        parse_ctx=parse_ctx,
+        current_content=current_content,
+        extra_require=extra_require,
+        operation=operation,
+    )
+    if direction_content_is_structured(content):
+        return content
+
+    retry_extra = STRUCTURE_RETRY_HINT
+    if extra_require and extra_require.strip():
+        retry_extra = f"{extra_require.strip()}\n{STRUCTURE_RETRY_HINT}"
+    logger.info(
+        "direction structure weak, retry once project=%s title=%s",
+        project_id,
+        chapter_title[:40],
+    )
+    try:
+        return _llm_direction_content(
+            db=db,
+            job=job,
+            user_id=user_id,
+            project_id=project_id,
+            resolved=resolved,
+            chapter_title=chapter_title,
+            plan_text=plan_text,
+            parse_ctx=parse_ctx,
+            current_content=content,
+            extra_require=retry_extra,
+            operation=f"{operation}_retry",
+        )
+    except OutlineJobError:
+        # 重试失败仍保留首轮结果，避免整批 Job 失败
+        return content
+
+
 def handle_gen_outline_direction_one(db: Session, job: Job) -> dict:
     project_id = job.project_id
     user_id = job.user_id
@@ -182,68 +321,19 @@ def handle_gen_outline_direction_one(db: Session, job: Job) -> dict:
     plan = db.get(WritingPlan, project_id)
     plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划。）"
     parse_ctx = build_parse_context(db, project_id, md_limit=6000, purpose="directions")
-    messages = [
-        ChatMessage(role="system", content=direction_one_system_prompt()),
-        ChatMessage(
-            role="user",
-            content=direction_one_user_prompt(
-                direction.title,
-                plan_text,
-                parse_ctx,
-                current_content=direction.content_md,
-                extra_require=direction.extra_require,
-            ),
-        ),
-    ]
-
-    try:
-        llm_out = openai_compat.chat(
-            messages=messages,
-            model=resolved.model_id,
-            base_url=resolved.base_url,
-            api_key=resolved.api_key,
-        )
-        raw = llm_out.content
-    except LlmError as exc:
-        actor = db.get(User, user_id)
-        record_usage(
-            db,
-            user_id=user_id,
-            username=actor.username if actor else None,
-            project_id=project_id,
-            job_id=job.id,
-            provider=resolved.model_ref,
-            model=resolved.model_id,
-            operation="gen_outline_direction_one",
-            status="failed",
-            error_code="llm_error",
-        )
-        raise OutlineJobError(exc.message) from exc
-
-    actor = db.get(User, user_id)
-    record_usage(
-        db,
+    content = _generate_direction_content_with_retry(
+        db=db,
+        job=job,
         user_id=user_id,
-        username=actor.username if actor else None,
         project_id=project_id,
-        job_id=job.id,
-        provider=resolved.model_ref,
-        model=resolved.model_id,
+        resolved=resolved,
+        chapter_title=direction.title,
+        plan_text=plan_text,
+        parse_ctx=parse_ctx,
+        current_content=direction.content_md,
+        extra_require=direction.extra_require,
         operation="gen_outline_direction_one",
-        prompt_tokens=llm_out.usage.prompt_tokens,
-        completion_tokens=llm_out.usage.completion_tokens,
-        total_tokens=llm_out.usage.total_tokens,
-        status="succeeded",
     )
-
-    try:
-        obj = _extract_json_object(raw)
-    except LlmError as exc:
-        raise OutlineJobError(exc.message) from exc
-
-    content = str(obj.get("content") or obj.get("content_md") or "").strip()
-    if not content:
-        raise OutlineJobError("模型未返回编写方向正文")
 
     direction.content_md = content
     db.commit()
@@ -251,6 +341,7 @@ def handle_gen_outline_direction_one(db: Session, job: Job) -> dict:
         "project_id": project_id,
         "direction_id": direction_id,
         "model_ref": resolved.model_ref,
+        "structured": direction_content_is_structured(content),
     }
 
 
@@ -361,6 +452,7 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job) -> dict:
 
 
 def handle_gen_outline_directions(db: Session, job: Job) -> dict:
+    """批量编写方向：按章串行调用单章 prompt，避免一次挤干 12 章。"""
     project_id = job.project_id
     user_id = job.user_id
     if not project_id:
@@ -374,85 +466,39 @@ def handle_gen_outline_directions(db: Session, job: Job) -> dict:
         raise OutlineJobError("编写方向未初始化，请先触发生成")
 
     payload = json.loads(job.payload_json or "{}")
-    model_ref_override = payload.get("model_ref")
-
-    defaults = SettingsAiRepository(db).get_defaults(user_id)
-    default_ref = defaults.write_model_ref if defaults else None
-    if not default_ref and defaults:
-        default_ref = defaults.plan_model_ref
-
-    try:
-        resolved = resolve_llm_for_user(
-            db,
-            user_id,
-            model_ref=model_ref_override,
-            default_ref=default_ref,
-        )
-    except LlmError as exc:
-        raise OutlineJobError(exc.message) from exc
+    resolved = _resolve_llm(db, user_id, job, payload)
 
     plan = db.get(WritingPlan, project_id)
     plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划。）"
-    chapters = [d.title for d in directions]
     parse_ctx = build_parse_context(db, project_id, md_limit=6000, purpose="directions")
-    messages = [
-        ChatMessage(role="system", content=directions_system_prompt()),
-        ChatMessage(
-            role="user",
-            content=directions_user_prompt(chapters, plan_text, parse_ctx),
-        ),
-    ]
 
-    try:
-        llm_out = openai_compat.chat(
-            messages=messages,
-            model=resolved.model_id,
-            base_url=resolved.base_url,
-            api_key=resolved.api_key,
-        )
-        raw = llm_out.content
-    except LlmError as exc:
-        actor = db.get(User, user_id)
-        record_usage(
-            db,
+    count = 0
+    structured_n = 0
+    for direction in directions:
+        content = _generate_direction_content_with_retry(
+            db=db,
+            job=job,
             user_id=user_id,
-            username=actor.username if actor else None,
             project_id=project_id,
-            job_id=job.id,
-            provider=resolved.model_ref,
-            model=resolved.model_id,
+            resolved=resolved,
+            chapter_title=direction.title,
+            plan_text=plan_text,
+            parse_ctx=parse_ctx,
+            current_content=direction.content_md or None,
+            extra_require=direction.extra_require,
             operation="gen_outline_directions",
-            status="failed",
-            error_code="llm_error",
         )
-        raise OutlineJobError(exc.message) from exc
+        direction.content_md = content
+        count += 1
+        if direction_content_is_structured(content):
+            structured_n += 1
+        # 逐章落盘，长任务中断时可保留已完成章
+        db.commit()
 
-    actor = db.get(User, user_id)
-    record_usage(
-        db,
-        user_id=user_id,
-        username=actor.username if actor else None,
-        project_id=project_id,
-        job_id=job.id,
-        provider=resolved.model_ref,
-        model=resolved.model_id,
-        operation="gen_outline_directions",
-        prompt_tokens=llm_out.usage.prompt_tokens,
-        completion_tokens=llm_out.usage.completion_tokens,
-        total_tokens=llm_out.usage.total_tokens,
-        status="succeeded",
-    )
-
-    try:
-        raw_items = _extract_json_array(raw)
-    except LlmError as exc:
-        raise OutlineJobError(exc.message) from exc
-
-    count = _apply_directions_llm(directions, raw_items)
-    db.commit()
     return {
         "project_id": project_id,
         "count": count,
+        "structured_count": structured_n,
         "model_ref": resolved.model_ref,
     }
 
