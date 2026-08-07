@@ -14,6 +14,10 @@ import { Button, Collapse, Dropdown, Input, Modal, Space, Spin, Splitter, Table,
 import type { DataNode, TreeProps } from 'antd/es/tree';
 import { DirectionEditModal } from '../../components/DirectionEditModal';
 import { DirectionsBatchEditModal } from '../../components/DirectionsBatchEditModal';
+import {
+  OutlineAiEditModal,
+  type OutlineAiEditMode,
+} from '../../components/OutlineAiEditModal';
 import { useCallback, useEffect, useMemo, useState, type Key, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -30,6 +34,7 @@ import {
   saveOutline,
   waitJobTerminalViaSse,
   type BoqItem,
+  type OutlineAiPreviewNode,
   type OutlineDirectionPublic,
   type OutlineNodePublic,
   type OutlineTreePublic,
@@ -37,11 +42,18 @@ import {
 import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 import {
   addChildNode,
+  appendChildren,
+  assignIdsToPreview,
+  collectAncestorKeys,
   countLeaves,
+  findOutlineNode,
   formatOutlineText,
+  insertSiblingsAfter,
   moveOutlineNode,
   nodeHasDescendants,
   removeNode,
+  replaceChildren,
+  replaceNodeSubtree,
   type OutlineDropPosition,
 } from '../../utils/outlineTreeOps';
 import { coerceScoreItems, type ScoreItem } from '../../utils/scoreItems';
@@ -74,7 +86,10 @@ type MapTreeEditableOpts = {
   setEditId: (id: string | null) => void;
   setEditTitle: (t: string) => void;
   onCommit: (id: string, title: string) => void;
-  onAddChild: (id: string) => void;
+  onOpenExpand: (id: string, mode: 'add_child' | 'add_sibling') => void;
+  onQuickAddChild: (id: string) => void;
+  onOpenOptimize: (id: string) => void;
+  onOpenDiff: (id: string) => void;
   onRemove: (id: string) => void;
   nodeLevel: (id: string) => number;
   actionsDisabled: boolean;
@@ -89,7 +104,10 @@ function mapTreeEditable(opts: MapTreeEditableOpts): DataNode[] {
     setEditId,
     setEditTitle,
     onCommit,
-    onAddChild,
+    onOpenExpand,
+    onQuickAddChild,
+    onOpenOptimize,
+    onOpenDiff,
     onRemove,
     nodeLevel,
     actionsDisabled,
@@ -137,42 +155,65 @@ function mapTreeEditable(opts: MapTreeEditableOpts): DataNode[] {
           {titleCell}
           {editId === node.key ? null : (
             <span className="outline-row-actions">
+              <Dropdown
+                disabled={actionsDisabled}
+                menu={{
+                  items: [
+                    {
+                      key: 'sibling',
+                      label: '增加同级节点',
+                      onClick: () => onOpenExpand(key, 'add_sibling'),
+                    },
+                    {
+                      key: 'child',
+                      label: '增加子节点',
+                      disabled: !canAddChild,
+                      onClick: () => onOpenExpand(key, 'add_child'),
+                    },
+                    { type: 'divider' },
+                    {
+                      key: 'blank',
+                      label: '快速添加空白子节点',
+                      disabled: !canAddChild,
+                      onClick: () => onQuickAddChild(key),
+                    },
+                  ],
+                }}
+              >
+                <Button
+                  size="small"
+                  className="outline-row-action-btn"
+                  icon={<SubnodeOutlined />}
+                  disabled={actionsDisabled}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  增加节点
+                </Button>
+              </Dropdown>
               <Button
                 size="small"
                 className="outline-row-action-btn"
-                icon={<SubnodeOutlined />}
-                disabled={actionsDisabled || !canAddChild}
+                icon={<UnorderedListOutlined />}
+                disabled={actionsDisabled}
                 onClick={(e) => {
                   e.stopPropagation();
-                  onAddChild(key);
+                  onOpenOptimize(key);
                 }}
               >
-                增加节点
+                目录优化
               </Button>
-              <Tooltip title="即将支持">
-                <span className="outline-row-action-disabled">
-                  <Button
-                    size="small"
-                    className="outline-row-action-btn"
-                    icon={<UnorderedListOutlined />}
-                    disabled
-                  >
-                    目录优化
-                  </Button>
-                </span>
-              </Tooltip>
-              <Tooltip title="即将支持">
-                <span className="outline-row-action-disabled">
-                  <Button
-                    size="small"
-                    className="outline-row-action-btn"
-                    icon={<StarOutlined />}
-                    disabled
-                  >
-                    差异化
-                  </Button>
-                </span>
-              </Tooltip>
+              <Button
+                size="small"
+                className="outline-row-action-btn"
+                icon={<StarOutlined />}
+                disabled={actionsDisabled}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenDiff(key);
+                }}
+              >
+                差异化
+              </Button>
               <Tooltip title="删除">
                 <Button
                   size="small"
@@ -231,6 +272,9 @@ export function WritingOutlinePage() {
   const [editTitle, setEditTitle] = useState('');
   const [editDir, setEditDir] = useState<OutlineDirectionPublic | null>(null);
   const [batchEditOpen, setBatchEditOpen] = useState(false);
+  const [aiEditOpen, setAiEditOpen] = useState(false);
+  const [aiEditMode, setAiEditMode] = useState<OutlineAiEditMode>('add_child');
+  const [aiEditNodeId, setAiEditNodeId] = useState<string | null>(null);
   /** 左栏 Collapse：默认展开编写方向（对齐小晓） */
   const [ctxActiveKeys, setCtxActiveKeys] = useState<string[]>(['directions']);
   /** 前序阶段上下文：评分 / 概况 / 清单（只读） */
@@ -357,7 +401,80 @@ export function WritingOutlinePage() {
   const onAddChild = useCallback((parentId: string) => {
     setTree((prev) => addChildNode(prev, parentId));
     setEmpty(false);
+    setExpandedKeys((prev) => (prev.includes(parentId) ? prev : [...prev, parentId]));
   }, []);
+
+  const openAiEdit = useCallback((mode: OutlineAiEditMode, nodeId: string | null) => {
+    setAiEditMode(mode);
+    setAiEditNodeId(nodeId);
+    setAiEditOpen(true);
+  }, []);
+
+  const aiSourceNode = useMemo(() => {
+    if (!aiEditNodeId) return null;
+    return findOutlineNode(tree, aiEditNodeId);
+  }, [tree, aiEditNodeId]);
+
+  const onAiApply = useCallback(
+    (preview: OutlineAiPreviewNode[], mode: OutlineAiEditMode, nodeId: string | null) => {
+      if (mode === 'diff' && !nodeId) {
+        const next = assignIdsToPreview(preview, null, 1);
+        setTree(next);
+        setEmpty(next.length === 0);
+        setExpandedKeys(next.map((n) => n.id));
+        setAiEditOpen(false);
+        message.success('已应用一键差异化（请保存）');
+        return;
+      }
+      if (!nodeId) {
+        message.error('缺少目标节点');
+        return;
+      }
+      const anchor = findOutlineNode(tree, nodeId);
+      if (!anchor && mode !== 'diff') {
+        message.error('目标节点不存在');
+        return;
+      }
+
+      if (mode === 'add_child') {
+        const kids = assignIdsToPreview(preview, nodeId, Math.min(6, (anchor?.level ?? 1) + 1));
+        setTree((prev) => appendChildren(prev, nodeId, kids));
+        setExpandedKeys((prev) => {
+          const trail = collectAncestorKeys(tree, nodeId) ?? [nodeId];
+          const set = new Set([...prev.map(String), ...trail]);
+          return Array.from(set);
+        });
+      } else if (mode === 'add_sibling') {
+        const siblings = assignIdsToPreview(preview, anchor?.parent_id ?? null, anchor?.level ?? 1);
+        setTree((prev) => insertSiblingsAfter(prev, nodeId, siblings));
+      } else if (mode === 'optimize') {
+        const [nextRoot] = assignIdsToPreview(preview, anchor?.parent_id ?? null, anchor?.level ?? 1);
+        if (!nextRoot) {
+          message.error('预览无效');
+          return;
+        }
+        setTree((prev) => replaceNodeSubtree(prev, nodeId, nextRoot));
+        setExpandedKeys((prev) => {
+          const trail = collectAncestorKeys(tree, nodeId) ?? [nodeId];
+          const set = new Set([...prev.map(String), ...trail]);
+          return Array.from(set);
+        });
+      } else {
+        // 节点差异化：替换子节点
+        const kids = assignIdsToPreview(preview, nodeId, Math.min(6, (anchor?.level ?? 1) + 1));
+        setTree((prev) => replaceChildren(prev, nodeId, kids));
+        setExpandedKeys((prev) => {
+          const trail = collectAncestorKeys(tree, nodeId) ?? [nodeId];
+          const set = new Set([...prev.map(String), ...trail, nodeId]);
+          return Array.from(set);
+        });
+      }
+      setEmpty(false);
+      setAiEditOpen(false);
+      message.success('已应用到本地目录（请保存）');
+    },
+    [tree],
+  );
 
   const onTreeDrop = useCallback<NonNullable<TreeProps['onDrop']>>(
     (info) => {
@@ -446,7 +563,10 @@ export function WritingOutlinePage() {
       setEditId,
       setEditTitle,
       onCommit: (nodeId, title) => setTree((prev) => updateTitleInTree(prev, nodeId, title)),
-      onAddChild,
+      onOpenExpand: (nid, mode) => openAiEdit(mode, nid),
+      onQuickAddChild: onAddChild,
+      onOpenOptimize: (nid) => openAiEdit('optimize', nid),
+      onOpenDiff: (nid) => openAiEdit('diff', nid),
       onRemove: onRemoveNode,
       nodeLevel: (id) => levelById.get(id) ?? 1,
       actionsDisabled: generating,
@@ -459,6 +579,7 @@ export function WritingOutlinePage() {
     levelById,
     onAddChild,
     onRemoveNode,
+    openAiEdit,
     generating,
   ]);
 
@@ -602,11 +723,12 @@ export function WritingOutlinePage() {
                 <Button icon={<ReloadOutlined />} onClick={() => void onGenerate()}>
                   {empty && !dirsFilled ? '生成目录' : '重新生成'}
                 </Button>
-                <Tooltip title="即将支持">
-                  <span>
-                    <Button disabled>一键差异化</Button>
-                  </span>
-                </Tooltip>
+                <Button
+                  disabled={empty || generating}
+                  onClick={() => openAiEdit('diff', null)}
+                >
+                  一键差异化
+                </Button>
                 <Button type="primary" loading={saving} onClick={() => void onConfirmNext()}>
                   下一步：生成方案正文
                 </Button>
@@ -879,6 +1001,16 @@ export function WritingOutlinePage() {
         onCancel={() => setBatchEditOpen(false)}
         onChanged={onBatchDirectionsChanged}
         onSaved={onBatchDirectionsSaved}
+      />
+      <OutlineAiEditModal
+        open={aiEditOpen}
+        projectId={id}
+        mode={aiEditMode}
+        nodeId={aiEditNodeId}
+        sourceTree={tree}
+        sourceNode={aiSourceNode}
+        onCancel={() => setAiEditOpen(false)}
+        onApply={onAiApply}
       />
     </WritingShell>
   );
