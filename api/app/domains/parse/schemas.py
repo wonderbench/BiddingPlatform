@@ -5,14 +5,23 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from app.domains.parse.enums import ParseMode, ParseQualityTier
+from app.domains.parse.enums import ParseMode, ParseModelTier, ParseQualityTier
 
 
 class ParseStartRequest(BaseModel):
     mode: ParseMode
     source_file_id: str | None = None
-    # light：仅启发式（目录/清单）；quality：再跑 LLM 评分抽取
+    # light：仅启发式（目录/清单）；quality：概况 LLM + 评分 LLM
     quality_tier: ParseQualityTier = ParseQualityTier.QUALITY
+    # 工作模型档：当前均映射 deepseek-v4-flash
+    model_tier: ParseModelTier = ParseModelTier.FLAGSHIP
+
+
+class ParseReExtractRequest(BaseModel):
+    """重抽结构。默认 light（零成本）；quality 额外整理概况。"""
+
+    quality_tier: ParseQualityTier = ParseQualityTier.LIGHT
+    model_tier: ParseModelTier = ParseModelTier.FLAGSHIP
 
 
 class ParseStartResponse(BaseModel):

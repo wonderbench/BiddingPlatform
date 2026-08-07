@@ -1392,14 +1392,39 @@
         "title": "ParseMode",
         "type": "string"
       },
+      "ParseModelTier": {
+        "description": "工作模型档（UI）；当前三档均解析为 deepseek-v4-flash。",
+        "enum": [
+          "standard",
+          "flagship",
+          "expert"
+        ],
+        "title": "ParseModelTier",
+        "type": "string"
+      },
       "ParseQualityTier": {
-        "description": "解析质量档：轻量仅启发式；高质量叠加 LLM 评分增强。",
+        "description": "解析质量档：light 仅启发式；quality 叠加概况 LLM + 评分 LLM。",
         "enum": [
           "light",
           "quality"
         ],
         "title": "ParseQualityTier",
         "type": "string"
+      },
+      "ParseReExtractRequest": {
+        "description": "重抽结构。默认 light（零成本）；quality 额外整理概况。",
+        "properties": {
+          "model_tier": {
+            "$ref": "#/components/schemas/ParseModelTier",
+            "default": "flagship"
+          },
+          "quality_tier": {
+            "$ref": "#/components/schemas/ParseQualityTier",
+            "default": "light"
+          }
+        },
+        "title": "ParseReExtractRequest",
+        "type": "object"
       },
       "ParseResultPatchRequest": {
         "properties": {
@@ -1614,6 +1639,10 @@
         "properties": {
           "mode": {
             "$ref": "#/components/schemas/ParseMode"
+          },
+          "model_tier": {
+            "$ref": "#/components/schemas/ParseModelTier",
+            "default": "flagship"
           },
           "quality_tier": {
             "$ref": "#/components/schemas/ParseQualityTier",
@@ -5580,7 +5609,7 @@
     },
     "/api/v1/projects/{project_id}/parse-result/re-extract": {
       "post": {
-        "description": "复用已落盘 MD，仅重抽目录/清单（light，不调 MinerU/LLM）。",
+        "description": "复用已落盘 MD 重抽目录/清单；quality 档额外整理概况（保留已有评分）。",
         "operationId": "re_extract_structure_api_v1_projects__project_id__parse_result_re_extract_post",
         "parameters": [
           {
@@ -5593,6 +5622,19 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParseReExtractRequest",
+                "default": {
+                  "model_tier": "flagship",
+                  "quality_tier": "light"
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

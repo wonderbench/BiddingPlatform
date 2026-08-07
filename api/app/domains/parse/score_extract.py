@@ -77,6 +77,7 @@ def enrich_structure_with_llm_scores(
     job_id: str | None = None,
     project_id: str | None = None,
     quality_tier: str = "quality",
+    model_ref: str | None = None,
 ) -> dict[str, Any]:
     """在启发式结果上叠加 LLM 评分/否决抽取。
 
@@ -108,7 +109,7 @@ def enrich_structure_with_llm_scores(
         resolved = resolve_llm_for_user(
             db,
             user_id,
-            model_ref=None,
+            model_ref=model_ref,
             default_ref=default_ref,
         )
     except LlmError:

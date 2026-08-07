@@ -17,6 +17,7 @@ from app.domains.parse.models import ParseResult
 from app.domains.parse.service import upsert_parse_result
 from app.domains.parse.structure import extract_structure_from_markdown
 from app.domains.parse.score_extract import enrich_structure_with_llm_scores
+from app.domains.parse.overview_extract import enrich_structure_with_llm_overview
 from app.domains.parse.score_items import normalize_score_items
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
@@ -25,6 +26,82 @@ from app.domains.sources.models import SourceFile
 from app.integrations.mineru import MineruError, parse_document_to_markdown
 
 logger = logging.getLogger(__name__)
+
+
+def _enrich_after_heuristic(
+    db: Session,
+    *,
+    job: Job,
+    text: str,
+    structure: dict,
+    quality_tier: str,
+    model_ref: str | None,
+    preserve_scores: bool = False,
+) -> dict:
+    """启发式之后：可选概况 LLM、评分 LLM；可保留已有评分。"""
+    existing = db.get(ParseResult, job.project_id) if preserve_scores else None
+
+    structure = enrich_structure_with_llm_overview(
+        db,
+        user_id=job.user_id,
+        markdown_text=text,
+        structure=structure,
+        job_id=job.id,
+        project_id=job.project_id,
+        quality_tier=quality_tier,
+        model_ref=model_ref,
+    )
+
+    if preserve_scores and existing is not None:
+        try:
+            scores = json.loads(existing.scores_json or "[]")
+        except json.JSONDecodeError:
+            scores = []
+        try:
+            veto = json.loads(existing.veto_json or "[]")
+        except json.JSONDecodeError:
+            veto = []
+        structure["scores"] = normalize_score_items(scores)
+        structure["veto"] = normalize_score_items(veto)
+        quality = dict(structure.get("quality") or {})
+        quality["score_extract"] = "preserved"
+        quality["re_extract"] = True
+        quality["quality_tier"] = quality_tier
+        # light 回填只改标题/目录/清单，不抹掉已 LLM 整理的概况
+        if quality_tier == "light":
+            try:
+                old_ov = json.loads(existing.overview_json or "{}")
+            except json.JSONDecodeError:
+                old_ov = {}
+            if (
+                isinstance(old_ov, dict)
+                and old_ov.get("summary_source") == "llm"
+                and isinstance(old_ov.get("summary"), str)
+                and len(old_ov["summary"].strip()) >= 80
+            ):
+                overview = dict(structure.get("overview") or {})
+                overview["summary"] = old_ov["summary"]
+                overview["summary_source"] = "llm"
+                structure["overview"] = overview
+                quality["overview_extract"] = "preserved_llm"
+        structure["quality"] = quality
+        return structure
+
+    structure = enrich_structure_with_llm_scores(
+        db,
+        user_id=job.user_id,
+        markdown_text=text,
+        structure=structure,
+        job_id=job.id,
+        project_id=job.project_id,
+        quality_tier=quality_tier,
+        model_ref=model_ref,
+    )
+    if preserve_scores:
+        quality = dict(structure.get("quality") or {})
+        quality["re_extract"] = True
+        structure["quality"] = quality
+    return structure
 
 
 class ParseJobError(Exception):
@@ -43,6 +120,7 @@ def handle_parse_markdown(db: Session, job: Job) -> dict:
     payload = json.loads(job.payload_json or "{}")
     source_file_id = payload.get("source_file_id")
     quality_tier = payload.get("quality_tier") or "quality"
+    model_ref = payload.get("model_ref")
     if not source_file_id:
         raise ParseJobError("Job payload 缺少 source_file_id")
 
@@ -57,14 +135,13 @@ def handle_parse_markdown(db: Session, job: Job) -> dict:
 
     text = abs_path.read_text(encoding="utf-8", errors="replace")
     structure = extract_structure_from_markdown(text, source.original_name)
-    structure = enrich_structure_with_llm_scores(
+    structure = _enrich_after_heuristic(
         db,
-        user_id=job.user_id,
-        markdown_text=text,
+        job=job,
+        text=text,
         structure=structure,
-        job_id=job.id,
-        project_id=project_id,
         quality_tier=quality_tier,
+        model_ref=model_ref,
     )
 
     # MD 路径直接复用已上传文件作为 markdown_path
@@ -89,7 +166,7 @@ def handle_parse_markdown(db: Session, job: Job) -> dict:
 def handle_extract_structure(db: Session, job: Job) -> dict:
     """对已落盘 Markdown 仅重抽结构（toc/clauses/boq）。
 
-    默认 light + 保留已有 scores/veto，不调 MinerU / DeepSeek。
+    默认 light + 保留已有 scores/veto；quality 档额外整理概况。
     """
     project_id = job.project_id
     if not project_id:
@@ -99,6 +176,7 @@ def handle_extract_structure(db: Session, job: Job) -> dict:
     markdown_path = payload.get("markdown_path")
     quality_tier = payload.get("quality_tier") or "light"
     preserve_scores = payload.get("preserve_scores", True)
+    model_ref = payload.get("model_ref")
     if not markdown_path:
         raise ParseJobError("Job payload 缺少 markdown_path")
 
@@ -109,37 +187,15 @@ def handle_extract_structure(db: Session, job: Job) -> dict:
 
     text = abs_path.read_text(encoding="utf-8", errors="replace")
     structure = extract_structure_from_markdown(text, abs_path.name)
-    existing = db.get(ParseResult, project_id)
-
-    if preserve_scores and existing is not None:
-        try:
-            scores = json.loads(existing.scores_json or "[]")
-        except json.JSONDecodeError:
-            scores = []
-        try:
-            veto = json.loads(existing.veto_json or "[]")
-        except json.JSONDecodeError:
-            veto = []
-        structure["scores"] = normalize_score_items(scores)
-        structure["veto"] = normalize_score_items(veto)
-        quality = dict(structure.get("quality") or {})
-        quality["score_extract"] = "preserved"
-        quality["re_extract"] = True
-        quality["quality_tier"] = quality_tier
-        structure["quality"] = quality
-    else:
-        structure = enrich_structure_with_llm_scores(
-            db,
-            user_id=job.user_id,
-            markdown_text=text,
-            structure=structure,
-            job_id=job.id,
-            project_id=project_id,
-            quality_tier=quality_tier,
-        )
-        quality = dict(structure.get("quality") or {})
-        quality["re_extract"] = True
-        structure["quality"] = quality
+    structure = _enrich_after_heuristic(
+        db,
+        job=job,
+        text=text,
+        structure=structure,
+        quality_tier=quality_tier,
+        model_ref=model_ref,
+        preserve_scores=preserve_scores,
+    )
 
     upsert_parse_result(
         db,
@@ -158,6 +214,7 @@ def handle_extract_structure(db: Session, job: Job) -> dict:
         "section_count": structure["quality"].get("section_count", 0),
         "boq_chars": structure["quality"].get("boq_chars", 0),
         "score_count": len(structure.get("scores") or []),
+        "title": (structure.get("overview") or {}).get("title"),
     }
 
 
@@ -172,6 +229,7 @@ def handle_parse_mineru(db: Session, job: Job) -> dict:
     payload = json.loads(job.payload_json or "{}")
     source_file_id = payload.get("source_file_id")
     quality_tier = payload.get("quality_tier") or "quality"
+    model_ref = payload.get("model_ref")
     if not source_file_id:
         raise ParseJobError("Job payload 缺少 source_file_id")
 
@@ -246,14 +304,13 @@ def handle_parse_mineru(db: Session, job: Job) -> dict:
 
     structure = extract_structure_from_markdown(md_text, source.original_name)
     structure["quality"]["source"] = "mineru"
-    structure = enrich_structure_with_llm_scores(
+    structure = _enrich_after_heuristic(
         db,
-        user_id=user_id,
-        markdown_text=md_text,
+        job=job,
+        text=md_text,
         structure=structure,
-        job_id=job.id,
-        project_id=project_id,
         quality_tier=quality_tier,
+        model_ref=model_ref,
     )
     upsert_parse_result(
         db,

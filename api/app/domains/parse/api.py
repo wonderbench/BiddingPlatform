@@ -12,7 +12,12 @@ from app.core.db import get_db
 from app.core.response import success
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
-from app.domains.parse.schemas import ParseConfirmRequest, ParseResultPatchRequest, ParseStartRequest
+from app.domains.parse.schemas import (
+    ParseConfirmRequest,
+    ParseReExtractRequest,
+    ParseResultPatchRequest,
+    ParseStartRequest,
+)
 from app.domains.parse.service import ParseService
 from app.domains.sources.errors import SourceUploadError
 from app.domains.sources.service import MAX_UPLOAD_BYTES, SourceService
@@ -95,11 +100,17 @@ def start_parse(
 @router.post("/{project_id}/parse-result/re-extract")
 def re_extract_structure(
     project_id: str,
+    payload: ParseReExtractRequest = ParseReExtractRequest(),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    """复用已落盘 MD，仅重抽目录/清单（light，不调 MinerU/LLM）。"""
-    data = ParseService(db).start_re_extract_structure(user, project_id)
+    """复用已落盘 MD 重抽目录/清单；quality 档额外整理概况（保留已有评分）。"""
+    data = ParseService(db).start_re_extract_structure(
+        user,
+        project_id,
+        quality_tier=payload.quality_tier,
+        model_tier=payload.model_tier,
+    )
     return success(data=data.model_dump(mode="json"))
 
 

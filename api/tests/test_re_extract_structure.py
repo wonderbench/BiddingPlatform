@@ -152,3 +152,90 @@ def test_re_extract_structure_preserves_scores_and_fills_boq(client: TestClient)
     toc = data["overview"]["toc"]
     assert any("第一章" in t for t in toc)
     assert data["quality"].get("score_extract") == "preserved"
+
+
+def test_light_re_extract_preserves_llm_overview(client: TestClient) -> None:
+    """light 重抽更新 toc/boq/标题，但保留已 LLM 整理的概况。"""
+    token = _token(client)
+    headers = {"Authorization": f"Bearer {token}"}
+    created = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={"title": "概况保留", "biz_type": "工程", "current_step": "extract"},
+    )
+    project_id = created.json()["data"]["id"]
+    md_body = """# 第一章投标邀请函
+
+项目名称：某某道路养护项目
+
+**总目录**
+
+- 第一章投标邀请函
+- 第二章投标人须知
+
+# 第二章投标人须知
+
+<table><tr><td>序号</td><td>项目名称</td></tr><tr><td>1</td><td>养护</td></tr></table>
+"""
+    upload = client.post(
+        f"/api/v1/projects/{project_id}/sources",
+        headers=headers,
+        data={"kind": "md"},
+        files={"file": ("t.md", md_body.encode("utf-8"), "text/markdown")},
+    )
+    source_id = upload.json()["data"]["id"]
+    started = client.post(
+        f"/api/v1/projects/{project_id}/parse",
+        headers=headers,
+        json={"mode": "markdown", "source_file_id": source_id, "quality_tier": "light"},
+    )
+    job_id = started.json()["data"]["job_id"]
+    SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
+    session: Session = SessionLocal()
+    try:
+        job = session.get(Job, job_id)
+        assert job is not None
+        handle_parse_markdown(session, job)
+        JobRepository(session).mark_succeeded(job, "{}")
+    finally:
+        session.close()
+
+    llm_summary = "# 工程概况\n\n## 一、项目概况\n\n" + ("整理后的概况正文。" * 8)
+    patched = client.patch(
+        f"/api/v1/projects/{project_id}/parse-result",
+        headers=headers,
+        json={
+            "overview": {
+                "title": "某某道路养护项目",
+                "summary": llm_summary,
+                "summary_source": "llm",
+                "toc": ["第一章投标邀请函", "第二章投标人须知"],
+                "sections": ["第一章投标邀请函", "第二章投标人须知"],
+                "biz_type": "工程",
+            }
+        },
+    )
+    assert patched.status_code == 200
+
+    re = client.post(
+        f"/api/v1/projects/{project_id}/parse-result/re-extract",
+        headers=headers,
+        json={"quality_tier": "light"},
+    )
+    re_job_id = re.json()["data"]["job_id"]
+    session = SessionLocal()
+    try:
+        job = session.get(Job, re_job_id)
+        assert job is not None
+        handle_extract_structure(session, job)
+        JobRepository(session).mark_succeeded(job, "{}")
+    finally:
+        session.close()
+
+    pr = client.get(f"/api/v1/projects/{project_id}/parse-result", headers=headers)
+    data = pr.json()["data"]
+    assert data["overview"]["summary"] == llm_summary
+    assert data["overview"]["summary_source"] == "llm"
+    assert data["quality"].get("overview_extract") == "preserved_llm"
+    assert data["overview"]["title"] == "某某道路养护项目"
+    assert data["quality"].get("score_extract") == "preserved"
