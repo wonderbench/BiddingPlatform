@@ -474,6 +474,13 @@ export function startProjectParse(
   });
 }
 
+/** 复用已落盘 MD，仅重抽目录/清单（不调 MinerU/LLM） */
+export function reExtractParseStructure(projectId: string): Promise<ParseStartResult> {
+  return apiRequest<ParseStartResult>(`/projects/${projectId}/parse-result/re-extract`, {
+    method: 'POST',
+  });
+}
+
 export function getJob(jobId: string): Promise<JobPublic> {
   return apiRequest<JobPublic>(`/jobs/${jobId}`);
 }

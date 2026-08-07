@@ -92,6 +92,17 @@ def start_parse(
     return success(data=data.model_dump(mode="json"))
 
 
+@router.post("/{project_id}/parse-result/re-extract")
+def re_extract_structure(
+    project_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """复用已落盘 MD，仅重抽目录/清单（light，不调 MinerU/LLM）。"""
+    data = ParseService(db).start_re_extract_structure(user, project_id)
+    return success(data=data.model_dump(mode="json"))
+
+
 @router.get("/{project_id}/parse-result")
 def get_parse_result(
     project_id: str,

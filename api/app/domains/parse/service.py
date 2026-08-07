@@ -15,7 +15,7 @@ from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
 from app.domains.admin.logging import record_activity
-from app.domains.parse.enums import ParseMode, ParseStatus
+from app.domains.parse.enums import ParseMode, ParseQualityTier, ParseStatus
 from app.domains.parse.errors import (
     EmptyScoresConfirmRequiredError,
     ParseResultNotFoundError,
@@ -76,6 +76,40 @@ class ParseService:
                 payload={
                     "source_file_id": source.id,
                     "quality_tier": payload.quality_tier.value,
+                },
+            )
+        )
+        return ParseStartResponse(
+            job_id=job.id,
+            job_type=job.type,
+            parse_status=project.parse_status or ParseStatus.PENDING.value,
+        )
+
+    def start_re_extract_structure(
+        self,
+        user: User,
+        project_id: str,
+    ) -> ParseStartResponse:
+        """仅重抽 toc/clauses/boq：复用已落盘 MD，默认 light 且保留评分。"""
+        project = assert_project_access(self._db, user, project_id, write=True)
+        row = self._parse.get(project_id)
+        if row is None or not row.markdown_path:
+            raise ParseStartError("尚无落盘 Markdown，无法仅重抽结构；请先完成解析或上传 MD")
+
+        md_abs = self._files_root / row.markdown_path
+        if not md_abs.is_file():
+            raise ParseStartError(f"Markdown 文件缺失: {row.markdown_path}")
+
+        project.parse_status = ParseStatus.PENDING.value
+        job = self._jobs.create_job(
+            JobCreateInput(
+                type=JobType.EXTRACT_STRUCTURE.value,
+                project_id=project_id,
+                user_id=user.id,
+                payload={
+                    "markdown_path": row.markdown_path,
+                    "quality_tier": ParseQualityTier.LIGHT.value,
+                    "preserve_scores": True,
                 },
             )
         )

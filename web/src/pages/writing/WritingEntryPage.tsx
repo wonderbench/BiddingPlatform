@@ -26,6 +26,7 @@ import {
   listProjectSources,
   patchParseResult,
   pollJobUntilDone,
+  reExtractParseStructure,
   startProjectParse,
   updateProject,
   uploadProjectSource,
@@ -416,6 +417,43 @@ export function WritingEntryPage() {
     });
   };
 
+  /** 零成本：复用已落盘 MD 重抽目录/清单，保留评分 */
+  const runReExtractStructure = async () => {
+    const id = projectId || routeId;
+    if (!id) {
+      message.error('项目尚未创建完成，请稍后重试');
+      return;
+    }
+    setRecognizing(true);
+    setParseError(null);
+    setJobStatus('pending');
+    try {
+      const started = await reExtractParseStructure(id);
+      setJobStatus(started.parse_status || 'running');
+      const job = await pollJobUntilDone(started.job_id, {
+        intervalMs: 500,
+        timeoutMs: 2 * 60 * 1000,
+      });
+      setJobStatus(job.status);
+      if (job.status === 'failed') {
+        const err = job.error || '重抽结构失败';
+        setParseError(err);
+        message.warning(err);
+        return;
+      }
+      const result = await getParseResult(id);
+      applyParseResult(result, fileName || title || '招标文件');
+      message.success('已重抽目录与清单（未调用 MinerU/模型）');
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '重抽结构失败';
+      setParseError(msg);
+      setJobStatus('failed');
+      message.error(msg);
+    } finally {
+      setRecognizing(false);
+    }
+  };
+
   const onUpload = (file: File) => {
     if (file.size > 200 * 1024 * 1024) {
       message.error('单文件最大 200MB');
@@ -620,6 +658,13 @@ export function WritingEntryPage() {
                 {extracted || jobStatus === 'succeeded' || jobStatus === 'manual'
                   ? '重新解析'
                   : '开始解析'}
+              </Button>
+              <Button
+                disabled={creating || !(extracted || jobStatus === 'succeeded' || jobStatus === 'manual')}
+                loading={recognizing}
+                onClick={() => void runReExtractStructure()}
+              >
+                重抽目录/清单
               </Button>
               <Button loading={savingManual} disabled={creating || !overview.trim()} onClick={() => void saveManualPatch()}>
                 保存补录

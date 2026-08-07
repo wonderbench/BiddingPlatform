@@ -66,6 +66,21 @@ def test_atx_fallback_chapter_and_format_sections() -> None:
     assert result["quality"]["toc_source"] == "atx"
 
 
+def test_atx_near_duplicate_toc_normalized() -> None:
+    md = """# 第三章投标文件格式
+
+## **7、拟投入本项目设备配备一览表**
+
+## <strong>拟投入本项目设备配备一览表（第__标段）</strong>
+
+# 第六章评分标准
+"""
+    result = extract_structure_from_markdown(md)
+    toc = result["overview"]["toc"]
+    assert "7、拟投入本项目设备配备一览表" in toc
+    assert not any("第__标段" in t or "第_标段" in t for t in toc)
+
+
 @pytest.mark.skipif(not _REAL_MD_CANDIDATES, reason="无本地 MinerU 落盘样例")
 def test_real_mineru_md_toc_reasonable() -> None:
     text = _REAL_MD_CANDIDATES[0].read_text(encoding="utf-8", errors="replace")

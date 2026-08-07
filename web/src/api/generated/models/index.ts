@@ -132,6 +132,7 @@ export * from './providerUpdateRequest';
 export * from './putEnterpriseProfileApiV1EnterpriseProfilePut200';
 export * from './putOutlineApiV1ProjectsProjectIdOutlinePut200';
 export * from './putPlanApiV1ProjectsProjectIdPlanPut200';
+export * from './reExtractStructureApiV1ProjectsProjectIdParseResultReExtractPost200';
 export * from './registerApiV1AuthRegisterPost200';
 export * from './registerRequest';
 export * from './rewriteChapterApiV1ProjectsProjectIdChaptersChapterIdRewritePost200';

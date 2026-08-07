@@ -13,9 +13,11 @@ from app.core.config import get_settings
 from app.core.crypto import decrypt_secret
 from app.domains.jobs.models import Job
 from app.domains.parse.enums import ParseStatus
+from app.domains.parse.models import ParseResult
 from app.domains.parse.service import upsert_parse_result
 from app.domains.parse.structure import extract_structure_from_markdown
 from app.domains.parse.score_extract import enrich_structure_with_llm_scores
+from app.domains.parse.score_items import normalize_score_items
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
@@ -85,14 +87,18 @@ def handle_parse_markdown(db: Session, job: Job) -> dict:
 
 
 def handle_extract_structure(db: Session, job: Job) -> dict:
-    """对已有 markdown_path 再跑：启发式 + 可选 LLM 评分抽取。"""
+    """对已落盘 Markdown 仅重抽结构（toc/clauses/boq）。
+
+    默认 light + 保留已有 scores/veto，不调 MinerU / DeepSeek。
+    """
     project_id = job.project_id
     if not project_id:
         raise ParseJobError("Job 缺少 project_id")
 
     payload = json.loads(job.payload_json or "{}")
     markdown_path = payload.get("markdown_path")
-    quality_tier = payload.get("quality_tier") or "quality"
+    quality_tier = payload.get("quality_tier") or "light"
+    preserve_scores = payload.get("preserve_scores", True)
     if not markdown_path:
         raise ParseJobError("Job payload 缺少 markdown_path")
 
@@ -103,16 +109,38 @@ def handle_extract_structure(db: Session, job: Job) -> dict:
 
     text = abs_path.read_text(encoding="utf-8", errors="replace")
     structure = extract_structure_from_markdown(text, abs_path.name)
-    # 强制重抽时允许覆盖空启发式结果
-    structure = enrich_structure_with_llm_scores(
-        db,
-        user_id=job.user_id,
-        markdown_text=text,
-        structure=structure,
-        job_id=job.id,
-        project_id=project_id,
-        quality_tier=quality_tier,
-    )
+    existing = db.get(ParseResult, project_id)
+
+    if preserve_scores and existing is not None:
+        try:
+            scores = json.loads(existing.scores_json or "[]")
+        except json.JSONDecodeError:
+            scores = []
+        try:
+            veto = json.loads(existing.veto_json or "[]")
+        except json.JSONDecodeError:
+            veto = []
+        structure["scores"] = normalize_score_items(scores)
+        structure["veto"] = normalize_score_items(veto)
+        quality = dict(structure.get("quality") or {})
+        quality["score_extract"] = "preserved"
+        quality["re_extract"] = True
+        quality["quality_tier"] = quality_tier
+        structure["quality"] = quality
+    else:
+        structure = enrich_structure_with_llm_scores(
+            db,
+            user_id=job.user_id,
+            markdown_text=text,
+            structure=structure,
+            job_id=job.id,
+            project_id=project_id,
+            quality_tier=quality_tier,
+        )
+        quality = dict(structure.get("quality") or {})
+        quality["re_extract"] = True
+        structure["quality"] = quality
+
     upsert_parse_result(
         db,
         project_id,
@@ -127,6 +155,8 @@ def handle_extract_structure(db: Session, job: Job) -> dict:
     return {
         "project_id": project_id,
         "markdown_path": markdown_path,
+        "section_count": structure["quality"].get("section_count", 0),
+        "boq_chars": structure["quality"].get("boq_chars", 0),
         "score_count": len(structure.get("scores") or []),
     }
 

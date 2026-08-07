@@ -5578,6 +5578,56 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/parse-result/re-extract": {
+      "post": {
+        "description": "复用已落盘 MD，仅重抽目录/清单（light，不调 MinerU/LLM）。",
+        "operationId": "re_extract_structure_api_v1_projects__project_id__parse_result_re_extract_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Re Extract Structure Api V1 Projects  Project Id  Parse Result Re Extract Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Re Extract Structure",
+        "tags": [
+          "parse"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/plan": {
       "get": {
         "operationId": "get_plan_api_v1_projects__project_id__plan_get",

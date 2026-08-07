@@ -109,12 +109,12 @@ def _resolve_toc(lines: list[str]) -> tuple[list[str], str]:
         for sec in atx_sections:
             if sec not in toc:
                 toc.append(sec)
-        return _dedupe(toc)[:40], "native"
+        return _dedupe_near_toc(_dedupe(toc))[:40], "native"
 
     if atx:
-        return atx, "atx"
+        return _dedupe_near_toc(atx), "atx"
     if native:
-        return native, "native_sparse"
+        return _dedupe_near_toc(native), "native_sparse"
     return [], "empty"
 
 
@@ -233,6 +233,41 @@ def _dedupe(items: list[str]) -> list[str]:
         if t and t not in seen:
             seen.add(t)
             out.append(t)
+    return out
+
+
+def _toc_core(title: str) -> str:
+    """目录近重复比对用：去掉序号前缀与「（第__标段）」变体。"""
+    s = re.sub(r"^\d+、", "", title)
+    s = re.sub(r"（第[_＿\s]*标段）", "", s)
+    s = re.sub(r"\s+", "", s)
+    return s
+
+
+def _dedupe_near_toc(titles: list[str]) -> list[str]:
+    """合并近似重复目录项（如「7、一览表」与「一览表（第__标段）」）。"""
+    out: list[str] = []
+    cores: list[str] = []
+    for t in titles:
+        if not t:
+            continue
+        c = _toc_core(t)
+        if not c:
+            continue
+        dup_idx = next(
+            (i for i, x in enumerate(cores) if c == x or c in x or x in c),
+            None,
+        )
+        if dup_idx is None:
+            out.append(t)
+            cores.append(c)
+            continue
+        # 保留带「N、」序号的版本
+        existing = out[dup_idx]
+        prefer_new = bool(re.match(r"^\d+、", t)) and not re.match(r"^\d+、", existing)
+        if prefer_new:
+            out[dup_idx] = t
+            cores[dup_idx] = c
     return out
 
 
