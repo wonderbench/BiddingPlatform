@@ -16,6 +16,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import {
   ApiError,
   confirmWrite,
+  createAuditFromWriting,
   downloadExportFile,
   pollExportUntilDone,
   startProjectExport,
@@ -37,6 +38,7 @@ export function ExportPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const [exporting, setExporting] = useState(false);
+  const [startingAudit, setStartingAudit] = useState(false);
   const [blindMode, setBlindMode] = useState(false);
   const [history, setHistory] = useState<HistoryRow[]>([]);
 
@@ -85,6 +87,20 @@ export function ExportPage() {
       setExporting(false);
     }
   }, [id, blindMode]);
+
+  const startAudit = useCallback(async () => {
+    if (!id) return;
+    setStartingAudit(true);
+    try {
+      const created = await createAuditFromWriting(id);
+      message.success('已发起质检，正在跳转…');
+      navigate(`/audit?id=${encodeURIComponent(created.id)}`);
+    } catch (err) {
+      message.error(err instanceof ApiError ? err.message : '发起质检失败');
+    } finally {
+      setStartingAudit(false);
+    }
+  }, [id, navigate]);
 
   const onDownload = useCallback(async (row: HistoryRow) => {
     try {
@@ -221,7 +237,14 @@ export function ExportPage() {
         </div>
       </div>
 
-      <StickyActions onPrev={() => navigate(`/bids/${id}/write`)} />
+      <StickyActions
+        onPrev={() => navigate(`/bids/${id}/write`)}
+        right={
+          <Button loading={startingAudit} onClick={() => void startAudit()}>
+            发起质检
+          </Button>
+        }
+      />
     </div>
   );
 }

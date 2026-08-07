@@ -23,6 +23,7 @@ class AuditProjectPublic(BaseModel):
     name: str
     status: str
     step: int
+    source_project_id: str | None = None
     tender_name: str | None
     bid_name: str | None
     check_types: list[Literal["content", "seal"]] | None
@@ -47,12 +48,14 @@ class AuditFindingPublic(BaseModel):
     title: str
     detail: str
     suggestion: str
+    chapter_title: str | None = None
     status: str
     created_at: datetime
 
 
 class AuditReportPublic(BaseModel):
     project_id: str
+    source_project_id: str | None = None
     risk_count: int
     summary: dict
     findings: list[AuditFindingPublic]

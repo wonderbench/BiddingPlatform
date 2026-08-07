@@ -37,6 +37,7 @@ export * from './confirmOutlineApiV1ProjectsProjectIdOutlineConfirmPost200';
 export * from './confirmParseResultApiV1ProjectsProjectIdParseResultConfirmPost200';
 export * from './confirmPlanApiV1ProjectsProjectIdPlanConfirmPost200';
 export * from './confirmWriteApiV1ProjectsProjectIdWriteConfirmPost200';
+export * from './createAuditFromWritingApiV1AuditProjectsFromWritingProjectIdPost200';
 export * from './createAuditProjectApiV1AuditProjectsPost200';
 export * from './createGalleryApiV1ImagesGalleriesPost200';
 export * from './createProjectApiV1ProjectsPost200';

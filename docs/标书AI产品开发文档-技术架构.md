@@ -107,7 +107,7 @@
 | 构建 | Vite 6.x | |
 | UI | Ant Design 5.x | 与蓝图表单/表格匹配 |
 | 路由 | React Router 6/7 | |
-| 请求 | fetch 封装或 axios | OpenAPI 可后续 orval/openapi-typescript |
+| 请求 | fetch 封装 + orval types-only | `contracts/openapi.json` → `web/src/api/generated/`；fetcher 仍用手写 `apiRequest` |
 | 状态 | Zustand（轻）或 React Query + 少量 Context | **不要上 Redux** |
 | 富文本 | TipTap（推荐）或 Quill | 章节正文 |
 | Markdown | react-markdown + 编辑侧 textarea/CodeMirror | 招文 MD 预览 |

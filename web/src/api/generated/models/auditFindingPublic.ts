@@ -7,6 +7,7 @@
 
 export interface AuditFindingPublic {
   category: string;
+  chapter_title?: string | null;
   created_at: string;
   detail: string;
   id: string;

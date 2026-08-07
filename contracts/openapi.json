@@ -143,6 +143,18 @@
             "title": "Category",
             "type": "string"
           },
+          "chapter_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Chapter Title"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -378,6 +390,18 @@
             "title": "Risk Count",
             "type": "integer"
           },
+          "source_project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source Project Id"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -444,6 +468,18 @@
           "risk_count": {
             "title": "Risk Count",
             "type": "integer"
+          },
+          "source_project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source Project Id"
           },
           "summary": {
             "additionalProperties": true,
@@ -2817,6 +2853,55 @@
           }
         ],
         "summary": "Create Audit Project",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/api/v1/audit/projects/from-writing/{project_id}": {
+      "post": {
+        "operationId": "create_audit_from_writing_api_v1_audit_projects_from_writing__project_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Audit From Writing Api V1 Audit Projects From Writing  Project Id  Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Audit From Writing",
         "tags": [
           "audit"
         ]

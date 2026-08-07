@@ -39,6 +39,16 @@ def create_audit_project(
     return success(data=data.model_dump(mode="json"))
 
 
+@router.post("/projects/from-writing/{project_id}")
+def create_audit_from_writing(
+    project_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = AuditService(db).create_from_writing(user, project_id)
+    return success(data=data.model_dump(mode="json"))
+
+
 @router.get("/projects/{project_id}")
 def get_audit_project(
     project_id: str,

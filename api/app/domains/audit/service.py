@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,12 +34,18 @@ from app.domains.auth.enums import UserRole
 from app.domains.auth.errors import ViewerWriteForbiddenError
 from app.domains.auth.models import User
 from app.domains.auth.repository import UserRepository
+from app.domains.chapters.repository import ChapterRepository
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
+from app.domains.outline.repository import OutlineRepository
+from app.domains.parse.models import ParseResult
+from app.domains.projects.access import assert_project_access
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 ALLOWED_EXT = {".doc", ".docx", ".pdf", ".txt", ".md", ".markdown"}
+
+_ATX_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$", re.MULTILINE)
 
 _CONTENT_RULES: list[tuple[str, str, str, str, str]] = [
     (
@@ -128,23 +135,94 @@ class AuditService:
         self._db.refresh(row)
         return self._to_public(row)
 
+    def create_from_writing(self, user: User, writing_project_id: str) -> AuditProjectPublic:
+        """从写标项目深链创建质检：招文 Markdown 文本引用，投标稿组装为 MD。"""
+        if user.role == UserRole.VIEWER.value:
+            raise ViewerWriteForbiddenError()
+
+        writing = assert_project_access(self._db, user, writing_project_id, write=False)
+
+        parse_row = self._db.get(ParseResult, writing_project_id)
+        md_rel = (parse_row.markdown_path if parse_row else None) or ""
+        if not md_rel.strip():
+            raise AuditStateError("写标项目尚无可用的招文 Markdown，请先完成解析确认")
+        md_abs = self._files_root / md_rel
+        if not md_abs.is_file():
+            raise AuditStateError("招文 Markdown 文件缺失，请先完成解析或重新上传")
+
+        chapters = ChapterRepository(self._db).list_for_project(writing_project_id)
+        if not any((c.content_md or "").strip() for c in chapters):
+            raise AuditStateError("写标项目尚无章节正文，请先完成撰写")
+
+        outline = OutlineRepository(self._db).list_flat(writing_project_id)
+        by_outline = {c.outline_node_id: c for c in chapters}
+        parts: list[str] = []
+        for node in outline:
+            chapter = by_outline.get(node.id)
+            body = (chapter.content_md if chapter else "") or ""
+            level = max(1, min(int(node.level or 1), 6))
+            parts.append(f"{'#' * level} {node.title}\n\n{body}".rstrip() + "\n")
+        bid_md = "\n".join(parts).strip() + "\n"
+
+        audit_id = str(uuid4())
+        title = (writing.title or "未命名标书").strip()[:200] or "未命名标书"
+        bid_rel = f"audit/{user.id}/{audit_id}/bid_from_writing.md"
+        bid_abs = self._files_root / bid_rel
+        bid_abs.parent.mkdir(parents=True, exist_ok=True)
+        bid_abs.write_text(bid_md, encoding="utf-8")
+
+        row = AuditProject(
+            id=audit_id,
+            user_id=user.id,
+            name=f"「{title}」质检"[:255],
+            status=AuditProjectStatus.PARSING.value,
+            step=1,
+            source_project_id=writing_project_id,
+            tender_name=title[:512],
+            # 招文不复制，直接引用写标 ParseResult.markdown_path
+            tender_text_path=md_rel,
+            bid_path=bid_rel,
+            bid_name="bid_from_writing.md",
+            bid_text_path=bid_rel,
+            check_types_json=json.dumps(["content"], ensure_ascii=False),
+        )
+        self._repo.add_project(row)
+
+        job = self._jobs.create_job(
+            JobCreateInput(
+                type=JobType.AUDIT_EXTRACT_FRAMEWORK.value,
+                project_id=None,
+                user_id=user.id,
+                payload={"project_id": audit_id},
+            )
+        )
+        row.extract_job_id = job.id
+        self._db.commit()
+        self._db.refresh(row)
+        return self._to_public(row)
+
     def get_project(self, user: User, project_id: str) -> AuditProjectPublic:
         row = assert_audit_project_access(self._db, user, project_id, write=False)
         return self._to_public(row)
 
     def delete_project(self, user: User, project_id: str) -> None:
         row = assert_audit_project_access(self._db, user, project_id, write=True)
-        for rel_path in (
+        # 来自写标深链时 tender_text_path 是引用路径，不可随质检项目删除
+        skip_unlink = {row.tender_text_path} if row.source_project_id and row.tender_text_path else set()
+        # bid_path 与 bid_text_path 可能指向同一组装 MD，去重后删除
+        candidates = {
             row.tender_path,
             row.bid_path,
             row.tender_text_path,
             row.bid_text_path,
             row.report_docx_path,
-        ):
-            if rel_path:
-                abs_path = self._files_root / rel_path
-                if abs_path.is_file():
-                    abs_path.unlink(missing_ok=True)
+        }
+        for rel_path in candidates:
+            if not rel_path or rel_path in skip_unlink:
+                continue
+            abs_path = self._files_root / rel_path
+            if abs_path.is_file():
+                abs_path.unlink(missing_ok=True)
         self._repo.delete_project(row)
         self._db.commit()
 
@@ -321,6 +399,7 @@ class AuditService:
                 by_severity[f.severity] = by_severity.get(f.severity, 0) + 1
         return AuditReportPublic(
             project_id=project_id,
+            source_project_id=row.source_project_id,
             risk_count=row.risk_count,
             summary=summary,
             findings=findings,
@@ -377,7 +456,10 @@ class AuditService:
             if text.strip():
                 lowered = text.lower()
                 for keyword, category, severity, title, suggestion in _CONTENT_RULES:
-                    if keyword.lower() not in lowered and keyword not in text:
+                    pos = text.find(keyword)
+                    if pos < 0:
+                        pos = lowered.find(keyword.lower())
+                    if pos < 0:
                         findings.append(
                             self.new_finding(
                                 row.id,
@@ -386,8 +468,12 @@ class AuditService:
                                 title,
                                 f"投标稿正文中未检索到「{keyword}」相关表述。",
                                 suggestion,
+                                chapter_title=None,
                             )
                         )
+                    else:
+                        # 命中落在 ATX 节内时解析章节名（缺失类不落 finding）
+                        _ = self._nearest_atx_heading_title(text, pos)
                 if len(text.strip()) < 200:
                     findings.append(
                         self.new_finding(
@@ -435,6 +521,18 @@ class AuditService:
                 )
             )
         return findings
+
+    @staticmethod
+    def _nearest_atx_heading_title(text: str, offset: int) -> str | None:
+        """返回 offset 之前最近的 ATX 标题文案；无标题则 None。"""
+        best: str | None = None
+        for match in _ATX_HEADING_RE.finditer(text):
+            if match.start() > offset:
+                break
+            title = match.group(2).strip()
+            if title:
+                best = title[:512]
+        return best
 
     @staticmethod
     def build_heuristic_framework(tender_name: str) -> dict:
@@ -491,6 +589,7 @@ class AuditService:
             name=row.name,
             status=row.status,
             step=row.step,
+            source_project_id=row.source_project_id,
             tender_name=row.tender_name,
             bid_name=row.bid_name,
             check_types=self.parse_check_types(row.check_types_json) or None,
@@ -517,6 +616,7 @@ class AuditService:
             title=row.title,
             detail=row.detail,
             suggestion=row.suggestion,
+            chapter_title=row.chapter_title,
             status=row.status,
             created_at=row.created_at,
         )
@@ -529,6 +629,7 @@ class AuditService:
         title: str,
         detail: str,
         suggestion: str,
+        chapter_title: str | None = None,
     ) -> AuditFinding:
         return AuditFinding(
             id=str(uuid4()),
@@ -538,6 +639,7 @@ class AuditService:
             title=title,
             detail=detail,
             suggestion=suggestion,
+            chapter_title=(chapter_title[:512] if chapter_title else None),
             status=AuditFindingStatus.OPEN.value,
         )
 

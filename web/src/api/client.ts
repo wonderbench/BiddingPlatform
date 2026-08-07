@@ -835,6 +835,13 @@ export function createAuditProject(payload?: { name?: string }): Promise<AuditPr
   });
 }
 
+export function createAuditFromWriting(projectId: string): Promise<AuditProjectPublic> {
+  return apiRequest<AuditProjectPublic>(`/audit/projects/from-writing/${projectId}`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
 export function deleteAuditProject(id: string): Promise<null> {
   return apiRequest<null>(`/audit/projects/${id}`, { method: 'DELETE' });
 }

@@ -16,11 +16,13 @@ import {
   Spin,
   Steps,
   Tag,
+  Typography,
   Upload,
   message,
 } from 'antd';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ApiError,
   type AuditProjectPublic,
@@ -86,9 +88,11 @@ function formatCreatedAt(iso: string): string {
 }
 
 export function BidAuditPage() {
+  const [searchParams] = useSearchParams();
+  const deepLinkId = searchParams.get('id');
   const [projects, setProjects] = useState<AuditProjectPublic[]>([]);
   const [listLoading, setListLoading] = useState(true);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(deepLinkId);
   const [createOpen, setCreateOpen] = useState(false);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [bidUploadOpen, setBidUploadOpen] = useState(false);
@@ -124,6 +128,23 @@ export function BidAuditPage() {
   useEffect(() => {
     void refreshList();
   }, [refreshList]);
+
+  // 深链 ?id=：列表加载后自动选中；若列表暂无则拉取详情并并入
+  useEffect(() => {
+    if (!deepLinkId) return;
+    setSelectedId(deepLinkId);
+    if (listLoading) return;
+    if (projects.some((p) => p.id === deepLinkId)) return;
+    void (async () => {
+      try {
+        const row = await getAuditProject(deepLinkId);
+        mergeProject(row);
+      } catch (err) {
+        const msg = err instanceof ApiError ? err.message : '深链质检项目不可用';
+        message.error(msg);
+      }
+    })();
+  }, [deepLinkId, listLoading, projects, mergeProject]);
 
   const selected = useMemo(
     () => projects.find((p) => p.id === selectedId) ?? null,
@@ -390,6 +411,12 @@ export function BidAuditPage() {
                   ) : null}
                   {selected.bid_name ? (
                     <span>投标文件：{selected.bid_name}</span>
+                  ) : null}
+                  {selected.source_project_id ? (
+                    <span>
+                      来源标书：
+                      <Link to={`/bids/${selected.source_project_id}/write`}>回到写标</Link>
+                    </span>
                   ) : null}
                 </div>
               </div>
@@ -681,7 +708,14 @@ export function BidAuditPage() {
                   >
                     {f.severity}
                   </Tag>
-                  <strong>{f.title}</strong> — {f.detail}
+                  <strong>{f.title}</strong>
+                  {f.chapter_title ? (
+                    <Typography.Text type="secondary" style={{ marginLeft: 8 }}>
+                      · {f.chapter_title}
+                    </Typography.Text>
+                  ) : null}
+                  {' — '}
+                  {f.detail}
                 </li>
               ))}
             </ul>

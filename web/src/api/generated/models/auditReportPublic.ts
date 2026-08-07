@@ -13,5 +13,6 @@ export interface AuditReportPublic {
   findings: AuditFindingPublic[];
   project_id: string;
   risk_count: number;
+  source_project_id?: string | null;
   summary: AuditReportPublicSummary;
 }

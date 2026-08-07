@@ -22,6 +22,7 @@ export interface AuditProjectPublic {
   report_ready?: boolean;
   report_summary: AuditProjectPublicReportSummary;
   risk_count: number;
+  source_project_id?: string | null;
   status: string;
   step: number;
   tender_name: string | null;
