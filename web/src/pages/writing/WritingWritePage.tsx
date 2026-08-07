@@ -24,9 +24,9 @@ import { ChapterStatusDot } from '../../components/StatusTag';
 import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 import {
   computeScoreCoverage,
-  findOutlineNode,
   resolveScoresByRefs,
 } from '../../utils/scoreCoverage';
+import { findOutlineNode } from '../../utils/outlineTreeOps';
 import {
   responseLevelLabel,
   scanChapterScoreResponses,

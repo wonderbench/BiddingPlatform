@@ -1,40 +1,18 @@
-import {
-  AppstoreOutlined,
-  ExperimentOutlined,
-  HighlightOutlined,
-  RightOutlined,
-  SafetyCertificateOutlined,
-  ThunderboltOutlined,
-} from '@ant-design/icons';
+import { RightOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { Button, Empty, Input, InputNumber, Modal, Select, message } from 'antd';
-import type { ReactNode } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ApiError,
   outlineAiDiff,
   outlineAiExpand,
   outlineAiOptimize,
-  pollJobUntilDone,
-  waitJobTerminalViaSse,
-  type OutlineAiJobResult,
+  waitJobTerminal,
   type OutlineAiPreviewNode,
   type OutlineNodePublic,
 } from '../api/client';
-import { formatOutlineText, type OutlinePreviewNode } from '../utils/outlineTreeOps';
-
-/** 与 CatalogConfigModal / 后端风格码值对齐（存值不带「型」） */
-const STYLE_OPTS: {
-  value: string;
-  label: string;
-  desc: string;
-  icon: ReactNode;
-}[] = [
-  { value: '通用', label: '通用型', desc: '均衡规范通用结构', icon: <AppstoreOutlined /> },
-  { value: '简洁', label: '简洁型', desc: '精简表达突出重点', icon: <HighlightOutlined /> },
-  { value: '专业', label: '专业型', desc: '行业术语专业表达', icon: <ExperimentOutlined /> },
-  { value: '拆解', label: '拆解型', desc: '优势导向强竞争性', icon: <ThunderboltOutlined /> },
-  { value: '承诺', label: '承诺型', desc: '严谨精密结构清晰', icon: <SafetyCertificateOutlined /> },
-];
+import { formatOutlineText } from '../utils/outlineTreeOps';
+import { OutlineMiniTree, previewToMini, toMiniNodes, type MiniNode } from './OutlineMiniTree';
+import { STYLE_OPTS, StyleCards } from './StyleCards';
 
 export type OutlineAiEditMode = 'add_child' | 'add_sibling' | 'optimize' | 'diff';
 
@@ -49,134 +27,6 @@ type Props = {
   onCancel: () => void;
   onApply: (preview: OutlineAiPreviewNode[], mode: OutlineAiEditMode, nodeId: string | null) => void;
 };
-
-type MiniNode = {
-  id: string;
-  title: string;
-  level: number;
-  children?: MiniNode[];
-};
-
-function modeTitle(mode: OutlineAiEditMode, nodeId: string | null): string {
-  if (mode === 'add_child') return '增加子节点';
-  if (mode === 'add_sibling') return '增加同级节点';
-  if (mode === 'optimize') return '目录优化';
-  return nodeId ? '差异化' : '一键差异化';
-}
-
-async function waitJob(jobId: string) {
-  try {
-    return await waitJobTerminalViaSse(jobId);
-  } catch {
-    return pollJobUntilDone(jobId);
-  }
-}
-
-function previewToOutline(nodes: OutlinePreviewNode[]): OutlineNodePublic[] {
-  return nodes.map((n, idx) => ({
-    id: `preview-${idx}-${n.title}`,
-    parent_id: null,
-    title: n.title,
-    level: n.level ?? 1,
-    target_words: 0,
-    sort: n.sort ?? idx,
-    children: previewToOutline(n.children ?? []),
-  }));
-}
-
-function parseJobNodes(result: unknown): OutlineAiPreviewNode[] {
-  if (!result || typeof result !== 'object') return [];
-  const nodes = (result as OutlineAiJobResult).nodes;
-  if (!Array.isArray(nodes)) return [];
-  return nodes.filter(
-    (x): x is OutlineAiPreviewNode =>
-      x != null && typeof x === 'object' && typeof (x as OutlineAiPreviewNode).title === 'string',
-  );
-}
-
-function toMiniNodes(nodes: OutlineNodePublic[]): MiniNode[] {
-  return nodes.map((n) => ({
-    id: n.id,
-    title: n.title,
-    level: n.level,
-    children: n.children?.length ? toMiniNodes(n.children) : undefined,
-  }));
-}
-
-function previewToMini(nodes: OutlineAiPreviewNode[], baseLevel = 1): MiniNode[] {
-  return nodes.map((n, idx) => {
-    const level = n.level ?? baseLevel;
-    return {
-      id: `p-${idx}-${n.title}`,
-      title: n.title,
-      level,
-      children: n.children?.length ? previewToMini(n.children, level + 1) : undefined,
-    };
-  });
-}
-
-function OutlineMiniTree({
-  nodes,
-  highlightFromLevel,
-}: {
-  nodes: MiniNode[];
-  highlightFromLevel?: number | null;
-}) {
-  if (!nodes.length) {
-    return <div className="outline-ai-mini-tree-empty">（空）</div>;
-  }
-
-  const render = (list: MiniNode[], depth: number): ReactNode => (
-    <ul className="outline-ai-mini-tree">
-      {list.map((node) => {
-        const highlighted =
-          highlightFromLevel != null && node.level >= highlightFromLevel;
-        return (
-          <li key={node.id} className={highlighted ? 'is-highlight' : undefined}>
-            <div
-              className="outline-ai-mini-tree-row"
-              style={{ paddingLeft: 8 + depth * 16 }}
-              title={node.title}
-            >
-              {node.title}
-            </div>
-            {node.children?.length ? render(node.children, depth + 1) : null}
-          </li>
-        );
-      })}
-    </ul>
-  );
-
-  return render(nodes, 0);
-}
-
-function StyleCards({
-  value,
-  disabled,
-  onChange,
-}: {
-  value: string;
-  disabled?: boolean;
-  onChange: (v: string) => void;
-}) {
-  return (
-    <div className="catalog-style-grid">
-      {STYLE_OPTS.map((opt) => (
-        <button
-          key={opt.value}
-          type="button"
-          disabled={disabled}
-          className={`catalog-style-card${value === opt.value ? ' is-active' : ''}`}
-          onClick={() => onChange(opt.value)}
-        >
-          <span className="catalog-style-icon">{opt.icon}</span>
-          <span className="catalog-style-title">{opt.label}</span>
-          <span className="catalog-style-desc">{opt.desc}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
 
 export function OutlineAiEditModal({
   open,
@@ -291,7 +141,7 @@ export function OutlineAiEditModal({
         jobId = resp.job_id;
       }
 
-      const job = await waitJob(jobId);
+      const job = await waitJobTerminal(jobId);
       if (job.status === 'failed') {
         message.error(job.error || '生成失败');
         return;

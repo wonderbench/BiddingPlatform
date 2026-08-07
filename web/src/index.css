@@ -3821,23 +3821,23 @@ button {
 }
 
 .outline-ctx-collapse .ant-collapse-item {
-  /* 小晓 el-collapse-item：#dcdfe6 / radius 4 */
-  border: 1px solid #dcdfe6 !important;
+  /* 小晓 el-collapse-item：border-muted / radius 4 */
+  border: 1px solid var(--color-border-muted) !important;
   border-radius: var(--radius-sm) !important;
   overflow: hidden;
   background: var(--color-bg-surface);
 }
 
 .outline-ctx-collapse .ant-collapse-item-active {
-  border-color: #dcdfe6 !important;
+  border-color: var(--color-border-muted) !important;
 }
 
 .outline-ctx-collapse .ant-collapse-header {
   align-items: center !important;
   min-height: 46px;
   padding: 0 8px 0 12px !important;
-  /* 小晓 header：#f5f7fa */
-  background: #f5f7fa;
+  /* 小晓 header：bg-panel-soft */
+  background: var(--color-bg-panel-soft);
 }
 
 .outline-ctx-collapse .ant-collapse-expand-icon {
@@ -3945,16 +3945,16 @@ button {
   align-items: center;
   gap: 6px;
   padding: 0 8px 0 10px;
-  /* 小晓章节卡：白底 + #dcdfe6 + 左侧 2px #bfd2ff */
-  border: 1px solid #dcdfe6;
-  border-left: 2px solid #bfd2ff;
+  /* 小晓章节卡：白底 + border-muted + 左侧 2px brand-soft-faint */
+  border: 1px solid var(--color-border-muted);
+  border-left: 2px solid var(--color-brand-soft-faint);
   border-radius: var(--radius-sm);
   background: var(--color-bg-surface);
   min-height: 40px;
 }
 
 .outline-dir-item:hover {
-  border-color: #dcdfe6;
+  border-color: var(--color-border-muted);
   border-left-color: var(--color-brand-soft);
   background: color-mix(in srgb, var(--color-brand-primary) 3%, white);
 }
@@ -3992,7 +3992,7 @@ button {
   padding-inline: 11px;
   font-weight: 500;
   color: #606266;
-  border-color: #dcdfe6;
+  border-color: var(--color-border-muted);
   background: var(--color-bg-surface);
 }
 
@@ -4079,8 +4079,8 @@ button {
   padding: 16px;
   /* 底部多留一点，避免「生成目录」按钮边框被 overflow 裁切 */
   padding-bottom: 20px;
-  background: #f5f7fa;
-  border: 1px solid #ebeef5;
+  background: var(--color-bg-panel-soft);
+  border: 1px solid var(--color-border-ghost);
   border-radius: var(--radius-md);
   min-height: 0;
   overflow: auto;
@@ -4091,7 +4091,7 @@ button {
   flex-direction: column;
   min-height: 0;
   background: var(--color-bg-surface);
-  border: 1px solid #ebeef5;
+  border: 1px solid var(--color-border-ghost);
   border-radius: var(--radius-md);
   overflow: hidden;
 }
@@ -4189,7 +4189,7 @@ button {
   position: sticky;
   bottom: 0;
   z-index: 1;
-  background: linear-gradient(180deg, transparent 0%, #f5f7fa 28%);
+  background: linear-gradient(180deg, transparent 0%, var(--color-bg-panel-soft) 28%);
 }
 
 .direction-edit-modal-preview-title {
@@ -4199,7 +4199,7 @@ button {
   font-weight: 600;
   color: var(--color-text-primary);
   line-height: 20px;
-  border-bottom: 1px solid #ebeef5;
+  border-bottom: 1px solid var(--color-border-ghost);
   background: var(--color-bg-surface);
 }
 
@@ -4608,7 +4608,7 @@ textarea.directions-batch-item-editor:focus {
 }
 
 .outline-ai-mini-tree li.is-highlight > .outline-ai-mini-tree-row {
-  background: color-mix(in srgb, #f5e6c8 70%, white);
+  background: color-mix(in srgb, var(--color-highlight-soft) 70%, white);
   border-radius: 2px;
 }
 

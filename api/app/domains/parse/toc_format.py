@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 from typing import Any
@@ -18,6 +17,7 @@ from app.domains.parse.enums import ParseModelTier
 from app.integrations.llm import openai_compat
 from app.integrations.llm.base import ChatMessage, LlmError, LlmResult
 from app.integrations.llm.credentials import resolve_llm_for_user
+from app.integrations.llm.json_util import extract_json_object
 from app.domains.settings_ai.repository import SettingsAiRepository
 
 logger = logging.getLogger(__name__)
@@ -171,7 +171,7 @@ def _chat_format(*, resolved: Any, text: str) -> tuple[list[str], LlmResult]:
         base_url=resolved.base_url,
         api_key=resolved.api_key,
     )
-    payload = _extract_json_object(llm_out.content)
+    payload = extract_json_object(llm_out.content, kind="目录")
     raw_list = payload.get("toc")
     if not isinstance(raw_list, list):
         raise LlmError("目录 JSON 缺少 toc 数组")
@@ -187,21 +187,3 @@ def _chat_format(*, resolved: Any, text: str) -> tuple[list[str], LlmResult]:
         seen.add(key)
         out.append(s)
     return out[:80], llm_out
-
-
-def _extract_json_object(content: str) -> dict[str, Any]:
-    cleaned = (content or "").strip()
-    if cleaned.startswith("```"):
-        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
-        cleaned = re.sub(r"\s*```$", "", cleaned)
-    start = cleaned.find("{")
-    end = cleaned.rfind("}")
-    if start < 0 or end <= start:
-        raise LlmError("目录 JSON 缺失")
-    try:
-        data = json.loads(cleaned[start : end + 1])
-    except json.JSONDecodeError as exc:
-        raise LlmError("目录 JSON 解析失败") from exc
-    if not isinstance(data, dict):
-        raise LlmError("目录 JSON 应为对象")
-    return data

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 
 from sqlalchemy.orm import Session
 
@@ -31,13 +30,14 @@ from app.domains.outline.direction_structure import (
 )
 from app.domains.outline.models import OutlineDirection, OutlineNode
 from app.domains.outline.repository import OutlineRepository
-from app.domains.outline.tree import _extract_json_array, nodes_from_llm_text
+from app.domains.outline.tree import nodes_from_llm_text
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
+from app.integrations.llm import openai_compat
 from app.integrations.llm.base import ChatMessage, LlmError
 from app.integrations.llm.credentials import resolve_llm_for_user
-from app.integrations.llm import openai_compat
+from app.integrations.llm.json_util import extract_json_array, extract_json_object
 
 logger = logging.getLogger(__name__)
 
@@ -125,24 +125,6 @@ def _apply_directions_llm(
             row.content_md = content
             updated += 1
     return updated
-
-
-def _extract_json_object(text: str) -> dict:
-    cleaned = text.strip()
-    fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned)
-    if fence:
-        cleaned = fence.group(1).strip()
-    start = cleaned.find("{")
-    end = cleaned.rfind("}")
-    if start < 0 or end <= start:
-        raise LlmError("模型未返回可解析的 JSON 对象")
-    try:
-        data = json.loads(cleaned[start : end + 1])
-    except json.JSONDecodeError as exc:
-        raise LlmError("编写方向 JSON 解析失败") from exc
-    if not isinstance(data, dict):
-        raise LlmError("编写方向 JSON 应为对象")
-    return data
 
 
 def _resolve_llm(db: Session, user_id: str, job: Job, payload: dict) -> tuple:
@@ -234,7 +216,7 @@ def _llm_direction_content(
     )
 
     try:
-        obj = _extract_json_object(raw)
+        obj = extract_json_object(raw, kind="编写方向")
     except LlmError as exc:
         raise OutlineJobError(exc.message) from exc
 
@@ -441,7 +423,7 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job) -> dict:
     )
 
     try:
-        raw_items = _extract_json_array(raw)
+        raw_items = extract_json_array(raw, kind="目录")
     except LlmError as exc:
         raise OutlineJobError(exc.message) from exc
 
@@ -516,7 +498,7 @@ def _llm_directions_batch(
         status="succeeded",
     )
     try:
-        return _extract_json_array(raw)
+        return extract_json_array(raw, kind="目录")
     except LlmError as exc:
         raise OutlineJobError(exc.message) from exc
 

@@ -5,11 +5,13 @@
   --color-brand-deep: #1d51bc;
   --color-brand-mid: #0079d8;
   --color-brand-soft: #9fbeff;
+  --color-brand-soft-faint: #bfd2ff;
 
   /* Color · Neutrals */
   --color-bg-page: #f6f7fb;
   --color-bg-muted: #f5f5f5;
   --color-bg-surface: #ffffff;
+  --color-bg-panel-soft: #f5f7fa;
   --color-bg-overlay-soft: rgba(255, 255, 255, 0.26);
 
   --color-text-primary: #1c1c28;
@@ -21,6 +23,8 @@
 
   --color-border: #dadce1;
   --color-border-soft: #dde6e9;
+  --color-border-ghost: #ebeef5;
+  --color-border-muted: #dcdfe6;
   --color-divider-ghost: rgba(96, 97, 112, 0.16);
   --color-icon-muted: #999999;
   --color-icon-dark: #1c1c28;
@@ -31,6 +35,7 @@
   --color-success: #06c270;
   --color-warning: #ff8800;
   --color-warning-soft: #ffcc00;
+  --color-highlight-soft: #f5e6c8;
 
   /* Gradient */
   --gradient-brand-blue-soft: linear-gradient(

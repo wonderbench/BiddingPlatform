@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import json
-import re
 from uuid import uuid4
 
 from app.domains.outline.models import OutlineNode
 from app.domains.outline.schemas import OutlineNodeInput, OutlineNodePublic
 from app.integrations.llm.base import LlmError
+from app.integrations.llm.json_util import extract_json_array
 
 
 def build_tree(flat: list[OutlineNode], load_refs) -> list[OutlineNodePublic]:
@@ -61,27 +60,9 @@ def flat_from_inputs(project_id: str, inputs: list[OutlineNodeInput], dumps_refs
     return nodes
 
 
-def _extract_json_array(text: str) -> list[dict]:
-    cleaned = text.strip()
-    fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned)
-    if fence:
-        cleaned = fence.group(1).strip()
-    start = cleaned.find("[")
-    end = cleaned.rfind("]")
-    if start < 0 or end <= start:
-        raise LlmError("模型未返回可解析的目录 JSON 数组")
-    try:
-        data = json.loads(cleaned[start : end + 1])
-    except json.JSONDecodeError as exc:
-        raise LlmError("目录 JSON 解析失败，请手动编辑保存") from exc
-    if not isinstance(data, list):
-        raise LlmError("目录 JSON 应为数组")
-    return [x for x in data if isinstance(x, dict)]
-
-
 def nodes_from_llm_text(project_id: str, text: str, dumps_refs) -> list[OutlineNode]:
     """将 LLM 输出的扁平节点列表转为 OutlineNode（按 level 推断 parent）。"""
-    raw_items = _extract_json_array(text)
+    raw_items = extract_json_array(text, kind="目录", hint="，请手动编辑保存")
     stack: list[tuple[int, str]] = []
     nodes: list[OutlineNode] = []
 

@@ -5,11 +5,10 @@ import {
   ApiError,
   applyOutlineDirectionPreview,
   listOutlineDirections,
-  pollJobUntilDone,
   previewOutlineDirectionChapter,
   regenerateOutlineDirection,
   updateOutlineDirection,
-  waitJobTerminalViaSse,
+  waitJobTerminal,
   type OutlineDirectionPublic,
   type OutlineTreePublic,
 } from '../api/client';
@@ -40,14 +39,6 @@ function parsePreviewJson(raw: string | null | undefined): PreviewItem[] {
     );
   } catch {
     return [];
-  }
-}
-
-async function waitJob(jobId: string) {
-  try {
-    return await waitJobTerminalViaSse(jobId);
-  } catch {
-    return pollJobUntilDone(jobId);
   }
 }
 
@@ -93,7 +84,7 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
     setRegenLoading(true);
     try {
       const { job_id } = await regenerateOutlineDirection(projectId, direction.id);
-      const job = await waitJob(job_id);
+      const job = await waitJobTerminal(job_id);
       if (job.status === 'failed') {
         message.error(job.error || '重新生成失败');
         return;
@@ -121,7 +112,7 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
         catalog_level: catalogLevel,
         extra_require: extraRequire.trim() || undefined,
       });
-      const job = await waitJob(job_id);
+      const job = await waitJobTerminal(job_id);
       if (job.status === 'failed') {
         message.error(job.error || '目录预览生成失败');
         return;

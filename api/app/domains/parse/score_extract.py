@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 from typing import Any
@@ -20,6 +19,7 @@ from app.domains.settings_ai.repository import SettingsAiRepository
 from app.integrations.llm import openai_compat
 from app.integrations.llm.base import ChatMessage, LlmError, LlmResult
 from app.integrations.llm.credentials import resolve_llm_for_user
+from app.integrations.llm.json_util import extract_json_object
 
 logger = logging.getLogger(__name__)
 
@@ -207,24 +207,6 @@ def _scrub_truncation_noise(items: list[dict[str, Any]]) -> list[dict[str, Any]]
     return out
 
 
-def _extract_json_object(text: str) -> dict[str, Any]:
-    cleaned = text.strip()
-    fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned)
-    if fence:
-        cleaned = fence.group(1).strip()
-    start = cleaned.find("{")
-    end = cleaned.rfind("}")
-    if start < 0 or end <= start:
-        raise LlmError("模型未返回可解析的评分 JSON 对象")
-    try:
-        data = json.loads(cleaned[start : end + 1])
-    except json.JSONDecodeError as exc:
-        raise LlmError("评分 JSON 解析失败") from exc
-    if not isinstance(data, dict):
-        raise LlmError("评分 JSON 应为对象")
-    return data
-
-
 def _chat_extract_chunk(
     *,
     resolved: Any,
@@ -246,7 +228,7 @@ def _chat_extract_chunk(
         base_url=resolved.base_url,
         api_key=resolved.api_key,
     )
-    payload = _extract_json_object(llm_out.content)
+    payload = extract_json_object(llm_out.content, kind="评分")
     return payload.get("scores") or [], payload.get("veto") or [], llm_out
 
 

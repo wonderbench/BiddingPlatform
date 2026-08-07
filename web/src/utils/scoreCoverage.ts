@@ -61,20 +61,6 @@ export function computeScoreCoverage(
   };
 }
 
-export function findOutlineNode(
-  nodes: OutlineNodePublic[],
-  nodeId: string,
-): OutlineNodePublic | null {
-  for (const n of nodes) {
-    if (n.id === nodeId) return n;
-    if (n.children?.length) {
-      const hit = findOutlineNode(n.children, nodeId);
-      if (hit) return hit;
-    }
-  }
-  return null;
-}
-
 const TAG_NAME_MAX = 10;
 
 export function shortScoreName(name: string): string {

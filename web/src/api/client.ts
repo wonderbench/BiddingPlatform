@@ -585,6 +585,21 @@ export async function pollJobUntilDone(
   }
 }
 
+/**
+ * 等待 Job 到达终端状态：优先 SSE 订阅，失败（超时/网络/SSE 不可用）回退轮询。
+ * 供目录/方向/正文等「生成类 Job 等待」复用，避免各页复制 SSE→轮询回退逻辑。
+ */
+export async function waitJobTerminal(
+  jobId: string,
+  options?: { timeoutMs?: number },
+): Promise<JobPublic> {
+  try {
+    return await waitJobTerminalViaSse(jobId, options);
+  } catch {
+    return pollJobUntilDone(jobId, options);
+  }
+}
+
 export type PlanPublic = PlanPublicGenerated & {
   generating?: boolean;
   truncated?: boolean;

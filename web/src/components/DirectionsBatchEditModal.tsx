@@ -12,10 +12,9 @@ import {
   generateOutline,
   generateOutlineDirections,
   listOutlineDirections,
-  pollJobUntilDone,
   regenerateOutlineDirection,
   updateOutlineDirection,
-  waitJobTerminalViaSse,
+  waitJobTerminal,
   type OutlineDirectionPublic,
 } from '../api/client';
 
@@ -25,14 +24,6 @@ type DraftRow = {
   content_md: string;
   regenLoading: boolean;
 };
-
-async function waitJob(jobId: string) {
-  try {
-    return await waitJobTerminalViaSse(jobId);
-  } catch {
-    return pollJobUntilDone(jobId);
-  }
-}
 
 function toDrafts(items: OutlineDirectionPublic[]): DraftRow[] {
   return items.map((d) => ({
@@ -140,7 +131,7 @@ export function DirectionsBatchEditModal({
       let items = await persistAll();
       if (andRegenOutline) {
         const { job_id: dirJobId } = await generateOutlineDirections(projectId);
-        const dirJob = await waitJob(dirJobId);
+        const dirJob = await waitJobTerminal(dirJobId);
         if (dirJob.status === 'failed') {
           message.error(dirJob.error || '编写方向重新生成失败');
           const listed = await listOutlineDirections(projectId);
@@ -152,7 +143,7 @@ export function DirectionsBatchEditModal({
         let treeOk = false;
         if (hasOutlineTree) {
           const { job_id: treeJobId } = await generateOutline(projectId);
-          const treeJob = await waitJob(treeJobId);
+          const treeJob = await waitJobTerminal(treeJobId);
           if (treeJob.status === 'failed') {
             message.error(treeJob.error || '目录树重新生成失败');
             onSaved(items, false);
@@ -184,7 +175,7 @@ export function DirectionsBatchEditModal({
     setRegenAllLoading(true);
     try {
       const { job_id } = await generateOutlineDirections(projectId);
-      const job = await waitJob(job_id);
+      const job = await waitJobTerminal(job_id);
       if (job.status === 'failed') {
         message.error(job.error || '重新生成失败');
         return;
@@ -220,7 +211,7 @@ export function DirectionsBatchEditModal({
         content_md: row.content_md,
       });
       const { job_id } = await regenerateOutlineDirection(projectId, id);
-      const job = await waitJob(job_id);
+      const job = await waitJobTerminal(job_id);
       if (job.status === 'failed') {
         message.error(job.error || '本章重新生成失败');
         return;

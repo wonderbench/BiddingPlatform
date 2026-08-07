@@ -30,9 +30,8 @@ import {
   getOutline,
   getParseResult,
   listOutlineDirections,
-  pollJobUntilDone,
   saveOutline,
-  waitJobTerminalViaSse,
+  waitJobTerminal,
   type BoqItem,
   type OutlineAiPreviewNode,
   type OutlineDirectionPublic,
@@ -251,14 +250,6 @@ function mapTreeEditable(opts: MapTreeEditableOpts): DataNode[] {
         : undefined,
     };
   });
-}
-
-async function waitJob(jobId: string) {
-  try {
-    return await waitJobTerminalViaSse(jobId);
-  } catch {
-    return pollJobUntilDone(jobId);
-  }
 }
 
 /**
@@ -703,7 +694,7 @@ export function WritingOutlinePage() {
       }, 800);
       let dirJob;
       try {
-        dirJob = await waitJob(dirJobId);
+        dirJob = await waitJobTerminal(dirJobId);
       } finally {
         window.clearInterval(dirPoll);
       }
@@ -716,7 +707,7 @@ export function WritingOutlinePage() {
 
       setGenPhase('tree');
       const { job_id: treeJobId } = await generateOutline(id);
-      const treeJob = await waitJob(treeJobId);
+      const treeJob = await waitJobTerminal(treeJobId);
       if (treeJob.status === 'failed') {
         message.error(treeJob.error || '目录树生成失败，可手动编辑后保存');
         return;

@@ -22,7 +22,7 @@ from app.domains.outline.ai_edit_prompts import (
 from app.domains.outline.handlers import OutlineJobError, _resolve_llm
 from app.domains.outline.models import OutlineNode
 from app.domains.outline.repository import OutlineRepository
-from app.domains.outline.tree import _extract_json_array
+from app.integrations.llm.json_util import extract_json_array
 from app.domains.plan.context import build_parse_context
 from app.integrations.llm import openai_compat
 from app.integrations.llm.base import ChatMessage, LlmError
@@ -111,7 +111,7 @@ def _chat_json_array(
     )
 
     try:
-        raw_items = _extract_json_array(raw)
+        raw_items = extract_json_array(raw, kind="目录")
     except LlmError as exc:
         raise OutlineJobError(exc.message) from exc
     if not raw_items:

@@ -214,6 +214,7 @@ Backend implementation must preserve these core rules from `BACKEND_CORE_RULES.e
 - Use a consistent action verb set for common operations such as list, detail, create, update, archive, import, export, request, and delete. Do not invent synonyms per domain.
 - Reuse an existing project convention before introducing an abstraction. Extract shared code only after a real repeated pattern exists.
 - Avoid redundant guards on trusted internal calls, unreachable branches, and catch-and-rethrow blocks that add no semantics.
+- **LLM 文本输出解析统一走 `api/app/integrations/llm/json_util.py`**（`extract_json_object` / `extract_json_array`）。禁止在域内复制 `_extract_json_object` 类实现（历史 4 处复制已收敛）；新增解析入口一律复用并带 `kind` 语义文案。
 - Shared foundations such as response envelopes, base DTOs, middleware, auth, and global config change only in a dedicated reviewed slice.
 
 ## 9. State, Job, and File Integrity
@@ -253,6 +254,12 @@ File uploads accept controlled multipart/streams, never arbitrary server paths. 
 
 MCP tooling is **out of P0 scope**. If added later, it must call the same authenticated internal API and must not invent a second business vocabulary.
 
+### Contract hygiene（防再犯）
+
+- `web/src/api/generated/client/endpoints.ts` 是 orval 本地产物（orval 8 强制 target 且 client 不可关闭）：**禁止 import 它**；契约校验只以 `npm run check:api`（models diff）为准。
+- **禁止用 `Omit`/`Pick` 手写重定义 generated 类型的状态字面量**（如 `Omit<ChapterPublicGenerated, 'status'> & { status: '...' }`）。generated 类型缺状态枚举时，先在 Pydantic 侧改 `StrEnum` 让 OpenAPI 产出 enum，再 `gen:api` 同步，而不是在 `api/client.ts` 复制一份字面量。
+- 手写 `api/client.ts` 是唯一 fetcher；页面不得直接改用 endpoints.ts 或其他请求封装。
+
 ## 11. Frontend Design Rules
 
 Read `DESIGN.md` before creating or changing a page.
@@ -269,6 +276,20 @@ Read `DESIGN.md` before creating or changing a page.
 - Each page implements normal, loading, empty, and error states; writing steps also need gate/blocked and long-content states.
 - Visually verify 1440px and 1280px widths, long Chinese text, long filenames, and mixed Chinese/English content.
 - Visual baseline changes require a matching `DESIGN.md` and Token update.
+
+### Style discipline（防再犯）
+
+- **禁止向 `web/src/index.css` 追加页面/组件样式**（现状 4600+ 行、115 处 `!important` 已是存量债）。新样式就近放组件文件（`.module.css` 或按页 CSS 文件），并 `import`；确需全局覆盖 antd 时先评审。
+- **禁止硬编码色值/尺寸**：一律 `var(--token)`；新色值先在 `web/src/styles/tokens.css` 登记（light 与 `[data-theme='dark']` 同步）再引用，值变更须同步 `DESIGN.md`。
+- `!important` 仅限覆盖 antd 组件样式，且必须带中文注释说明原因；禁止 `position: fixed; z-index: 10000` 类魔法层叠值。
+- 参考稿样式（如「对齐小晓」）先提炼为 Token/CSS 规则再落地，不得整段抄色值。
+
+### Component size and reuse（防再犯）
+
+- 单组件文件建议 **≤ 500 行**；超过必须拆分子组件、自定义 hooks 或纯函数模块（参考 `OutlineAiEditModal` 拆分先例）。
+- **存量巨型文件不得继续扩大**：`WritingEntryPage.tsx`（1800+ 行）、`WritingOutlinePage.tsx`（1100+ 行）等只允许瘦身；新增逻辑走新文件。
+- 页面间公共逻辑（如 `waitJobTerminal`、树遍历 `findOutlineNode`）一律收敛到 `api/client.ts` / `utils/*` 共享实现，**禁止在页面复制**（历史 `waitJob`×4、`findOutlineNode`×2 已收敛）。
+- 新增导出必须被引用；发现无引用导出、整文件死代码（如 `data/mock.ts` 数据数组、`data/userProfile.ts` 类）立即删除。
 
 ## 12. Small-Step Delivery and Acceptance Gates
 
