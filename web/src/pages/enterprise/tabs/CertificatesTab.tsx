@@ -15,6 +15,8 @@ import {
 import { useMemo, useState } from 'react';
 import { ImageUploadBox } from '../components/ImageUploadBox';
 import { ENT_EMPTY } from '../components/empty';
+import { useEnterpriseProfile } from '../EnterpriseProfileContext';
+import { usePersistedList } from '../usePersistedList';
 
 export interface CertificateRow {
   id: string;
@@ -36,7 +38,11 @@ const emptyFilters = {
 };
 
 export function CertificatesTab() {
-  const [list, setList] = useState<CertificateRow[]>([]);
+  const { profile, saveCertificates } = useEnterpriseProfile();
+  const [list, setList] = usePersistedList<CertificateRow>(
+    profile?.certificates_json,
+    saveCertificates,
+  );
   const [filters, setFilters] = useState(emptyFilters);
   const [query, setQuery] = useState(emptyFilters);
   const [open, setOpen] = useState(false);

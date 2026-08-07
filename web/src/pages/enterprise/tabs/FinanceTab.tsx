@@ -15,6 +15,8 @@ import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
 import { ImageUploadBox } from '../components/ImageUploadBox';
 import { ENT_EMPTY } from '../components/empty';
+import { useEnterpriseProfile } from '../EnterpriseProfileContext';
+import { usePersistedList } from '../usePersistedList';
 
 export interface FinanceRow {
   id: string;
@@ -31,7 +33,8 @@ const emptyFilters = {
 };
 
 export function FinanceTab() {
-  const [list, setList] = useState<FinanceRow[]>([]);
+  const { profile, saveFinance } = useEnterpriseProfile();
+  const [list, setList] = usePersistedList<FinanceRow>(profile?.finance_json, saveFinance);
   const [filters, setFilters] = useState(emptyFilters);
   const [query, setQuery] = useState(emptyFilters);
   const [open, setOpen] = useState(false);

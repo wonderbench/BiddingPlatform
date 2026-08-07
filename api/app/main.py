@@ -28,6 +28,8 @@ import app.domains.projects.models  # noqa: F401
 import app.domains.settings_ai.models  # noqa: F401
 import app.domains.admin.models  # noqa: F401
 import app.domains.sources.models  # noqa: F401
+import app.domains.images.models  # noqa: F401
+import app.domains.enterprise.models  # noqa: F401
 
 
 @asynccontextmanager
@@ -68,6 +70,14 @@ def create_app() -> FastAPI:
     avatars_dir = Path(settings.FILES_ROOT) / "avatars"
     avatars_dir.mkdir(parents=True, exist_ok=True)
     app.mount("/files/avatars", StaticFiles(directory=str(avatars_dir)), name="avatars")
+
+    galleries_dir = Path(settings.FILES_ROOT) / "galleries"
+    galleries_dir.mkdir(parents=True, exist_ok=True)
+    app.mount("/files/galleries", StaticFiles(directory=str(galleries_dir)), name="galleries")
+
+    enterprise_dir = Path(settings.FILES_ROOT) / "enterprise"
+    enterprise_dir.mkdir(parents=True, exist_ok=True)
+    app.mount("/files/enterprise", StaticFiles(directory=str(enterprise_dir)), name="enterprise")
 
     return app
 

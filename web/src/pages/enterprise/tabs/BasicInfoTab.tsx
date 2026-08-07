@@ -1,5 +1,8 @@
 import { DatePicker, Form, Input, Radio, Select, Space, message } from 'antd';
-import { useState } from 'react';
+import dayjs, { type Dayjs } from 'dayjs';
+import { useEffect, useState } from 'react';
+import { ApiError } from '../../../api/client';
+import { useEnterpriseProfile } from '../EnterpriseProfileContext';
 import { FormActions } from '../components/FormActions';
 import { ImageUploadBox } from '../components/ImageUploadBox';
 import { SuffixedNumber } from '../components/SuffixedNumber';
@@ -11,6 +14,35 @@ const SUB_TABS = [
 ] as const;
 
 type SubKey = (typeof SUB_TABS)[number]['key'];
+
+function parseDate(value: unknown): Dayjs | undefined {
+  if (!value || typeof value !== 'string') return undefined;
+  const d = dayjs(value);
+  return d.isValid() ? d : undefined;
+}
+
+function serializeValues(values: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...values };
+  for (const key of Object.keys(out)) {
+    const v = out[key];
+    if (dayjs.isDayjs(v)) {
+      out[key] = v.toISOString();
+    }
+  }
+  return out;
+}
+
+function hydrateValues(raw: Record<string, unknown> | undefined): Record<string, unknown> {
+  if (!raw) return {};
+  const out: Record<string, unknown> = { ...raw };
+  for (const key of ['establishDate', 'registrationDate', 'businessEndDate']) {
+    out[key] = parseDate(out[key]);
+  }
+  if (Array.isArray(out.safetyLicenseRange)) {
+    out.safetyLicenseRange = (out.safetyLicenseRange as string[]).map((s) => parseDate(s));
+  }
+  return out;
+}
 
 export function BasicInfoTab() {
   const [sub, setSub] = useState<SubKey>('license');
@@ -39,6 +71,23 @@ export function BasicInfoTab() {
 function LicenseForm() {
   const [form] = Form.useForm();
   const longTerm = Form.useWatch('isLongTerm', form);
+  const { profile, saveBasicSection } = useEnterpriseProfile();
+
+  useEffect(() => {
+    const section = profile?.basic_json?.license;
+    if (section && typeof section === 'object') {
+      form.setFieldsValue(hydrateValues(section as Record<string, unknown>));
+    }
+  }, [profile, form]);
+
+  const onFinish = async (values: Record<string, unknown>) => {
+    try {
+      await saveBasicSection('license', serializeValues(values));
+      message.success('营业执照信息已保存');
+    } catch (err) {
+      message.error(err instanceof ApiError ? err.message : '保存失败');
+    }
+  };
 
   return (
     <Form
@@ -50,7 +99,7 @@ function LicenseForm() {
       colon={false}
       initialValues={{ isLongTerm: 'limited', enterpriseName: '' }}
       className="ent-form"
-      onFinish={() => message.success('营业执照信息已保存')}
+      onFinish={(values) => void onFinish(values as Record<string, unknown>)}
     >
       <Form.Item label="营业执照" name="licenseImage">
         <ImageUploadBox label="营业执照" />
@@ -173,6 +222,29 @@ function LicenseForm() {
 
 function EnterpriseInfoForm() {
   const [form] = Form.useForm();
+  const { profile, saveBasicSection } = useEnterpriseProfile();
+
+  useEffect(() => {
+    const section = profile?.basic_json?.info;
+    if (section && typeof section === 'object') {
+      form.setFieldsValue(hydrateValues(section as Record<string, unknown>));
+    }
+  }, [profile, form]);
+
+  const onFinish = async (values: Record<string, unknown>) => {
+    const serialized = serializeValues(values);
+    if (Array.isArray(values.safetyLicenseRange)) {
+      serialized.safetyLicenseRange = (values.safetyLicenseRange as Dayjs[]).map((d) =>
+        d?.toISOString?.() ?? d,
+      );
+    }
+    try {
+      await saveBasicSection('info', serialized);
+      message.success('企业信息已保存');
+    } catch (err) {
+      message.error(err instanceof ApiError ? err.message : '保存失败');
+    }
+  };
 
   return (
     <Form
@@ -183,7 +255,7 @@ function EnterpriseInfoForm() {
       labelAlign="right"
       colon={false}
       className="ent-form"
-      onFinish={() => message.success('企业信息已保存')}
+      onFinish={(values) => void onFinish(values as Record<string, unknown>)}
     >
       <div className="ent-form-grid">
         <Form.Item label="企业规模" name="scale">
@@ -280,6 +352,23 @@ function EnterpriseInfoForm() {
 
 function AccountForm() {
   const [form] = Form.useForm();
+  const { profile, saveBasicSection } = useEnterpriseProfile();
+
+  useEffect(() => {
+    const section = profile?.basic_json?.account;
+    if (section && typeof section === 'object') {
+      form.setFieldsValue(section as Record<string, unknown>);
+    }
+  }, [profile, form]);
+
+  const onFinish = async (values: Record<string, unknown>) => {
+    try {
+      await saveBasicSection('account', serializeValues(values));
+      message.success('开户信息已保存');
+    } catch (err) {
+      message.error(err instanceof ApiError ? err.message : '保存失败');
+    }
+  };
 
   return (
     <Form
@@ -290,7 +379,7 @@ function AccountForm() {
       labelAlign="right"
       colon={false}
       className="ent-form"
-      onFinish={() => message.success('开户信息已保存')}
+      onFinish={(values) => void onFinish(values as Record<string, unknown>)}
     >
       <div className="ent-form-grid">
         <Form.Item label="开户名称" name="accountName">

@@ -881,3 +881,94 @@ export function runAuditCheck(projectId: string): Promise<AuditProjectPublic> {
 export function getAuditReport(projectId: string): Promise<AuditReportPublic> {
   return apiRequest<AuditReportPublic>(`/audit/projects/${projectId}/report`);
 }
+
+export type GalleryPublic = {
+  id: string;
+  name: string;
+  owner_nickname: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type GalleryImagePublic = {
+  id: string;
+  gallery_id: string;
+  name: string;
+  url: string;
+  size: number;
+  status: 'ready' | 'failed';
+  created_at: string;
+};
+
+export function listGalleries(): Promise<GalleryPublic[]> {
+  return apiRequest<GalleryPublic[]>('/images/galleries');
+}
+
+export function createGallery(payload: { name: string }): Promise<GalleryPublic> {
+  return apiRequest<GalleryPublic>('/images/galleries', { method: 'POST', body: payload });
+}
+
+export function updateGallery(id: string, payload: { name: string }): Promise<GalleryPublic> {
+  return apiRequest<GalleryPublic>(`/images/galleries/${id}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export function deleteGallery(id: string): Promise<null> {
+  return apiRequest<null>(`/images/galleries/${id}`, { method: 'DELETE' });
+}
+
+export function listGalleryImages(galleryId: string): Promise<GalleryImagePublic[]> {
+  return apiRequest<GalleryImagePublic[]>(`/images/galleries/${galleryId}/images`);
+}
+
+export function uploadGalleryImage(galleryId: string, file: File): Promise<GalleryImagePublic> {
+  const form = new FormData();
+  form.append('file', file);
+  return apiMultipart<GalleryImagePublic>(`/images/galleries/${galleryId}/images`, form);
+}
+
+export function deleteGalleryImage(imageId: string): Promise<null> {
+  return apiRequest<null>(`/images/images/${imageId}`, { method: 'DELETE' });
+}
+
+export type EnterpriseProfilePublic = {
+  basic_json: Record<string, unknown>;
+  certificates_json: unknown[];
+  personnel_json: unknown[];
+  performance_json: unknown[];
+  finance_json: unknown[];
+  updated_at: string | null;
+};
+
+export type EnterpriseProfileUpdate = {
+  basic_json?: Record<string, unknown>;
+  certificates_json?: unknown[];
+  personnel_json?: unknown[];
+  performance_json?: unknown[];
+  finance_json?: unknown[];
+};
+
+export function getEnterpriseProfile(): Promise<EnterpriseProfilePublic> {
+  return apiRequest<EnterpriseProfilePublic>('/enterprise/profile');
+}
+
+export function putEnterpriseProfile(
+  payload: EnterpriseProfileUpdate,
+): Promise<EnterpriseProfilePublic> {
+  return apiRequest<EnterpriseProfilePublic>('/enterprise/profile', {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
+export function uploadEnterpriseAsset(
+  file: File,
+  field = 'logo',
+): Promise<{ url: string; path: string }> {
+  const form = new FormData();
+  form.append('file', file);
+  form.append('field', field);
+  return apiMultipart<{ url: string; path: string }>('/enterprise/profile/assets', form);
+}

@@ -15,6 +15,8 @@ import {
 import { useMemo, useState } from 'react';
 import { ImageUploadBox } from '../components/ImageUploadBox';
 import { ENT_EMPTY } from '../components/empty';
+import { useEnterpriseProfile } from '../EnterpriseProfileContext';
+import { usePersistedList } from '../usePersistedList';
 
 export interface PersonnelRow {
   id: string;
@@ -38,7 +40,8 @@ const emptyFilters = {
 };
 
 export function PersonnelTab() {
-  const [list, setList] = useState<PersonnelRow[]>([]);
+  const { profile, savePersonnel } = useEnterpriseProfile();
+  const [list, setList] = usePersistedList<PersonnelRow>(profile?.personnel_json, savePersonnel);
   const [filters, setFilters] = useState(emptyFilters);
   const [query, setQuery] = useState(emptyFilters);
   const [open, setOpen] = useState(false);

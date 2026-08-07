@@ -16,6 +16,8 @@ import { useMemo, useState } from 'react';
 import { ImageUploadBox } from '../components/ImageUploadBox';
 import { SuffixedNumber } from '../components/SuffixedNumber';
 import { ENT_EMPTY } from '../components/empty';
+import { useEnterpriseProfile } from '../EnterpriseProfileContext';
+import { usePersistedList } from '../usePersistedList';
 
 export interface PerformanceRow {
   id: string;
@@ -34,7 +36,11 @@ const emptyFilters = {
 };
 
 export function PerformanceTab() {
-  const [list, setList] = useState<PerformanceRow[]>([]);
+  const { profile, savePerformance } = useEnterpriseProfile();
+  const [list, setList] = usePersistedList<PerformanceRow>(
+    profile?.performance_json,
+    savePerformance,
+  );
   const [filters, setFilters] = useState(emptyFilters);
   const [query, setQuery] = useState(emptyFilters);
   const [open, setOpen] = useState(false);

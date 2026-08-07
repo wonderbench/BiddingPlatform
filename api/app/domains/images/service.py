@@ -1,0 +1,189 @@
+"""图片库用例。"""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+from uuid import uuid4
+
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.domains.auth.enums import UserRole
+from app.domains.auth.errors import ViewerWriteForbiddenError
+from app.domains.auth.models import User
+from app.domains.auth.repository import UserRepository
+from app.domains.images.access import assert_gallery_access, assert_gallery_image_access
+from app.domains.images.enums import GalleryImageStatus
+from app.domains.images.errors import GalleryUploadError
+from app.domains.images.models import GalleryImage, ImageGallery
+from app.domains.images.repository import ImageGalleryRepository
+from app.domains.images.schemas import (
+    GalleryCreateRequest,
+    GalleryImagePublic,
+    GalleryPublic,
+    GalleryUpdateRequest,
+)
+
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+ALLOWED_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+ALLOWED_MIME = {
+    "image/png",
+    "image/jpeg",
+    "image/webp",
+    "image/gif",
+}
+
+
+class ImageGalleryService:
+    def __init__(self, db: Session) -> None:
+        self._db = db
+        self._repo = ImageGalleryRepository(db)
+        self._users = UserRepository(db)
+        self._files_root = Path(get_settings().FILES_ROOT)
+
+    def list_galleries(self, user: User) -> list[GalleryPublic]:
+        if user.role in (UserRole.ADMIN.value, UserRole.VIEWER.value):
+            rows = self._repo.list_all_galleries()
+        else:
+            rows = self._repo.list_galleries_for_user(user.id)
+        return [self._gallery_to_public(row) for row in rows]
+
+    def create_gallery(self, user: User, payload: GalleryCreateRequest) -> GalleryPublic:
+        if user.role == UserRole.VIEWER.value:
+            raise ViewerWriteForbiddenError()
+        name = payload.name.strip()[:255]
+        row = ImageGallery(
+            id=str(uuid4()),
+            user_id=user.id,
+            name=name,
+        )
+        self._repo.add_gallery(row)
+        self._db.commit()
+        self._db.refresh(row)
+        return self._gallery_to_public(row)
+
+    def update_gallery(
+        self,
+        user: User,
+        gallery_id: str,
+        payload: GalleryUpdateRequest,
+    ) -> GalleryPublic:
+        row = assert_gallery_access(self._db, user, gallery_id, write=True)
+        row.name = payload.name.strip()[:255]
+        self._db.commit()
+        self._db.refresh(row)
+        return self._gallery_to_public(row)
+
+    def delete_gallery(self, user: User, gallery_id: str) -> None:
+        row = assert_gallery_access(self._db, user, gallery_id, write=True)
+        images = self._repo.list_images_for_gallery(gallery_id)
+        for image in images:
+            self._unlink_image_file(image.path)
+        self._repo.delete_gallery(row)
+        self._db.commit()
+
+    def list_images(self, user: User, gallery_id: str) -> list[GalleryImagePublic]:
+        assert_gallery_access(self._db, user, gallery_id, write=False)
+        rows = self._repo.list_images_for_gallery(gallery_id)
+        return [self._image_to_public(row) for row in rows]
+
+    def upload_image(
+        self,
+        user: User,
+        gallery_id: str,
+        filename: str,
+        content: bytes,
+        content_type: str | None,
+    ) -> GalleryImagePublic:
+        gallery = assert_gallery_access(self._db, user, gallery_id, write=True)
+        if not content:
+            raise GalleryUploadError("文件内容为空")
+        if len(content) > MAX_IMAGE_BYTES:
+            raise GalleryUploadError("单张图片最大 10MB")
+
+        ext = Path(filename).suffix.lower()
+        if ext not in ALLOWED_EXT:
+            raise GalleryUploadError("仅支持 PNG / JPEG / WebP / GIF")
+        if content_type and content_type not in ALLOWED_MIME:
+            raise GalleryUploadError("不支持的图片类型")
+
+        image_id = str(uuid4())
+        safe_name = self._safe_filename(filename)
+        rel_path = f"galleries/{gallery.user_id}/{gallery_id}/{image_id}_{safe_name}"
+        abs_path = self._files_root / rel_path
+
+        tmp_dir = self._files_root / "tmp"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        abs_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = tmp_dir / f"{image_id}{ext}"
+
+        status = GalleryImageStatus.READY.value
+        try:
+            tmp_path.write_bytes(content)
+            shutil.move(str(tmp_path), str(abs_path))
+        except OSError as exc:
+            if tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
+            status = GalleryImageStatus.FAILED.value
+            raise GalleryUploadError(f"文件写入失败: {exc}") from exc
+
+        row = GalleryImage(
+            id=image_id,
+            gallery_id=gallery_id,
+            user_id=gallery.user_id,
+            name=Path(filename).name[:512],
+            path=rel_path,
+            size=len(content),
+            status=status,
+        )
+        try:
+            self._repo.add_image(row)
+            self._db.commit()
+            self._db.refresh(row)
+        except Exception:
+            self._unlink_image_file(rel_path)
+            raise
+
+        return self._image_to_public(row)
+
+    def delete_image(self, user: User, image_id: str) -> None:
+        row = assert_gallery_image_access(self._db, user, image_id, write=True)
+        path = row.path
+        self._repo.delete_image(row)
+        self._db.commit()
+        self._unlink_image_file(path)
+
+    def _gallery_to_public(self, row: ImageGallery) -> GalleryPublic:
+        owner = self._users.get_by_id(row.user_id)
+        nickname = owner.nickname if owner else None
+        return GalleryPublic(
+            id=row.id,
+            name=row.name,
+            owner_nickname=nickname,
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+        )
+
+    def _image_to_public(self, row: GalleryImage) -> GalleryImagePublic:
+        url = f"/files/{row.path}"
+        return GalleryImagePublic(
+            id=row.id,
+            gallery_id=row.gallery_id,
+            name=row.name,
+            url=url,
+            size=row.size,
+            status=row.status,
+            created_at=row.created_at,
+        )
+
+    def _unlink_image_file(self, rel_path: str) -> None:
+        abs_path = self._files_root / rel_path
+        if abs_path.is_file():
+            abs_path.unlink(missing_ok=True)
+
+    @staticmethod
+    def _safe_filename(name: str) -> str:
+        base = Path(name).name
+        cleaned = "".join(c if c.isalnum() or c in "._-()" else "_" for c in base)
+        return cleaned[:180] or "image"
