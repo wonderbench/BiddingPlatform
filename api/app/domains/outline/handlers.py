@@ -10,7 +10,12 @@ from sqlalchemy.orm import Session
 from app.domains.jobs.models import Job
 from app.domains.parse.models import ParseResult
 from app.domains.parse.score_items import normalize_score_items
-from app.domains.plan.context import build_parse_context
+from app.domains.plan.context import (
+    build_parse_context,
+    load_catalog_basis,
+    outline_system_prompt,
+    outline_user_prompt,
+)
 from app.domains.plan.models import WritingPlan
 from app.domains.outline.models import OutlineNode
 from app.domains.outline.repository import OutlineRepository
@@ -29,6 +34,29 @@ class OutlineJobError(Exception):
     def __init__(self, message: str) -> None:
         self.message = message
         super().__init__(message)
+
+
+def _outline_messages(
+    *,
+    plan_text: str,
+    parse_ctx: str,
+    basis_mode: str,
+    catalog: list[str],
+) -> list[ChatMessage]:
+    """按目录依据模式组装 prompt：score 走评分骨架，其余走目录列表骨架。"""
+    # 非 score 但依据列表为空时回退评分骨架，避免空壳提示
+    effective = basis_mode if (basis_mode == "score" or catalog) else "score"
+    return [
+        ChatMessage(role="system", content=outline_system_prompt(effective)),
+        ChatMessage(
+            role="user",
+            content=outline_user_prompt(
+                plan_text=plan_text,
+                parse_ctx=parse_ctx,
+                basis_mode=effective,
+            ),
+        ),
+    ]
 
 
 def _unmapped_score_ids(
@@ -82,29 +110,14 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
 
     plan = db.get(WritingPlan, project_id)
     plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划，请结合招文自拟目录。）"
+    basis_mode, catalog = load_catalog_basis(db, project_id)
     parse_ctx = build_parse_context(db, project_id, md_limit=4000)
-
-    messages = [
-        ChatMessage(
-            role="system",
-            content=(
-                "你是投标技术标目录专家。仅输出 JSON 数组，不要 Markdown 说明。"
-                "每项字段：title（字符串）、level（1-3 整数）、target_words（整数，可选）、"
-                "score_refs（字符串数组，元素为招文「评分要点」列表中的 [id]）。"
-                "以评分项为骨架逐项响应；每个叶子或相关节点应引用对应 score id；"
-                "无法映射时可置 score_refs 为空数组。"
-                "层级用 level 表示，数组顺序即文档顺序。"
-            ),
-        ),
-        ChatMessage(
-            role="user",
-            content=(
-                f"写作规划：\n{plan_text[:4000]}\n\n招文信息：\n{parse_ctx}\n\n"
-                "请生成 8-25 个节点的技术标目录 JSON 数组；"
-                "招文中的评分要点已带 [id]，请在 score_refs 中引用。"
-            ),
-        ),
-    ]
+    messages = _outline_messages(
+        plan_text=plan_text,
+        parse_ctx=parse_ctx,
+        basis_mode=basis_mode,
+        catalog=catalog,
+    )
 
     try:
         llm_out = openai_compat.chat(
@@ -163,6 +176,7 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
         "project_id": project_id,
         "node_count": len(nodes),
         "model_ref": resolved.model_ref,
+        "basis_mode": basis_mode,
     }
     unmapped = _unmapped_score_ids(db, project_id, nodes, repo.loads_score_refs)
     if unmapped:
