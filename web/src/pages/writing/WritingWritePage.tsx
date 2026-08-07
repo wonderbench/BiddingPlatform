@@ -4,15 +4,24 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ApiError,
+  getOutline,
+  getParseResult,
   listChapters,
   patchChapter,
   pollJobUntilDone,
   rewriteChapter,
   writeChapters,
   type ChapterPublic,
+  type OutlineNodePublic,
 } from '../../api/client';
 import { ChapterStatusDot } from '../../components/StatusTag';
 import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
+import {
+  computeScoreCoverage,
+  findOutlineNode,
+  resolveScoresByRefs,
+} from '../../utils/scoreCoverage';
+import { coerceScoreItems, type ScoreItem } from '../../utils/scoreItems';
 
 function uiStatus(status: ChapterPublic['status']) {
   const map = {
@@ -35,6 +44,8 @@ export function WritingWritePage() {
   const [saving, setSaving] = useState(false);
   const [writing, setWriting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [outlineNodes, setOutlineNodes] = useState<OutlineNodePublic[]>([]);
+  const [scoreItems, setScoreItems] = useState<ScoreItem[]>([]);
 
   const active = useMemo(
     () => chapters.find((c) => c.id === activeId) ?? null,
@@ -46,8 +57,15 @@ export function WritingWritePage() {
     setLoading(true);
     setError(null);
     try {
-      const data = await listChapters(id);
+      const [data, outline] = await Promise.all([listChapters(id), getOutline(id)]);
       setChapters(data.chapters);
+      setOutlineNodes(outline.nodes);
+      try {
+        const parse = await getParseResult(id);
+        setScoreItems(coerceScoreItems(parse.scores));
+      } catch {
+        setScoreItems([]);
+      }
       setActiveId((prev) => {
         if (prev && data.chapters.some((c) => c.id === prev)) return prev;
         return data.chapters[0]?.id ?? null;
@@ -70,6 +88,20 @@ export function WritingWritePage() {
   const doneCount = chapters.filter(
     (c) => c.status === 'done' || c.status === 'draft' || (c.content_md || '').trim().length > 0,
   ).length;
+
+  const coverage = useMemo(
+    () => computeScoreCoverage(scoreItems, outlineNodes),
+    [scoreItems, outlineNodes],
+  );
+
+  const coverageMeta =
+    coverage.total > 0 ? `评分映射 ${coverage.mapped}/${coverage.total}` : null;
+
+  const chapterScores = useMemo(() => {
+    if (!active?.outline_node_id) return [];
+    const node = findOutlineNode(outlineNodes, active.outline_node_id);
+    return resolveScoresByRefs(scoreItems, node?.score_refs);
+  }, [active?.outline_node_id, outlineNodes, scoreItems]);
 
   const selectChapter = (c: ChapterPublic) => {
     setActiveId(c.id);
@@ -194,7 +226,7 @@ export function WritingWritePage() {
       {error ? (
         <Alert type="error" message={error} style={{ marginBottom: 12 }} />
       ) : null}
-      <div className="writing-split has-aside write-layout">
+      <div className="writing-split has-aside write-layout has-score-panel">
         <aside className="wc-side-nav">
           <div className="wc-side-title">
             章节
@@ -206,6 +238,11 @@ export function WritingWritePage() {
               style={{ width: 72, marginLeft: 8 }}
             />
           </div>
+          {coverageMeta ? (
+            <div className="meta" style={{ marginBottom: 8, paddingLeft: 2 }}>
+              {coverageMeta}
+            </div>
+          ) : null}
           {chapters.map((c) => (
             <button
               key={c.id}
@@ -233,6 +270,30 @@ export function WritingWritePage() {
             disabled={!activeId}
           />
         </div>
+
+        <aside className="writing-split-aside write-score-panel">
+          <div className="aside-editor-head">
+            <strong>评分点对照</strong>
+            {coverageMeta ? <span className="meta">{coverageMeta}</span> : null}
+          </div>
+          <div className="aside-editor-body">
+            {chapterScores.length === 0 ? (
+              <span className="meta">本章未映射评分点</span>
+            ) : (
+              chapterScores.map((it) => (
+                <div key={it.id} className="write-score-item">
+                  <div className="write-score-item-head">{it.name}</div>
+                  {it.points != null && it.points !== '' ? (
+                    <div className="write-score-item-meta">{it.points} 分</div>
+                  ) : null}
+                  {(it.detail || '').trim() ? (
+                    <div className="write-score-item-detail">{it.detail}</div>
+                  ) : null}
+                </div>
+              ))
+            )}
+          </div>
+        </aside>
       </div>
     </WritingShell>
   );

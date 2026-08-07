@@ -1,7 +1,7 @@
 import { DownOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Alert, Button, Dropdown, Input, Space, Spin, Tree, message } from 'antd';
+import { Alert, Button, Dropdown, Input, Space, Spin, Tag, Tree, message } from 'antd';
 import type { DataNode } from 'antd/es/tree';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ApiError,
@@ -9,18 +9,48 @@ import {
   flattenOutlineNodes,
   generateOutline,
   getOutline,
+  getParseResult,
   pollJobUntilDone,
   saveOutline,
   type OutlineNodePublic,
 } from '../../api/client';
 import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
+import {
+  computeScoreCoverage,
+  nodeScoreTagSummary,
+  resolveScoresByRefs,
+  shortScoreName,
+} from '../../utils/scoreCoverage';
+import { coerceScoreItems, type ScoreItem } from '../../utils/scoreItems';
 
-function toTreeData(nodes: OutlineNodePublic[]): DataNode[] {
-  return nodes.map((n) => ({
-    key: n.id,
-    title: n.title,
-    children: n.children?.length ? toTreeData(n.children) : undefined,
-  }));
+function toTreeData(nodes: OutlineNodePublic[], scoreItems: ScoreItem[]): DataNode[] {
+  return nodes.map((n) => {
+    const resolved = resolveScoresByRefs(scoreItems, n.score_refs);
+    const { tags, extra } = nodeScoreTagSummary(scoreItems, n.score_refs);
+    const title =
+      resolved.length > 0 ? (
+        <span className="outline-node-title">
+          <span>{n.title}</span>
+          <span className="outline-node-score-tags">
+            {resolved.slice(0, tags.length).map((r) => (
+              <Tag key={r.id} bordered={false}>
+                {shortScoreName(r.name)}
+              </Tag>
+            ))}
+            {extra > 0 ? (
+              <Tag bordered={false}>+{extra}</Tag>
+            ) : null}
+          </span>
+        </span>
+      ) : (
+        n.title
+      );
+    return {
+      key: n.id,
+      title,
+      children: n.children?.length ? toTreeData(n.children, scoreItems) : undefined,
+    };
+  });
 }
 
 function updateTitleInTree(nodes: OutlineNodePublic[], id: string, title: string): OutlineNodePublic[] {
@@ -37,6 +67,7 @@ function mapTreeEditable(
   nodes: DataNode[],
   editId: string | null,
   editTitle: string,
+  plainTitle: (key: string) => string,
   setEditId: (id: string | null) => void,
   setEditTitle: (t: string) => void,
   onCommit: (id: string, title: string) => void,
@@ -51,11 +82,13 @@ function mapTreeEditable(
           autoFocus
           onChange={(e) => setEditTitle(e.target.value)}
           onBlur={() => {
-            if (editId) onCommit(editId, editTitle.trim() || String(node.title));
+            const fallback = plainTitle(String(node.key));
+            if (editId) onCommit(editId, editTitle.trim() || fallback);
             setEditId(null);
           }}
           onPressEnter={() => {
-            if (editId) onCommit(editId, editTitle.trim() || String(node.title));
+            const fallback = plainTitle(String(node.key));
+            if (editId) onCommit(editId, editTitle.trim() || fallback);
             setEditId(null);
           }}
         />
@@ -65,10 +98,10 @@ function mapTreeEditable(
           tabIndex={0}
           onDoubleClick={() => {
             setEditId(String(node.key));
-            setEditTitle(String(node.title));
+            setEditTitle(plainTitle(String(node.key)));
           }}
         >
-          {node.title as string}
+          {node.title as ReactNode}
         </span>
       ),
     children: node.children
@@ -76,6 +109,7 @@ function mapTreeEditable(
           node.children,
           editId,
           editTitle,
+          plainTitle,
           setEditId,
           setEditTitle,
           onCommit,
@@ -94,6 +128,7 @@ export function WritingOutlinePage() {
   const [empty, setEmpty] = useState(true);
   const [editId, setEditId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
+  const [scoreItems, setScoreItems] = useState<ScoreItem[]>([]);
 
   const loadOutline = useCallback(async () => {
     if (!id) return;
@@ -102,6 +137,16 @@ export function WritingOutlinePage() {
       const data = await getOutline(id);
       setTree(data.nodes);
       setEmpty(data.nodes.length === 0);
+      try {
+        const parse = await getParseResult(id);
+        setScoreItems(coerceScoreItems(parse.scores));
+      } catch (parseErr) {
+        if (!(parseErr instanceof ApiError && parseErr.status === 404)) {
+          const msg = parseErr instanceof ApiError ? parseErr.message : '评分项加载失败';
+          message.warning(msg);
+        }
+        setScoreItems([]);
+      }
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
         setTree([]);
@@ -119,19 +164,35 @@ export function WritingOutlinePage() {
     void loadOutline();
   }, [loadOutline]);
 
+  const plainTitleById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const n of flattenOutlineNodes(tree)) m.set(n.id, n.title);
+    return m;
+  }, [tree]);
+
   const treeData = useMemo(() => {
-    const base = toTreeData(tree);
+    const base = toTreeData(tree, scoreItems);
+    const plainTitle = (key: string) => plainTitleById.get(key) ?? '';
     return mapTreeEditable(
       base,
       editId,
       editTitle,
+      plainTitle,
       setEditId,
       setEditTitle,
       (nodeId, title) => setTree((prev) => updateTitleInTree(prev, nodeId, title)),
     );
-  }, [tree, editId, editTitle]);
+  }, [tree, scoreItems, editId, editTitle, plainTitleById]);
 
   const nodeCount = useMemo(() => flattenOutlineNodes(tree).length, [tree]);
+
+  const coverage = useMemo(
+    () => computeScoreCoverage(scoreItems, tree),
+    [scoreItems, tree],
+  );
+
+  const coverageMeta =
+    coverage.total > 0 ? `评分映射 ${coverage.mapped}/${coverage.total}` : null;
 
   const onGenerate = async () => {
     if (!id) return;
@@ -142,6 +203,10 @@ export function WritingOutlinePage() {
       if (job.status === 'failed') {
         message.error(job.error || '生成失败，可手动编辑后保存');
         return;
+      }
+      const unmapped = job.result?.unmapped_score_ids;
+      if (Array.isArray(unmapped) && unmapped.length > 0) {
+        message.warning(`${unmapped.length} 项评分未映射到目录`);
       }
       await loadOutline();
       message.success('目录已生成');
@@ -241,8 +306,27 @@ export function WritingOutlinePage() {
           ) : null}
           <div className="wc-doc-head">
             <strong>预览目录</strong>
-            <span className="meta">节点 {nodeCount}</span>
+            <Space size="middle" className="meta">
+              <span>节点 {nodeCount}</span>
+              {coverageMeta ? <span>{coverageMeta}</span> : null}
+            </Space>
           </div>
+          {coverage.total > 0 && coverage.mapped < coverage.total ? (
+            <Alert
+              type="warning"
+              showIcon
+              closable
+              style={{ margin: '0 0 12px' }}
+              message={
+                coverage.unmappedItems.length <= 3
+                  ? `未映射：${coverage.unmappedItems.map((it) => it.name).join('、')}`
+                  : `未映射 ${coverage.unmappedItems.length} 项（${coverage.unmappedItems
+                      .slice(0, 2)
+                      .map((it) => it.name)
+                      .join('、')}…）`
+              }
+            />
+          ) : null}
           <div className="outline-tree-wrap">
             {tree.length > 0 ? (
               <Tree showLine defaultExpandAll selectable={false} treeData={treeData} blockNode />
