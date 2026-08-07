@@ -2,11 +2,9 @@ import {
   ArrowDownOutlined,
   ArrowUpOutlined,
   DeleteOutlined,
-  DownOutlined,
   ReloadOutlined,
-  RightOutlined,
 } from '@ant-design/icons';
-import { Button, Input, Modal, Space, Tooltip, message } from 'antd';
+import { Button, Collapse, Input, Modal, Tooltip, message } from 'antd';
 import { useEffect, useState } from 'react';
 import {
   ApiError,
@@ -25,7 +23,6 @@ type DraftRow = {
   id: string;
   title: string;
   content_md: string;
-  expanded: boolean;
   regenLoading: boolean;
 };
 
@@ -38,11 +35,10 @@ async function waitJob(jobId: string) {
 }
 
 function toDrafts(items: OutlineDirectionPublic[]): DraftRow[] {
-  return items.map((d, idx) => ({
+  return items.map((d) => ({
     id: d.id,
     title: d.title,
     content_md: d.content_md,
-    expanded: idx === 0,
     regenLoading: false,
   }));
 }
@@ -71,13 +67,16 @@ export function DirectionsBatchEditModal({
 }: Props) {
   const [rows, setRows] = useState<DraftRow[]>([]);
   const [initialIds, setInitialIds] = useState<string[]>([]);
+  const [activeKeys, setActiveKeys] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [regenAllLoading, setRegenAllLoading] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    setRows(toDrafts(directions));
+    const drafts = toDrafts(directions);
+    setRows(drafts);
     setInitialIds(directions.map((d) => d.id));
+    setActiveKeys(drafts[0] ? [drafts[0].id] : []);
     setBusy(false);
     setRegenAllLoading(false);
   }, [open, directions]);
@@ -100,6 +99,7 @@ export function DirectionsBatchEditModal({
 
   const removeRow = (id: string) => {
     setRows((prev) => prev.filter((r) => r.id !== id));
+    setActiveKeys((prev) => prev.filter((k) => k !== id));
   };
 
   const persistAll = async (): Promise<OutlineDirectionPublic[]> => {
@@ -190,8 +190,10 @@ export function DirectionsBatchEditModal({
         return;
       }
       const listed = await listOutlineDirections(projectId);
-      setRows(toDrafts(listed.items));
+      const drafts = toDrafts(listed.items);
+      setRows(drafts);
       setInitialIds(listed.items.map((d) => d.id));
+      setActiveKeys(drafts[0] ? [drafts[0].id] : []);
       onChanged(listed.items);
       message.success('编写方向已重新生成');
     } catch (err) {
@@ -228,6 +230,7 @@ export function DirectionsBatchEditModal({
       if (found) {
         patchRow(id, { content_md: found.content_md });
       }
+      setActiveKeys((prev) => (prev.includes(id) ? prev : [...prev, id]));
       message.success('本章编写方向已重新生成');
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '本章重新生成失败';
@@ -242,11 +245,11 @@ export function DirectionsBatchEditModal({
 
   return (
     <Modal
+      className="directions-batch-modal"
       title={
         <div className="directions-batch-modal-title-row">
           <span>编辑目录编写方向</span>
           <Button
-            type="link"
             size="small"
             icon={<ReloadOutlined />}
             loading={regenAllLoading}
@@ -258,11 +261,12 @@ export function DirectionsBatchEditModal({
         </div>
       }
       open={open}
-      width={720}
+      width={760}
       destroyOnClose
       onCancel={onCancel}
       maskClosable={!locked}
       closable={!locked}
+      styles={{ body: { maxHeight: 'min(68vh, 560px)', overflowY: 'auto', paddingTop: 8 } }}
       footer={[
         <Button key="cancel" onClick={onCancel} disabled={locked}>
           取消
@@ -290,77 +294,88 @@ export function DirectionsBatchEditModal({
         {rows.length === 0 ? (
           <div className="meta directions-batch-modal-empty">暂无编写方向</div>
         ) : (
-          rows.map((row, idx) => (
-            <div key={row.id} className="directions-batch-item">
-              <div className="directions-batch-item-bar">
-                <span className="directions-batch-item-chap">第{idx + 1}章</span>
-                <Input
-                  className="directions-batch-item-title"
-                  value={row.title}
-                  maxLength={100}
-                  disabled={locked}
-                  onChange={(e) => patchRow(row.id, { title: e.target.value })}
-                />
-                <Space size={2} className="directions-batch-item-actions">
-                  <Tooltip title="下移">
-                    <Button
-                      type="text"
-                      size="small"
-                      icon={<ArrowDownOutlined />}
-                      disabled={locked || idx >= rows.length - 1}
-                      onClick={() => moveRow(idx, 1)}
-                    />
-                  </Tooltip>
-                  <Tooltip title="上移">
-                    <Button
-                      type="text"
-                      size="small"
-                      icon={<ArrowUpOutlined />}
-                      disabled={locked || idx <= 0}
-                      onClick={() => moveRow(idx, -1)}
-                    />
-                  </Tooltip>
-                  <Tooltip title="重新生成本章">
-                    <Button
-                      type="text"
-                      size="small"
-                      icon={<ReloadOutlined />}
-                      loading={row.regenLoading}
-                      disabled={busy || regenAllLoading}
-                      onClick={() => void onRegenOne(row.id)}
-                    />
-                  </Tooltip>
-                  <Tooltip title="删除">
-                    <Button
-                      type="text"
-                      size="small"
-                      danger
-                      icon={<DeleteOutlined />}
-                      disabled={locked || rows.length <= 1}
-                      onClick={() => removeRow(row.id)}
-                    />
-                  </Tooltip>
-                  <Button
-                    type="text"
-                    size="small"
-                    icon={row.expanded ? <DownOutlined /> : <RightOutlined />}
-                    disabled={busy || regenAllLoading}
-                    onClick={() => patchRow(row.id, { expanded: !row.expanded })}
+          <Collapse
+            className="directions-batch-collapse"
+            bordered={false}
+            expandIconPosition="end"
+            activeKey={activeKeys}
+            onChange={(keys) =>
+              setActiveKeys(Array.isArray(keys) ? keys.map(String) : [String(keys)])
+            }
+            items={rows.map((row, idx) => ({
+              key: row.id,
+              className: 'directions-batch-collapse-item',
+              label: (
+                <div className="directions-batch-item-bar">
+                  <span className="directions-batch-item-chap">第{idx + 1}章</span>
+                  <Input
+                    className="directions-batch-item-title"
+                    value={row.title}
+                    maxLength={100}
+                    disabled={locked}
+                    onClick={(e) => e.stopPropagation()}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onChange={(e) => patchRow(row.id, { title: e.target.value })}
                   />
-                </Space>
-              </div>
-              {row.expanded ? (
+                  <div
+                    className="directions-batch-item-actions"
+                    onClick={(e) => e.stopPropagation()}
+                    onMouseDown={(e) => e.stopPropagation()}
+                  >
+                    <Tooltip title="下移">
+                      <Button
+                        type="text"
+                        size="small"
+                        icon={<ArrowDownOutlined />}
+                        disabled={locked || idx >= rows.length - 1}
+                        onClick={() => moveRow(idx, 1)}
+                      />
+                    </Tooltip>
+                    <Tooltip title="上移">
+                      <Button
+                        type="text"
+                        size="small"
+                        icon={<ArrowUpOutlined />}
+                        disabled={locked || idx <= 0}
+                        onClick={() => moveRow(idx, -1)}
+                      />
+                    </Tooltip>
+                    <Tooltip title="重新生成本章">
+                      <Button
+                        type="text"
+                        size="small"
+                        icon={<ReloadOutlined />}
+                        loading={row.regenLoading}
+                        disabled={busy || regenAllLoading}
+                        onClick={() => void onRegenOne(row.id)}
+                      />
+                    </Tooltip>
+                    <Tooltip title="删除">
+                      <Button
+                        type="text"
+                        size="small"
+                        danger
+                        icon={<DeleteOutlined />}
+                        disabled={locked || rows.length <= 1}
+                        onClick={() => removeRow(row.id)}
+                      />
+                    </Tooltip>
+                  </div>
+                </div>
+              ),
+              children: (
                 <div className="directions-batch-item-body">
                   <Input.TextArea
+                    className="directions-batch-item-editor"
                     value={row.content_md}
-                    rows={5}
                     disabled={locked}
+                    placeholder="请填写目录编写方向"
                     onChange={(e) => patchRow(row.id, { content_md: e.target.value })}
                   />
                 </div>
-              ) : null}
-            </div>
-          ))
+              ),
+            }))}
+          />
         )}
       </div>
     </Modal>

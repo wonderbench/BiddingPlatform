@@ -2155,32 +2155,32 @@ button {
 .outline-preview-toolbar {
   display: flex;
   align-items: flex-start;
+  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px 16px;
-  padding: 10px 14px 12px;
+  gap: 12px 24px;
+  padding: 12px 14px 10px;
   border-bottom: 1px solid var(--color-border-soft);
   background: var(--color-bg-surface);
 }
 
-.outline-preview-toolbar-main {
+/* 对齐小晓：标题在上、操作按钮在下 */
+.outline-preview-toolbar-actions {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
   min-width: 0;
 }
 
 .outline-preview-title {
-  font-size: 14px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
   color: var(--color-text-primary);
-  margin-right: 4px;
 }
 
-.outline-preview-toolbar-divider {
-  width: 1px;
-  align-self: stretch;
-  min-height: 40px;
-  background: var(--color-border-soft);
+.outline-preview-toolbar-btns {
+  flex-wrap: wrap;
 }
 
 .outline-preview-stats {
@@ -2188,7 +2188,13 @@ button {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  flex: 1;
+  margin-left: auto;
+  padding-top: 2px;
+  text-align: right;
+}
+
+.outline-preview-stats .outline-stat-row {
+  justify-content: flex-end;
 }
 
 .outline-stat-row {
@@ -2228,9 +2234,47 @@ button {
 }
 
 .outline-layout .ant-tree .outline-row {
-  min-height: 28px;
+  min-height: 36px;
 }
 
+/* 一/二/三级节点视觉统一：同字号、行高、图标操作区（仅缩进区分层级） */
+.outline-layout .outline-tree-wrap .ant-tree {
+  font-size: 14px;
+  line-height: 22px;
+  background: transparent;
+}
+
+.outline-layout .outline-tree-wrap .ant-tree .ant-tree-treenode {
+  padding: 0;
+  align-items: center;
+  width: 100%;
+}
+
+.outline-layout .outline-tree-wrap .ant-tree .ant-tree-node-content-wrapper {
+  min-height: 36px;
+  line-height: 36px;
+  padding-inline: 4px 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.outline-layout .outline-tree-wrap .ant-tree .ant-tree-node-content-wrapper:hover,
+.outline-layout .outline-tree-wrap .ant-tree .ant-tree-node-content-wrapper.ant-tree-node-selected {
+  background: var(--color-bg-muted);
+}
+
+.outline-layout .outline-tree-wrap .ant-tree .ant-tree-title {
+  width: 100%;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--color-text-primary);
+}
+
+.outline-layout .outline-tree-wrap .ant-tree .ant-tree-switcher {
+  width: 24px;
+  line-height: 36px;
+  align-self: center;
+}
 
 .outline-tree-wrap {
   padding: 8px 12px 16px;
@@ -2243,7 +2287,8 @@ button {
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  padding-right: 4px;
+  min-height: 36px;
+  padding-right: 2px;
 }
 
 .outline-row-title {
@@ -2252,11 +2297,17 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 22px;
+  color: var(--color-text-primary);
 }
 
 .outline-row-title .outline-node-title {
   display: inline-flex;
   max-width: 100%;
+  align-items: center;
+  gap: 6px;
   flex-wrap: nowrap;
   overflow: hidden;
 }
@@ -2266,23 +2317,33 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 14px;
+  font-weight: 400;
 }
 
 .outline-row-actions {
-  display: none;
+  display: inline-flex;
   align-items: center;
   gap: 0;
   flex-shrink: 0;
+  opacity: 0.72;
 }
 
-.outline-row:hover .outline-row-actions {
-  display: inline-flex;
+.outline-row:hover .outline-row-actions,
+.outline-layout .ant-tree-treenode:hover .outline-row-actions {
+  opacity: 1;
 }
 
-.outline-row-actions .ant-btn-link {
-  padding-inline: 4px;
-  height: 22px;
-  font-size: 12px;
+.outline-row-icon-btn.ant-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--color-text-tertiary);
+}
+
+.outline-row-icon-btn.ant-btn:hover:not(:disabled) {
+  color: var(--color-brand-primary);
+  background: transparent;
 }
 
 .outline-row-action-disabled {
@@ -2293,8 +2354,8 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   color: var(--color-text-quaternary);
   cursor: not-allowed;
   opacity: 0.55;
@@ -3568,7 +3629,11 @@ button {
 .outline-layout {
   flex: 1;
   min-height: 0;
-  grid-template-columns: minmax(350px, 470px) 1fr;
+}
+
+/* 覆盖 .writing-split.has-aside 的 320px，左栏加宽便于阅读章节标题 */
+.writing-split.has-aside.outline-layout {
+  grid-template-columns: 370px 1fr;
 }
 
 .outline-layout .outline-dir-nav.wc-side-nav {
@@ -3887,10 +3952,7 @@ button {
 .directions-batch-modal-list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
-  max-height: min(62vh, 560px);
-  overflow: auto;
-  padding-right: 2px;
+  gap: 0;
 }
 
 .directions-batch-modal-empty {
@@ -3898,41 +3960,100 @@ button {
   text-align: center;
 }
 
-.directions-batch-item {
-  border: 1px solid var(--color-border-soft);
-  border-radius: var(--radius-md);
+/* Ant Collapse：灰 header + 右侧箭头，对齐小晓 el-collapse */
+.directions-batch-collapse.ant-collapse {
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.directions-batch-collapse .ant-collapse-item {
+  border: 1px solid var(--color-border-soft) !important;
+  border-radius: var(--radius-md) !important;
   overflow: hidden;
   background: var(--color-bg-surface);
+}
+
+.directions-batch-collapse .ant-collapse-item-active {
+  border-color: color-mix(in srgb, var(--color-brand-primary) 28%, var(--color-border-soft)) !important;
+}
+
+.directions-batch-collapse .ant-collapse-header {
+  align-items: center !important;
+  padding: 0 8px 0 0 !important;
+  background: var(--color-bg-muted);
+}
+
+.directions-batch-collapse .ant-collapse-expand-icon {
+  padding-inline-start: 4px !important;
+  color: var(--color-text-tertiary);
+}
+
+.directions-batch-collapse .ant-collapse-content {
+  border-top: 1px solid var(--color-border-soft);
+  background: var(--color-bg-surface);
+}
+
+.directions-batch-collapse .ant-collapse-content-box {
+  padding: 12px !important;
 }
 
 .directions-batch-item-bar {
   display: flex;
   align-items: center;
-  gap: var(--space-8);
-  padding: var(--space-8) var(--space-12);
-  background: var(--color-bg-muted);
+  gap: 10px;
+  width: 100%;
+  padding: 10px 4px 10px 12px;
+  min-width: 0;
 }
 
 .directions-batch-item-chap {
-  flex-shrink: 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
+  flex: 0 0 48px;
+  font-size: 13px;
+  color: var(--color-text-tertiary);
   white-space: nowrap;
 }
 
 .directions-batch-item-title {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
+.directions-batch-item-title.ant-input {
+  width: 100%;
+}
+
 .directions-batch-item-actions {
-  flex-shrink: 0;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
 }
 
 .directions-batch-item-body {
-  padding: var(--space-12);
-  border-top: 1px solid var(--color-border-soft);
-  background: var(--color-bg-surface);
+  margin: 0;
+  padding: 0;
+  background: transparent;
+}
+
+/* 定高 + 区内滚动（对齐小晓 min 104 / max 368） */
+.directions-batch-item-editor.ant-input {
+  min-height: 104px !important;
+  height: 368px !important;
+  max-height: 368px !important;
+  resize: none;
+  line-height: 22px;
+  padding: 10px 12px;
+  overflow-y: auto !important;
+  border-color: var(--color-border-soft);
+  border-radius: var(--radius-md);
+}
+
+.directions-batch-item-editor.ant-input:focus,
+.directions-batch-item-editor.ant-input:focus-within {
+  border-color: var(--color-brand-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand-primary) 18%, transparent);
 }
 
 .outline-layout .wc-doc-panel {
