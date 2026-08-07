@@ -42,6 +42,8 @@ def _outline_messages(
     parse_ctx: str,
     basis_mode: str,
     catalog: list[str],
+    catalog_style: str | None = None,
+    catalog_level: int | None = None,
 ) -> list[ChatMessage]:
     """按目录依据模式组装 prompt：score 走评分骨架，其余走目录列表骨架。"""
     # 非 score 但依据列表为空时回退评分骨架，避免空壳提示
@@ -54,6 +56,8 @@ def _outline_messages(
                 plan_text=plan_text,
                 parse_ctx=parse_ctx,
                 basis_mode=effective,
+                catalog_style=catalog_style,
+                catalog_level=catalog_level,
             ),
         ),
     ]
@@ -110,6 +114,18 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
 
     plan = db.get(WritingPlan, project_id)
     plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划，请结合招文自拟目录。）"
+    catalog_style: str | None = None
+    catalog_level: int | None = None
+    if plan and plan.meta_json:
+        try:
+            meta = json.loads(plan.meta_json)
+            if isinstance(meta, dict):
+                if isinstance(meta.get("catalog_style"), str):
+                    catalog_style = meta["catalog_style"]
+                if isinstance(meta.get("catalog_level"), int):
+                    catalog_level = meta["catalog_level"]
+        except json.JSONDecodeError:
+            pass
     basis_mode, catalog = load_catalog_basis(db, project_id)
     parse_ctx = build_parse_context(db, project_id, md_limit=4000)
     messages = _outline_messages(
@@ -117,6 +133,8 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
         parse_ctx=parse_ctx,
         basis_mode=basis_mode,
         catalog=catalog,
+        catalog_style=catalog_style,
+        catalog_level=catalog_level,
     )
 
     try:

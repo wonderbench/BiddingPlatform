@@ -588,6 +588,9 @@ export async function pollJobUntilDone(
 export type PlanPublic = PlanPublicGenerated & {
   generating?: boolean;
   truncated?: boolean;
+  catalog_style?: string | null;
+  catalog_level?: number | null;
+  char_limit?: number;
 };
 export type OutlineNodePublic = OutlineNodePublicGenerated;
 export type OutlineTreePublic = OutlineTreePublicGenerated;
@@ -608,7 +611,12 @@ export function getPlan(projectId: string): Promise<PlanPublic> {
 
 export function savePlan(
   projectId: string,
-  payload: { content_md: string; confirmed?: boolean },
+  payload: {
+    content_md: string;
+    confirmed?: boolean;
+    catalog_style?: string;
+    catalog_level?: number;
+  },
 ): Promise<PlanPublic> {
   return apiRequest<PlanPublic>(`/projects/${projectId}/plan`, {
     method: 'PUT',

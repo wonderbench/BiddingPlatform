@@ -16,6 +16,9 @@ class PlanGenerateResponse(BaseModel):
 class PlanSaveRequest(BaseModel):
     content_md: str = Field(default="", max_length=500_000)
     confirmed: bool | None = None
+    # 下一步进目录前的轻量配置（写入 meta_json，供 Step3 消费）
+    catalog_style: str | None = Field(default=None, max_length=32)
+    catalog_level: int | None = Field(default=None, ge=3, le=7)
 
 
 class PlanPublic(BaseModel):
@@ -27,3 +30,5 @@ class PlanPublic(BaseModel):
     # 来自 meta_json：生成中 / 是否触达篇幅上限
     generating: bool = False
     truncated: bool = False
+    catalog_style: str | None = None
+    catalog_level: int | None = None

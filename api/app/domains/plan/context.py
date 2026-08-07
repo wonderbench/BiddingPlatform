@@ -183,7 +183,14 @@ def outline_system_prompt(basis_mode: str) -> str:
     )
 
 
-def outline_user_prompt(*, plan_text: str, parse_ctx: str, basis_mode: str) -> str:
+def outline_user_prompt(
+    *,
+    plan_text: str,
+    parse_ctx: str,
+    basis_mode: str,
+    catalog_style: str | None = None,
+    catalog_level: int | None = None,
+) -> str:
     if basis_mode == "score":
         trail = "请生成 8-25 个节点的技术标目录 JSON 数组；招文中的评分要点已带 [id]，请在 score_refs 中引用。"
     else:
@@ -191,4 +198,9 @@ def outline_user_prompt(*, plan_text: str, parse_ctx: str, basis_mode: str) -> s
             "请生成 8-25 个节点的技术标目录 JSON 数组；"
             "必须覆盖「目录依据」中的主要条目；评分 [id] 能映射则写入 score_refs。"
         )
-    return f"写作规划：\n{plan_text[:4000]}\n\n招文信息：\n{parse_ctx}\n\n{trail}"
+    prefs = ""
+    if catalog_style or catalog_level is not None:
+        style = catalog_style or "通用"
+        level = catalog_level if catalog_level is not None else 4
+        prefs = f"目录偏好：风格「{style}」，目标层级约 {level} 级（level 字段尽量覆盖到该深度）。\n\n"
+    return f"{prefs}写作规划：\n{plan_text[:4000]}\n\n招文信息：\n{parse_ctx}\n\n{trail}"

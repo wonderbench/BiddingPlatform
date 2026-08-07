@@ -25,6 +25,16 @@ from app.domains.projects.access import assert_project_access
 from app.domains.projects.enums import ProjectStep
 
 
+def _loads_meta(raw: str | None) -> dict:
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else {}
+    except json.JSONDecodeError:
+        return {}
+
+
 class PlanService:
     def __init__(self, db: Session) -> None:
         self._db = db
@@ -44,6 +54,23 @@ class PlanService:
 
         if project.current_step == ProjectStep.DRAFT.value:
             project.current_step = ProjectStep.PLAN.value
+
+        # 认领 Job 前先占位：前端可立刻 getPlan 看到 generating，避免「空等像故障」
+        existing = self._plans.get(project_id)
+        meta = _loads_meta(existing.meta_json if existing else None)
+        meta["generating"] = True
+        meta.pop("failed", None)
+        row = existing or WritingPlan(
+            project_id=project_id,
+            content_md="",
+            model_ref=None,
+            confirmed=False,
+        )
+        row.content_md = ""
+        row.confirmed = False
+        row.meta_json = json.dumps(meta, ensure_ascii=False)
+        self._plans.upsert(row)
+        self._db.commit()
 
         job = self._jobs.create_job(
             JobCreateInput(
@@ -81,11 +108,15 @@ class PlanService:
             )
 
         content, truncated = truncate_plan_markdown(payload.content_md)
+        meta = _loads_meta(row.meta_json)
+        meta["truncated"] = truncated
+        meta["generating"] = False
+        if payload.catalog_style:
+            meta["catalog_style"] = payload.catalog_style
+        if payload.catalog_level is not None:
+            meta["catalog_level"] = payload.catalog_level
         row.content_md = content
-        row.meta_json = json.dumps(
-            {"truncated": truncated, "generating": False},
-            ensure_ascii=False,
-        )
+        row.meta_json = json.dumps(meta, ensure_ascii=False)
         if payload.confirmed is not None:
             row.confirmed = payload.confirmed
 
@@ -112,14 +143,15 @@ class PlanService:
     def _to_public(row: WritingPlan) -> PlanPublic:
         generating = False
         truncated = False
-        if row.meta_json:
-            try:
-                meta = json.loads(row.meta_json)
-                if isinstance(meta, dict):
-                    generating = bool(meta.get("generating"))
-                    truncated = bool(meta.get("truncated"))
-            except json.JSONDecodeError:
-                pass
+        catalog_style = None
+        catalog_level = None
+        meta = _loads_meta(row.meta_json)
+        generating = bool(meta.get("generating"))
+        truncated = bool(meta.get("truncated"))
+        if isinstance(meta.get("catalog_style"), str):
+            catalog_style = meta["catalog_style"]
+        if isinstance(meta.get("catalog_level"), int):
+            catalog_level = meta["catalog_level"]
         return PlanPublic(
             project_id=row.project_id,
             content_md=row.content_md,
@@ -128,4 +160,6 @@ class PlanService:
             updated_at=row.updated_at,
             generating=generating,
             truncated=truncated,
+            catalog_style=catalog_style,
+            catalog_level=catalog_level,
         )
