@@ -46,7 +46,20 @@
     #e9f1ff 100%
   );
   --gradient-avatar-blue: linear-gradient(31.2deg, #3068d5 29.51%, #35adfd 94.46%);
-  --gradient-login-bg: linear-gradient(160deg, #eef4ff 0%, #f6f7fb 45%, #e8f0ff 100%);
+  /* 登录页：与 logoinpic 蓝白光感适配 */
+  --gradient-login-bg: linear-gradient(
+    145deg,
+    #061428 0%,
+    #0a2a5c 32%,
+    #1456a8 62%,
+    #2f86e0 88%,
+    #5eb3ff 100%
+  );
+  --color-login-brand-text: #ffffff;
+  --color-login-footer-text: rgba(255, 255, 255, 0.72);
+  --color-login-footer-link: rgba(255, 255, 255, 0.78);
+  --shadow-login-card: 0 24px 48px rgba(6, 20, 40, 0.28);
+  --shadow-login-hero: 0 28px 64px rgba(8, 40, 96, 0.35);
 
   /* Typography */
   --font-sans: 'PingFang SC', 'Microsoft YaHei UI', 'Helvetica Neue', Arial, sans-serif;
@@ -155,7 +168,19 @@
     #12141a 100%
   );
   --gradient-avatar-blue: linear-gradient(31.2deg, #3068d5 29.51%, #35adfd 94.46%);
-  --gradient-login-bg: linear-gradient(160deg, #151821 0%, #12141a 45%, #182033 100%);
+  --gradient-login-bg: linear-gradient(
+    145deg,
+    #030912 0%,
+    #071830 32%,
+    #0c2f66 62%,
+    #164f9a 88%,
+    #1f6ec0 100%
+  );
+  --color-login-brand-text: #e8f2ff;
+  --color-login-footer-text: rgba(232, 242, 255, 0.65);
+  --color-login-footer-link: rgba(232, 242, 255, 0.72);
+  --shadow-login-card: 0 24px 48px rgba(0, 0, 0, 0.45);
+  --shadow-login-hero: 0 28px 64px rgba(0, 0, 0, 0.4);
 
   --shadow-card: 0 20px 32px rgba(0, 0, 0, 0.45);
   --shadow-dropdown: 0 16px 24px rgba(0, 0, 0, 0.5);
