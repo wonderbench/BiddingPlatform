@@ -168,6 +168,8 @@ export function WritingEntryPage() {
   const [creating, setCreating] = useState(!routeId);
   const [extractMode, setExtractMode] = useState<'light' | 'quality'>('quality');
   const [model, setModel] = useState<'standard' | 'flagship' | 'expert'>('flagship');
+  /** 服务配置默认收起，减少首屏噪音 */
+  const [svcConfigOpen, setSvcConfigOpen] = useState(false);
   const [bizKey, setBizKey] = useState<BizKey | ''>('');
   /** 开：解析/开关时用关键词启发式写方案类型；关：保留用户手选 */
   const [bizAutoRecognize, setBizAutoRecognize] = useState(true);
@@ -1077,57 +1079,78 @@ export function WritingEntryPage() {
       >
         <div className="writing-split-main writing-page writing-entry">
           <section className="wc-block">
-            <SectionBar title="服务配置" />
-            <div className="svc-config">
-              <div className="svc-config-group">
-                <div className="svc-config-label">提取方式</div>
-                <div className="svc-config-row is-extract">
-                  {extractModes.map((item) => (
-                    <button
-                      key={item.key}
-                      type="button"
-                      className={`svc-card ${extractMode === item.key ? 'is-active' : ''}`}
-                      onClick={() => setExtractMode(item.key)}
-                    >
-                      {extractMode === item.key ? (
-                        <span className="svc-card-check">
-                          <CheckOutlined />
+            <button
+              type="button"
+              className={`svc-config-trigger ${svcConfigOpen ? 'is-open' : ''}`}
+              aria-expanded={svcConfigOpen}
+              onClick={() => setSvcConfigOpen((v) => !v)}
+            >
+              <div className="wc-section-title">
+                <span className="wc-section-mark" />
+                服务配置
+              </div>
+              <span className="svc-config-trigger-right">
+                {!svcConfigOpen ? (
+                  <span className="meta">
+                    {extractModes.find((m) => m.key === extractMode)?.title} ·{' '}
+                    {modelOptions.find((m) => m.key === model)?.title}
+                  </span>
+                ) : null}
+                <DownOutlined className="svc-config-chevron" />
+              </span>
+            </button>
+            {svcConfigOpen ? (
+              <div className="svc-config">
+                <div className="svc-config-group">
+                  <div className="svc-config-label">提取方式</div>
+                  <div className="svc-config-row is-extract">
+                    {extractModes.map((item) => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        className={`svc-card ${extractMode === item.key ? 'is-active' : ''}`}
+                        onClick={() => setExtractMode(item.key)}
+                      >
+                        {extractMode === item.key ? (
+                          <span className="svc-card-check">
+                            <CheckOutlined />
+                          </span>
+                        ) : null}
+                        <span className="svc-card-head">
+                          <span className="svc-card-icon">{item.icon}</span>
+                          <span className="svc-card-title">{item.title}</span>
                         </span>
-                      ) : null}
-                      <span className="svc-card-head">
-                        <span className="svc-card-icon">{item.icon}</span>
-                        <span className="svc-card-title">{item.title}</span>
-                      </span>
-                      <span className="svc-card-desc">{item.desc}</span>
-                    </button>
-                  ))}
+                        <span className="svc-card-desc">{item.desc}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="svc-config-group">
+                  <div className="svc-config-label">模型</div>
+                  <div className="svc-config-row is-model">
+                    {modelOptions.map((item) => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        className={`svc-card ${model === item.key ? 'is-active' : ''}`}
+                        onClick={() => setModel(item.key)}
+                      >
+                        {model === item.key ? (
+                          <span className="svc-card-check">
+                            <CheckOutlined />
+                          </span>
+                        ) : null}
+                        <span className="svc-card-head">
+                          <span className="svc-card-icon">{item.icon}</span>
+                          <span className="svc-card-title">{item.title}</span>
+                        </span>
+                        <span className="svc-card-desc">{item.desc}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
-              <div className="svc-config-group">
-                <div className="svc-config-label">模型</div>
-                <div className="svc-config-row is-model">
-                  {modelOptions.map((item) => (
-                    <button
-                      key={item.key}
-                      type="button"
-                      className={`svc-card ${model === item.key ? 'is-active' : ''}`}
-                      onClick={() => setModel(item.key)}
-                    >
-                      {model === item.key ? (
-                        <span className="svc-card-check">
-                          <CheckOutlined />
-                        </span>
-                      ) : null}
-                      <span className="svc-card-head">
-                        <span className="svc-card-icon">{item.icon}</span>
-                        <span className="svc-card-title">{item.title}</span>
-                      </span>
-                      <span className="svc-card-desc">{item.desc}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
+            ) : null}
           </section>
 
           <section className="wc-block">
