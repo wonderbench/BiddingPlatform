@@ -85,18 +85,24 @@ product: 路润集团智慧投标管理系统（标书 AI）
 
 ### 5.1 颜色
 
-| 角色 | 值 | 用途 |
+| 角色 | 值（浅色） | 用途 |
 |---|---|---|
 | Brand primary | `#3E7BFA` | 主按钮、激活、强调 |
 | Brand link | `#0063F7` | 链接、选中导航字色 |
+| Brand soft-faint | `#BFD2FF` | 轻量品牌描边（如章节卡左边线） |
 | Text primary | `#1C1C28` | 标题与正文 |
 | Text secondary | `#555770` | 次要信息（禁止滥用为页面说明） |
 | Page bg | `#F6F7FB` | 整页底 |
 | Surface | `#FFFFFF` | 顶栏、侧栏、卡片 |
+| Panel soft | `#F5F7FA` | 内嵌面板 / Collapse 头底 |
 | Border | `#DADCE1` | 分割与描边 |
+| Border muted / ghost | `#DCDFE6` / `#EBEEF5` | 弱描边、幽灵边框 |
+| Highlight soft | `#F5E6C8` | 预览树高亮行底 |
 | Success | `#06C270` | 完成 / 成功 |
 | Warning | `#FF8800` | 待核对 / 部分成功 |
 | Danger | `#FF3B3B` | 失败 / 高风险 |
+
+深色对应值见 `tokens.css` 的 `[data-theme='dark']`；新增语义色必须 light/dark 成对登记。
 
 状态必须同时有文字或图标，不能只靠颜色。
 

@@ -27,32 +27,16 @@ from app.domains.settings_ai.repository import SettingsAiRepository
 from app.integrations.llm import openai_compat
 from app.integrations.llm.base import ChatMessage, LlmError
 from app.integrations.llm.credentials import resolve_llm_for_user
+from app.integrations.llm.json_util import extract_json_object
 from app.integrations.mineru import MineruError, parse_document_to_markdown
 
 logger = logging.getLogger(__name__)
-
-_JSON_FENCE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
 
 
 class KnowledgeJobError(Exception):
     def __init__(self, message: str) -> None:
         self.message = message
         super().__init__(message)
-
-
-def _extract_json_object(text: str) -> dict[str, Any]:
-    cleaned = text.strip()
-    fence = _JSON_FENCE.search(cleaned)
-    if fence:
-        cleaned = fence.group(1).strip()
-    start = cleaned.find("{")
-    end = cleaned.rfind("}")
-    if start < 0 or end <= start:
-        raise ValueError("no json object")
-    data = json.loads(cleaned[start : end + 1])
-    if not isinstance(data, dict):
-        raise ValueError("json not object")
-    return data
 
 
 def _normalize_keywords(raw: Any) -> str | None:
@@ -204,10 +188,10 @@ def handle_enrich_knowledge(db: Session, job: Job) -> dict:
     )
 
     try:
-        data = _extract_json_object(llm_out.content)
+        data = extract_json_object(llm_out.content, kind="知识摘要")
         keywords = _normalize_keywords(data.get("keywords"))
         summary = _normalize_summary(data.get("summary"))
-    except (ValueError, json.JSONDecodeError) as exc:
+    except LlmError as exc:
         logger.warning("enrich_knowledge parse json failed item=%s: %s", item_id, exc)
         db.commit()
         return {"knowledge_item_id": item_id, "degraded": True, "reason": "bad_json"}

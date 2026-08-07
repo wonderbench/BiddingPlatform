@@ -4608,7 +4608,7 @@ textarea.directions-batch-item-editor:focus {
 }
 
 .outline-ai-mini-tree li.is-highlight > .outline-ai-mini-tree-row {
-  background: color-mix(in srgb, var(--color-highlight-soft) 70%, white);
+  background: color-mix(in srgb, var(--color-highlight-soft) 70%, var(--color-bg-surface));
   border-radius: 2px;
 }
 

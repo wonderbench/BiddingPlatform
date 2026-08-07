@@ -116,10 +116,13 @@
   --color-brand-deep: #3e7bfa;
   --color-brand-mid: #4d88ff;
   --color-brand-soft: #3a5080;
+  --color-brand-soft-faint: #455a80;
 
   --color-bg-page: #12141a;
   --color-bg-muted: #1a1d26;
   --color-bg-surface: #1c1f28;
+  /* 浅色里 panel-soft 比 surface 略深；深色同样做内嵌面板加深 */
+  --color-bg-panel-soft: #151820;
   --color-bg-overlay-soft: rgba(28, 31, 40, 0.72);
 
   --color-text-primary: #e8eaed;
@@ -131,6 +134,8 @@
 
   --color-border: #3a3d46;
   --color-border-soft: #2f323a;
+  --color-border-ghost: #2a2e36;
+  --color-border-muted: #343840;
   --color-divider-ghost: rgba(255, 255, 255, 0.1);
   --color-icon-muted: #8b8f9a;
   --color-icon-dark: #e8eaed;
@@ -140,6 +145,7 @@
   --color-success: #1dd68a;
   --color-warning: #ff9f1a;
   --color-warning-soft: #e6b800;
+  --color-highlight-soft: #4a3d28;
 
   --gradient-brand-blue-soft: linear-gradient(
     180deg,
