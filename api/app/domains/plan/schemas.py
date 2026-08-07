@@ -19,8 +19,10 @@ class PlanSaveRequest(BaseModel):
     # 下一步进目录前的轻量配置（写入 meta_json，供 Step3 消费）
     catalog_style: str | None = Field(default=None, max_length=32)
     catalog_level: int | None = Field(default=None, ge=3, le=7)
-    # 分章目标深度：键为规划稿章序（"0","1",…），值为 3–7
+    # 分章目标深度：键为章序（"0","1",…），值为 3–7；与 catalog_chapters 下标对齐
     chapter_depths: dict[str, int] | None = None
+    # 分章标题（评分项/目录依据），勿用规划稿文档大标题
+    catalog_chapters: list[str] | None = None
 
 
 class PlanPublic(BaseModel):
@@ -35,3 +37,4 @@ class PlanPublic(BaseModel):
     catalog_style: str | None = None
     catalog_level: int | None = None
     chapter_depths: dict[str, int] | None = None
+    catalog_chapters: list[str] | None = None

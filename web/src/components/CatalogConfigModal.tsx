@@ -7,8 +7,7 @@ import {
 } from '@ant-design/icons';
 import { Modal, Segmented, Select } from 'antd';
 import type { ReactNode } from 'react';
-import { useEffect, useMemo, useState } from 'react';
-import { extractPlanChapters } from '../utils/planOutline';
+import { useEffect, useState } from 'react';
 
 /** 与后端 _CATALOG_STYLE_HINTS 码值对齐（存 meta 不带「型」） */
 const STYLE_OPTS: {
@@ -33,12 +32,15 @@ export type CatalogConfigValues = {
   catalog_style: string;
   catalog_level: number;
   chapter_depths: Record<string, number>;
+  /** 与 depths 下标对齐的章标题（评分项/目录依据），供 outline prompt 消费 */
+  catalog_chapters: string[];
 };
 
 type Props = {
   open: boolean;
   confirmLoading?: boolean;
-  planContent: string;
+  /** 已解析的分章标题（评分项或目录依据），勿传规划稿大标题 */
+  chapters: string[];
   initialStyle?: string;
   initialLevel?: number;
   initialDepths?: Record<string, number> | null;
@@ -52,14 +54,13 @@ type Props = {
 export function CatalogConfigModal({
   open,
   confirmLoading,
-  planContent,
+  chapters,
   initialStyle = '通用',
   initialLevel = 3,
   initialDepths,
   onCancel,
   onOk,
 }: Props) {
-  const chapters = useMemo(() => extractPlanChapters(planContent), [planContent]);
   const [style, setStyle] = useState(initialStyle);
   const [level, setLevel] = useState(initialLevel);
   const [depths, setDepths] = useState<Record<string, number>>({});
@@ -118,6 +119,7 @@ export function CatalogConfigModal({
           catalog_style: style,
           catalog_level: level,
           chapter_depths: depths,
+          catalog_chapters: chapters,
         })
       }
       confirmLoading={confirmLoading}
@@ -174,7 +176,9 @@ export function CatalogConfigModal({
             })}
           </div>
         ) : (
-          <div className="catalog-chapter-empty meta">规划稿暂无章节标题，将仅按全局层级生成。</div>
+          <div className="catalog-chapter-empty meta">
+            暂无分章依据（评分项/目录），将仅按全局层级生成。
+          </div>
         )}
       </div>
     </Modal>

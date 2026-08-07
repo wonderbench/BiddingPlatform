@@ -19,12 +19,5 @@ export function extractPlanOutline(md: string): PlanOutlineItem[] {
   return items;
 }
 
-/**
- * 分章列表：优先一级标题，否则二级（与后端 extract_plan_chapter_titles 对齐）。
- */
-export function extractPlanChapters(md: string): string[] {
-  const outline = extractPlanOutline(md);
-  const level1 = outline.filter((i) => i.level === 1).map((i) => i.title);
-  if (level1.length) return level1;
-  return outline.filter((i) => i.level === 2).map((i) => i.title);
-}
+/** @deprecated 分章列表请用 resolveCatalogChapters；保留作兼容别名 */
+export { extractPlanSectionChapters as extractPlanChapters } from './catalogChapters';

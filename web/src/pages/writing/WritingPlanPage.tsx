@@ -1,6 +1,6 @@
 import { DownOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
 import { Button, Dropdown, Input, Segmented, Space, Spin, Table, message } from 'antd';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ApiError,
@@ -18,6 +18,7 @@ import {
 import { CatalogConfigModal } from '../../components/CatalogConfigModal';
 import { PlanMarkdownPreview } from '../../components/PlanMarkdownPreview';
 import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
+import { resolveCatalogChapters } from '../../utils/catalogChapters';
 import { extractPlanOutline } from '../../utils/planOutline';
 import { coerceScoreItems, type ScoreItem } from '../../utils/scoreItems';
 
@@ -25,6 +26,33 @@ const PLAN_POLL_MS = 250;
 
 type CtxKey = 'score' | 'overview' | 'boq';
 type ViewMode = 'preview' | 'edit';
+
+function asStringList(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((x) => String(x).trim()).filter(Boolean);
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    return raw
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+/** 与后端 resolve_catalog_basis 对齐的轻量前端摘取 */
+function catalogLinesFromOverview(ov: Record<string, unknown>, mode: string): string[] {
+  if (mode === 'tech_dir') return asStringList(ov.tech_dir);
+  if (mode === 'existing') {
+    const existing = asStringList(ov.existing_toc);
+    if (existing.length) return existing;
+    return asStringList(ov.toc);
+  }
+  if (mode === 'part') {
+    return asStringList(ov.part_basis_text).filter((ln) => !ln.startsWith('依据工程量清单'));
+  }
+  return [];
+}
 
 /**
  * Step2 项目规划：左栏只读 Step1 上下文，右栏规划稿（预览/编辑）。
@@ -47,6 +75,8 @@ export function WritingPlanPage() {
   const [scoreItems, setScoreItems] = useState<ScoreItem[]>([]);
   const [boqItems, setBoqItems] = useState<BoqItem[]>([]);
   const [boqText, setBoqText] = useState('');
+  const [basisMode, setBasisMode] = useState<string | null>(null);
+  const [catalogLines, setCatalogLines] = useState<string[]>([]);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [catalogStyle, setCatalogStyle] = useState('通用');
   const [catalogLevel, setCatalogLevel] = useState(3);
@@ -105,21 +135,33 @@ export function WritingPlanPage() {
         setContent('');
         setEmpty(true);
         setTruncated(false);
+        setCatalogStyle('通用');
+        setCatalogLevel(3);
+        setChapterDepths({});
       }
       try {
         const parse = await getParseResult(id);
         const ov = parse.overview;
         let summary = '';
+        let mode: string | null = null;
+        let lines: string[] = [];
         if (ov && typeof ov === 'object' && !Array.isArray(ov)) {
-          const s = (ov as Record<string, unknown>).summary;
+          const rec = ov as Record<string, unknown>;
+          const s = rec.summary;
           summary = typeof s === 'string' ? s : '';
+          mode = typeof rec.basis_mode === 'string' ? rec.basis_mode : null;
+          lines = catalogLinesFromOverview(rec, mode || 'score');
         }
         setOverview(summary);
+        setBasisMode(mode);
+        setCatalogLines(lines);
         setScoreItems(coerceScoreItems(parse.scores));
         setBoqItems(Array.isArray(parse.boq_items) ? (parse.boq_items as BoqItem[]) : []);
         setBoqText(typeof parse.boq === 'string' ? parse.boq : '');
       } catch {
         /* 无解析结果时左栏空态即可 */
+        setBasisMode(null);
+        setCatalogLines([]);
       }
       return plan;
     } catch (err) {
@@ -290,6 +332,7 @@ export function WritingPlanPage() {
     catalog_style: string;
     catalog_level: number;
     chapter_depths: Record<string, number>;
+    catalog_chapters: string[];
   }) => {
     if (!id) return;
     setSaving(true);
@@ -302,6 +345,7 @@ export function WritingPlanPage() {
         catalog_style: values.catalog_style,
         catalog_level: values.catalog_level,
         chapter_depths: values.chapter_depths,
+        catalog_chapters: values.catalog_chapters,
       });
       await confirmPlan(id);
       setCatalogOpen(false);
@@ -319,6 +363,17 @@ export function WritingPlanPage() {
   };
 
   const planOutline = extractPlanOutline(content);
+
+  const catalogChapters = useMemo(
+    () =>
+      resolveCatalogChapters({
+        basisMode,
+        scoreNames: scoreItems.map((s) => s.name),
+        catalogLines,
+        planMd: content,
+      }),
+    [basisMode, scoreItems, catalogLines, content],
+  );
 
   const jumpToOutline = (index: number) => {
     setViewMode('preview');
@@ -550,7 +605,7 @@ export function WritingPlanPage() {
       <CatalogConfigModal
         open={catalogOpen}
         confirmLoading={saving}
-        planContent={content}
+        chapters={catalogChapters}
         initialStyle={catalogStyle}
         initialLevel={catalogLevel}
         initialDepths={chapterDepths}

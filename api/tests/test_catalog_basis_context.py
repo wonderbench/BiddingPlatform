@@ -72,12 +72,27 @@ def test_outline_user_prompt_includes_catalog_prefs() -> None:
         catalog_style="拆解型",
         catalog_level=5,
         chapter_depths={"0": 5, "1": 3},
+        catalog_chapters=["针对本项目的养护维修工作总体的了解程度", "质量控制制度及保障措施"],
     )
     assert "风格「拆解」" in user
     assert "优势导向" in user
     assert "全局目标层级约 5 级" in user
-    assert "第1章 总体安排→5级" in user
-    assert "第2章 质量控制→3级" in user
+    assert "第1章 针对本项目的养护维修工作总体的了解程度→5级" in user
+    assert "第2章 质量控制制度及保障措施→3级" in user
+    assert "规划方案" not in user.split("写作规划：")[0]
+
+
+def test_extract_plan_chapter_titles_skips_doc_title() -> None:
+    from app.domains.plan.context import extract_plan_chapter_titles
+
+    md = (
+        "# 2026年黄埭镇道路养护服务项目规划方案（第一标段：黄埭片区）\n"
+        "## 一、项目总体认知与响应\n"
+        "## 二、项目总体安排与实施路径\n"
+    )
+    titles = extract_plan_chapter_titles(md)
+    assert titles[0].startswith("一、项目总体")
+    assert "规划方案" not in titles[0]
 
 
 def test_extract_hard_facts_from_huangdai_like_summary() -> None:

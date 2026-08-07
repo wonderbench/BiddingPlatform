@@ -591,6 +591,7 @@ export type PlanPublic = PlanPublicGenerated & {
   catalog_style?: string | null;
   catalog_level?: number | null;
   chapter_depths?: Record<string, number> | null;
+  catalog_chapters?: string[] | null;
   char_limit?: number;
 };
 export type OutlineNodePublic = OutlineNodePublicGenerated;
@@ -618,6 +619,7 @@ export function savePlan(
     catalog_style?: string;
     catalog_level?: number;
     chapter_depths?: Record<string, number>;
+    catalog_chapters?: string[];
   },
 ): Promise<PlanPublic> {
   return apiRequest<PlanPublic>(`/projects/${projectId}/plan`, {
