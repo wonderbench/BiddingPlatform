@@ -12,6 +12,9 @@ class JobType(StrEnum):
     GEN_OUTLINE_DIRECTIONS = "gen_outline_directions"
     GEN_OUTLINE_DIRECTION_ONE = "gen_outline_direction_one"
     GEN_OUTLINE_CHAPTER_PREVIEW = "gen_outline_chapter_preview"
+    OUTLINE_AI_EXPAND = "outline_ai_expand"  # add_child | add_sibling
+    OUTLINE_AI_OPTIMIZE = "outline_ai_optimize"
+    OUTLINE_AI_DIFF = "outline_ai_diff"  # node or whole-tree (node_id null / mode=all_l1)
     WRITE_CHAPTERS = "write_chapters"
     REWRITE_CHAPTER = "rewrite_chapter"
     EXPORT_DOCX = "export_docx"

@@ -8,6 +8,9 @@ from app.core.response import success
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
 from app.domains.outline.schemas import (
+    OutlineAiDiffRequest,
+    OutlineAiExpandRequest,
+    OutlineAiOptimizeRequest,
     OutlineGenerateRequest,
     OutlineDirectionApplyPreviewRequest,
     OutlineDirectionPreviewRequest,
@@ -139,4 +142,37 @@ def generate_outline_directions(
     db: Session = Depends(get_db),
 ) -> dict:
     data = OutlineService(db).generate_directions(user, project_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/{project_id}/outline/ai/expand")
+def outline_ai_expand(
+    project_id: str,
+    payload: OutlineAiExpandRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = OutlineService(db).ai_expand(user, project_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/{project_id}/outline/ai/optimize")
+def outline_ai_optimize(
+    project_id: str,
+    payload: OutlineAiOptimizeRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = OutlineService(db).ai_optimize(user, project_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/{project_id}/outline/ai/diff")
+def outline_ai_diff(
+    project_id: str,
+    payload: OutlineAiDiffRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = OutlineService(db).ai_diff(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))

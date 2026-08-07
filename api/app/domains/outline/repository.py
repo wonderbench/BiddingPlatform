@@ -22,6 +22,12 @@ class OutlineRepository:
         )
         return list(self._db.scalars(stmt).all())
 
+    def get_node(self, project_id: str, node_id: str) -> OutlineNode | None:
+        row = self._db.get(OutlineNode, node_id)
+        if row is None or row.project_id != project_id:
+            return None
+        return row
+
     def replace_all(self, project_id: str, nodes: list[OutlineNode]) -> None:
         self._db.execute(delete(OutlineNode).where(OutlineNode.project_id == project_id))
         for node in nodes:

@@ -1,5 +1,7 @@
 """目录 DTO。"""
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -9,6 +11,31 @@ class OutlineGenerateRequest(BaseModel):
 
 class OutlineGenerateResponse(BaseModel):
     job_id: str
+
+
+class OutlineAiExpandRequest(BaseModel):
+    mode: Literal["add_child", "add_sibling"]
+    node_id: str
+    user_require: str = ""
+    catalog_style: str | None = None
+    max_depth: int = Field(default=2, ge=1, le=5)  # 相对生成子树深度
+    count: int = Field(default=3, ge=1, le=20)
+    model_ref: str | None = None
+
+
+class OutlineAiOptimizeRequest(BaseModel):
+    node_id: str
+    user_require: str = Field(..., min_length=1, max_length=5000)
+    catalog_style: str | None = None
+    model_ref: str | None = None
+
+
+class OutlineAiDiffRequest(BaseModel):
+    node_id: str | None = None  # None = 一键差异化 all L1
+    user_require: str = ""
+    catalog_style: str | None = None
+    start_level: int | None = Field(default=None, ge=1, le=6)  # 自此级起差异化
+    model_ref: str | None = None
 
 
 class OutlineNodeInput(BaseModel):

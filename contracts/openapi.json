@@ -1185,6 +1185,168 @@
         "title": "MineruTestRequest",
         "type": "object"
       },
+      "OutlineAiDiffRequest": {
+        "properties": {
+          "catalog_style": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalog Style"
+          },
+          "model_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Ref"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
+          },
+          "start_level": {
+            "anyOf": [
+              {
+                "maximum": 6.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Level"
+          },
+          "user_require": {
+            "default": "",
+            "title": "User Require",
+            "type": "string"
+          }
+        },
+        "title": "OutlineAiDiffRequest",
+        "type": "object"
+      },
+      "OutlineAiExpandRequest": {
+        "properties": {
+          "catalog_style": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalog Style"
+          },
+          "count": {
+            "default": 3,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "max_depth": {
+            "default": 2,
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Max Depth",
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "add_child",
+              "add_sibling"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "model_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Ref"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "user_require": {
+            "default": "",
+            "title": "User Require",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "node_id"
+        ],
+        "title": "OutlineAiExpandRequest",
+        "type": "object"
+      },
+      "OutlineAiOptimizeRequest": {
+        "properties": {
+          "catalog_style": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalog Style"
+          },
+          "model_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Ref"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "user_require": {
+            "maxLength": 5000,
+            "minLength": 1,
+            "title": "User Require",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id",
+          "user_require"
+        ],
+        "title": "OutlineAiOptimizeRequest",
+        "type": "object"
+      },
       "OutlineDirectionApplyPreviewRequest": {
         "properties": {
           "catalog_level": {
@@ -5662,6 +5824,183 @@
           }
         ],
         "summary": "Put Outline",
+        "tags": [
+          "outline"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/outline/ai/diff": {
+      "post": {
+        "operationId": "outline_ai_diff_api_v1_projects__project_id__outline_ai_diff_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutlineAiDiffRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Outline Ai Diff Api V1 Projects  Project Id  Outline Ai Diff Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Outline Ai Diff",
+        "tags": [
+          "outline"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/outline/ai/expand": {
+      "post": {
+        "operationId": "outline_ai_expand_api_v1_projects__project_id__outline_ai_expand_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutlineAiExpandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Outline Ai Expand Api V1 Projects  Project Id  Outline Ai Expand Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Outline Ai Expand",
+        "tags": [
+          "outline"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/outline/ai/optimize": {
+      "post": {
+        "operationId": "outline_ai_optimize_api_v1_projects__project_id__outline_ai_optimize_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutlineAiOptimizeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Outline Ai Optimize Api V1 Projects  Project Id  Outline Ai Optimize Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Outline Ai Optimize",
         "tags": [
           "outline"
         ]

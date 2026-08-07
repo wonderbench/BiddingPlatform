@@ -22,6 +22,9 @@ from app.domains.outline.errors import (
 from app.domains.outline.models import OutlineDirection, OutlineNode
 from app.domains.outline.repository import OutlineRepository
 from app.domains.outline.schemas import (
+    OutlineAiDiffRequest,
+    OutlineAiExpandRequest,
+    OutlineAiOptimizeRequest,
     OutlineDirectionApplyPreviewRequest,
     OutlineDirectionApplyPreviewResponse,
     OutlineDirectionListPublic,
@@ -319,6 +322,72 @@ class OutlineService:
                 project_id=project_id,
                 user_id=user.id,
                 payload={"model_ref": payload.model_ref} if payload.model_ref else {},
+            )
+        )
+        self._db.commit()
+        return OutlineGenerateResponse(job_id=job.id)
+
+    def ai_expand(
+        self,
+        user: User,
+        project_id: str,
+        payload: OutlineAiExpandRequest,
+    ) -> OutlineGenerateResponse:
+        assert_project_access(self._db, user, project_id, write=True)
+        node = self._outline.get_node(project_id, payload.node_id)
+        if node is None:
+            raise OutlineGenerateError("目录节点不存在")
+        if payload.mode == "add_child" and node.level >= 6:
+            raise OutlineGenerateError("已达最大层级，无法增加子节点")
+        job = self._jobs.create_job(
+            JobCreateInput(
+                type=JobType.OUTLINE_AI_EXPAND.value,
+                project_id=project_id,
+                user_id=user.id,
+                payload=payload.model_dump(mode="json"),
+            )
+        )
+        self._db.commit()
+        return OutlineGenerateResponse(job_id=job.id)
+
+    def ai_optimize(
+        self,
+        user: User,
+        project_id: str,
+        payload: OutlineAiOptimizeRequest,
+    ) -> OutlineGenerateResponse:
+        assert_project_access(self._db, user, project_id, write=True)
+        if self._outline.get_node(project_id, payload.node_id) is None:
+            raise OutlineGenerateError("目录节点不存在")
+        job = self._jobs.create_job(
+            JobCreateInput(
+                type=JobType.OUTLINE_AI_OPTIMIZE.value,
+                project_id=project_id,
+                user_id=user.id,
+                payload=payload.model_dump(mode="json"),
+            )
+        )
+        self._db.commit()
+        return OutlineGenerateResponse(job_id=job.id)
+
+    def ai_diff(
+        self,
+        user: User,
+        project_id: str,
+        payload: OutlineAiDiffRequest,
+    ) -> OutlineGenerateResponse:
+        assert_project_access(self._db, user, project_id, write=True)
+        if payload.node_id:
+            if self._outline.get_node(project_id, payload.node_id) is None:
+                raise OutlineGenerateError("目录节点不存在")
+        elif not self._outline.list_flat(project_id):
+            raise OutlineGenerateError("目录为空，无法差异化")
+        job = self._jobs.create_job(
+            JobCreateInput(
+                type=JobType.OUTLINE_AI_DIFF.value,
+                project_id=project_id,
+                user_id=user.id,
+                payload=payload.model_dump(mode="json"),
             )
         )
         self._db.commit()
