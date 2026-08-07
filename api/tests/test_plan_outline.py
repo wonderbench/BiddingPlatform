@@ -103,10 +103,19 @@ def test_plan_save_and_confirm_without_llm(client: TestClient) -> None:
     saved = client.put(
         f"/api/v1/projects/{project_id}/plan",
         headers=headers,
-        json={"content_md": "# 手动规划\n\n## 章节思路\n按评分项展开。"},
+        json={
+            "content_md": "# 手动规划\n\n## 章节思路\n按评分项展开。",
+            "catalog_style": "专业",
+            "catalog_level": 4,
+            "chapter_depths": {"0": 4, "1": 3},
+        },
     )
     assert saved.status_code == 200
-    assert "章节思路" in saved.json()["data"]["content_md"]
+    body = saved.json()["data"]
+    assert "章节思路" in body["content_md"]
+    assert body["catalog_style"] == "专业"
+    assert body["catalog_level"] == 4
+    assert body["chapter_depths"] == {"0": 4, "1": 3}
 
     confirm = client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={})
     assert confirm.status_code == 200

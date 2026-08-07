@@ -44,6 +44,7 @@ def _outline_messages(
     catalog: list[str],
     catalog_style: str | None = None,
     catalog_level: int | None = None,
+    chapter_depths: dict[str, int] | None = None,
 ) -> list[ChatMessage]:
     """按目录依据模式组装 prompt：score 走评分骨架，其余走目录列表骨架。"""
     # 非 score 但依据列表为空时回退评分骨架，避免空壳提示
@@ -58,6 +59,7 @@ def _outline_messages(
                 basis_mode=effective,
                 catalog_style=catalog_style,
                 catalog_level=catalog_level,
+                chapter_depths=chapter_depths,
             ),
         ),
     ]
@@ -116,6 +118,7 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
     plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划，请结合招文自拟目录。）"
     catalog_style: str | None = None
     catalog_level: int | None = None
+    chapter_depths: dict[str, int] | None = None
     if plan and plan.meta_json:
         try:
             meta = json.loads(plan.meta_json)
@@ -124,6 +127,19 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
                     catalog_style = meta["catalog_style"]
                 if isinstance(meta.get("catalog_level"), int):
                     catalog_level = meta["catalog_level"]
+                raw_depths = meta.get("chapter_depths")
+                if isinstance(raw_depths, dict):
+                    cleaned: dict[str, int] = {}
+                    for key, val in raw_depths.items():
+                        if not isinstance(key, str):
+                            continue
+                        try:
+                            n = int(val)
+                        except (TypeError, ValueError):
+                            continue
+                        if 3 <= n <= 7:
+                            cleaned[key] = n
+                    chapter_depths = cleaned or None
         except json.JSONDecodeError:
             pass
     basis_mode, catalog = load_catalog_basis(db, project_id)
@@ -135,6 +151,7 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
         catalog=catalog,
         catalog_style=catalog_style,
         catalog_level=catalog_level,
+        chapter_depths=chapter_depths,
     )
 
     try:
