@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from sqlalchemy.orm import Session
 
 from app.domains.auth.models import User
@@ -18,6 +20,7 @@ from app.domains.plan.schemas import (
     PlanPublic,
     PlanSaveRequest,
 )
+from app.domains.plan.truncate import truncate_plan_markdown
 from app.domains.projects.access import assert_project_access
 from app.domains.projects.enums import ProjectStep
 
@@ -77,7 +80,12 @@ class PlanService:
                 confirmed=False,
             )
 
-        row.content_md = payload.content_md
+        content, truncated = truncate_plan_markdown(payload.content_md)
+        row.content_md = content
+        row.meta_json = json.dumps(
+            {"truncated": truncated, "generating": False},
+            ensure_ascii=False,
+        )
         if payload.confirmed is not None:
             row.confirmed = payload.confirmed
 
@@ -102,10 +110,22 @@ class PlanService:
 
     @staticmethod
     def _to_public(row: WritingPlan) -> PlanPublic:
+        generating = False
+        truncated = False
+        if row.meta_json:
+            try:
+                meta = json.loads(row.meta_json)
+                if isinstance(meta, dict):
+                    generating = bool(meta.get("generating"))
+                    truncated = bool(meta.get("truncated"))
+            except json.JSONDecodeError:
+                pass
         return PlanPublic(
             project_id=row.project_id,
             content_md=row.content_md,
             model_ref=row.model_ref,
             confirmed=row.confirmed,
             updated_at=row.updated_at,
+            generating=generating,
+            truncated=truncated,
         )

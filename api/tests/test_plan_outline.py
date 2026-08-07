@@ -169,13 +169,17 @@ def _admin_headers(client: TestClient) -> dict[str, str]:
 
 
 def test_gen_plan_job_with_fake_llm(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    def fake_chat(**_kwargs: object) -> LlmResult:
+    def fake_chat_stream(**kwargs: object) -> LlmResult:
+        content = "# AI 规划\n\n自动生成段落。"
+        on_delta = kwargs.get("on_delta")
+        if callable(on_delta):
+            on_delta(content)
         return LlmResult(
-            content="# AI 规划\n\n自动生成段落。",
+            content=content,
             usage=LlmUsage(prompt_tokens=10, completion_tokens=20, total_tokens=30),
         )
 
-    monkeypatch.setattr(openai_compat, "chat", fake_chat)
+    monkeypatch.setattr(openai_compat, "chat_stream", fake_chat_stream)
 
     headers = {"Authorization": f"Bearer {_token(client)}"}
     project_id = _seed_parse(client, headers)
