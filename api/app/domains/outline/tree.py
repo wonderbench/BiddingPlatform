@@ -23,6 +23,7 @@ def build_tree(flat: list[OutlineNode], load_refs) -> list[OutlineNodePublic]:
             target_words=row.target_words,
             sort=row.sort,
             score_refs=load_refs(row.score_refs_json),
+            word_length_basis=row.word_length_basis,
             children=[],
         )
 
@@ -53,6 +54,7 @@ def flat_from_inputs(project_id: str, inputs: list[OutlineNodeInput], dumps_refs
                 title=item.title.strip(),
                 level=item.level,
                 target_words=item.target_words,
+                word_length_basis=item.word_length_basis,
                 sort=item.sort if item.sort else idx,
                 score_refs_json=dumps_refs(item.score_refs),
             )

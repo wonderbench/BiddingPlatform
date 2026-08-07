@@ -109,6 +109,7 @@ export * from './outlineAiOptimizeApiV1ProjectsProjectIdOutlineAiOptimizePost200
 export * from './outlineAiOptimizeRequest';
 export * from './outlineConfirmRequest';
 export * from './outlineConfirmRequestWordLengthMode';
+export * from './outlineConfirmResponse';
 export * from './outlineDirectionApplyPreviewRequest';
 export * from './outlineDirectionPreviewRequest';
 export * from './outlineDirectionRegenerateRequest';

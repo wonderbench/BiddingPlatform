@@ -1,10 +1,28 @@
-"""目录篇幅档位：单段字数 → 叶子 target_words。"""
+"""目录篇幅档位：单段字数 → 叶子 target_words（含智能离散档）。"""
 
 from __future__ import annotations
 
 import json
 
 from app.domains.outline.models import OutlineNode
+
+# 与预设弹窗 / 小晓档位表对齐的离散点
+SEGMENT_WORD_GEARS: tuple[int, ...] = (
+    300,
+    600,
+    900,
+    1200,
+    1800,
+    2700,
+    3600,
+    4500,
+    5400,
+    6300,
+    7200,
+    8100,
+    9000,
+    9900,
+)
 
 # 固定档区间步进：小 100 / 中 200 / 大 300（不做会员锁）
 SEGMENT_WORD_BANDS: tuple[tuple[int, int, int], ...] = (
@@ -14,6 +32,7 @@ SEGMENT_WORD_BANDS: tuple[tuple[int, int, int], ...] = (
 )
 DEFAULT_SEGMENT_WORDS = 1200
 PAGE_WORDS = 625
+FALLBACK_BASIS = "按评分权重自动分配"
 
 
 def normalize_segment_words(segment_word_count: int | None) -> int:
@@ -26,6 +45,12 @@ def normalize_segment_words(segment_word_count: int | None) -> int:
             snapped = lo + int((seg - lo + step // 2) // step) * step
             return max(lo, min(hi, snapped))
     return DEFAULT_SEGMENT_WORDS
+
+
+def snap_gear(words: int | float) -> int:
+    """就近落入离散档位表。"""
+    w = max(SEGMENT_WORD_GEARS[0], int(round(float(words))))
+    return min(SEGMENT_WORD_GEARS, key=lambda g: abs(g - w))
 
 
 def leaf_nodes(flat: list[OutlineNode]) -> list[OutlineNode]:
@@ -43,7 +68,7 @@ def estimate_total_words(
     if leaf_count <= 0:
         return 0
     if mode == "smart":
-        # 预估口径与固定默认档一致；落库后按权重可能微调各叶
+        # 弹窗弱提示口径；落库后以 Σ target_words 为准
         return leaf_count * DEFAULT_SEGMENT_WORDS
     seg = segment_word_count if segment_word_count and segment_word_count > 0 else DEFAULT_SEGMENT_WORDS
     return leaf_count * seg
@@ -85,22 +110,48 @@ def apply_target_words(
         return 0
     points = score_points or {}
     if mode == "smart":
-        weights = [_score_weight(n, points) for n in leaves]
-        wsum = sum(weights) or float(len(leaves))
-        budget = len(leaves) * DEFAULT_SEGMENT_WORDS
-        assigned = 0
-        for i, node in enumerate(leaves):
-            if i == len(leaves) - 1:
-                words = max(300, budget - assigned)
-            else:
-                raw = budget * (weights[i] / wsum)
-                words = int(round(raw / 100.0) * 100)
-                words = max(300, words)
-                assigned += words
-            node.target_words = words
-        return sum(n.target_words for n in leaves)
+        return apply_smart_weight_gears(leaves, score_points=points)
 
     seg = normalize_segment_words(segment_word_count)
     for node in leaves:
         node.target_words = seg
+        node.word_length_basis = None
     return len(leaves) * seg
+
+
+def apply_smart_weight_gears(
+    leaves: list[OutlineNode],
+    *,
+    score_points: dict[str, float],
+) -> int:
+    """零 LLM 降级：权重比例 × 默认预算 → 离散档；basis 用固定短句。"""
+    weights = [_score_weight(n, score_points) for n in leaves]
+    wsum = sum(weights) or float(len(leaves))
+    budget = len(leaves) * DEFAULT_SEGMENT_WORDS
+    for i, node in enumerate(leaves):
+        raw = budget * (weights[i] / wsum)
+        node.target_words = snap_gear(raw)
+        node.word_length_basis = FALLBACK_BASIS
+    return sum(int(n.target_words or 0) for n in leaves)
+
+
+def apply_llm_gear_assignments(
+    leaves: list[OutlineNode],
+    assignments: dict[str, tuple[int, str]],
+    *,
+    score_points: dict[str, float] | None = None,
+) -> int:
+    """写入 LLM 选档结果；缺叶用权重离散档兜底。"""
+    by_id = {n.id: n for n in leaves}
+    for nid, (gear, basis) in assignments.items():
+        node = by_id.get(nid)
+        if node is None:
+            continue
+        node.target_words = snap_gear(gear)
+        text = (basis or "").strip()
+        node.word_length_basis = text[:500] if text else FALLBACK_BASIS
+
+    missing = [n for n in leaves if n.id not in assignments]
+    if missing:
+        apply_smart_weight_gears(missing, score_points=score_points or {})
+    return sum(int(n.target_words or 0) for n in leaves)

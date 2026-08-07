@@ -46,6 +46,7 @@ class OutlineNodeInput(BaseModel):
     target_words: int = Field(default=0, ge=0)
     sort: int = Field(default=0, ge=0)
     score_refs: list[str] | None = None
+    word_length_basis: str | None = Field(default=None, max_length=2000)
 
 
 class OutlineNodePublic(BaseModel):
@@ -56,6 +57,7 @@ class OutlineNodePublic(BaseModel):
     target_words: int
     sort: int
     score_refs: list[str] | None = None
+    word_length_basis: str | None = None
     children: list["OutlineNodePublic"] = Field(default_factory=list)
 
 
@@ -76,6 +78,15 @@ class OutlineConfirmRequest(BaseModel):
     word_length_mode: Literal["fixed", "smart"] = "fixed"
     # fixed 时必填（前端档位）；smart 时可空
     segment_word_count: int | None = Field(default=None, ge=0, le=20000)
+
+
+class OutlineConfirmResponse(BaseModel):
+    """fixed：同步返回树；smart：仅返回 job_id，步骤仍为 outline。"""
+
+    project_id: str
+    confirmed: bool
+    job_id: str | None = None
+    nodes: list[OutlineNodePublic] | None = None
 
 
 class OutlineDirectionPublic(BaseModel):

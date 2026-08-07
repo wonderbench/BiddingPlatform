@@ -1376,6 +1376,52 @@
         "title": "OutlineConfirmRequest",
         "type": "object"
       },
+      "OutlineConfirmResponse": {
+        "description": "fixed：同步返回树；smart：仅返回 job_id，步骤仍为 outline。",
+        "properties": {
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Job Id"
+          },
+          "nodes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OutlineNodePublic"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Nodes"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "confirmed"
+        ],
+        "title": "OutlineConfirmResponse",
+        "type": "object"
+      },
       "OutlineDirectionApplyPreviewRequest": {
         "properties": {
           "catalog_level": {
@@ -1679,6 +1725,18 @@
             "minLength": 1,
             "title": "Title",
             "type": "string"
+          },
+          "word_length_basis": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Word Length Basis"
           }
         },
         "required": [
@@ -1741,6 +1799,18 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "word_length_basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Word Length Basis"
           }
         },
         "required": [

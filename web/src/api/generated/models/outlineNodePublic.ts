@@ -14,4 +14,5 @@ export interface OutlineNodePublic {
   sort: number;
   target_words: number;
   title: string;
+  word_length_basis?: string | null;
 }
