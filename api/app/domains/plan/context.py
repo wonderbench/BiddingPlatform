@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.domains.parse.models import ParseResult
 from app.domains.parse.score_items import format_scores_for_prompt, normalize_score_items
-from app.domains.plan.truncate import PLAN_CHAR_LIMIT
 
 # 与提取页 basis_mode 对齐
 _BASIS_LABELS = {
@@ -223,9 +222,8 @@ def format_hard_facts_block(facts: list[str]) -> str:
     )
 
 
-def plan_system_prompt(*, char_limit: int = PLAN_CHAR_LIMIT) -> str:
+def plan_system_prompt() -> str:
     """规划生成系统提示：读者向「项目规划方案」，对齐小晓长文而非内部作战表。"""
-    soft = max(char_limit - 200, 1000)
     return (
         "你是投标技术标顾问。根据招文解析信息，输出一份中文 Markdown「项目规划方案」"
         "（面向评审可读的方案骨架，不是内部写作备忘，也不是评分对照大表）。\n"
@@ -237,7 +235,8 @@ def plan_system_prompt(*, char_limit: int = PLAN_CHAR_LIMIT) -> str:
         "4. `## 三、组织机构与人员配置`：可核验的岗位与人数（招文有则照录）；\n"
         "5. 其后按评分要点与目录依据展开质量、安全、进度、应急等节；"
         "评分响应融入各节叙述，可用短列表，但禁止「章节×评分项×分值×篇幅」宽表充当正文。\n"
-        f"全文控制在约 {soft} 字以内，结构完整，可直接指导后续目录与正文。\n"
+        "结构写完整即可，不设字数硬上限；避免空话堆砌与同义反复。"
+        "可直接指导后续目录与正文。\n"
         "若上下文含「目录依据」，后续章节标题须优先对齐该依据。\n"
         "硬指标摘录与招文中的数字、编号、规范号必须写入正文；"
         "不要编造与招文矛盾的硬性指标。\n"

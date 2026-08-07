@@ -16,7 +16,7 @@ from app.domains.plan.context import (
 )
 from app.domains.plan.models import WritingPlan
 from app.domains.plan.repository import PlanRepository
-from app.domains.plan.truncate import PLAN_CHAR_LIMIT, truncate_plan_markdown
+from app.domains.plan.truncate import PLAN_SAFETY_LIMIT, truncate_plan_markdown
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
@@ -98,7 +98,7 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
 
     context = build_parse_context(db, project_id)
     messages = [
-        ChatMessage(role="system", content=plan_system_prompt(char_limit=PLAN_CHAR_LIMIT)),
+        ChatMessage(role="system", content=plan_system_prompt()),
         ChatMessage(role="user", content=plan_user_prompt(context)),
     ]
 
@@ -182,7 +182,7 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         final.meta_json,
         generating=False,
         truncated=truncated,
-        char_limit=PLAN_CHAR_LIMIT,
+        safety_limit=PLAN_SAFETY_LIMIT,
         failed=False,
     )
     repo.upsert(final)

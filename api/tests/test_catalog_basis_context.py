@@ -95,12 +95,14 @@ def test_extract_hard_facts_from_huangdai_like_summary() -> None:
 
 
 def test_plan_prompts_are_scheme_not_score_table() -> None:
-    sys = plan_system_prompt(char_limit=8000)
+    sys = plan_system_prompt()
     assert "项目规划方案" in sys
     assert "总体认知与响应" in sys
     assert "禁止" in sys and "宽表" in sys
     assert "本章建议" in sys  # 明确禁止口吻
     assert "写作思路" in sys
+    assert "字数硬上限" in sys or "不设字数硬上限" in sys
+    assert "7800" not in sys
     user = plan_user_prompt("硬指标摘录：\n- 项目编号：X-1")
     assert "项目规划方案" in user
     assert "硬指标摘录" in user
