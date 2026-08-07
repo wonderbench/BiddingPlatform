@@ -226,21 +226,22 @@ CMD worker: python -m app.worker
 | `ai_models` | id, provider_id, model_id, display_name, enabled |
 | `user_ai_defaults` | user_id, plan_model, write_model, rewrite_model |
 | `mineru_settings` | user_id, token_enc, model_version |
-| `projects` | id, user_id, title, biz_type, appellation, current_step, parse_status, … |
+| `projects` | id, user_id, title, biz_type, appellation, current_step, parse_status, knowledge_ids_json, … |
 | `source_files` | id, project_id, kind(original/md/attach), path, size, sha256 |
 | `parse_jobs` / 通用 `jobs` | 见下 |
 | `parse_results` | project_id, overview_json, scores_json, veto_json, quality_json, markdown_path |
 | `writing_plans` | project_id, constraints_json, tasks_json, confirmed, model_ref |
 | `outline_nodes` | id, project_id, parent_id, title, level, target_words, score_refs_json, sort |
 | `chapters` | id, project_id, outline_node_id, content_html/md, status, model_used, version |
-| `knowledge_items` | id, user_id, title, path, status |
+| `knowledge_items` | id, user_id?, title, path, status, scope, keywords, summary, parsed_md_path, content_hash, size |
+| `knowledge_fts` | FTS5(item_id, title, keywords, body) tokenize=trigram |
 | `exports` | id, project_id, path, template, status |
 | `cost_ledger` | id, project_id, provider, model, tokens_in/out, kind, created_at |
 | `jobs` | id, type, payload_json, status, attempts, lease_owner, lease_until, error, result_json |
 
 ### 6.1 Job 类型枚举
 
-`parse_mineru` | `parse_markdown` | `extract_structure` | `gen_plan` | `gen_outline` | `write_chapters` | `rewrite_chapter` | `export_docx`
+`parse_mineru` | `parse_markdown` | `extract_structure` | `gen_plan` | `gen_outline` | `write_chapters` | `rewrite_chapter` | `export_docx` | `enrich_knowledge` | `parse_knowledge`
 
 Worker 单循环：`CLAIM` 到期任务 → 执行 → `SUCCEEDED/FAILED`；支持有限重试。
 

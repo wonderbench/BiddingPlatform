@@ -18,6 +18,7 @@ from app.domains.parse.models import ParseResult
 from app.domains.parse.score_items import resolve_scores_by_refs
 from app.domains.plan.context import build_parse_context
 from app.domains.plan.models import WritingPlan
+from app.domains.projects.models import Project
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
@@ -108,14 +109,30 @@ def _generate_chapter_content(
 
     parse_ctx = build_parse_context(db, project_id, md_limit=PARSE_SNIPPET_LIMIT)
     plan_ctx = _plan_excerpt(db, project_id)
-    # 章节级引用：标题关键词匹配 + 短摘录（非向量检索）
-    knowledge_ctx = match_knowledge_excerpts(db, user_id, node_title)
     score_refs: list[str] | None = None
     if outline_node_id:
         outline_node = db.get(OutlineNode, outline_node_id)
         if outline_node is not None:
             score_refs = OutlineRepository.loads_score_refs(outline_node.score_refs_json)
     score_section = _chapter_score_prompt_section(db, project_id, score_refs)
+    # 先解析评分点文本，再供 FTS5 + 标题分块匹配知识库
+    score_query_text = score_section.replace("## 本章须响应的评分点\n", "").strip() or None
+    project = db.get(Project, project_id)
+    explicit_ids: list[str] = []
+    if project is not None and project.knowledge_ids_json:
+        try:
+            raw = json.loads(project.knowledge_ids_json)
+            if isinstance(raw, list):
+                explicit_ids = [str(x) for x in raw if str(x).strip()]
+        except json.JSONDecodeError:
+            explicit_ids = []
+    knowledge_ctx = match_knowledge_excerpts(
+        db,
+        user_id,
+        node_title,
+        score_query_text=score_query_text,
+        explicit_ids=explicit_ids or None,
+    )
     action = "重写" if rewrite else "撰写"
     system_tail = (
         "必须逐项回应用户消息中「本章须响应的评分点」所列条目，勿遗漏关键要求。"
@@ -140,7 +157,7 @@ def _generate_chapter_content(
                 f"## 写作规划摘录\n{plan_ctx}\n\n"
                 f"## 招文与解析摘录\n{parse_ctx}\n\n"
                 + (f"{score_section}\n\n" if score_section else "")
-                + f"## 知识库摘录（按章节标题匹配）\n{knowledge_ctx}\n\n"
+                + f"## 知识库摘录（FTS5 匹配）\n{knowledge_ctx}\n\n"
                 f"请{action}本章正文。"
             ),
         ),

@@ -1,0 +1,339 @@
+"""知识库 Job 处理器：解析正文与关键词摘要 enrichment。"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.crypto import decrypt_secret
+from app.domains.admin.logging import record_usage
+from app.domains.auth.models import User
+from app.domains.audit.text_extract import _docx_plain
+from app.domains.jobs.enums import JobType
+from app.domains.jobs.models import Job
+from app.domains.jobs.schemas import JobCreateInput
+from app.domains.jobs.service import JobService
+from app.domains.knowledge import fts
+from app.domains.knowledge.enums import KnowledgeStatus
+from app.domains.knowledge.matching import resolve_item_body
+from app.domains.knowledge.models import KnowledgeItem
+from app.domains.settings_ai.repository import SettingsAiRepository
+from app.integrations.llm import openai_compat
+from app.integrations.llm.base import ChatMessage, LlmError
+from app.integrations.llm.credentials import resolve_llm_for_user
+from app.integrations.mineru import MineruError, parse_document_to_markdown
+
+logger = logging.getLogger(__name__)
+
+_JSON_FENCE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
+
+
+class KnowledgeJobError(Exception):
+    def __init__(self, message: str) -> None:
+        self.message = message
+        super().__init__(message)
+
+
+def _extract_json_object(text: str) -> dict[str, Any]:
+    cleaned = text.strip()
+    fence = _JSON_FENCE.search(cleaned)
+    if fence:
+        cleaned = fence.group(1).strip()
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start < 0 or end <= start:
+        raise ValueError("no json object")
+    data = json.loads(cleaned[start : end + 1])
+    if not isinstance(data, dict):
+        raise ValueError("json not object")
+    return data
+
+
+def _normalize_keywords(raw: Any) -> str | None:
+    if raw is None:
+        return None
+    parts: list[str] = []
+    if isinstance(raw, list):
+        for item in raw:
+            s = str(item).strip()
+            if s:
+                parts.append(s)
+    elif isinstance(raw, str):
+        for part in re.split(r"[,，;\s]+", raw):
+            s = part.strip()
+            if s:
+                parts.append(s)
+    else:
+        return None
+    if not parts:
+        return None
+    joined = " ".join(parts)
+    return joined[:512]
+
+
+def _normalize_summary(raw: Any) -> str | None:
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    return text[:512]
+
+
+def _enqueue_enrich(db: Session, *, user_id: str | None, item_id: str) -> None:
+    JobService(db).create_job(
+        JobCreateInput(
+            type=JobType.ENRICH_KNOWLEDGE.value,
+            project_id=None,
+            user_id=user_id,
+            payload={"knowledge_item_id": item_id},
+        )
+    )
+
+
+def handle_enrich_knowledge(db: Session, job: Job) -> dict:
+    payload = json.loads(job.payload_json or "{}")
+    item_id = payload.get("knowledge_item_id")
+    if not item_id:
+        raise KnowledgeJobError("Job payload 缺少 knowledge_item_id")
+
+    item = db.get(KnowledgeItem, item_id)
+    if item is None:
+        raise KnowledgeJobError("知识库条目不存在")
+
+    files_root = Path(get_settings().FILES_ROOT)
+    body = resolve_item_body(files_root, item)
+    if not body.strip():
+        # 无正文：保留标题索引，不阻断上传路径
+        return {"knowledge_item_id": item_id, "skipped": True, "reason": "empty_body"}
+
+    user_id = job.user_id or item.user_id
+    if not user_id:
+        return {
+            "knowledge_item_id": item_id,
+            "degraded": True,
+            "reason": "missing_user_id",
+        }
+
+    defaults = SettingsAiRepository(db).get_defaults(user_id)
+    default_ref = None
+    if defaults:
+        default_ref = defaults.plan_model_ref or defaults.write_model_ref
+
+    try:
+        resolved = resolve_llm_for_user(
+            db,
+            user_id,
+            model_ref=None,
+            default_ref=default_ref,
+        )
+    except LlmError as exc:
+        logger.warning("enrich_knowledge skip llm resolve item=%s: %s", item_id, exc.message)
+        actor = db.get(User, user_id)
+        record_usage(
+            db,
+            user_id=user_id,
+            username=actor.username if actor else None,
+            job_id=job.id,
+            operation="enrich_knowledge",
+            status="failed",
+            error_code="llm_config",
+        )
+        db.commit()
+        return {"knowledge_item_id": item_id, "degraded": True, "reason": exc.message}
+
+    messages = [
+        ChatMessage(
+            role="system",
+            content=(
+                "你是投标资料整理助手。根据用户给出的资料正文，输出一个 JSON 对象，"
+                "字段：keywords（数组，5–10 个中文关键词）、summary（一句中文摘要）。"
+                "只输出 JSON，不要解释。"
+            ),
+        ),
+        ChatMessage(
+            role="user",
+            content=f"标题：{item.title}\n\n正文：\n{body[:8000]}",
+        ),
+    ]
+
+    try:
+        llm_out = openai_compat.chat(
+            messages=messages,
+            model=resolved.model_id,
+            base_url=resolved.base_url,
+            api_key=resolved.api_key,
+        )
+    except LlmError as exc:
+        logger.warning("enrich_knowledge llm failed item=%s: %s", item_id, exc.message)
+        actor = db.get(User, user_id)
+        record_usage(
+            db,
+            user_id=user_id,
+            username=actor.username if actor else None,
+            job_id=job.id,
+            provider=resolved.model_ref,
+            model=resolved.model_id,
+            operation="enrich_knowledge",
+            status="failed",
+            error_code="llm_error",
+        )
+        db.commit()
+        # 条目保持 ready，标题索引已在上传/解析时写入
+        return {"knowledge_item_id": item_id, "degraded": True, "reason": exc.message}
+
+    actor = db.get(User, user_id)
+    record_usage(
+        db,
+        user_id=user_id,
+        username=actor.username if actor else None,
+        job_id=job.id,
+        provider=resolved.model_ref,
+        model=resolved.model_id,
+        operation="enrich_knowledge",
+        prompt_tokens=llm_out.usage.prompt_tokens,
+        completion_tokens=llm_out.usage.completion_tokens,
+        total_tokens=llm_out.usage.total_tokens,
+        status="succeeded",
+    )
+
+    try:
+        data = _extract_json_object(llm_out.content)
+        keywords = _normalize_keywords(data.get("keywords"))
+        summary = _normalize_summary(data.get("summary"))
+    except (ValueError, json.JSONDecodeError) as exc:
+        logger.warning("enrich_knowledge parse json failed item=%s: %s", item_id, exc)
+        db.commit()
+        return {"knowledge_item_id": item_id, "degraded": True, "reason": "bad_json"}
+
+    if keywords:
+        item.keywords = keywords
+    if summary:
+        item.summary = summary
+
+    fts.ensure_schema(db)
+    fts.upsert_item(db, item.id, item.title, item.keywords, body)
+    db.commit()
+
+    return {
+        "knowledge_item_id": item_id,
+        "keywords": item.keywords,
+        "summary": item.summary,
+        "model_ref": resolved.model_ref,
+    }
+
+
+def handle_parse_knowledge(db: Session, job: Job) -> dict:
+    payload = json.loads(job.payload_json or "{}")
+    item_id = payload.get("knowledge_item_id")
+    if not item_id:
+        raise KnowledgeJobError("Job payload 缺少 knowledge_item_id")
+
+    item = db.get(KnowledgeItem, item_id)
+    if item is None:
+        raise KnowledgeJobError("知识库条目不存在")
+
+    user_id = job.user_id or item.user_id
+    settings = get_settings()
+    files_root = Path(settings.FILES_ROOT)
+    abs_path = files_root / item.path
+    if not abs_path.is_file():
+        item.status = KnowledgeStatus.FAILED.value
+        db.commit()
+        raise KnowledgeJobError(f"源文件缺失: {item.path}")
+
+    ext = abs_path.suffix.lower()
+    md_text = ""
+
+    if ext == ".pdf":
+        mineru_row = SettingsAiRepository(db).get_mineru()
+        if mineru_row is None or not mineru_row.token_enc:
+            item.status = KnowledgeStatus.FAILED.value
+            db.commit()
+            raise KnowledgeJobError(
+                "未配置 MinerU Token。请到「AI 设置」填写 Token，或改用 Markdown/Word 上传。"
+            )
+        try:
+            token = decrypt_secret(mineru_row.token_enc, settings.SECRET_KEY)
+        except Exception as exc:  # noqa: BLE001
+            item.status = KnowledgeStatus.FAILED.value
+            db.commit()
+            raise KnowledgeJobError("MinerU Token 解密失败，请重新保存 Token") from exc
+        if not token.strip():
+            item.status = KnowledgeStatus.FAILED.value
+            db.commit()
+            raise KnowledgeJobError("MinerU Token 为空。请到「AI 设置」配置。")
+
+        try:
+            md_text = parse_document_to_markdown(
+                token=token,
+                file_path=abs_path,
+                model_version=mineru_row.model_version or "pipeline",
+            )
+        except MineruError as exc:
+            actor = db.get(User, user_id) if user_id else None
+            record_usage(
+                db,
+                user_id=user_id,
+                username=actor.username if actor else None,
+                job_id=job.id,
+                operation="mineru_parse",
+                status="failed",
+                error_code="mineru_error",
+            )
+            item.status = KnowledgeStatus.FAILED.value
+            db.commit()
+            raise KnowledgeJobError(str(exc)) from exc
+
+        actor = db.get(User, user_id) if user_id else None
+        record_usage(
+            db,
+            user_id=user_id,
+            username=actor.username if actor else None,
+            job_id=job.id,
+            operation="mineru_parse",
+            status="succeeded",
+        )
+
+    elif ext == ".docx":
+        try:
+            md_text = _docx_plain(abs_path)
+        except Exception as exc:  # noqa: BLE001
+            item.status = KnowledgeStatus.FAILED.value
+            db.commit()
+            raise KnowledgeJobError(f"Word 抽取失败: {exc}") from exc
+        if not md_text.strip():
+            item.status = KnowledgeStatus.FAILED.value
+            db.commit()
+            raise KnowledgeJobError("Word 文件无可抽取正文")
+    else:
+        item.status = KnowledgeStatus.FAILED.value
+        db.commit()
+        raise KnowledgeJobError(f"不支持的解析格式: {ext}")
+
+    owner = item.user_id or user_id or "_anon"
+    md_rel = f"knowledge/{owner}/{item.id}_parsed.md"
+    md_abs = files_root / md_rel
+    md_abs.parent.mkdir(parents=True, exist_ok=True)
+    md_abs.write_text(md_text, encoding="utf-8")
+
+    item.parsed_md_path = md_rel
+    item.status = KnowledgeStatus.READY.value
+    fts.ensure_schema(db)
+    fts.upsert_item(db, item.id, item.title, item.keywords, md_text)
+    db.flush()
+
+    # create_job 会 commit；解析成功后再排队关键词摘要
+    _enqueue_enrich(db, user_id=user_id, item_id=item.id)
+
+    return {
+        "knowledge_item_id": item_id,
+        "parsed_md_path": md_rel,
+        "chars": len(md_text),
+    }

@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, func
+from sqlalchemy import DateTime, ForeignKey, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -23,6 +23,8 @@ class Project(Base):
     appellation: Mapped[str | None] = mapped_column(String(64), nullable=True)
     current_step: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
     parse_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # 项目显式引用的知识库条目 id 列表（JSON 数组）
+    knowledge_ids_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

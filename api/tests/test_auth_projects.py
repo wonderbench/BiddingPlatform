@@ -67,10 +67,30 @@ def test_login_username_and_project_roles(client: TestClient, db_session: Sessio
     created = client.post(
         "/api/v1/projects",
         headers={"Authorization": f"Bearer {token_a}"},
-        json={"title": "道路养护标书", "biz_type": "工程"},
+        json={
+            "title": "道路养护标书",
+            "biz_type": "工程",
+            "knowledge_ids": ["kb-a", "kb-b"],
+        },
     )
     assert created.status_code == 200
     project_id = created.json()["data"]["id"]
+    assert created.json()["data"]["knowledge_ids"] == ["kb-a", "kb-b"]
+
+    got = client.get(
+        f"/api/v1/projects/{project_id}",
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+    assert got.status_code == 200
+    assert got.json()["data"]["knowledge_ids"] == ["kb-a", "kb-b"]
+
+    patched = client.patch(
+        f"/api/v1/projects/{project_id}",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={"knowledge_ids": ["kb-c"]},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["data"]["knowledge_ids"] == ["kb-c"]
 
     token_b = login_token(client, worker_b.username)
     listed_b = client.get(

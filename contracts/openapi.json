@@ -867,6 +867,13 @@
             "$ref": "#/components/schemas/ProjectStep",
             "default": "draft"
           },
+          "knowledge_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Knowledge Ids",
+            "type": "array"
+          },
           "title": {
             "maxLength": 200,
             "minLength": 1,
@@ -927,6 +934,20 @@
                 "type": "null"
               }
             ]
+          },
+          "knowledge_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knowledge Ids"
           },
           "parse_status": {
             "anyOf": [

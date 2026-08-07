@@ -106,6 +106,7 @@ export type ProjectPublic = {
   appellation: string | null;
   current_step: string;
   parse_status: string | null;
+  knowledge_ids: string[];
   created_at: string;
   updated_at: string;
 };
@@ -260,6 +261,7 @@ export function createProject(payload: {
   biz_type?: string;
   appellation?: string;
   current_step?: string;
+  knowledge_ids?: string[];
 }): Promise<ProjectPublic> {
   return apiRequest<ProjectPublic>('/projects', { method: 'POST', body: payload });
 }
@@ -276,6 +278,7 @@ export function updateProject(
     appellation: string | null;
     current_step: string;
     parse_status: string | null;
+    knowledge_ids: string[];
   }>,
 ): Promise<ProjectPublic> {
   return apiRequest<ProjectPublic>(`/projects/${id}`, { method: 'PATCH', body: payload });
@@ -855,7 +858,10 @@ export async function downloadExportFile(exportId: string, filename?: string): P
 export type KnowledgeItemPublic = {
   id: string;
   title: string;
-  status: 'ready' | 'failed';
+  status: 'ready' | 'failed' | 'processing';
+  scope: 'user' | 'system';
+  keywords: string | null;
+  summary: string | null;
   size: number | null;
   created_at: string;
   file_ext: string | null;

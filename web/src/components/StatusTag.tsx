@@ -33,11 +33,12 @@ export function ParseStatusTag({
 export function KnowledgeStatusTag({
   status,
 }: {
-  status: 'ready' | 'parsing' | 'failed' | 'uploading';
+  status: 'ready' | 'parsing' | 'processing' | 'failed' | 'uploading';
 }) {
   const map = {
     ready: { color: 'success', text: '就绪' },
     parsing: { color: 'processing', text: '解析中' },
+    processing: { color: 'processing', text: '解析中' },
     failed: { color: 'error', text: '失败' },
     uploading: { color: 'blue', text: '上传中' },
   } as const;
