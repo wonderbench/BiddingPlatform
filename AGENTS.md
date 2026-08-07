@@ -117,14 +117,14 @@ When documents disagree, follow direct user instructions first, then this file, 
 ## 6. Non-Negotiable MVP Boundaries
 
 - P0 goal: **登录 + 单本标书闭环**（解析 → 规划 → 目录 → 撰写 → 导出）。
-- 必须做账号登录/注册；项目归属以服务端鉴权用户为准。
+- 必须做账号登录（预置 username；自助注册关闭）；三角色 `admin`/`viewer`/`worker`；项目可见性走统一 `assert_project_access`。
 - 招文解析：MinerU HTTP API；并支持用户上传已解析 Markdown / 手动补录。
 - LLM：OpenAI / Anthropic 兼容接口；当前主接 DeepSeek、Kimi；支持切换型号。
-- 密钥（LLM / MinerU）只存服务端；前端永不直连第三方 Key。
+- 密钥（LLM / MinerU）只存服务端且为**系统级**（admin 配置）；前端永不直连第三方 Key；worker 不可写 Key。
 - 异步长任务走 DB `jobs` + 单 Worker；MVP 可用轮询，不强制 SSE。
 - 正式导出：可编辑 DOCX；PDF/CA/签章递交/回执不在 MVP。
 - **明确不做（当前）：**
-  - 充值、套餐、字数余额与扣费闭环；
+  - 充值、套餐、字数余额与扣费闭环（`usage_logs` 仅内部计量）；
   - 多标查重、防串标、图片查重、文档属性查重；
   - Redis / Celery / 向量库 / 微服务 / Kubernetes；
   - 默认 PostgreSQL（可预留迁移，不作为 MVP 依赖）；
@@ -132,6 +132,7 @@ When documents disagree, follow direct user instructions first, then this file, 
   - MCP / 桌面 Agent 编排（可后置对接，不阻塞 P0）；
   - 独立 Parser Runner 沙箱（解析外置 MinerU）。
 - 侧栏已露出的 P1 页面壳（图片库、企业信息、标书审核等）可以保留 Mock，但不得把其后端当作 P0 阻塞项。
+- `audit` 域名留给 P1 **标书质检**；行为/用量日志落在 `admin` 域，勿混名。
 
 Do not broaden these boundaries as an incidental part of an implementation task.
 
@@ -319,6 +320,7 @@ Rules:
 - coverage numbers help find gaps but never replace business acceptance；
 - retries do not make a failure resolved；
 - authz, job state-machine, secret handling, and formal-export tests cannot be skipped.
+- **付费外部 API 节流（DeepSeek / MinerU）：** `apikey/` 下的密钥仅用于确有必要的真机联调或验收；禁止在单元/契约测试、反复试错、批量脚本或无关探索中频繁实调，以免消耗额度。默认用 mock / fake / 已落盘样例替代真实调用。确需调用 DeepSeek 时**优先使用 `deepseek-v4-flash`**，非用户明确要求不得改用更贵型号（如 `deepseek-v4-pro`）。
 
 ## 14. Blocking and Repeated-Test-Failure Protocol
 

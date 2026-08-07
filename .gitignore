@@ -44,6 +44,9 @@ data/
 .env.*
 !.env.example
 
+# Local API secrets (do not commit)
+apikey/
+
 # Logs / temp
 logs/
 *.log
