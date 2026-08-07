@@ -29,6 +29,10 @@ class SourceService:
         self._sources = SourceRepository(db)
         self._files_root = Path(get_settings().FILES_ROOT)
 
+    def list_sources(self, user: User, project_id: str) -> list[SourceFilePublic]:
+        assert_project_access(self._db, user, project_id, write=False)
+        return [self._to_public(row) for row in self._sources.list_by_project(project_id)]
+
     def upload(
         self,
         user: User,

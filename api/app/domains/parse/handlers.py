@@ -40,6 +40,7 @@ def handle_parse_markdown(db: Session, job: Job) -> dict:
 
     payload = json.loads(job.payload_json or "{}")
     source_file_id = payload.get("source_file_id")
+    quality_tier = payload.get("quality_tier") or "quality"
     if not source_file_id:
         raise ParseJobError("Job payload 缺少 source_file_id")
 
@@ -61,6 +62,7 @@ def handle_parse_markdown(db: Session, job: Job) -> dict:
         structure=structure,
         job_id=job.id,
         project_id=project_id,
+        quality_tier=quality_tier,
     )
 
     # MD 路径直接复用已上传文件作为 markdown_path
@@ -90,6 +92,7 @@ def handle_extract_structure(db: Session, job: Job) -> dict:
 
     payload = json.loads(job.payload_json or "{}")
     markdown_path = payload.get("markdown_path")
+    quality_tier = payload.get("quality_tier") or "quality"
     if not markdown_path:
         raise ParseJobError("Job payload 缺少 markdown_path")
 
@@ -108,6 +111,7 @@ def handle_extract_structure(db: Session, job: Job) -> dict:
         structure=structure,
         job_id=job.id,
         project_id=project_id,
+        quality_tier=quality_tier,
     )
     upsert_parse_result(
         db,
@@ -137,6 +141,7 @@ def handle_parse_mineru(db: Session, job: Job) -> dict:
 
     payload = json.loads(job.payload_json or "{}")
     source_file_id = payload.get("source_file_id")
+    quality_tier = payload.get("quality_tier") or "quality"
     if not source_file_id:
         raise ParseJobError("Job payload 缺少 source_file_id")
 
@@ -218,6 +223,7 @@ def handle_parse_mineru(db: Session, job: Job) -> dict:
         structure=structure,
         job_id=job.id,
         project_id=project_id,
+        quality_tier=quality_tier,
     )
     upsert_parse_result(
         db,

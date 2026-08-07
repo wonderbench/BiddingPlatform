@@ -22,6 +22,16 @@ router = APIRouter(prefix="/projects", tags=["parse"])
 _UPLOAD_CHUNK_BYTES = 1024 * 1024
 
 
+@router.get("/{project_id}/sources")
+def list_sources(
+    project_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    items = SourceService(db).list_sources(user, project_id)
+    return success(data=[item.model_dump(mode="json") for item in items])
+
+
 @router.post("/{project_id}/sources")
 async def upload_source(
     project_id: str,

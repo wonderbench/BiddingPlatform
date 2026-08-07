@@ -372,7 +372,11 @@ export function WritingEntryPage() {
     setExtracted(false);
     try {
       const mode = opts.kind === 'md' ? 'markdown' : 'mineru';
-      const started = await startProjectParse(id, { mode, source_file_id: opts.sourceId });
+      const started = await startProjectParse(id, {
+        mode,
+        source_file_id: opts.sourceId,
+        quality_tier: extractMode,
+      });
       setJobStatus(started.parse_status || 'running');
       const job = await pollJobUntilDone(started.job_id, {
         intervalMs: 800,

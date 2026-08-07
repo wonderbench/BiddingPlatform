@@ -73,7 +73,10 @@ class ParseService:
                 type=job_type,
                 project_id=project_id,
                 user_id=user.id,
-                payload={"source_file_id": source.id},
+                payload={
+                    "source_file_id": source.id,
+                    "quality_tier": payload.quality_tier.value,
+                },
             )
         )
         return ParseStartResponse(

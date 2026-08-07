@@ -23,7 +23,31 @@ from app.integrations.llm.credentials import resolve_llm_for_user
 
 logger = logging.getLogger(__name__)
 
-_MD_LIMIT = 10000
+# 轻量档不跑 LLM；高质量档用更大窗口并优先定位「评分」章节
+_MD_LIMIT_LIGHT = 20000
+_MD_LIMIT_QUALITY = 80000
+_SCORE_ANCHORS = ("评分标准", "评标办法", "综合评分", "评分细则", "评标标准")
+
+
+def _markdown_window_for_scores(markdown_text: str, limit: int) -> str:
+    """为评分抽取取窗口：优先含评分章节的片段，否则头尾拼接。"""
+    text = markdown_text or ""
+    if len(text) <= limit:
+        return text
+    for key in _SCORE_ANCHORS:
+        i = text.find(key)
+        if i < 0:
+            continue
+        start = max(0, i - limit // 5)
+        end = min(len(text), start + limit)
+        if end - start < limit:
+            start = max(0, end - limit)
+        chunk = text[start:end]
+        prefix = "…（前文已截断）\n" if start > 0 else ""
+        suffix = "\n…（后文已截断）" if end < len(text) else ""
+        return f"{prefix}{chunk}{suffix}"
+    half = limit // 2
+    return f"{text[:half]}\n…（中间已省略）\n{text[-half:]}"
 
 
 def _extract_json_object(text: str) -> dict[str, Any]:
@@ -52,12 +76,21 @@ def enrich_structure_with_llm_scores(
     structure: dict[str, Any],
     job_id: str | None = None,
     project_id: str | None = None,
+    quality_tier: str = "quality",
 ) -> dict[str, Any]:
     """在启发式结果上叠加 LLM 评分/否决抽取。
 
-    - 已有可用 scores 时跳过（避免覆盖人工补录后的再抽取场景由调用方控制）
+    - light 档跳过（仅启发式）
+    - 已有可用 scores 时跳过
     - 无 user / 无模型配置 / LLM 失败：原样返回
     """
+    if quality_tier == "light":
+        quality = dict(structure.get("quality") or {})
+        quality["score_extract"] = "skipped_light"
+        structure = dict(structure)
+        structure["quality"] = quality
+        return structure
+
     existing = normalize_score_items(structure.get("scores") or [])
     if existing:
         return structure
@@ -82,9 +115,8 @@ def enrich_structure_with_llm_scores(
         logger.info("跳过 LLM 评分抽取：未配置可用模型 user=%s", user_id)
         return structure
 
-    excerpt = markdown_text[:_MD_LIMIT]
-    if len(markdown_text) > _MD_LIMIT:
-        excerpt += "\n…（后文已截断）"
+    limit = _MD_LIMIT_QUALITY if quality_tier == "quality" else _MD_LIMIT_LIGHT
+    excerpt = _markdown_window_for_scores(markdown_text, limit)
 
     messages = [
         ChatMessage(

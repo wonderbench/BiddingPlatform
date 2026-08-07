@@ -5,12 +5,14 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from app.domains.parse.enums import ParseMode
+from app.domains.parse.enums import ParseMode, ParseQualityTier
 
 
 class ParseStartRequest(BaseModel):
     mode: ParseMode
     source_file_id: str | None = None
+    # light：仅启发式（目录/清单）；quality：再跑 LLM 评分抽取
+    quality_tier: ParseQualityTier = ParseQualityTier.QUALITY
 
 
 class ParseStartResponse(BaseModel):

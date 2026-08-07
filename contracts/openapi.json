@@ -1392,6 +1392,15 @@
         "title": "ParseMode",
         "type": "string"
       },
+      "ParseQualityTier": {
+        "description": "解析质量档：轻量仅启发式；高质量叠加 LLM 评分增强。",
+        "enum": [
+          "light",
+          "quality"
+        ],
+        "title": "ParseQualityTier",
+        "type": "string"
+      },
       "ParseResultPatchRequest": {
         "properties": {
           "boq": {
@@ -1605,6 +1614,10 @@
         "properties": {
           "mode": {
             "$ref": "#/components/schemas/ParseMode"
+          },
+          "quality_tier": {
+            "$ref": "#/components/schemas/ParseQualityTier",
+            "default": "quality"
           },
           "source_file_id": {
             "anyOf": [
