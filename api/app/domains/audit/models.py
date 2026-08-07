@@ -21,6 +21,13 @@ class AuditProject(Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
     step: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # 来自写标项目时指向 projects.id；招文 Markdown 走文本引用，不复制文件
+    source_project_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("projects.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     tender_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     tender_name: Mapped[str | None] = mapped_column(String(512), nullable=True)
     bid_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
@@ -67,6 +74,7 @@ class AuditFinding(Base):
     title: Mapped[str] = mapped_column(String(512), nullable=False)
     detail: Mapped[str] = mapped_column(Text, nullable=False)
     suggestion: Mapped[str] = mapped_column(Text, nullable=False)
+    chapter_title: Mapped[str | None] = mapped_column(String(512), nullable=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="open")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

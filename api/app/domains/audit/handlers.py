@@ -255,7 +255,8 @@ def handle_audit_content_qc(db: Session, job: Job) -> dict:
                 content=(
                     "你是投标文件质检专家。对照检查框架审阅投标摘录，输出 JSON 数组，"
                     "每项字段：severity(high|medium|low)、category(reject|response|blind|format|seal)、"
-                    "title、detail、suggestion。只输出 JSON 数组。"
+                    "title、detail、suggestion、可选 chapter_title（对应投标稿中最近章节标题）。"
+                    "只输出 JSON 数组。"
                 ),
             ),
             ChatMessage(
@@ -294,6 +295,22 @@ def handle_audit_content_qc(db: Session, job: Job) -> dict:
                 for item in parsed:
                     if not isinstance(item, dict):
                         continue
+                    raw_chapter = item.get("chapter_title")
+                    chapter_title = (
+                        str(raw_chapter).strip()[:512] if raw_chapter else None
+                    ) or None
+                    if not chapter_title and bid_text:
+                        # 无显式章节时：用 detail 片段在投标稿中定位 ATX 归属
+                        detail_s = str(item.get("detail") or "")
+                        for n in (24, 16, 10):
+                            if len(detail_s) < n:
+                                continue
+                            hit = bid_text.find(detail_s[:n])
+                            if hit >= 0:
+                                chapter_title = AuditService._nearest_atx_heading_title(
+                                    bid_text, hit
+                                )
+                                break
                     findings.append(
                         AuditService.new_finding(
                             project_id,
@@ -302,6 +319,7 @@ def handle_audit_content_qc(db: Session, job: Job) -> dict:
                             str(item.get("title") or "未命名问题"),
                             str(item.get("detail") or ""),
                             str(item.get("suggestion") or ""),
+                            chapter_title=chapter_title,
                         )
                     )
         except LlmError as exc:

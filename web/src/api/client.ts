@@ -1,5 +1,24 @@
 /** API 客户端：统一 envelope + Bearer。 */
 
+import type {
+  AuditFindingPublic as AuditFindingPublicGenerated,
+  AuditProjectPublic as AuditProjectPublicGenerated,
+  AuditReportPublic as AuditReportPublicGenerated,
+  ChapterListPublic as ChapterListPublicGenerated,
+  ChapterPublic as ChapterPublicGenerated,
+  ExportPublic as ExportPublicGenerated,
+  JobPublic as JobPublicGenerated,
+  KnowledgeItemPublic as KnowledgeItemPublicGenerated,
+  OutlineNodePublic as OutlineNodePublicGenerated,
+  OutlineTreePublic as OutlineTreePublicGenerated,
+  ParseResultPublic as ParseResultPublicGenerated,
+  PlanPublic as PlanPublicGenerated,
+  ProjectPublic as ProjectPublicGenerated,
+  SourceFilePublic as SourceFilePublicGenerated,
+  TokenData as TokenDataGenerated,
+  UserPublic as UserPublicGenerated,
+} from './generated/models';
+
 const TOKEN_KEY = 'bp_auth';
 
 export type ApiEnvelope<T> = {
@@ -84,32 +103,9 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
 export type UserRole = 'admin' | 'viewer' | 'worker';
 
-export type UserPublic = {
-  id: string;
-  username: string;
-  nickname: string | null;
-  role: UserRole;
-  avatar_url: string | null;
-  must_change_password: boolean;
-  created_at: string;
-};
-
-export type TokenData = {
-  access_token: string;
-  token_type: string;
-};
-
-export type ProjectPublic = {
-  id: string;
-  title: string;
-  biz_type: string;
-  appellation: string | null;
-  current_step: string;
-  parse_status: string | null;
-  knowledge_ids: string[];
-  created_at: string;
-  updated_at: string;
-};
+export type UserPublic = UserPublicGenerated;
+export type TokenData = TokenDataGenerated;
+export type ProjectPublic = ProjectPublicGenerated;
 
 export function login(payload: { username: string; password: string }): Promise<TokenData> {
   return apiRequest<TokenData>('/auth/login', { method: 'POST', body: payload, auth: false });
@@ -415,28 +411,8 @@ export function testMineruConnection(payload?: { token?: string }): Promise<Conn
   });
 }
 
-export type SourceFilePublic = {
-  id: string;
-  project_id: string;
-  kind: string;
-  original_name: string;
-  size: number;
-  sha256: string;
-  created_at: string;
-};
-
-export type JobPublic = {
-  id: string;
-  type: string;
-  project_id: string | null;
-  user_id: string | null;
-  status: string;
-  attempts: number;
-  error: string | null;
-  result: Record<string, unknown> | null;
-  created_at: string;
-  updated_at: string;
-};
+export type SourceFilePublic = SourceFilePublicGenerated;
+export type JobPublic = JobPublicGenerated;
 
 export type ParseStartResult = {
   job_id: string;
@@ -444,15 +420,7 @@ export type ParseStartResult = {
   parse_status: string;
 };
 
-export type ParseResultPublic = {
-  project_id: string;
-  overview: Record<string, unknown> | string | null;
-  scores: unknown[] | Record<string, unknown> | null;
-  veto: unknown[] | Record<string, unknown> | null;
-  quality: Record<string, unknown> | null;
-  markdown_path: string | null;
-  updated_at: string | null;
-};
+export type ParseResultPublic = ParseResultPublicGenerated;
 
 async function apiMultipart<T>(path: string, form: FormData): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
@@ -549,30 +517,9 @@ export async function pollJobUntilDone(
   }
 }
 
-export type PlanPublic = {
-  project_id: string;
-  content_md: string;
-  model_ref: string | null;
-  confirmed: boolean;
-  updated_at: string | null;
-};
-
-export type OutlineNodePublic = {
-  id: string;
-  parent_id: string | null;
-  title: string;
-  level: number;
-  target_words: number;
-  sort: number;
-  score_refs?: string[] | null;
-  children?: OutlineNodePublic[];
-};
-
-export type OutlineTreePublic = {
-  project_id: string;
-  nodes: OutlineNodePublic[];
-  confirmed: boolean;
-};
+export type PlanPublic = PlanPublicGenerated;
+export type OutlineNodePublic = OutlineNodePublicGenerated;
+export type OutlineTreePublic = OutlineTreePublicGenerated;
 
 export function generatePlan(
   projectId: string,
@@ -685,20 +632,12 @@ export function flattenOutlineNodes(
   return out;
 }
 
-export type ChapterPublic = {
-  id: string;
-  project_id: string;
-  outline_node_id: string;
-  title: string;
-  content_md: string;
+// OpenAPI 将 status 展平为 string；UI 仍依赖字面量联合做映射
+export type ChapterPublic = Omit<ChapterPublicGenerated, 'status'> & {
   status: 'empty' | 'generating' | 'draft' | 'done' | 'failed';
-  model_used: string | null;
-  version: number;
-  updated_at: string;
 };
 
-export type ChapterListPublic = {
-  project_id: string;
+export type ChapterListPublic = Omit<ChapterListPublicGenerated, 'chapters'> & {
   chapters: ChapterPublic[];
 };
 
@@ -741,15 +680,7 @@ export function confirmWrite(projectId: string): Promise<ChapterListPublic> {
   });
 }
 
-export type ExportPublic = {
-  id: string;
-  project_id: string;
-  status: string;
-  path: string | null;
-  error: string | null;
-  created_at: string;
-  download_ready: boolean;
-};
+export type ExportPublic = ExportPublicGenerated;
 
 export type ExportStartResult = {
   job_id: string;
@@ -855,16 +786,10 @@ export async function downloadExportFile(exportId: string, filename?: string): P
   URL.revokeObjectURL(url);
 }
 
-export type KnowledgeItemPublic = {
-  id: string;
-  title: string;
+// OpenAPI 将 status/scope 展平为 string；页面 Tag 仍要字面量联合
+export type KnowledgeItemPublic = Omit<KnowledgeItemPublicGenerated, 'status' | 'scope'> & {
   status: 'ready' | 'failed' | 'processing';
   scope: 'user' | 'system';
-  keywords: string | null;
-  summary: string | null;
-  size: number | null;
-  created_at: string;
-  file_ext: string | null;
 };
 
 export function listKnowledge(): Promise<KnowledgeItemPublic[]> {
@@ -881,51 +806,23 @@ export function deleteKnowledge(id: string): Promise<null> {
   return apiRequest<null>(`/knowledge/${id}`, { method: 'DELETE' });
 }
 
-export type AuditProjectPublic = {
-  id: string;
-  name: string;
+// status 在 OpenAPI 为 string；framework/report_summary 被展成自由 dict，UI 仍读 groups
+export type AuditProjectPublic = Omit<
+  AuditProjectPublicGenerated,
+  'status' | 'framework' | 'report_summary'
+> & {
   status: 'draft' | 'parsing' | 'ready_check' | 'checking' | 'done' | 'failed';
-  step: number;
-  tender_name: string | null;
-  bid_name: string | null;
-  check_types: Array<'content' | 'seal'> | null;
-  risk_count: number;
   framework: {
     groups?: Array<{ key: string; title: string; count: number; items?: unknown[] }>;
   } | null;
-  framework_confirmed_at: string | null;
-  framework_source: string | null;
-  extract_job_id: string | null;
-  check_job_id: string | null;
-  report_ready: boolean;
   report_summary: {
     conclusion?: string;
     by_severity?: Record<string, number>;
   } | null;
-  owner_nickname: string | null;
-  created_at: string;
-  updated_at: string;
 };
 
-export type AuditFindingPublic = {
-  id: string;
-  project_id: string;
-  severity: string;
-  category: string;
-  title: string;
-  detail: string;
-  suggestion: string;
-  status: string;
-  created_at: string;
-};
-
-export type AuditReportPublic = {
-  project_id: string;
-  risk_count: number;
-  summary: Record<string, unknown>;
-  findings: AuditFindingPublic[];
-  by_severity: Record<string, number>;
-};
+export type AuditFindingPublic = AuditFindingPublicGenerated;
+export type AuditReportPublic = AuditReportPublicGenerated;
 
 export function listAuditProjects(): Promise<AuditProjectPublic[]> {
   return apiRequest<AuditProjectPublic[]>('/audit/projects');
@@ -935,6 +832,13 @@ export function createAuditProject(payload?: { name?: string }): Promise<AuditPr
   return apiRequest<AuditProjectPublic>('/audit/projects', {
     method: 'POST',
     body: payload ?? {},
+  });
+}
+
+export function createAuditFromWriting(projectId: string): Promise<AuditProjectPublic> {
+  return apiRequest<AuditProjectPublic>(`/audit/projects/from-writing/${projectId}`, {
+    method: 'POST',
+    body: {},
   });
 }
 
