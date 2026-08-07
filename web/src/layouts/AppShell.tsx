@@ -18,21 +18,22 @@ import {
 } from '@ant-design/icons';
 import { Avatar, Dropdown, Layout, Menu, Tooltip, Typography } from 'antd';
 import type { MenuProps } from 'antd';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import logo from '../assets/logo.png';
 import { clearStoredToken } from '../api/client';
 import { AiAssistantFab } from '../components/AiAssistantFab';
 import { useUserAvatar } from '../hooks/useUserAvatar';
 import { useAuth } from '../contexts/AuthContext';
+import { AppSiderProvider, useAppSider } from '../contexts/AppSiderContext';
 import { useThemeMode } from '../theme/ThemeProvider';
 
 const { Header, Sider, Content } = Layout;
 
 type MenuItem = NonNullable<MenuProps['items']>[number];
 
-export function AppShell() {
-  const [collapsed, setCollapsed] = useState(false);
+function AppShellInner() {
+  const { collapsed, setCollapsed } = useAppSider();
   const location = useLocation();
   const navigate = useNavigate();
   const { avatarUrl } = useUserAvatar();
@@ -211,5 +212,13 @@ export function AppShell() {
       </Layout>
       <AiAssistantFab />
     </Layout>
+  );
+}
+
+export function AppShell() {
+  return (
+    <AppSiderProvider>
+      <AppShellInner />
+    </AppSiderProvider>
   );
 }
