@@ -1,11 +1,60 @@
-"""概况 LLM 整理：quality 调用、light 跳过、失败回退（mock，不实调）。"""
+"""概况 LLM 整理：quality 多窗、light 跳过、失败回退（mock，不实调）。"""
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 
-from app.domains.parse.overview_extract import enrich_structure_with_llm_overview
+import pytest
+
+from app.domains.parse.overview_extract import (
+    _iter_overview_chunks,
+    _overview_region_text,
+    enrich_structure_with_llm_overview,
+)
 from app.integrations.llm.base import LlmError, LlmResult, LlmUsage
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_REAL_MD = (
+    _REPO_ROOT
+    / "data"
+    / "files"
+    / "projects"
+    / "3a7d7671-efad-4065-8835-79be65f34c60"
+    / "parse_mineru_c81099d0.md"
+)
+
+_LLM_BODY = (
+    "# 工程概况\n\n"
+    "## 一、项目概况\n\n"
+    "项目名称：黄埭镇道路养护服务项目。采购编号 XZ001。\n\n"
+    "## 二、工程（或服务）范围\n\n"
+    "道路养护、标志维修等。\n\n"
+    "## 三、技术与质量要求\n\n"
+    "按招文技术规范执行。\n\n"
+    "## 四、其他要求\n\n"
+    "无。"
+)
+
+
+def _patch_llm_ok(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "app.domains.parse.overview_extract.SettingsAiRepository",
+        lambda _db: SimpleNamespace(get_defaults=lambda _uid: None),
+    )
+    monkeypatch.setattr(
+        "app.domains.parse.overview_extract.resolve_llm_for_user",
+        lambda *_a, **_k: SimpleNamespace(
+            model_id="deepseek-v4-flash",
+            base_url="https://example.test",
+            api_key="sk-x",
+            model_ref="p:m",
+        ),
+    )
+    monkeypatch.setattr(
+        "app.domains.parse.overview_extract.record_usage",
+        lambda *_a, **_k: None,
+    )
 
 
 def test_light_tier_skips_overview_llm(monkeypatch) -> None:
@@ -36,43 +85,15 @@ def test_light_tier_skips_overview_llm(monkeypatch) -> None:
 
 
 def test_quality_replaces_summary_on_success(monkeypatch) -> None:
-    monkeypatch.setattr(
-        "app.domains.parse.overview_extract.SettingsAiRepository",
-        lambda _db: SimpleNamespace(get_defaults=lambda _uid: None),
-    )
-    monkeypatch.setattr(
-        "app.domains.parse.overview_extract.resolve_llm_for_user",
-        lambda *_a, **_k: SimpleNamespace(
-            model_id="deepseek-v4-flash",
-            base_url="https://example.test",
-            api_key="sk-x",
-            model_ref="p:m",
-        ),
-    )
-
-    llm_body = (
-        "# 工程概况\n\n"
-        "## 一、项目概况\n\n"
-        "项目名称：黄埭镇道路养护服务项目。采购编号 XZ001。\n\n"
-        "## 二、工程（或服务）范围\n\n"
-        "道路养护、标志维修等。\n\n"
-        "## 三、技术与质量要求\n\n"
-        "按招文技术规范执行。\n\n"
-        "## 四、其他要求\n\n"
-        "无。"
-    )
+    _patch_llm_ok(monkeypatch)
 
     def fake_chat(**_kwargs: object) -> LlmResult:
         return LlmResult(
-            content=llm_body,
+            content=_LLM_BODY,
             usage=LlmUsage(prompt_tokens=3, completion_tokens=8, total_tokens=11),
         )
 
     monkeypatch.setattr("app.domains.parse.overview_extract.openai_compat.chat", fake_chat)
-    monkeypatch.setattr(
-        "app.domains.parse.overview_extract.record_usage",
-        lambda *_a, **_k: None,
-    )
 
     db = SimpleNamespace(get=lambda *_a, **_k: None)
     structure = {
@@ -92,31 +113,18 @@ def test_quality_replaces_summary_on_success(monkeypatch) -> None:
     assert "工程概况" in out["overview"]["summary"]
     assert out["quality"]["overview_extract"] == "llm"
     assert out["quality"]["overview_model"] == "deepseek-v4-flash"
+    assert out["quality"]["overview_chunks"] == 1
+    assert out["quality"]["overview_chunks_ok"] == 1
+    assert out["quality"]["overview_region_chars"] > 0
 
 
 def test_quality_keeps_heuristic_on_llm_failure(monkeypatch) -> None:
-    monkeypatch.setattr(
-        "app.domains.parse.overview_extract.SettingsAiRepository",
-        lambda _db: SimpleNamespace(get_defaults=lambda _uid: None),
-    )
-    monkeypatch.setattr(
-        "app.domains.parse.overview_extract.resolve_llm_for_user",
-        lambda *_a, **_k: SimpleNamespace(
-            model_id="deepseek-v4-flash",
-            base_url="https://example.test",
-            api_key="sk-x",
-            model_ref="p:m",
-        ),
-    )
+    _patch_llm_ok(monkeypatch)
 
     def fail_chat(**_kwargs: object) -> LlmResult:
         raise LlmError("mock fail")
 
     monkeypatch.setattr("app.domains.parse.overview_extract.openai_compat.chat", fail_chat)
-    monkeypatch.setattr(
-        "app.domains.parse.overview_extract.record_usage",
-        lambda *_a, **_k: None,
-    )
 
     db = SimpleNamespace(get=lambda *_a, **_k: None)
     structure = {
@@ -132,3 +140,115 @@ def test_quality_keeps_heuristic_on_llm_failure(monkeypatch) -> None:
     )
     assert out["overview"]["summary"] == "启发式保留"
     assert out["overview"].get("summary_source") is None
+
+
+def test_overview_region_prefers_atx_chapter_over_cover() -> None:
+    md = """**苏州市相城区政府采购**
+
+封面与目录：
+
+- 第四章招标书
+
+# 第一章投标邀请函
+
+邀请函正文。
+
+# **第四章招标书**
+
+项目名称：黄埭镇道路养护。
+
+服务范围：道路养护与巡视。
+
+# **第五章合同主要条款**
+
+合同条款。
+
+# **第六章评分标准**
+
+评分项。
+
+**附件1：清单及单价最高限价**
+
+标志板维修 46 块
+"""
+    region = _overview_region_text(md)
+    assert "第四章招标书" in region
+    assert "黄埭镇道路养护" in region
+    assert "苏州市相城区政府采购" not in region
+    assert "标志板维修" not in region
+    assert "# **第五章合同主要条款**" not in region
+    assert "第六章评分标准" not in region
+
+
+def test_quality_multi_chunk_calls_extract_and_merge(monkeypatch) -> None:
+    calls = {"n": 0}
+    _patch_llm_ok(monkeypatch)
+
+    def fake_chat(**kwargs: object) -> LlmResult:
+        calls["n"] += 1
+        messages = kwargs.get("messages") or []
+        user = str(messages[-1].content if messages else "")
+        # 分窗精读 user 含「第 i/n 段」；合并调用含「各窗提取的要点」
+        if "各窗提取的要点" in user:
+            body = _LLM_BODY
+        else:
+            assert f"第 {calls['n']}/" in user
+            body = (
+                f"- 要点段{calls['n']}：道路养护服务范围、巡视要求与工期约束。"
+                f"标段划分与最高限价方式。"
+            )
+        return LlmResult(
+            content=body,
+            usage=LlmUsage(prompt_tokens=2, completion_tokens=4, total_tokens=6),
+        )
+
+    monkeypatch.setattr("app.domains.parse.overview_extract.openai_compat.chat", fake_chat)
+    monkeypatch.setattr(
+        "app.domains.parse.overview_extract._iter_overview_chunks",
+        lambda _region, **_k: [
+            "chunk-one-padding-" + ("x" * 100),
+            "chunk-two-padding-" + ("y" * 100),
+        ],
+    )
+
+    db = SimpleNamespace(get=lambda *_a, **_k: None)
+    out = enrich_structure_with_llm_overview(
+        db=db,  # type: ignore[arg-type]
+        user_id="u1",
+        markdown_text="# 第四章招标书\n" + ("内容" * 50),
+        structure={"overview": {"title": "黄埭", "summary": "旧"}, "quality": {}},
+        quality_tier="quality",
+        project_id="p1",
+        job_id="j1",
+    )
+    # 2 段精读 + 1 次合并
+    assert calls["n"] >= 2
+    assert calls["n"] == 3
+    assert out["overview"]["summary_source"] == "llm"
+    assert out["quality"]["overview_extract"] == "llm"
+    assert out["quality"]["overview_chunks"] == 2
+    assert out["quality"]["overview_chunks_ok"] == 2
+    assert "工程概况" in out["overview"]["summary"]
+
+
+def test_iter_overview_chunks_splits_long_region() -> None:
+    body = "概况HEAD\n" + ("正文段落。" * 2000) + "\n概况TAIL"
+    chunks = _iter_overview_chunks(body, limit=800, overlap=100, max_chunks=8)
+    assert len(chunks) >= 2
+    assert "概况HEAD" in chunks[0]
+    assert "概况TAIL" in chunks[-1]
+
+
+@pytest.mark.skipif(not _REAL_MD.is_file(), reason="无落盘黄埭样例 MD")
+def test_real_md_overview_region_hits_chapter4() -> None:
+    text = _REAL_MD.read_text(encoding="utf-8", errors="replace")
+    region = _overview_region_text(text)
+    assert "第四章招标书" in region
+    assert "苏州市相城区政府采购" not in region
+    # 清单附件正文应裁掉；章内「详见附件1」引用可保留
+    assert "标志板维修" not in region
+    assert "附件1：2026年黄埭镇道路养护" not in region
+    # 区域应止于下一章，不含合同/评分章主体标题
+    assert "# **第五章合同主要条款**" not in region
+    assert len(region) > 500
+    print(f"overview_region_chars={len(region)}")
