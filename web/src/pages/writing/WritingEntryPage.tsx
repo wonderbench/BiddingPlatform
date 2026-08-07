@@ -1614,7 +1614,7 @@ export function WritingEntryPage() {
                       render: (_: unknown, row: ScoreItem) => (
                         <Input.TextArea
                           value={row.detail || ''}
-                          autoSize={{ minRows: 1, maxRows: 4 }}
+                          autoSize={{ minRows: 1 }}
                           placeholder="评分细则"
                           onChange={(e) =>
                             setScoreItems((prev) =>
