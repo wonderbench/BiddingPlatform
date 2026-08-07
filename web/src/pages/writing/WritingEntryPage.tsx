@@ -78,19 +78,19 @@ const modelOptions: {
   {
     key: 'standard',
     title: '标准模型',
-    desc: 'deepseek-v4-flash：快且省，日常提取默认。',
+    desc: '稳定均衡，满足多数技术标写作场景。',
     icon: <ThunderboltOutlined />,
   },
   {
     key: 'flagship',
     title: '旗舰模型',
-    desc: 'deepseek-v4-pro：AI 设置登记后生效；未登记则回退 flash。',
+    desc: '更深逻辑与评分响应，提升方案专业度。',
     icon: <RocketOutlined />,
   },
   {
     key: 'expert',
     title: '专家模型',
-    desc: 'Kimi（moonshot-v1-128k）预留：API 未接入前回退 flash。',
+    desc: '行业专家级表达，适合高竞争项目。',
     icon: <TrophyOutlined />,
   },
 ];
