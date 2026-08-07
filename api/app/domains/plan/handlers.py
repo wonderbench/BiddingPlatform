@@ -9,7 +9,11 @@ import time
 from sqlalchemy.orm import Session
 
 from app.domains.jobs.models import Job
-from app.domains.plan.context import build_parse_context
+from app.domains.plan.context import (
+    build_parse_context,
+    plan_system_prompt,
+    plan_user_prompt,
+)
 from app.domains.plan.models import WritingPlan
 from app.domains.plan.repository import PlanRepository
 from app.domains.plan.truncate import PLAN_CHAR_LIMIT, truncate_plan_markdown
@@ -94,20 +98,8 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
 
     context = build_parse_context(db, project_id)
     messages = [
-        ChatMessage(
-            role="system",
-            content=(
-                "你是投标技术方案顾问。根据招标解析信息，输出一份简洁可执行的中文「写作规划」Markdown，"
-                "包含总体目标、章节思路、评分响应要点与篇幅建议。"
-                f"全文控制在约 {PLAN_CHAR_LIMIT - 200} 字以内，结构完整、可直接指导后续目录与正文。"
-                "若上下文含「目录依据」，章节思路须优先对齐该依据，勿抛开另起炉灶。"
-                "不要编造与招文矛盾的硬性指标。"
-            ),
-        ),
-        ChatMessage(
-            role="user",
-            content=f"请生成写作规划：\n\n{context}",
-        ),
+        ChatMessage(role="system", content=plan_system_prompt(char_limit=PLAN_CHAR_LIMIT)),
+        ChatMessage(role="user", content=plan_user_prompt(context)),
     ]
 
     last_commit_len = 0

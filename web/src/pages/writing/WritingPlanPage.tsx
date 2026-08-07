@@ -1,5 +1,5 @@
 import { DownOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
-import { Button, Dropdown, Input, Modal, Select, Space, Spin, Table, message } from 'antd';
+import { Button, Dropdown, Input, Modal, Segmented, Select, Space, Spin, Table, message } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -15,6 +15,7 @@ import {
   type BoqItem,
   type PlanPublic,
 } from '../../api/client';
+import { PlanMarkdownPreview } from '../../components/PlanMarkdownPreview';
 import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 import { coerceScoreItems, type ScoreItem } from '../../utils/scoreItems';
 
@@ -27,10 +28,11 @@ const CATALOG_STYLE_OPTS = [
 ];
 
 type CtxKey = 'score' | 'overview' | 'boq';
+type ViewMode = 'preview' | 'edit';
 
 /**
- * Step2 项目规划：左栏只读 Step1 上下文，右栏规划稿。
- * 生成：Worker 流式落库 + 前端短轮询预览；Job 终态用 SSE（失败则轮询），与写章同构。
+ * Step2 项目规划：左栏只读 Step1 上下文，右栏规划稿（预览/编辑）。
+ * 生成：Worker 流式落库 + 前端短轮询；Job 终态用 SSE（失败则轮询），与写章同构。
  */
 export function WritingPlanPage() {
   const { id = '' } = useParams();
@@ -52,6 +54,8 @@ export function WritingPlanPage() {
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [catalogStyle, setCatalogStyle] = useState('通用');
   const [catalogLevel, setCatalogLevel] = useState(4);
+  /** 默认预览：生成中看层级；改稿切编辑 */
+  const [viewMode, setViewMode] = useState<ViewMode>('preview');
   const autoStartedRef = useRef(false);
   const generatingRef = useRef(false);
 
@@ -150,6 +154,7 @@ export function WritingPlanPage() {
     if (!id || generatingRef.current) return;
     generatingRef.current = true;
     setGenerating(true);
+    setViewMode('preview');
     setContent('');
     setEmpty(true);
     setTruncated(false);
@@ -196,9 +201,9 @@ export function WritingPlanPage() {
       if (cancelled || autoStartedRef.current) return;
       autoStartedRef.current = true;
       if (plan?.generating) {
-        // 刷新后仍 generating：只跟预览，不重复 create（无 job_id 时轮询到 generating=false）
         setGenerating(true);
         generatingRef.current = true;
+        setViewMode('preview');
         setStreamPhase(plan.content_md?.trim() ? 'streaming' : 'queued');
         const signal = { stopped: false };
         const timer = pollPlanWhileGenerating(signal);
@@ -234,7 +239,6 @@ export function WritingPlanPage() {
     return () => {
       cancelled = true;
     };
-    // 仅挂载时跑；onGenerate/loadPlan 稳定依赖 id
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 进页一次性
   }, [id]);
 
@@ -431,12 +435,24 @@ export function WritingPlanPage() {
           <div className="wc-doc-panel">
             <div className="wc-doc-head">
               <strong>项目规划</strong>
-              <span className="meta">
-                {content.length}/{PLAN_CHAR_LIMIT}
-                {truncated ? ' · 已截断' : ''}
-                {streamPhase === 'queued' ? ' · 排队中' : ''}
-                {streamPhase === 'streaming' ? ' · 输出中' : ''}
-              </span>
+              <Space size="middle">
+                <span className="meta">
+                  {content.length}/{PLAN_CHAR_LIMIT}
+                  {truncated ? ' · 已截断' : ''}
+                  {streamPhase === 'queued' ? ' · 排队中' : ''}
+                  {streamPhase === 'streaming' ? ' · 输出中' : ''}
+                </span>
+                <Segmented
+                  size="small"
+                  value={viewMode}
+                  disabled={generating && !content.trim()}
+                  onChange={(v) => setViewMode(v as ViewMode)}
+                  options={[
+                    { label: '预览', value: 'preview' },
+                    { label: '编辑', value: 'edit' },
+                  ]}
+                />
+              </Space>
             </div>
             {generating && !content.trim() ? (
               <div className="plan-stream-placeholder meta" style={{ padding: '24px 12px' }}>
@@ -444,14 +460,21 @@ export function WritingPlanPage() {
                 {streamPhase === 'streaming' ? '正在写入…' : '排队中，即将开始输出…'}
               </div>
             ) : null}
-            <Input.TextArea
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              className="wc-doc-editor"
-              autoSize={{ minRows: 22 }}
-              placeholder="在此编写或粘贴写作规划…"
-              disabled={generating}
-            />
+            {viewMode === 'preview' ? (
+              <PlanMarkdownPreview
+                content={content}
+                emptyHint="点击生成或切换到编辑编写项目规划"
+              />
+            ) : (
+              <Input.TextArea
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                className="wc-doc-editor"
+                autoSize={{ minRows: 22 }}
+                placeholder="在此编写或粘贴项目规划 Markdown…"
+                disabled={generating}
+              />
+            )}
           </div>
         </div>
       </Spin>
