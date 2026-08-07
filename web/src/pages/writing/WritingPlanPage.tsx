@@ -359,6 +359,9 @@ export function WritingPlanPage() {
                 >
                   {empty ? '生成规划' : '重新生成'}
                 </Button>
+                <Button onClick={() => void onSave()} loading={saving} disabled={generating}>
+                  保存
+                </Button>
                 <Button
                   type="primary"
                   size="large"
@@ -370,11 +373,6 @@ export function WritingPlanPage() {
                 </Button>
               </Space>
             )
-          }
-          right={
-            <Button onClick={() => void onSave()} loading={saving} disabled={generating}>
-              保存
-            </Button>
           }
         />
       }
