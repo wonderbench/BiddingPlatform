@@ -1,4 +1,4 @@
-import { DownOutlined, ReloadOutlined } from '@ant-design/icons';
+import { DownOutlined, EditOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
 import { Alert, Button, Dropdown, Input, Modal, Space, Spin, Tag, Tree, message } from 'antd';
 import type { DataNode } from 'antd/es/tree';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -207,8 +207,15 @@ export function WritingOutlinePage() {
   const [scoreItems, setScoreItems] = useState<ScoreItem[]>([]);
   const [editDir, setEditDir] = useState<OutlineDirectionPublic | null>(null);
   const [editDirText, setEditDirText] = useState('');
+  /** 左栏「目录编写方向」折叠，默认展开（对齐小晓） */
+  const [dirPanelOpen, setDirPanelOpen] = useState(true);
 
   const generating = genPhase !== 'idle';
+
+  const openDirectionEditor = (d: OutlineDirectionPublic) => {
+    setEditDir(d);
+    setEditDirText(d.content_md);
+  };
 
   const loadDirections = useCallback(async () => {
     if (!id) return;
@@ -529,41 +536,76 @@ export function WritingOutlinePage() {
             <div className="wc-side-title" title={projectTitle}>
               {projectTitle || '本方案'}
             </div>
-            <div className="outline-dir-head">目录编写方向</div>
-            {hasDirections ? (
-              <ul className="outline-dir-list">
-                {directions.map((d, idx) => (
-                  <li key={d.id} className="outline-dir-item">
-                    <div className="outline-dir-item-main">
-                      <span className="outline-dir-index">第{idx + 1}章</span>
-                      <span className="outline-dir-title" title={d.title}>
-                        {d.title}
-                      </span>
-                      {d.content_md.trim() ? (
-                        <span className="outline-dir-excerpt meta">{d.content_md.trim()}</span>
-                      ) : generating && genPhase === 'directions' ? (
-                        <span className="meta">生成中…</span>
-                      ) : null}
-                    </div>
-                    <Button
-                      type="link"
-                      size="small"
-                      disabled={generating}
-                      onClick={() => {
-                        setEditDir(d);
-                        setEditDirText(d.content_md);
-                      }}
-                    >
-                      修改
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <div className="meta outline-dir-empty">
-                {generating ? '正在准备章节…' : '生成后将在此展示各章编写方向'}
+            <div className="outline-dir-panel">
+              <div className="outline-dir-panel-head">
+                <span className="outline-dir-panel-title">目录编写方向</span>
+                <div className="outline-dir-panel-actions">
+                  <Button
+                    type="link"
+                    size="small"
+                    className="outline-dir-edit-all"
+                    icon={<EditOutlined />}
+                    disabled={generating || !hasDirections}
+                    onClick={() => {
+                      if (!hasDirections) return;
+                      setDirPanelOpen(true);
+                      openDirectionEditor(directions[0]);
+                    }}
+                  >
+                    编辑
+                  </Button>
+                  <button
+                    type="button"
+                    className="outline-dir-panel-toggle"
+                    aria-label={dirPanelOpen ? '收起' : '展开'}
+                    onClick={() => setDirPanelOpen((v) => !v)}
+                  >
+                    {dirPanelOpen ? <DownOutlined /> : <RightOutlined />}
+                  </button>
+                </div>
               </div>
-            )}
+              {dirPanelOpen ? (
+                hasDirections ? (
+                  <ul className="outline-dir-list">
+                    {directions.map((d, idx) => (
+                      <li key={d.id} className="outline-dir-item">
+                        <button
+                          type="button"
+                          className="outline-dir-item-main"
+                          disabled={generating}
+                          title={d.title}
+                          onClick={() => openDirectionEditor(d)}
+                        >
+                          <span className="outline-dir-item-text">
+                            第{idx + 1}章 {d.title}
+                            {generating && genPhase === 'directions' && !d.content_md.trim()
+                              ? '（生成中…）'
+                              : ''}
+                          </span>
+                        </button>
+                        <Button
+                          size="small"
+                          className="outline-dir-modify"
+                          icon={<EditOutlined />}
+                          disabled={generating}
+                          onClick={() => openDirectionEditor(d)}
+                        >
+                          修改
+                        </Button>
+                        <RightOutlined
+                          className="outline-dir-chevron"
+                          onClick={() => !generating && openDirectionEditor(d)}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <div className="meta outline-dir-empty">
+                    {generating ? '正在准备章节…' : '生成后将在此展示各章编写方向'}
+                  </div>
+                )
+              ) : null}
+            </div>
           </aside>
 
           <div className="wc-doc-panel">
