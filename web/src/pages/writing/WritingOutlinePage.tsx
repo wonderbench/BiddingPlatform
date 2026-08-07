@@ -315,8 +315,16 @@ export function WritingOutlinePage() {
             <Alert
               type="warning"
               showIcon
+              closable
               style={{ margin: '0 0 12px' }}
-              message={`未映射：${coverage.unmappedItems.map((it) => it.name).join('、')}`}
+              message={
+                coverage.unmappedItems.length <= 3
+                  ? `未映射：${coverage.unmappedItems.map((it) => it.name).join('、')}`
+                  : `未映射 ${coverage.unmappedItems.length} 项（${coverage.unmappedItems
+                      .slice(0, 2)
+                      .map((it) => it.name)
+                      .join('、')}…）`
+              }
             />
           ) : null}
           <div className="outline-tree-wrap">
