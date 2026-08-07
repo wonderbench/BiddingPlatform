@@ -322,7 +322,10 @@ export function WritingEntryPage() {
       setJobStatus('pending');
       const started = await startProjectParse(id, { mode, source_file_id: sid });
       setJobStatus(started.parse_status || 'running');
-      const job = await pollJobUntilDone(started.job_id, { intervalMs: 800, timeoutMs: 90_000 });
+      const job = await pollJobUntilDone(started.job_id, {
+        intervalMs: 800,
+        timeoutMs: 12 * 60 * 1000,
+      });
       setJobStatus(job.status);
       if (job.status === 'failed') {
         const err =
