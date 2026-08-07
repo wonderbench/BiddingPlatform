@@ -30,6 +30,7 @@ import {
   type ProviderPublic,
 } from '../../api/client';
 import { ModelSelect } from '../../components/ModelSelect';
+import { useAuth } from '../../contexts/AuthContext';
 
 const PROTOCOL_OPTIONS = [
   { label: 'OpenAI 兼容', value: 'openai' },
@@ -41,6 +42,8 @@ function protocolLabel(protocol: string): string {
 }
 
 export function AiSettingsPage() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
   const [providers, setProviders] = useState<ProviderPublic[]>([]);
   const [loading, setLoading] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -160,206 +163,149 @@ export function AiSettingsPage() {
     }
   };
 
-  return (
-    <div className="page">
-      <div className="page-toolbar">
-        <h1 className="page-title">系统设置</h1>
-      </div>
-
-      <div className="card">
-        <Tabs
-          items={[
-            {
-              key: 'providers',
-              label: '模型提供商',
-              children: (
-                <>
-                  <div style={{ marginBottom: 16, textAlign: 'right' }}>
-                    <Button type="primary" onClick={openCreate}>
-                      新建提供商
-                    </Button>
-                  </div>
-                  <Table
-                    rowKey="id"
-                    loading={loading}
-                    pagination={false}
-                    dataSource={providers}
-                    columns={[
-                      { title: '名称', dataIndex: 'name' },
-                      {
-                        title: '协议',
-                        dataIndex: 'protocol',
-                        render: (v: string) => protocolLabel(v),
-                      },
-                      { title: 'Base URL', dataIndex: 'base_url', ellipsis: true },
-                      {
-                        title: 'Key',
-                        dataIndex: 'api_key_hint',
-                        width: 100,
-                      },
-                      {
-                        title: '型号',
-                        dataIndex: 'models',
-                        render: (models: ProviderPublic['models']) =>
-                          models.map((m) => (
-                            <Tag key={m.id}>{m.display_name}</Tag>
-                          )),
-                      },
-                      {
-                        title: '启用',
-                        dataIndex: 'enabled',
-                        width: 90,
-                        render: (v: boolean, row) => (
-                          <Switch
-                            checked={v}
-                            onChange={async (checked) => {
+  const tabItems = [
+    ...(isAdmin
+      ? [
+          {
+            key: 'providers',
+            label: '模型提供商',
+            children: (
+              <>
+                <div style={{ marginBottom: 16, textAlign: 'right' }}>
+                  <Button type="primary" onClick={openCreate}>
+                    新建提供商
+                  </Button>
+                </div>
+                <Table
+                  rowKey="id"
+                  loading={loading}
+                  pagination={false}
+                  dataSource={providers}
+                  columns={[
+                    { title: '名称', dataIndex: 'name' },
+                    {
+                      title: '协议',
+                      dataIndex: 'protocol',
+                      render: (v: string) => protocolLabel(v),
+                    },
+                    { title: 'Base URL', dataIndex: 'base_url', ellipsis: true },
+                    {
+                      title: 'Key',
+                      dataIndex: 'api_key_hint',
+                      width: 100,
+                    },
+                    {
+                      title: '型号',
+                      dataIndex: 'models',
+                      render: (models: ProviderPublic['models']) =>
+                        models.map((m) => <Tag key={m.id}>{m.display_name}</Tag>),
+                    },
+                    {
+                      title: '启用',
+                      dataIndex: 'enabled',
+                      width: 90,
+                      render: (v: boolean, row) => (
+                        <Switch
+                          checked={v}
+                          onChange={async (checked) => {
+                            try {
+                              await updateAiProvider(row.id, { enabled: checked });
+                              setProviders((prev) =>
+                                prev.map((p) =>
+                                  p.id === row.id ? { ...p, enabled: checked } : p,
+                                ),
+                              );
+                            } catch (err) {
+                              const msg =
+                                err instanceof ApiError ? err.message : '更新失败';
+                              message.error(msg);
+                            }
+                          }}
+                        />
+                      ),
+                    },
+                    {
+                      title: '操作',
+                      width: 200,
+                      render: (_: unknown, row: ProviderPublic) => (
+                        <Space>
+                          <Button
+                            type="link"
+                            style={{ padding: 0 }}
+                            onClick={async () => {
                               try {
-                                await updateAiProvider(row.id, { enabled: checked });
-                                setProviders((prev) =>
-                                  prev.map((p) =>
-                                    p.id === row.id ? { ...p, enabled: checked } : p,
-                                  ),
-                                );
+                                const res = await testAiProvider(row.id);
+                                message.success(res.message);
                               } catch (err) {
                                 const msg =
-                                  err instanceof ApiError ? err.message : '更新失败';
+                                  err instanceof ApiError ? err.message : '连接失败';
                                 message.error(msg);
                               }
                             }}
-                          />
-                        ),
-                      },
-                      {
-                        title: '操作',
-                        width: 200,
-                        render: (_: unknown, row: ProviderPublic) => (
-                          <Space>
-                            <Button
-                              type="link"
-                              style={{ padding: 0 }}
-                              onClick={async () => {
-                                try {
-                                  const res = await testAiProvider(row.id);
-                                  message.success(res.message);
-                                } catch (err) {
-                                  const msg =
-                                    err instanceof ApiError ? err.message : '连接失败';
-                                  message.error(msg);
-                                }
-                              }}
-                            >
-                              测试连接
+                          >
+                            测试连接
+                          </Button>
+                          <Button
+                            type="link"
+                            style={{ padding: 0 }}
+                            onClick={() => openEdit(row)}
+                          >
+                            编辑
+                          </Button>
+                          <Popconfirm
+                            title="删除该提供商？"
+                            onConfirm={async () => {
+                              try {
+                                await deleteAiProvider(row.id);
+                                message.success('已删除');
+                                await reloadProviders();
+                              } catch (err) {
+                                const msg =
+                                  err instanceof ApiError ? err.message : '删除失败';
+                                message.error(msg);
+                              }
+                            }}
+                          >
+                            <Button type="link" style={{ padding: 0 }} danger>
+                              删除
                             </Button>
-                            <Button
-                              type="link"
-                              style={{ padding: 0 }}
-                              onClick={() => openEdit(row)}
-                            >
-                              编辑
-                            </Button>
-                            <Popconfirm
-                              title="删除该提供商？"
-                              onConfirm={async () => {
-                                try {
-                                  await deleteAiProvider(row.id);
-                                  message.success('已删除');
-                                  await reloadProviders();
-                                } catch (err) {
-                                  const msg =
-                                    err instanceof ApiError ? err.message : '删除失败';
-                                  message.error(msg);
-                                }
-                              }}
-                            >
-                              <Button type="link" style={{ padding: 0 }} danger>
-                                删除
-                              </Button>
-                            </Popconfirm>
-                          </Space>
-                        ),
-                      },
-                    ]}
-                  />
-                </>
-              ),
-            },
-            {
-              key: 'mineru',
-              label: 'MinerU',
-              children: (
-                <Form form={mineruForm} layout="vertical" style={{ maxWidth: 480 }}>
-                  {mineruHint ? (
-                    <div style={{ marginBottom: 12, color: 'var(--bp-text-secondary)' }}>
-                      已配置 Token：{mineruHint}
-                    </div>
-                  ) : null}
-                  <Form.Item name="token" label="API Token（留空则不修改）">
-                    <Input.Password placeholder="••••••••" />
-                  </Form.Item>
-                  <Form.Item name="model_version" label="默认 model_version">
-                    <Input placeholder="vlm / pipeline" />
-                  </Form.Item>
-                  <Space>
-                    <Button
-                      type="primary"
-                      onClick={async () => {
-                        const values = mineruForm.getFieldsValue();
-                        try {
-                          const payload: { token?: string; model_version?: string } = {};
-                          if (values.token) payload.token = values.token;
-                          if (values.model_version) payload.model_version = values.model_version;
-                          const res = await putMineruSettings(payload);
-                          setMineruHint(res.token_hint);
-                          mineruForm.setFieldValue('token', undefined);
-                          message.success('已保存');
-                        } catch (err) {
-                          const msg = err instanceof ApiError ? err.message : '保存失败';
-                          message.error(msg);
-                        }
-                      }}
-                    >
-                      保存
-                    </Button>
-                    <Button
-                      onClick={async () => {
-                        const token = mineruForm.getFieldValue('token');
-                        try {
-                          const res = await testMineruConnection(
-                            token ? { token } : undefined,
-                          );
-                          message.success(res.message);
-                        } catch (err) {
-                          const msg = err instanceof ApiError ? err.message : '检查失败';
-                          message.error(msg);
-                        }
-                      }}
-                    >
-                      连通性检查
-                    </Button>
-                  </Space>
-                </Form>
-              ),
-            },
-            {
-              key: 'defaults',
-              label: '默认模型',
-              children: (
-                <Form form={defaultsForm} layout="vertical" style={{ maxWidth: 480 }}>
-                  <Form.Item name="plan_model" label="默认规划模型">
-                    <ModelSelect providers={providers} style={{ width: '100%' }} />
-                  </Form.Item>
-                  <Form.Item name="write_model" label="默认正文模型">
-                    <ModelSelect providers={providers} style={{ width: '100%' }} />
-                  </Form.Item>
-                  <Form.Item name="rewrite_model" label="默认重写模型">
-                    <ModelSelect providers={providers} style={{ width: '100%' }} />
-                  </Form.Item>
+                          </Popconfirm>
+                        </Space>
+                      ),
+                    },
+                  ]}
+                />
+              </>
+            ),
+          },
+          {
+            key: 'mineru',
+            label: 'MinerU',
+            children: (
+              <Form form={mineruForm} layout="vertical" style={{ maxWidth: 480 }}>
+                {mineruHint ? (
+                  <div style={{ marginBottom: 12, color: 'var(--bp-text-secondary)' }}>
+                    已配置 Token：{mineruHint}
+                  </div>
+                ) : null}
+                <Form.Item name="token" label="API Token（留空则不修改）">
+                  <Input.Password placeholder="••••••••" />
+                </Form.Item>
+                <Form.Item name="model_version" label="默认 model_version">
+                  <Input placeholder="vlm / pipeline" />
+                </Form.Item>
+                <Space>
                   <Button
                     type="primary"
                     onClick={async () => {
-                      const values = defaultsForm.getFieldsValue();
+                      const values = mineruForm.getFieldsValue();
                       try {
-                        await putAiDefaults(values);
+                        const payload: { token?: string; model_version?: string } = {};
+                        if (values.token) payload.token = values.token;
+                        if (values.model_version) payload.model_version = values.model_version;
+                        const res = await putMineruSettings(payload);
+                        setMineruHint(res.token_hint);
+                        mineruForm.setFieldValue('token', undefined);
                         message.success('已保存');
                       } catch (err) {
                         const msg = err instanceof ApiError ? err.message : '保存失败';
@@ -369,23 +315,87 @@ export function AiSettingsPage() {
                   >
                     保存
                   </Button>
-                </Form>
-              ),
-            },
-            {
-              key: 'logs',
-              label: '调用日志',
-              children: (
-                <Typography.Text type="secondary">
-                  暂无调用记录。Token 计量仅在服务端内部记录，本期不提供用户侧账单与明细查询。
-                </Typography.Text>
-              ),
-            },
-          ]}
-        />
+                  <Button
+                    onClick={async () => {
+                      const token = mineruForm.getFieldValue('token');
+                      try {
+                        const res = await testMineruConnection(
+                          token ? { token } : undefined,
+                        );
+                        message.success(res.message);
+                      } catch (err) {
+                        const msg = err instanceof ApiError ? err.message : '检查失败';
+                        message.error(msg);
+                      }
+                    }}
+                  >
+                    连通性检查
+                  </Button>
+                </Space>
+              </Form>
+            ),
+          },
+        ]
+      : []),
+    {
+      key: 'defaults',
+      label: '默认模型',
+      children: (
+        <Form form={defaultsForm} layout="vertical" style={{ maxWidth: 480 }}>
+          <Form.Item name="plan_model" label="默认规划模型">
+            <ModelSelect providers={providers} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item name="write_model" label="默认正文模型">
+            <ModelSelect providers={providers} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item name="rewrite_model" label="默认重写模型">
+            <ModelSelect providers={providers} style={{ width: '100%' }} />
+          </Form.Item>
+          <Button
+            type="primary"
+            onClick={async () => {
+              const values = defaultsForm.getFieldsValue();
+              try {
+                await putAiDefaults(values);
+                message.success('已保存');
+              } catch (err) {
+                const msg = err instanceof ApiError ? err.message : '保存失败';
+                message.error(msg);
+              }
+            }}
+          >
+            保存
+          </Button>
+        </Form>
+      ),
+    },
+    ...(isAdmin
+      ? [
+          {
+            key: 'logs',
+            label: '调用日志',
+            children: (
+              <Typography.Text type="secondary">
+                暂无调用记录。Token 计量仅在服务端内部记录，本期不提供用户侧账单与明细查询。
+              </Typography.Text>
+            ),
+          },
+        ]
+      : []),
+  ];
+
+  return (
+    <div className="page">
+      <div className="page-toolbar">
+        <h1 className="page-title">系统设置</h1>
       </div>
 
-      <Drawer
+      <div className="card">
+        <Tabs items={tabItems} />
+      </div>
+
+      {isAdmin ? (
+        <Drawer
         title={editingId ? '编辑提供商' : '新建提供商'}
         open={drawerOpen}
         onClose={() => {
@@ -439,6 +449,7 @@ export function AiSettingsPage() {
           ) : null}
         </Form>
       </Drawer>
+      ) : null}
     </div>
   );
 }

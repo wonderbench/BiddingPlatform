@@ -1,6 +1,7 @@
 import {
   AuditOutlined,
   BookOutlined,
+  DashboardOutlined,
   FileTextOutlined,
   FormOutlined,
   HomeOutlined,
@@ -12,64 +13,79 @@ import {
   PictureOutlined,
   SettingOutlined,
   SunOutlined,
+  TeamOutlined,
+  UnorderedListOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import { Avatar, Dropdown, Layout, Menu, Tooltip, Typography } from 'antd';
-import { useEffect, useState } from 'react';
+import type { MenuProps } from 'antd';
+import { useMemo, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import logo from '../assets/logo.png';
-import { clearStoredToken, fetchMe, type UserPublic } from '../api/client';
+import { clearStoredToken } from '../api/client';
 import { AiAssistantFab } from '../components/AiAssistantFab';
 import { useUserAvatar } from '../hooks/useUserAvatar';
+import { useAuth } from '../contexts/AuthContext';
 import { useThemeMode } from '../theme/ThemeProvider';
 
 const { Header, Sider, Content } = Layout;
 
-const mainMenuItems = [
-  { key: '/home', icon: <HomeOutlined />, label: '首页' },
-  { key: '/bids/new', icon: <FormOutlined />, label: '写标中心' },
-  { key: '/bids', icon: <FileTextOutlined />, label: '我的标书' },
-  { key: '/assets/knowledge', icon: <BookOutlined />, label: '知识库' },
-  { key: '/assets/images', icon: <PictureOutlined />, label: '图片库' },
-  { key: '/assets/tenders', icon: <NotificationOutlined />, label: '招标讯息' },
-  { key: '/assets/qualifications', icon: <IdcardOutlined />, label: '企业信息' },
-  { key: '/audit', icon: <AuditOutlined />, label: '标书审核' },
-];
-
-const bottomMenuItems = [
-  { key: '/settings/ai', icon: <SettingOutlined />, label: '系统设置' },
-  { key: '/account', icon: <UserOutlined />, label: '个人中心' },
-];
-
-const allMenuKeys = [...mainMenuItems, ...bottomMenuItems].map((m) => m.key);
+type MenuItem = NonNullable<MenuProps['items']>[number];
 
 export function AppShell() {
   const [collapsed, setCollapsed] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const { avatarUrl } = useUserAvatar();
+  const { user } = useAuth();
   const { isDark, toggleMode } = useThemeMode();
-  const [me, setMe] = useState<UserPublic | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    fetchMe()
-      .then((user) => {
-        if (!cancelled) {
-          setMe(user);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setMe(null);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const role = user?.role;
+  const displayName = user?.nickname?.trim() || user?.username || '用户';
 
-  const displayName = me?.nickname?.trim() || '用户';
+  const mainMenuItems = useMemo(() => {
+    const items: MenuItem[] = [
+      { key: '/home', icon: <HomeOutlined />, label: '首页' },
+    ];
+    if (role === 'admin' || role === 'worker') {
+      items.push({ key: '/bids/new', icon: <FormOutlined />, label: '写标中心' });
+    }
+    items.push({ key: '/bids', icon: <FileTextOutlined />, label: '我的标书' });
+    items.push(
+      { key: '/assets/knowledge', icon: <BookOutlined />, label: '知识库' },
+      { key: '/assets/images', icon: <PictureOutlined />, label: '图片库' },
+      { key: '/assets/tenders', icon: <NotificationOutlined />, label: '招标讯息' },
+      { key: '/assets/qualifications', icon: <IdcardOutlined />, label: '企业信息' },
+      { key: '/audit', icon: <AuditOutlined />, label: '标书审核' },
+    );
+    if (role === 'admin' || role === 'viewer') {
+      items.push(
+        { key: '/admin/usage', icon: <TeamOutlined />, label: '成员用量' },
+        { key: '/admin/activities', icon: <UnorderedListOutlined />, label: '行为日志' },
+      );
+    }
+    if (role === 'viewer' || role === 'admin') {
+      items.push({ key: '/observe', icon: <DashboardOutlined />, label: '观察面板' });
+    }
+    return items;
+  }, [role]);
+
+  const bottomMenuItems = useMemo(() => {
+    const items: MenuItem[] = [];
+    if (role === 'admin' || role === 'worker') {
+      items.push({ key: '/settings/ai', icon: <SettingOutlined />, label: '系统设置' });
+    }
+    items.push({ key: '/account', icon: <UserOutlined />, label: '个人中心' });
+    return items;
+  }, [role]);
+
+  const allMenuKeys = useMemo(
+    () =>
+      [...mainMenuItems, ...bottomMenuItems]
+        .map((m) => (m && 'key' in m ? String(m.key) : ''))
+        .filter(Boolean),
+    [mainMenuItems, bottomMenuItems],
+  );
 
   const selected = (() => {
     const path = location.pathname;
@@ -85,6 +101,33 @@ export function AppShell() {
         .sort((a, b) => b.length - a.length)[0] ?? '/home'
     );
   })();
+
+  const headerMenuItems = useMemo(() => {
+    const items: MenuProps['items'] = [
+      {
+        key: 'account',
+        label: '个人中心',
+        onClick: () => navigate('/account'),
+      },
+    ];
+    if (role === 'admin' || role === 'worker') {
+      items.push({
+        key: 'settings',
+        label: '系统设置',
+        onClick: () => navigate('/settings/ai'),
+      });
+    }
+    items.push({ type: 'divider' });
+    items.push({
+      key: 'logout',
+      label: '退出登录',
+      onClick: () => {
+        clearStoredToken();
+        navigate('/login');
+      },
+    });
+    return items;
+  }, [navigate, role]);
 
   return (
     <Layout className="app-shell">
@@ -106,31 +149,7 @@ export function AppShell() {
               {isDark ? <SunOutlined /> : <MoonOutlined />}
             </button>
           </Tooltip>
-          <Dropdown
-            menu={{
-              items: [
-                {
-                  key: 'account',
-                  label: '个人中心',
-                  onClick: () => navigate('/account'),
-                },
-                {
-                  key: 'settings',
-                  label: '系统设置',
-                  onClick: () => navigate('/settings/ai'),
-                },
-                { type: 'divider' },
-                {
-                  key: 'logout',
-                  label: '退出登录',
-                  onClick: () => {
-                    clearStoredToken();
-                    navigate('/login');
-                  },
-                },
-              ],
-            }}
-          >
+          <Dropdown menu={{ items: headerMenuItems }}>
             <button type="button" className="user-trigger">
               <Avatar size={32} src={avatarUrl} />
               <Typography.Text>{displayName}</Typography.Text>

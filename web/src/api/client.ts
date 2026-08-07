@@ -82,10 +82,14 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   return envelope.data;
 }
 
+export type UserRole = 'admin' | 'viewer' | 'worker';
+
 export type UserPublic = {
   id: string;
-  phone: string;
+  username: string;
   nickname: string | null;
+  role: UserRole;
+  avatar_url: string | null;
   created_at: string;
 };
 
@@ -105,16 +109,114 @@ export type ProjectPublic = {
   updated_at: string;
 };
 
-export function register(payload: {
-  phone: string;
-  password: string;
-  nickname?: string;
-}): Promise<UserPublic> {
-  return apiRequest<UserPublic>('/auth/register', { method: 'POST', body: payload, auth: false });
+export function login(payload: { username: string; password: string }): Promise<TokenData> {
+  return apiRequest<TokenData>('/auth/login', { method: 'POST', body: payload, auth: false });
 }
 
-export function login(payload: { phone: string; password: string }): Promise<TokenData> {
-  return apiRequest<TokenData>('/auth/login', { method: 'POST', body: payload, auth: false });
+export function changePassword(payload: {
+  old_password: string;
+  new_password: string;
+}): Promise<null> {
+  return apiRequest<null>('/auth/me/password', { method: 'POST', body: payload });
+}
+
+export function uploadAvatar(file: File): Promise<UserPublic> {
+  const form = new FormData();
+  form.append('file', file);
+  return apiMultipart<UserPublic>('/auth/me/avatar', form);
+}
+
+export type AdminUserItem = {
+  id: string;
+  username: string;
+  role: string;
+  nickname: string | null;
+};
+
+export type UsageAggregateItem = {
+  user_id: string | null;
+  username: string | null;
+  job_count: number;
+  llm_calls: number;
+  total_tokens: number;
+  last_active_at: string | null;
+};
+
+export type UsageAggregateResponse = {
+  items: UsageAggregateItem[];
+};
+
+export type ActivityLogItem = {
+  id: string;
+  actor_user_id: string | null;
+  actor_username: string | null;
+  action: string;
+  resource_type: string | null;
+  resource_id: string | null;
+  project_id: string | null;
+  summary: string;
+  ip: string | null;
+  created_at: string;
+};
+
+export type ActivityLogListResponse = {
+  items: ActivityLogItem[];
+  total: number;
+  page: number;
+  page_size: number;
+};
+
+export type JobSummaryItem = {
+  user_id: string | null;
+  status: string;
+  type: string;
+  count: number;
+};
+
+export type JobSummaryResponse = {
+  items: JobSummaryItem[];
+};
+
+export function listAdminUsers(): Promise<AdminUserItem[]> {
+  return apiRequest<AdminUserItem[]>('/admin/users');
+}
+
+export function fetchAdminUsage(params?: {
+  user_id?: string;
+  from?: string;
+  to?: string;
+}): Promise<UsageAggregateResponse> {
+  const q = new URLSearchParams();
+  if (params?.user_id) q.set('user_id', params.user_id);
+  if (params?.from) q.set('from', params.from);
+  if (params?.to) q.set('to', params.to);
+  const suffix = q.toString() ? `?${q.toString()}` : '';
+  return apiRequest<UsageAggregateResponse>(`/admin/usage${suffix}`);
+}
+
+export function fetchAdminActivities(params?: {
+  actor_user_id?: string;
+  action?: string;
+  project_id?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<ActivityLogListResponse> {
+  const q = new URLSearchParams();
+  if (params?.actor_user_id) q.set('actor_user_id', params.actor_user_id);
+  if (params?.action) q.set('action', params.action);
+  if (params?.project_id) q.set('project_id', params.project_id);
+  if (params?.from) q.set('from', params.from);
+  if (params?.to) q.set('to', params.to);
+  if (params?.page) q.set('page', String(params.page));
+  if (params?.page_size) q.set('page_size', String(params.page_size));
+  const suffix = q.toString() ? `?${q.toString()}` : '';
+  return apiRequest<ActivityLogListResponse>(`/admin/activities${suffix}`);
+}
+
+export function fetchAdminJobsSummary(): Promise<JobSummaryResponse> {
+  return apiRequest<JobSummaryResponse>('/admin/jobs/summary');
 }
 
 export function fetchMe(): Promise<UserPublic> {

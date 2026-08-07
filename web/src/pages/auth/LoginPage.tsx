@@ -1,50 +1,38 @@
-import { Button, Checkbox, Form, Input, Tabs, Typography, message } from 'antd';
-import { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ApiError, login as apiLogin, setStoredToken } from '../../api/client';
+import { Button, Checkbox, Form, Input, Typography, message } from 'antd';
+import { useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  ApiError,
+  fetchMe,
+  login as apiLogin,
+  setStoredToken,
+} from '../../api/client';
 import logo from '../../assets/logo.png';
 
 export function LoginPage() {
-  const [tab, setTab] = useState('password');
-  const [countdown, setCountdown] = useState(0);
   const [loading, setLoading] = useState(false);
   const [form] = Form.useForm();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const agreed = Form.useWatch('agree', form);
 
-  useEffect(() => {
-    if (countdown <= 0) return;
-    const t = setTimeout(() => setCountdown((c) => c - 1), 1000);
-    return () => clearTimeout(t);
-  }, [countdown]);
-
-  const sendCode = async () => {
-    try {
-      await form.validateFields(['phone']);
-      setCountdown(60);
-      message.info('MVP 请使用密码登录');
-    } catch {
-      /* ignore */
-    }
-  };
-
-  const onFinish = async (values: { phone: string; password?: string; code?: string }) => {
-    if (tab === 'code') {
-      message.info('MVP 请切换到密码登录');
-      setTab('password');
-      return;
-    }
-    if (!values.password) {
-      message.error('请输入密码');
-      return;
-    }
+  const onFinish = async (values: { username: string; password: string }) => {
     setLoading(true);
     try {
-      const data = await apiLogin({ phone: values.phone, password: values.password });
+      const data = await apiLogin({ username: values.username, password: values.password });
       setStoredToken(data.access_token);
+      const me = await fetchMe();
       message.success('登录成功');
-      navigate(params.get('redirect') || '/home');
+      if (me.role === 'viewer') {
+        navigate('/observe');
+        return;
+      }
+      const redirect = params.get('redirect');
+      if (redirect && redirect !== '/observe') {
+        navigate(redirect);
+      } else {
+        navigate('/home');
+      }
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '登录失败';
       message.error(msg);
@@ -66,53 +54,27 @@ export function LoginPage() {
           </Typography.Paragraph>
         </div>
         <div className="auth-card card">
-          <Tabs
-            activeKey={tab}
-            onChange={setTab}
-            items={[
-              { key: 'password', label: '密码登录' },
-              { key: 'code', label: '验证码登录' },
-            ]}
-          />
+          <Typography.Title level={4} style={{ marginBottom: 24 }}>
+            密码登录
+          </Typography.Title>
           <Form form={form} layout="vertical" onFinish={onFinish} initialValues={{ agree: false }}>
             <Form.Item
-              name="phone"
-              label="手机号"
+              name="username"
+              label="账号"
+              rules={[{ required: true, message: '请输入账号' }]}
+            >
+              <Input placeholder="admin1" maxLength={32} autoComplete="username" />
+            </Form.Item>
+            <Form.Item
+              name="password"
+              label="密码"
               rules={[
-                { required: true, message: '请输入手机号' },
-                { pattern: /^1\d{10}$/, message: '请输入 11 位手机号' },
+                { required: true, message: '请输入密码' },
+                { min: 6, message: '至少 6 位' },
               ]}
             >
-              <Input placeholder="13800138000" maxLength={11} />
+              <Input.Password placeholder="至少 6 位" autoComplete="current-password" />
             </Form.Item>
-            {tab === 'code' ? (
-              <Form.Item
-                name="code"
-                label="验证码"
-                rules={[{ required: true, message: '请输入验证码' }]}
-              >
-                <Input
-                  placeholder="123456"
-                  maxLength={6}
-                  suffix={
-                    <Button type="link" disabled={countdown > 0} onClick={sendCode} style={{ padding: 0 }}>
-                      {countdown > 0 ? `${countdown}s` : '获取验证码'}
-                    </Button>
-                  }
-                />
-              </Form.Item>
-            ) : (
-              <Form.Item
-                name="password"
-                label="密码"
-                rules={[
-                  { required: true, message: '请输入密码' },
-                  { min: 8, message: '至少 8 位' },
-                ]}
-              >
-                <Input.Password placeholder="至少 8 位" />
-              </Form.Item>
-            )}
             <Form.Item
               name="agree"
               valuePropName="checked"
@@ -130,10 +92,6 @@ export function LoginPage() {
             <Button type="primary" htmlType="submit" block loading={loading} disabled={!agreed}>
               登录
             </Button>
-            <div className="auth-links">
-              <Link to="/register">去注册</Link>
-              <a href="#forgot">找回密码</a>
-            </div>
           </Form>
         </div>
       </div>

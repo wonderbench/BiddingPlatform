@@ -3,45 +3,32 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ApiError,
+  changePassword,
   clearStoredToken,
-  fetchMe,
   updateMe,
-  type UserPublic,
 } from '../../api/client';
+import { useAuth, userRoleLabel } from '../../contexts/AuthContext';
 import { useUserAvatar } from '../../hooks/useUserAvatar';
 
 export function AccountPage() {
   const navigate = useNavigate();
   const { message } = App.useApp();
-  const { avatarUrl, updateAvatarFromFile, resetAvatar } = useUserAvatar();
-  const [user, setUser] = useState<UserPublic | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { user, refreshMe } = useAuth();
+  const { avatarUrl, updateAvatarFromFile } = useUserAvatar();
   const [saving, setSaving] = useState(false);
-  const [form] = Form.useForm<{ nickname: string; phone: string }>();
+  const [pwdSaving, setPwdSaving] = useState(false);
+  const [form] = Form.useForm<{ nickname: string }>();
+  const [pwdForm] = Form.useForm<{ old_password: string; new_password: string }>();
 
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const me = await fetchMe();
-        if (cancelled) return;
-        setUser(me);
-        form.setFieldsValue({
-          nickname: me.nickname || '',
-          phone: me.phone,
-        });
-      } catch (err) {
-        if (!cancelled) {
-          message.error(err instanceof ApiError ? err.message : '加载失败');
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [form, message]);
+    if (user) {
+      form.setFieldsValue({ nickname: user.nickname || '' });
+    }
+  }, [user, form]);
+
+  if (!user) {
+    return null;
+  }
 
   return (
     <div className="page page-narrow">
@@ -61,8 +48,8 @@ export function AccountPage() {
             void (async () => {
               setSaving(true);
               try {
-                const updated = await updateMe({ nickname: values.nickname });
-                setUser(updated);
+                await updateMe({ nickname: values.nickname });
+                await refreshMe();
                 message.success('已保存');
               } catch (err) {
                 message.error(err instanceof ApiError ? err.message : '保存失败');
@@ -86,35 +73,30 @@ export function AccountPage() {
                     }
                     void updateAvatarFromFile(file)
                       .then(() => message.success('头像已更新'))
-                      .catch(() => message.error('头像上传失败'));
+                      .catch((err) =>
+                        message.error(err instanceof ApiError ? err.message : '头像上传失败'),
+                      );
                     return false;
                   }}
                 >
                   <Button type="primary">上传图片</Button>
                 </Upload>
-                <Button
-                  onClick={() => {
-                    resetAvatar();
-                    message.success('已恢复默认头像');
-                  }}
-                >
-                  恢复默认
-                </Button>
               </div>
             </div>
           </Form.Item>
+          <Form.Item label="账号">
+            <Input value={user.username} disabled />
+          </Form.Item>
+          <Form.Item label="角色">
+            <Input value={userRoleLabel(user.role)} disabled />
+          </Form.Item>
           <Form.Item name="nickname" label="昵称" rules={[{ required: true, message: '请输入昵称' }]}>
-            <Input maxLength={20} disabled={loading} />
+            <Input maxLength={64} />
           </Form.Item>
-          <Form.Item name="phone" label="手机号">
-            <Input disabled />
-          </Form.Item>
-          {user ? (
-            <div style={{ marginBottom: 16, color: 'var(--color-text-tertiary)', fontSize: 12 }}>
-              账号 ID：{user.id}
-            </div>
-          ) : null}
-          <Button type="primary" htmlType="submit" loading={saving} disabled={loading}>
+          <div style={{ marginBottom: 16, color: 'var(--color-text-tertiary)', fontSize: 12 }}>
+            账号 ID：{user.id}
+          </div>
+          <Button type="primary" htmlType="submit" loading={saving}>
             保存
           </Button>
         </Form>
@@ -124,17 +106,48 @@ export function AccountPage() {
         <div className="section-title" style={{ marginBottom: 16 }}>
           安全
         </div>
-        <div style={{ color: 'var(--color-text-tertiary)', fontSize: 13, marginBottom: 12 }}>
-          修改密码尚未开通，请通过重新注册或联系管理员处理。
-        </div>
-        <Form layout="vertical" style={{ maxWidth: 400 }} disabled>
-          <Form.Item name="old" label="当前密码">
-            <Input.Password />
+        <Form
+          form={pwdForm}
+          layout="vertical"
+          style={{ maxWidth: 400 }}
+          onFinish={(values) => {
+            void (async () => {
+              setPwdSaving(true);
+              try {
+                await changePassword({
+                  old_password: values.old_password,
+                  new_password: values.new_password,
+                });
+                pwdForm.resetFields();
+                message.success('密码已修改');
+              } catch (err) {
+                message.error(err instanceof ApiError ? err.message : '修改失败');
+              } finally {
+                setPwdSaving(false);
+              }
+            })();
+          }}
+        >
+          <Form.Item
+            name="old_password"
+            label="当前密码"
+            rules={[{ required: true, message: '请输入当前密码' }]}
+          >
+            <Input.Password autoComplete="current-password" />
           </Form.Item>
-          <Form.Item name="next" label="新密码">
-            <Input.Password />
+          <Form.Item
+            name="new_password"
+            label="新密码"
+            rules={[
+              { required: true, message: '请输入新密码' },
+              { min: 6, message: '至少 6 位' },
+            ]}
+          >
+            <Input.Password autoComplete="new-password" />
           </Form.Item>
-          <Button disabled>修改密码</Button>
+          <Button type="primary" htmlType="submit" loading={pwdSaving}>
+            修改密码
+          </Button>
         </Form>
       </div>
 

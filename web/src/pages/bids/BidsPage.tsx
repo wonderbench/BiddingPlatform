@@ -13,6 +13,7 @@ import dayjs from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError, deleteProject, listProjects, type ProjectPublic } from '../../api/client';
+import { useAuth } from '../../contexts/AuthContext';
 import { EmptyGuide } from '../../components/EmptyGuide';
 import { StageTag } from '../../components/StatusTag';
 import { STAGE_ROUTE, type BidProject, type BidStage, type BizType } from '../../data/mock';
@@ -57,6 +58,9 @@ function toBidProject(p: ProjectPublic): BidProject {
 
 export function BidsPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
+  const canWrite = user?.role === 'admin' || user?.role === 'worker';
   const [list, setList] = useState<BidProject[]>([]);
   const [loading, setLoading] = useState(true);
   const [keyword, setKeyword] = useState('');
@@ -126,37 +130,43 @@ export function BidsPage() {
       width: 220,
       render: (_: unknown, row: BidProject) => (
         <Space>
-          <Button
-            type="link"
-            style={{ padding: 0 }}
-            onClick={() => navigate(`/bids/${row.id}/${STAGE_ROUTE[row.stage]}`)}
-          >
-            继续
-          </Button>
-          <Button
-            type="link"
-            style={{ padding: 0 }}
-            onClick={() => navigate(`/bids/${row.id}/export`)}
-          >
-            导出
-          </Button>
-          <Popconfirm
-            title="删除后不可恢复"
-            onConfirm={async () => {
-              try {
-                await deleteProject(row.id);
-                setList((prev) => prev.filter((i) => i.id !== row.id));
-                message.success('已删除');
-              } catch (err) {
-                const msg = err instanceof ApiError ? err.message : '删除失败';
-                message.error(msg);
-              }
-            }}
-          >
-            <Button type="link" danger style={{ padding: 0 }}>
-              删除
-            </Button>
-          </Popconfirm>
+          {canWrite ? (
+            <>
+              <Button
+                type="link"
+                style={{ padding: 0 }}
+                onClick={() => navigate(`/bids/${row.id}/${STAGE_ROUTE[row.stage]}`)}
+              >
+                继续
+              </Button>
+              <Button
+                type="link"
+                style={{ padding: 0 }}
+                onClick={() => navigate(`/bids/${row.id}/export`)}
+              >
+                导出
+              </Button>
+            </>
+          ) : null}
+          {isAdmin ? (
+            <Popconfirm
+              title="删除后不可恢复"
+              onConfirm={async () => {
+                try {
+                  await deleteProject(row.id);
+                  setList((prev) => prev.filter((i) => i.id !== row.id));
+                  message.success('已删除');
+                } catch (err) {
+                  const msg = err instanceof ApiError ? err.message : '删除失败';
+                  message.error(msg);
+                }
+              }}
+            >
+              <Button type="link" danger style={{ padding: 0 }}>
+                删除
+              </Button>
+            </Popconfirm>
+          ) : null}
         </Space>
       ),
     },
@@ -168,9 +178,11 @@ export function BidsPage() {
         <Typography.Title level={4} style={{ margin: 0 }}>
           我的标书
         </Typography.Title>
-        <Button type="primary" onClick={() => navigate('/bids/new')}>
-          新建标书
-        </Button>
+        {canWrite ? (
+          <Button type="primary" onClick={() => navigate('/bids/new')}>
+            新建标书
+          </Button>
+        ) : null}
       </div>
 
       <div className="card filter-bar">
@@ -216,8 +228,8 @@ export function BidsPage() {
         {!loading && filtered.length === 0 ? (
           <EmptyGuide
             description="暂无标书"
-            primaryText="新建标书"
-            onPrimary={() => navigate('/bids/new')}
+            primaryText={canWrite ? '新建标书' : undefined}
+            onPrimary={canWrite ? () => navigate('/bids/new') : undefined}
           />
         ) : (
           <Table

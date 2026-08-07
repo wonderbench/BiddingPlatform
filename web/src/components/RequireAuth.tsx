@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { clearStoredToken, fetchMe, isAuthenticated } from '../api/client';
+import { AuthProvider } from '../contexts/AuthContext';
 
 export function RequireAuth() {
   const location = useLocation();
@@ -34,5 +35,9 @@ export function RequireAuth() {
   if (!authed) {
     return <Navigate to={`/login?redirect=${encodeURIComponent(location.pathname)}`} replace />;
   }
-  return <Outlet />;
+  return (
+    <AuthProvider>
+      <Outlet />
+    </AuthProvider>
+  );
 }
