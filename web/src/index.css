@@ -1745,8 +1745,8 @@ button {
   padding: 16px 20px;
 }
 
-.writing-main:has(.plan-layout) > .plan-spin.ant-spin-nested-loading,
-.writing-main:has(.plan-layout) .plan-spin .ant-spin-container {
+.writing-main:has(.plan-layout) > .plan-spin,
+.writing-main:has(.plan-layout) .plan-spin > .ant-spin-container {
   flex: 1;
   min-height: 0;
   height: 100%;
