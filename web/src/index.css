@@ -1573,6 +1573,12 @@ button {
   font-size: 13px;
 }
 
+/* 提取页内容卡：限制预览高度，超出在卡内滚动（不含上传区） */
+.writing-entry .info-card:not(.info-card--upload) > .info-card-body {
+  max-height: min(40vh, 360px);
+  overflow-y: auto;
+}
+
 .info-card-body.pre {
   margin: 0;
   white-space: pre-wrap;
