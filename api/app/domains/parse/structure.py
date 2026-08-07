@@ -1,22 +1,56 @@
-"""Markdown 轻量结构化 stub：标题 / 概况摘要，评分与否决项留空。"""
+"""Markdown 轻量结构化：标题 / 概况 / 目录（toc）与条款噪声分离。
+
+目录优先采用文档自带「总目录/目录」列表；否则取 ATX 真标题。
+条款序号（1. / 一、）进 clauses，避免淹没章节目录。
+"""
 
 from __future__ import annotations
 
 import re
 from typing import Any
 
+# 文档自带目录常见标题
+_TOC_HEADING_RE = re.compile(
+    r"^(?:#{1,3}\s*)?(?:\*\*)?(?:总目录|目\s*录|目录)(?:\*\*)?\s*$"
+)
+# 目录行：第二章投标人须知<tab/空格>8
+_NATIVE_TOC_ITEM_RE = re.compile(
+    r"^"
+    r"(?:[-*]\s+)?"
+    r"(?P<title>第[一二三四五六七八九十百千零〇两\d]+[章节篇].+?)"
+    r"(?:\s{2,}|\t)+"
+    r"(?P<page>\d+)\s*$"
+)
+# 宽松：无页码的「第X章…」独占行（含 Markdown 列表）
+_NATIVE_TOC_LOOSE_RE = re.compile(
+    r"^(?:[-*]\s+)?(?P<title>第[一二三四五六七八九十百千零〇两\d]+[章节篇]\S.*)$"
+)
+# ATX 标题
+_ATX_RE = re.compile(r"^(#{1,3})\s+(.+)$")
+# 正文条款序号（非标题行）
+_CLAUSE_RE = re.compile(
+    r"^([一二三四五六七八九十百千]+[、．.]|\d+[、．.])\s*\S+"
+)
+# 章级标题特征
+_CHAPTER_RE = re.compile(r"第[一二三四五六七八九十百千零〇两\d]+[章节篇]")
+
 
 def extract_structure_from_markdown(text: str, source_name: str | None = None) -> dict[str, Any]:
     """从 Markdown 抽最小结构，供后续规划步骤使用。"""
     lines = [ln.rstrip() for ln in text.splitlines()]
     title = _first_heading(lines) or (source_name or "未命名招文")
-    sections = _section_titles(lines)
-    overview_paras = _overview_paragraphs(lines, limit=8)
+    toc, toc_source = _resolve_toc(lines)
+    clauses = _extract_clauses(lines, toc)
+    # 概况取前若干自然段，避免只剩文首碎片
+    overview_paras = _overview_paragraphs(lines, limit=40)
 
     overview = {
         "title": title,
         "summary": "\n".join(overview_paras) if overview_paras else title,
-        "sections": sections,
+        # sections 与 toc 对齐：兼容旧前端只读 sections
+        "sections": toc,
+        "toc": toc,
+        "clauses": clauses,
         "source_name": source_name,
     }
     return {
@@ -25,45 +59,176 @@ def extract_structure_from_markdown(text: str, source_name: str | None = None) -
         "veto": [],
         "quality": {
             "source": "markdown_heuristic",
-            "section_count": len(sections),
+            "section_count": len(toc),
+            "clause_count": len(clauses),
+            "toc_source": toc_source,
             "char_count": len(text),
             "notes": "轻量启发式抽取；评分项/否决项由 LLM 增强或手动补录",
         },
     }
 
 
+def _clean_title(raw: str) -> str:
+    """剥 Markdown/HTML 粗体残渣与内联标签。"""
+    s = raw.strip()
+    s = re.sub(r"</?strong>", "", s, flags=re.IGNORECASE)
+    s = re.sub(r"\*\*", "", s)
+    s = re.sub(r"</?[^>]+>", "", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
 def _first_heading(lines: list[str]) -> str | None:
     for ln in lines:
-        m = re.match(r"^#{1,3}\s+(.+)$", ln.strip())
+        m = _ATX_RE.match(ln.strip())
         if m:
-            return m.group(1).strip()
-    # 取首个非空非代码行
+            return _clean_title(m.group(2))
     for ln in lines:
         s = ln.strip()
         if s and not s.startswith("```"):
-            return s[:120]
+            return _clean_title(s)[:120]
     return None
 
 
-def _section_titles(lines: list[str]) -> list[str]:
+def _resolve_toc(lines: list[str]) -> tuple[list[str], str]:
+    """优先文档自带 TOC，并用 ATX 章级/格式小节补洞。"""
+    native = _native_toc(lines)
+    atx = _atx_toc(lines)
+    atx_chapters = [t for t in atx if _CHAPTER_RE.search(t)]
+    atx_sections = [t for t in atx if t not in atx_chapters]
+
+    if len(native) >= 3:
+        # 原生 TOC 偶发漏章（如仅剩页码），用 ATX 章级补齐
+        toc = _fill_missing_chapters(native, atx_chapters)
+        # 追加格式小节（授权委托书等），便于「按已有目录生成」
+        for sec in atx_sections:
+            if sec not in toc:
+                toc.append(sec)
+        return _dedupe(toc)[:40], "native"
+
+    if atx:
+        return atx, "atx"
+    if native:
+        return native, "native_sparse"
+    return [], "empty"
+
+
+def _chapter_key(title: str) -> str | None:
+    m = re.search(r"第([一二三四五六七八九十百千零〇两\d]+)[章节篇]", title)
+    return m.group(1) if m else None
+
+
+def _fill_missing_chapters(native: list[str], atx_chapters: list[str]) -> list[str]:
+    keys = {_chapter_key(n) for n in native}
+    keys.discard(None)
+    missing = [c for c in atx_chapters if _chapter_key(c) not in keys]
+    if not missing:
+        return list(native)
+    # 缺章按 ATX 出现序插到对应位置之前：简化为「缺章在前 + 原生列表」再去重保序
+    return _dedupe(missing + list(native))
+
+
+def _native_toc(lines: list[str]) -> list[str]:
+    """从「总目录/目录」块解析章节列表。"""
+    start: int | None = None
+    for i, ln in enumerate(lines):
+        cleaned_head = _clean_title(ln)
+        if cleaned_head in {"总目录", "目录", "目 录"} or _TOC_HEADING_RE.match(cleaned_head):
+            start = i + 1
+            break
+
+    if start is None:
+        return []
+
+    titles: list[str] = []
+    blank_streak = 0
+    for ln in lines[start : start + 80]:
+        s = ln.strip()
+        if not s:
+            blank_streak += 1
+            if titles and blank_streak >= 3:
+                break
+            continue
+        blank_streak = 0
+        if s.startswith("```") or _ATX_RE.match(s):
+            break
+        # 先匹配目录行再清洗：_clean_title 会把 \t 压成单空格，破坏页码分隔
+        m = _NATIVE_TOC_ITEM_RE.match(s)
+        if not m:
+            m = _NATIVE_TOC_ITEM_RE.match(re.sub(r"[ \t]+", "\t", s))
+        if m:
+            titles.append(_clean_title(m.group("title")))
+            continue
+        cleaned = _clean_title(s)
+        if re.fullmatch(r"\d+", cleaned):
+            continue
+        m2 = _NATIVE_TOC_LOOSE_RE.match(cleaned)
+        if m2:
+            # 松匹配若尾部粘了页码，剥掉
+            title = re.sub(r"\s+\d+$", "", _clean_title(m2.group("title"))).strip()
+            titles.append(title)
+            continue
+        if titles:
+            break
+    return _dedupe(titles)[:40]
+
+
+def _atx_toc(lines: list[str]) -> list[str]:
+    """ATX 真标题：章级 + 格式小节（## 序号），不含正文条款噪声。"""
     titles: list[str] = []
     for ln in lines:
-        m = re.match(r"^#{1,3}\s+(.+)$", ln.strip())
-        if m:
-            titles.append(m.group(1).strip())
+        m = _ATX_RE.match(ln.strip())
+        if not m:
             continue
-        # 中文序号标题：一、… / 1. …
-        m2 = re.match(r"^([一二三四五六七八九十百千]+[、．.]|\d+[、．.])\s*(.+)$", ln.strip())
-        if m2:
-            titles.append(m2.group(0).strip()[:120])
-    # 去重保序
+        level = len(m.group(1))
+        title = _clean_title(m.group(2))
+        if not title:
+            continue
+        if level == 1 or _CHAPTER_RE.search(title):
+            titles.append(title)
+            continue
+        # ## / ###：保留「N、xxx」格式小节与「第N节」（不含「13.条款」式须知标题）
+        if level <= 2 and (
+            re.match(r"^\d+、", title)
+            or re.match(r"^（\d+）", title)
+            or re.match(r"^第.+节", title)
+            or "一览表" in title
+            or "委托书" in title
+            or "声明函" in title
+            or "投标函" in title
+        ):
+            titles.append(title)
+    return _dedupe(titles)[:40]
+
+
+def _extract_clauses(lines: list[str], toc: list[str]) -> list[str]:
+    """正文条款序号，排除已入 toc 的标题。"""
+    toc_set = set(toc)
+    out: list[str] = []
+    for ln in lines:
+        s = ln.strip()
+        if not s or s.startswith("#") or s.startswith("```") or s.startswith("<"):
+            continue
+        if not _CLAUSE_RE.match(s):
+            continue
+        cleaned = _clean_title(s)[:120]
+        if cleaned in toc_set:
+            continue
+        # 排除过长正文（条款标题通常较短）
+        if len(cleaned) > 80:
+            continue
+        out.append(cleaned)
+    return _dedupe(out)[:80]
+
+
+def _dedupe(items: list[str]) -> list[str]:
     seen: set[str] = set()
     out: list[str] = []
-    for t in titles:
-        if t not in seen:
+    for t in items:
+        if t and t not in seen:
             seen.add(t)
             out.append(t)
-    return out[:80]
+    return out
 
 
 def _overview_paragraphs(lines: list[str], limit: int = 8) -> list[str]:
@@ -81,7 +246,10 @@ def _overview_paragraphs(lines: list[str], limit: int = 8) -> list[str]:
                 paras.append(" ".join(buf))
                 buf = []
             continue
-        buf.append(s)
+        # 跳过大段 HTML 表，避免概况被表格撑爆
+        if s.startswith("<table") or s.startswith("<tr") or s.startswith("<td"):
+            continue
+        buf.append(_clean_title(s) if ("**" in s or "<" in s) else s)
         if len(paras) >= limit:
             break
     if buf and len(paras) < limit:
