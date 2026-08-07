@@ -348,21 +348,21 @@ export function WritingPlanPage() {
                 >
                   {empty ? '生成规划' : '重新生成'}
                 </Button>
-                <Button onClick={() => void onSave()} loading={saving} disabled={generating}>
-                  保存
+                <Button
+                  type="primary"
+                  size="large"
+                  loading={saving}
+                  disabled={generating}
+                  onClick={() => void onConfirmNext()}
+                >
+                  生成方案目录
                 </Button>
               </Space>
             )
           }
           right={
-            <Button
-              type="primary"
-              size="large"
-              loading={saving}
-              disabled={generating}
-              onClick={() => void onConfirmNext()}
-            >
-              下一步：生成方案目录
+            <Button onClick={() => void onSave()} loading={saving} disabled={generating}>
+              保存
             </Button>
           }
         />
