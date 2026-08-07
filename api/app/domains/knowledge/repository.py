@@ -19,8 +19,11 @@ class KnowledgeRepository:
         return list(self._db.scalars(stmt).all())
 
     def list_ready_titles(self, user_id: str, limit: int = 10) -> list[str]:
+        return [row.title for row in self.list_ready_items(user_id, limit=limit)]
+
+    def list_ready_items(self, user_id: str, limit: int = 30) -> list[KnowledgeItem]:
         stmt = (
-            select(KnowledgeItem.title)
+            select(KnowledgeItem)
             .where(
                 KnowledgeItem.user_id == user_id,
                 KnowledgeItem.status == "ready",
