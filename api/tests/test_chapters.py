@@ -154,15 +154,31 @@ def test_generate_chapter_injects_score_section(
     score_id = "score-chapter-a"
     score_name = "质量保证"
     captured_messages: list = []
+    mid_visible: list[str | None] = []
 
-    def fake_chat(**kwargs: object) -> LlmResult:
+    def fake_stream(**kwargs: object) -> LlmResult:
         captured_messages.append(kwargs.get("messages"))
+        on_delta = kwargs.get("on_delta")
+        mid = "m" * 500
+        if callable(on_delta):
+            on_delta(mid)
+            # 阈值提交后，另开会话应能读到流式中间正文
+            factory = client.sync_session_factory  # type: ignore[attr-defined]
+            peek = factory()
+            try:
+                row = peek.get(Chapter, chapter_id_holder["id"])
+                mid_visible.append(row.content_md if row else None)
+            finally:
+                peek.close()
+        final = mid + "\n## 质量\n\n正文段落。"
+        if callable(on_delta):
+            on_delta(final)
         return LlmResult(
-            content="## 质量\n\n正文段落。",
+            content=final,
             usage=LlmUsage(prompt_tokens=5, completion_tokens=10, total_tokens=15),
         )
 
-    monkeypatch.setattr(openai_compat, "chat", fake_chat)
+    monkeypatch.setattr(openai_compat, "chat_stream", fake_stream)
     monkeypatch.setattr(
         "app.domains.chapters.handlers.resolve_llm_for_user",
         lambda *args, **kwargs: ResolvedLlm(
@@ -221,9 +237,13 @@ def test_generate_chapter_injects_score_section(
 
     SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
     session: Session = SessionLocal()
+    chapter_id_holder: dict[str, str] = {}
     try:
         user = session.query(User).filter(User.username == "worker_chapters").one()
         chapter = session.query(Chapter).filter(Chapter.outline_node_id == leaf_id).one()
+        chapter_id_holder["id"] = chapter.id
+        chapter.status = "generating"
+        session.commit()
         _generate_chapter_content(
             session,
             user_id=user.id,
@@ -242,3 +262,5 @@ def test_generate_chapter_injects_score_section(
     user_content = next(m.content for m in captured_messages[0] if m.role == "user")
     assert "本章须响应的评分点" in user_content
     assert score_name in user_content
+    assert mid_visible and mid_visible[0] is not None
+    assert mid_visible[0].startswith("m" * 500)

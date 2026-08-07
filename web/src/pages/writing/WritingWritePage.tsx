@@ -1,6 +1,6 @@
 import { DownOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons';
 import { Alert, Button, Dropdown, Input, Modal, Progress, Space, Spin, Tag, message } from 'antd';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ApiError,
@@ -10,8 +10,10 @@ import {
   patchChapter,
   pollJobUntilDone,
   rewriteChapter,
+  waitJobTerminalViaSse,
   writeChapters,
   type ChapterPublic,
+  type JobPublic,
   type OutlineNodePublic,
 } from '../../api/client';
 import { ChapterStatusDot } from '../../components/StatusTag';
@@ -74,11 +76,16 @@ export function WritingWritePage() {
   const [error, setError] = useState<string | null>(null);
   const [outlineNodes, setOutlineNodes] = useState<OutlineNodePublic[]>([]);
   const [scoreItems, setScoreItems] = useState<ScoreItem[]>([]);
+  const activeIdRef = useRef<string | null>(null);
 
   const active = useMemo(
     () => chapters.find((c) => c.id === activeId) ?? null,
     [chapters, activeId],
   );
+
+  useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -112,6 +119,43 @@ export function WritingWritePage() {
   useEffect(() => {
     if (active) setContent(active.content_md);
   }, [active?.id, active?.content_md]);
+
+  /** 生成中：轮询章节列表，当前章为 generating 时同步编辑器 */
+  const waitWriteJobWithPoll = useCallback(
+    async (jobId: string, timeoutMs: number): Promise<JobPublic> => {
+      const timer = window.setInterval(() => {
+        if (!id) return;
+        void listChapters(id)
+          .then((data) => {
+            setChapters(data.chapters);
+            const currentId = activeIdRef.current;
+            if (!currentId) return;
+            const current = data.chapters.find((c) => c.id === currentId);
+            if (current?.status === 'generating') {
+              setContent(current.content_md);
+            }
+          })
+          .catch(() => {
+            /* 轮询失败忽略，终态仍靠 Job */
+          });
+      }, 1500);
+
+      try {
+        try {
+          const viaSse = await waitJobTerminalViaSse(jobId, { timeoutMs });
+          if (viaSse.status === 'succeeded' || viaSse.status === 'failed') {
+            return viaSse;
+          }
+        } catch {
+          /* SSE 不可用时回退轮询 */
+        }
+        return await pollJobUntilDone(jobId, { intervalMs: 800, timeoutMs });
+      } finally {
+        window.clearInterval(timer);
+      }
+    },
+    [id],
+  );
 
   const doneCount = chapters.filter(
     (c) => c.status === 'done' || c.status === 'draft' || (c.content_md || '').trim().length > 0,
@@ -197,7 +241,7 @@ export function WritingWritePage() {
         setWriting(true);
         try {
           const { job_id } = await writeChapters(id, {});
-          const job = await pollJobUntilDone(job_id, { intervalMs: 800, timeoutMs: 300_000 });
+          const job = await waitWriteJobWithPoll(job_id, 300_000);
           if (job.status === 'failed') {
             message.error(job.error || '编写失败');
           } else {
@@ -218,7 +262,7 @@ export function WritingWritePage() {
     setWriting(true);
     try {
       const { job_id } = await rewriteChapter(id, activeId);
-      const job = await pollJobUntilDone(job_id, { intervalMs: 800, timeoutMs: 180_000 });
+      const job = await waitWriteJobWithPoll(job_id, 180_000);
       if (job.status === 'failed') {
         message.error(job.error || '重写失败');
       } else {

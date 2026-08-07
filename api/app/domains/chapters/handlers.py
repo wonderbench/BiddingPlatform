@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 
 from sqlalchemy.orm import Session
 
@@ -30,6 +31,9 @@ logger = logging.getLogger(__name__)
 
 PLAN_EXCERPT_LIMIT = 4000
 PARSE_SNIPPET_LIMIT = 4000
+# 流式撰写：正文增量落库阈值（字数或时间）
+STREAM_COMMIT_MIN_CHARS = 500
+STREAM_COMMIT_MIN_SEC = 1.0
 
 
 class ChapterJobError(Exception):
@@ -163,14 +167,35 @@ def _generate_chapter_content(
         ),
     ]
     operation = "rewrite_chapter" if rewrite else "write_chapter"
+    chapter_id = chapter.id
+    last_commit_len = 0
+    last_commit_at = time.monotonic()
+
+    def _commit_partial(accumulated: str) -> None:
+        """流式过程中按阈值增量写入 content_md，状态保持 GENERATING。"""
+        nonlocal last_commit_len, last_commit_at
+        now = time.monotonic()
+        grew = len(accumulated) - last_commit_len
+        if grew < STREAM_COMMIT_MIN_CHARS and (now - last_commit_at) < STREAM_COMMIT_MIN_SEC:
+            return
+        row = db.get(Chapter, chapter_id)
+        if row is None:
+            return
+        row.content_md = accumulated
+        db.commit()
+        last_commit_len = len(accumulated)
+        last_commit_at = now
+
     try:
-        llm_out = openai_compat.chat(
+        llm_out = openai_compat.chat_stream(
             messages=messages,
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
+            on_delta=_commit_partial,
         )
-    except LlmError as exc:
+    except LlmError:
+        # 中途失败：已落库的局部正文保留，由调用方置 FAILED
         actor = db.get(User, user_id)
         record_usage(
             db,
@@ -201,7 +226,8 @@ def _generate_chapter_content(
         total_tokens=llm_out.usage.total_tokens,
         status="succeeded",
     )
-    chapter.model_used = resolved.model_ref
+    row = db.get(Chapter, chapter_id) or chapter
+    row.model_used = resolved.model_ref
     return llm_out.content
 
 
@@ -265,6 +291,7 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
             db.commit()
             written += 1
         except LlmError as exc:
+            # 保留流式已写入的局部 content_md
             chapter.status = ChapterStatus.FAILED.value
             db.commit()
             errors.append(f"「{node.title}」：{exc.message}")
@@ -324,6 +351,7 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
         chapter.version += 1
         db.commit()
     except LlmError as exc:
+        # 保留流式已写入的局部 content_md
         chapter.status = ChapterStatus.FAILED.value
         db.commit()
         raise ChapterJobError(exc.message) from exc
