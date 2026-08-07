@@ -100,10 +100,20 @@ def extract_hard_facts(
     summary: str | None = None,
     md_excerpt: str | None = None,
     lot_label: str | None = None,
+    lot_budget: str | None = None,
+    boq_excerpt: str | None = None,
+    mileage_scan: str | None = None,
 ) -> list[str]:
-    """从概况/招文摘录抽取须写入规划正文的硬指标（规则抽取，不调 LLM）。"""
+    """从概况/招文/标段/清单抽取须写入规划正文的硬指标（规则抽取，不调 LLM）。"""
     blob = "\n".join(
-        x for x in (title or "", summary or "", (md_excerpt or "")[:4000]) if x
+        x
+        for x in (
+            title or "",
+            summary or "",
+            (md_excerpt or "")[:8000],
+            (boq_excerpt or "")[:6000],
+        )
+        if x
     )
     facts: list[str] = []
     seen: set[str] = set()
@@ -122,6 +132,9 @@ def extract_hard_facts(
         add("项目名称", str(title).strip())
     if lot_label:
         add("写作标段", lot_label)
+    if lot_budget and str(lot_budget).strip():
+        budget = str(lot_budget).strip().replace(",", "").replace("，", "")
+        add("标段预算金额", f"{budget} 元")
 
     # 概况中「1. 项目名称：…」类条目优先保留
     for m in re.finditer(
@@ -146,14 +159,40 @@ def extract_hard_facts(
     ):
         add("项目编号", m.group(1))
 
+    # 金额：预算/限价/人民币 + 数字
     for m in re.finditer(
-        r"(?:预算金额|合同估算价|最高限价|预算)[^\d\n]{0,16}([\d,，]+\.?\d*)\s*元",
+        r"(?:预算金额|合同估算价|最高限价|预算|人民币)\s*[：:]?\s*"
+        r"(?:人民币\s*)?([\d,，]+\.?\d*)\s*元",
         blob,
     ):
         add("金额", m.group(0)[:80].replace("，", ","))
+    for m in re.finditer(r"人民币\s*([\d,，]+\.\d{2})\s*元?", blob):
+        add("金额", f"人民币 {m.group(1).replace('，', ',')} 元")
 
-    for m in re.finditer(r"约?\s*([\d.]+)\s*(?:km|公里)", blob, flags=re.IGNORECASE):
-        add("服务范围里程", f"{m.group(1)}km")
+    # 养护里程：可对清单全文扫描；排除方圆/运距；优先巡视/养护语境
+    mile_blob = mileage_scan or blob
+    mileage_cands: list[tuple[float, float, str]] = []
+    for m in re.finditer(r"([\d.]+)\s*(?:km|公里)", mile_blob, flags=re.IGNORECASE):
+        try:
+            val = float(m.group(1))
+        except ValueError:
+            continue
+        if val <= 0 or val > 10_000:
+            continue
+        left = mile_blob[max(0, m.start() - 20) : m.start()]
+        if re.search(r"方圆|半径|运距|运输", left):
+            continue
+        ctx = mile_blob[max(0, m.start() - 48) : m.end() + 16]
+        score = 0.0
+        if re.search(r"养护|巡视|里程|服务范围|市政设施|道路|片区", ctx):
+            score += 12.0
+        if re.search(r"约", ctx):
+            score += 2.0
+        score += min(val, 500) / 100.0
+        mileage_cands.append((score, val, f"{m.group(1)}km"))
+    if mileage_cands:
+        mileage_cands.sort(key=lambda x: (x[0], x[1]), reverse=True)
+        add("服务范围里程", mileage_cands[0][2])
 
     for m in re.finditer(
         r"((?:CJJ|GB/T|GB|JTG|JTJ)\s*[\dA-Za-z\-–—]+)",
@@ -201,7 +240,11 @@ def plan_system_prompt(*, char_limit: int = PLAN_CHAR_LIMIT) -> str:
         f"全文控制在约 {soft} 字以内，结构完整，可直接指导后续目录与正文。\n"
         "若上下文含「目录依据」，后续章节标题须优先对齐该依据。\n"
         "硬指标摘录与招文中的数字、编号、规范号必须写入正文；"
-        "不要编造与招文矛盾的硬性指标。"
+        "不要编造与招文矛盾的硬性指标。\n"
+        "文风硬约束：用方案口吻（「本方案…」「承诺…」「配置…」）；"
+        "禁止写作提示口吻，不得出现「本章建议」「写作思路」「材料清单提示」"
+        "「专家对照」「力争最高档」「全文控制在约×字」「请按…编写」等备忘表述；"
+        "不要输出「技术标写作规划」作标题。"
     )
 
 
@@ -232,6 +275,7 @@ def build_parse_context(
     title: str | None = None
     summary: str | None = None
     lot_label: str | None = None
+    lot_budget: str | None = None
     md_excerpt: str | None = None
 
     if isinstance(overview, dict):
@@ -253,6 +297,9 @@ def build_parse_context(
                 att = hit.get("attachment") or ""
                 lot_label = str(name) + (f"（{att}）" if att else "")
                 parts.append(f"写作标段：{lot_label}")
+                if hit.get("budget") is not None and str(hit.get("budget")).strip():
+                    lot_budget = str(hit.get("budget")).strip()
+                    parts.append(f"标段预算金额：{lot_budget} 元")
         mode, catalog = resolve_catalog_basis(overview)
         parts.append(format_catalog_block(mode, catalog))
     elif overview:
@@ -267,11 +314,28 @@ def build_parse_context(
             if len(text) > md_limit:
                 md_excerpt += "\n…（后文已截断）"
 
+    boq_excerpt = None
+    mileage_parts: list[str] = []
+    if summary:
+        mileage_parts.append(summary)
+    if md_excerpt:
+        mileage_parts.append(md_excerpt)
+    if getattr(row, "boq_text", None):
+        boq_excerpt = str(row.boq_text)[:6000]
+        mileage_parts.append(str(row.boq_text))
+    if getattr(row, "boq_items_json", None):
+        if not boq_excerpt:
+            boq_excerpt = str(row.boq_items_json)[:6000]
+        mileage_parts.append(str(row.boq_items_json))
+
     facts = extract_hard_facts(
         title=title,
         summary=summary,
         md_excerpt=md_excerpt,
         lot_label=lot_label,
+        lot_budget=lot_budget,
+        boq_excerpt=boq_excerpt,
+        mileage_scan="\n".join(mileage_parts) if mileage_parts else None,
     )
     # 硬指标紧挨概况之后，便于模型优先落地
     parts.insert(
