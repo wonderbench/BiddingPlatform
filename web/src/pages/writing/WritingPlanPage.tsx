@@ -1,5 +1,5 @@
 import { DownOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Alert, Button, Dropdown, Input, Space, Spin, message } from 'antd';
+import { Button, Dropdown, Input, Space, Spin, message } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -140,15 +140,6 @@ export function WritingPlanPage() {
     >
       <Spin spinning={loading || generating}>
         <div className="writing-split">
-          {empty ? (
-            <Alert
-              type="info"
-              showIcon
-              message="尚无写作规划"
-              description="可点击「生成规划」调用 AI，或直接在下方编辑后保存。"
-              style={{ marginBottom: 12 }}
-            />
-          ) : null}
           <div className="wc-doc-panel">
             <div className="wc-doc-head">
               <strong>项目规划</strong>
