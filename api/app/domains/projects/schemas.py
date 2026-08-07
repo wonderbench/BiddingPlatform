@@ -12,6 +12,7 @@ class ProjectCreateRequest(BaseModel):
     biz_type: str = Field(default="其他", max_length=32)
     appellation: str | None = Field(default=None, max_length=64)
     current_step: ProjectStep = ProjectStep.DRAFT
+    knowledge_ids: list[str] = Field(default_factory=list)
 
 
 class ProjectUpdateRequest(BaseModel):
@@ -20,6 +21,7 @@ class ProjectUpdateRequest(BaseModel):
     appellation: str | None = Field(default=None, max_length=64)
     current_step: ProjectStep | None = None
     parse_status: str | None = Field(default=None, max_length=32)
+    knowledge_ids: list[str] | None = None
 
 
 class ProjectPublic(BaseModel):
@@ -29,5 +31,6 @@ class ProjectPublic(BaseModel):
     appellation: str | None
     current_step: str
     parse_status: str | None
+    knowledge_ids: list[str] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime

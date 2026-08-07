@@ -99,14 +99,34 @@ def test_knowledge_upload_list_delete(client: TestClient, tmp_path: Path) -> Non
     bad = client.post(
         "/api/v1/knowledge",
         headers=headers,
-        files={"file": ("x.docx", b"not-allowed", "application/octet-stream")},
+        files={"file": ("x.xlsx", b"not-allowed", "application/octet-stream")},
     )
     assert bad.status_code == 400
+
+    # docx 允许上传，进入 processing 并排队 parse_knowledge
+    docx = client.post(
+        "/api/v1/knowledge",
+        headers=headers,
+        files={
+            "file": (
+                "方案.docx",
+                b"PK\x03\x04fake-docx",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+    assert docx.status_code == 200
+    assert docx.json()["data"]["status"] == "processing"
+    assert docx.json()["data"]["file_ext"] == "docx"
+    docx_id = docx.json()["data"]["id"]
 
     deleted = client.delete(f"/api/v1/knowledge/{item_id}", headers=headers)
     assert deleted.status_code == 200
     assert deleted.json()["data"] is None
     assert not matches[0].exists()
+
+    deleted_docx = client.delete(f"/api/v1/knowledge/{docx_id}", headers=headers)
+    assert deleted_docx.status_code == 200
 
     after = client.get("/api/v1/knowledge", headers=headers)
     assert after.json()["data"] == []

@@ -163,3 +163,42 @@ def test_match_prefers_heading_chunk_not_file_head(
 
     db.close()
     get_settings.cache_clear()
+
+
+def test_explicit_ids_prefer_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    db = _make_db(tmp_path, monkeypatch)
+    files_root = Path(get_settings().FILES_ROOT)
+    user_id = "u-kb-explicit"
+    for item_id, title, body in [
+        ("exp1", "无关标题甲", "显式优先段落：专项安全管控细则。"),
+        ("fts1", "施工组织设计模板", "流水施工组织设计正文。"),
+    ]:
+        rel = f"knowledge/{user_id}/{item_id}.md"
+        abs_path = files_root / rel
+        abs_path.parent.mkdir(parents=True, exist_ok=True)
+        abs_path.write_text(body, encoding="utf-8")
+        _upsert_item(
+            db,
+            KnowledgeItem(
+                id=item_id,
+                user_id=user_id,
+                title=title,
+                path=rel,
+                status="ready",
+                scope="user",
+                size=len(body),
+            ),
+            files_root,
+        )
+
+    text = match_knowledge_excerpts(
+        db,
+        user_id,
+        "施工组织设计",
+        explicit_ids=["exp1"],
+    )
+    assert "专项安全管控细则" in text
+    assert "无关标题甲" in text
+
+    db.close()
+    get_settings.cache_clear()

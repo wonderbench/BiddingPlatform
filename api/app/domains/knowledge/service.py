@@ -9,6 +9,9 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.domains.jobs.enums import JobType
+from app.domains.jobs.schemas import JobCreateInput
+from app.domains.jobs.service import JobService
 from app.domains.knowledge import fts
 from app.domains.knowledge.enums import KnowledgeScope, KnowledgeStatus
 from app.domains.knowledge.errors import KnowledgeNotFoundError, KnowledgeUploadError
@@ -18,13 +21,15 @@ from app.domains.knowledge.repository import KnowledgeRepository
 from app.domains.knowledge.schemas import KnowledgeItemPublic
 
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024
-ALLOWED_EXT = {".md", ".markdown", ".txt", ".pdf"}
+ALLOWED_EXT = {".md", ".markdown", ".txt", ".pdf", ".docx"}
+_PARSE_EXT = {".pdf", ".docx"}
 
 
 class KnowledgeService:
     def __init__(self, db: Session) -> None:
         self._db = db
         self._repo = KnowledgeRepository(db)
+        self._jobs = JobService(db)
         self._files_root = Path(get_settings().FILES_ROOT)
 
     def list_items(self, user_id: str) -> list[KnowledgeItemPublic]:
@@ -38,7 +43,7 @@ class KnowledgeService:
 
         ext = Path(filename).suffix.lower()
         if ext not in ALLOWED_EXT:
-            raise KnowledgeUploadError("仅支持 .md / .txt / .pdf")
+            raise KnowledgeUploadError("仅支持 .md / .txt / .pdf / .docx")
 
         item_id = str(uuid4())
         safe_name = self._safe_filename(filename)
@@ -59,8 +64,10 @@ class KnowledgeService:
                 tmp_path.unlink(missing_ok=True)
             raise KnowledgeUploadError(f"文件写入失败: {exc}") from exc
 
-        # 文本类直接就绪并入 FTS；PDF 本阶段仅落盘就绪（解析进 FTS 留给 M13b）
-        status = KnowledgeStatus.READY.value
+        needs_parse = ext in _PARSE_EXT
+        status = (
+            KnowledgeStatus.PROCESSING.value if needs_parse else KnowledgeStatus.READY.value
+        )
         row = KnowledgeItem(
             id=item_id,
             user_id=user_id,
@@ -72,10 +79,29 @@ class KnowledgeService:
         )
         try:
             self._repo.add(row)
-            fts.ensure_schema(self._db)
-            body = resolve_item_body(self._files_root, row)
-            fts.upsert_item(self._db, row.id, row.title, row.keywords, body)
-            self._db.commit()
+            if not needs_parse:
+                # 文本类直接就绪并入 FTS，再排队关键词摘要
+                fts.ensure_schema(self._db)
+                body = resolve_item_body(self._files_root, row)
+                fts.upsert_item(self._db, row.id, row.title, row.keywords, body)
+                self._jobs.create_job(
+                    JobCreateInput(
+                        type=JobType.ENRICH_KNOWLEDGE.value,
+                        project_id=None,
+                        user_id=user_id,
+                        payload={"knowledge_item_id": item_id},
+                    )
+                )
+            else:
+                # PDF/DOCX：先 processing，解析成功后再 FTS + enrich
+                self._jobs.create_job(
+                    JobCreateInput(
+                        type=JobType.PARSE_KNOWLEDGE.value,
+                        project_id=None,
+                        user_id=user_id,
+                        payload={"knowledge_item_id": item_id},
+                    )
+                )
             self._db.refresh(row)
         except Exception:
             self._db.rollback()

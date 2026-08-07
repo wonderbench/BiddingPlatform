@@ -14,6 +14,8 @@ class JobType(StrEnum):
     EXPORT_DOCX = "export_docx"
     AUDIT_EXTRACT_FRAMEWORK = "audit_extract_framework"
     AUDIT_CONTENT_QC = "audit_content_qc"
+    ENRICH_KNOWLEDGE = "enrich_knowledge"
+    PARSE_KNOWLEDGE = "parse_knowledge"
 
 
 class JobStatus(StrEnum):

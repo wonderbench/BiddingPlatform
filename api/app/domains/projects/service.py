@@ -1,5 +1,6 @@
 """项目用例。"""
 
+import json
 from uuid import uuid4
 
 from sqlalchemy.orm import Session
@@ -17,6 +18,27 @@ from app.domains.projects.schemas import (
     ProjectPublic,
     ProjectUpdateRequest,
 )
+
+
+def _dumps_knowledge_ids(ids: list[str] | None) -> str | None:
+    if not ids:
+        return None
+    cleaned = [str(x).strip() for x in ids if str(x).strip()]
+    if not cleaned:
+        return None
+    return json.dumps(cleaned, ensure_ascii=False)
+
+
+def _loads_knowledge_ids(raw: str | None) -> list[str]:
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(data, list):
+        return []
+    return [str(x) for x in data if str(x).strip()]
 
 
 class ProjectService:
@@ -42,6 +64,7 @@ class ProjectService:
             appellation=payload.appellation,
             current_step=payload.current_step.value,
             parse_status=None,
+            knowledge_ids_json=_dumps_knowledge_ids(payload.knowledge_ids),
         )
         self._projects.add(project)
         self._db.commit()
@@ -82,6 +105,8 @@ class ProjectService:
             project.current_step = step.value if hasattr(step, "value") else step
         if "parse_status" in data:
             project.parse_status = data["parse_status"]
+        if "knowledge_ids" in data:
+            project.knowledge_ids_json = _dumps_knowledge_ids(data["knowledge_ids"])
         self._db.commit()
         self._db.refresh(project)
         record_activity(
@@ -125,6 +150,7 @@ class ProjectService:
             appellation=project.appellation,
             current_step=project.current_step,
             parse_status=project.parse_status,
+            knowledge_ids=_loads_knowledge_ids(project.knowledge_ids_json),
             created_at=project.created_at,
             updated_at=project.updated_at,
         )

@@ -1,4 +1,4 @@
-import { App, Button, Space, Table, Upload } from 'antd';
+import { App, Button, Space, Table, Tag, Upload } from 'antd';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -42,7 +42,24 @@ export function KnowledgePage() {
   }, [reload]);
 
   const columns = [
-    { title: '名称', dataIndex: 'title', ellipsis: true },
+    {
+      title: '名称',
+      dataIndex: 'title',
+      ellipsis: true,
+      render: (title: string, row: KnowledgeItemPublic) => (
+        <Space size={6}>
+          <span>{title}</span>
+          {row.scope === 'system' ? <Tag>内置</Tag> : null}
+        </Space>
+      ),
+    },
+    {
+      title: '关键词',
+      dataIndex: 'keywords',
+      ellipsis: true,
+      width: 180,
+      render: (kw: string | null) => kw || '—',
+    },
     {
       title: '类型',
       dataIndex: 'file_ext',
@@ -70,28 +87,31 @@ export function KnowledgePage() {
     {
       title: '操作',
       width: 100,
-      render: (_: unknown, row: KnowledgeItemPublic) => (
-        <Space>
-          <Button
-            type="link"
-            danger
-            style={{ padding: 0 }}
-            onClick={() => {
-              void (async () => {
-                try {
-                  await deleteKnowledge(row.id);
-                  message.success('已删除');
-                  await reload();
-                } catch (err) {
-                  message.error(err instanceof ApiError ? err.message : '删除失败');
-                }
-              })();
-            }}
-          >
-            删除
-          </Button>
-        </Space>
-      ),
+      render: (_: unknown, row: KnowledgeItemPublic) =>
+        row.scope === 'system' ? (
+          <span style={{ color: 'var(--color-text-quaternary)' }}>—</span>
+        ) : (
+          <Space>
+            <Button
+              type="link"
+              danger
+              style={{ padding: 0 }}
+              onClick={() => {
+                void (async () => {
+                  try {
+                    await deleteKnowledge(row.id);
+                    message.success('已删除');
+                    await reload();
+                  } catch (err) {
+                    message.error(err instanceof ApiError ? err.message : '删除失败');
+                  }
+                })();
+              }}
+            >
+              删除
+            </Button>
+          </Space>
+        ),
     },
   ];
 
@@ -116,7 +136,7 @@ export function KnowledgePage() {
             return false;
           }}
           showUploadList={false}
-          accept=".md,.txt,.pdf,.markdown"
+          accept=".md,.txt,.pdf,.markdown,.docx"
           disabled={uploading}
         >
           <Button type="primary" loading={uploading}>
@@ -127,7 +147,7 @@ export function KnowledgePage() {
 
       <div className="card">
         <div style={{ marginBottom: 12, color: 'var(--color-text-tertiary)', fontSize: 13 }}>
-          支持 md/txt/pdf，单文件 ≤100MB；PDF 仅存储，不做正文解析
+          支持 md/txt/pdf/docx，单文件 ≤100MB；PDF/Word 上传后自动解析正文
         </div>
         {list.length === 0 && !loading ? (
           <EmptyGuide

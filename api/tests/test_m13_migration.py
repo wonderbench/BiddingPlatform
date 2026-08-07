@@ -42,6 +42,12 @@ def test_m13_migration_upgrade_downgrade_roundtrip(
         for name in ("scope", "keywords", "summary", "parsed_md_path", "content_hash"):
             assert name in cols
 
+        proj_cols = {
+            row[1]
+            for row in conn.execute(text("PRAGMA table_info(projects)")).fetchall()
+        }
+        assert "knowledge_ids_json" in proj_cols
+
         fts = conn.execute(
             text("SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_fts'")
         ).fetchone()

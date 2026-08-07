@@ -18,6 +18,7 @@ from app.domains.parse.models import ParseResult
 from app.domains.parse.score_items import resolve_scores_by_refs
 from app.domains.plan.context import build_parse_context
 from app.domains.plan.models import WritingPlan
+from app.domains.projects.models import Project
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
@@ -116,11 +117,21 @@ def _generate_chapter_content(
     score_section = _chapter_score_prompt_section(db, project_id, score_refs)
     # 先解析评分点文本，再供 FTS5 + 标题分块匹配知识库
     score_query_text = score_section.replace("## 本章须响应的评分点\n", "").strip() or None
+    project = db.get(Project, project_id)
+    explicit_ids: list[str] = []
+    if project is not None and project.knowledge_ids_json:
+        try:
+            raw = json.loads(project.knowledge_ids_json)
+            if isinstance(raw, list):
+                explicit_ids = [str(x) for x in raw if str(x).strip()]
+        except json.JSONDecodeError:
+            explicit_ids = []
     knowledge_ctx = match_knowledge_excerpts(
         db,
         user_id,
         node_title,
         score_query_text=score_query_text,
+        explicit_ids=explicit_ids or None,
     )
     action = "重写" if rewrite else "撰写"
     system_tail = (

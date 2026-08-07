@@ -29,6 +29,11 @@ from app.domains.parse.handlers import (
 from app.domains.export.handlers import ExportJobError, handle_export_docx
 from app.domains.plan.handlers import PlanJobError, handle_gen_plan
 from app.domains.audit.handlers import AuditJobError, handle_audit_content_qc, handle_audit_extract_framework
+from app.domains.knowledge.handlers import (
+    KnowledgeJobError,
+    handle_enrich_knowledge,
+    handle_parse_knowledge,
+)
 
 # 确保模型注册
 import app.domains.auth.models  # noqa: F401
@@ -42,6 +47,7 @@ import app.domains.chapters.models  # noqa: F401
 import app.domains.export.models  # noqa: F401
 import app.domains.sources.models  # noqa: F401
 import app.domains.audit.models  # noqa: F401
+import app.domains.knowledge.models  # noqa: F401
 
 HEARTBEAT_INTERVAL_SEC = 5
 IDLE_SLEEP_SEC = 2
@@ -61,6 +67,8 @@ HANDLERS: dict[str, Handler] = {
     JobType.EXPORT_DOCX.value: handle_export_docx,
     JobType.AUDIT_EXTRACT_FRAMEWORK.value: handle_audit_extract_framework,
     JobType.AUDIT_CONTENT_QC.value: handle_audit_content_qc,
+    JobType.ENRICH_KNOWLEDGE.value: handle_enrich_knowledge,
+    JobType.PARSE_KNOWLEDGE.value: handle_parse_knowledge,
 }
 
 
@@ -117,6 +125,7 @@ def process_one(db: Session, worker_id: str) -> bool:
         ChapterJobError,
         ExportJobError,
         AuditJobError,
+        KnowledgeJobError,
     ) as exc:
         repo.mark_failed_or_retry(job, exc.message, max_attempts)
         logger.warning("job failed id=%s: %s", job.id, exc.message)
