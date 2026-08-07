@@ -123,10 +123,18 @@ def _is_boq_table(rows: list[list[tuple[str, int]]]) -> bool:
     return any(h in head for h in ("工程量", "最高限价", "限价", "计量单位", "项目特征"))
 
 
+def _md_cell(raw: str) -> str:
+    """GFM 单元格：压平换行，转义竖线。"""
+    s = _SPACE_RE.sub(" ", (raw or "").replace("\n", " ")).strip()
+    return s.replace("|", "\\|")
+
+
 def _format_table(title: str, rows: list[list[tuple[str, int]]], max_rows: int = 80) -> str:
+    """输出标准 GFM Markdown 表（便于侧栏/预览阅读；结构化行另见 extract_boq_items）。"""
     lines: list[str] = []
     if title:
-        lines.append(title)
+        lines.append(f"### {title}")
+        lines.append("")
     # 找表头行（含「项目名称」）
     header_idx = 0
     for i, row in enumerate(rows[:5]):
@@ -134,17 +142,19 @@ def _format_table(title: str, rows: list[list[tuple[str, int]]], max_rows: int =
             header_idx = i
             break
     header = rows[header_idx]
+    n = len(header)
     body = rows[header_idx + 1 : header_idx + 1 + max_rows]
-    lines.append(" | ".join(_cell_text(c) for c in header))
-    lines.append("-" * min(80, max(12, len(lines[-1]))))
+    head_cells = [_md_cell(_cell_text(c)) for c in header]
+    lines.append("| " + " | ".join(head_cells) + " |")
+    lines.append("| " + " | ".join("---" for _ in range(n)) + " |")
     for row in body:
-        texts = [_cell_text(c) for c in row]
-        # 对齐列数
-        padded = texts + [""] * max(0, len(header) - len(texts))
-        lines.append(" | ".join(padded[: len(header)]))
+        texts = [_md_cell(_cell_text(c)) for c in row]
+        padded = texts + [""] * max(0, n - len(texts))
+        lines.append("| " + " | ".join(padded[:n]) + " |")
     omitted = len(rows) - (header_idx + 1 + len(body))
     if omitted > 0:
-        lines.append(f"… 另有 {omitted} 行未展开")
+        lines.append("")
+        lines.append(f"_… 另有 {omitted} 行未展开（完整条目见结构化清单）_")
     return "\n".join(lines)
 
 

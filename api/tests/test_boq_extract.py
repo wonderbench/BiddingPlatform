@@ -43,6 +43,9 @@ def test_extract_boq_from_inline_table() -> None:
     assert "标志板维修" in text
     assert "项目名称" in text
     assert "附件1" in text
+    # 标准 GFM 表头分隔行
+    assert "| --- |" in text or "|---|" in text.replace(" ", "")
+    assert text.lstrip().startswith("###") or "### " in text
 
 
 def test_extract_boq_items_inline_group_colspan() -> None:
