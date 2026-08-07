@@ -364,7 +364,6 @@ export function WritingPlanPage() {
                 </Button>
                 <Button
                   type="primary"
-                  size="large"
                   loading={saving}
                   disabled={generating}
                   onClick={() => void onConfirmNext()}
