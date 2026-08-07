@@ -1,6 +1,6 @@
 """Job 仓储：创建、查询、租约认领。"""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
@@ -90,7 +90,8 @@ class JobRepository:
             return None
 
         expected_status = job.status
-        lease_until = datetime.fromtimestamp(now.timestamp() + lease_seconds)
+        # naive UTC 上禁止 fromtimestamp（会按本地时区解释）；直接加 timedelta
+        lease_until = now + timedelta(seconds=lease_seconds)
         # RUNNING 认领必须带租约过期条件，避免双 worker 同时通过 Python 侧检查后双增 attempts
         claim_filters = [Job.id == job.id, Job.status == expected_status]
         if expected_status == JobStatus.RUNNING.value:
@@ -127,7 +128,7 @@ class JobRepository:
     def renew_lease(self, job_id: str, worker_id: str, lease_seconds: int) -> bool:
         """续租：仅当当前租约持有者与 status=running 时延长 lease_until。"""
         now = _utc_now()
-        lease_until = datetime.fromtimestamp(now.timestamp() + lease_seconds)
+        lease_until = now + timedelta(seconds=lease_seconds)
         result = self._db.execute(
             update(Job)
             .where(
