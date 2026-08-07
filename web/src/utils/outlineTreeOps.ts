@@ -111,3 +111,123 @@ export function nodeHasDescendants(nodes: OutlineNodePublic[], id: string): bool
   const node = findOutlineNode(nodes, id);
   return Boolean(node?.children?.length);
 }
+
+export type OutlineDropPosition = 'before' | 'after' | 'inside';
+
+function normalizeOutlineTree(
+  nodes: OutlineNodePublic[],
+  parentId: string | null,
+  level: number,
+): OutlineNodePublic[] {
+  const capped = Math.max(1, Math.min(6, level));
+  return nodes.map((node, idx) => ({
+    ...node,
+    parent_id: parentId,
+    level: capped,
+    sort: idx,
+    children: node.children?.length
+      ? normalizeOutlineTree(node.children, node.id, capped + 1)
+      : [],
+  }));
+}
+
+function extractOutlineNode(
+  nodes: OutlineNodePublic[],
+  id: string,
+): { next: OutlineNodePublic[]; extracted: OutlineNodePublic | null } {
+  const next: OutlineNodePublic[] = [];
+  let extracted: OutlineNodePublic | null = null;
+  for (const node of nodes) {
+    if (node.id === id) {
+      extracted = node;
+      continue;
+    }
+    if (node.children?.length) {
+      const res = extractOutlineNode(node.children, id);
+      if (res.extracted) extracted = res.extracted;
+      next.push({ ...node, children: res.next });
+    } else {
+      next.push(node);
+    }
+  }
+  return { next, extracted };
+}
+
+function isUnderNode(root: OutlineNodePublic, id: string): boolean {
+  for (const child of root.children ?? []) {
+    if (child.id === id || isUnderNode(child, id)) return true;
+  }
+  return false;
+}
+
+function insertOutlineNode(
+  nodes: OutlineNodePublic[],
+  dropId: string,
+  moving: OutlineNodePublic,
+  position: OutlineDropPosition,
+): OutlineNodePublic[] | null {
+  if (position === 'inside') {
+    let hit = false;
+    const mapped = nodes.map((node) => {
+      if (node.id === dropId) {
+        hit = true;
+        const children = [...(node.children ?? []), moving];
+        return { ...node, children };
+      }
+      if (node.children?.length) {
+        const kids = insertOutlineNode(node.children, dropId, moving, position);
+        if (kids) {
+          hit = true;
+          return { ...node, children: kids };
+        }
+      }
+      return node;
+    });
+    return hit ? mapped : null;
+  }
+
+  const idx = nodes.findIndex((n) => n.id === dropId);
+  if (idx >= 0) {
+    const out = [...nodes];
+    out.splice(position === 'before' ? idx : idx + 1, 0, moving);
+    return out;
+  }
+
+  let hit = false;
+  const mapped = nodes.map((node) => {
+    if (!node.children?.length) return node;
+    const kids = insertOutlineNode(node.children, dropId, moving, position);
+    if (kids) {
+      hit = true;
+      return { ...node, children: kids };
+    }
+    return node;
+  });
+  return hit ? mapped : null;
+}
+
+/**
+ * 拖拽重排目录节点：支持同级前后插入，或拖入目标节点下作为子节点。
+ * 禁止拖到自身或其子孙下；落位后重算 parent/level/sort。
+ */
+export function moveOutlineNode(
+  nodes: OutlineNodePublic[],
+  dragId: string,
+  dropId: string,
+  position: OutlineDropPosition,
+): OutlineNodePublic[] {
+  if (!dragId || !dropId || dragId === dropId) return nodes;
+
+  const dragNode = findOutlineNode(nodes, dragId);
+  const dropNode = findOutlineNode(nodes, dropId);
+  if (!dragNode || !dropNode) return nodes;
+  if (isUnderNode(dragNode, dropId)) return nodes;
+  if (position === 'inside' && dropNode.level >= 6) return nodes;
+
+  const { next, extracted } = extractOutlineNode(nodes, dragId);
+  if (!extracted) return nodes;
+
+  const inserted = insertOutlineNode(next, dropId, extracted, position);
+  if (!inserted) return nodes;
+  return normalizeOutlineTree(inserted, null, 1);
+}
