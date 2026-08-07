@@ -37,3 +37,9 @@ def test_build_score_index_rows_maps_refs_and_unmapped() -> None:
     assert rows[1]["name"] == "售后服务"
     assert rows[1]["chapters"] == "（未映射）"
     assert rows[1]["bookmark"] is None
+
+
+def test_outline_bookmark_name_strips_hyphens() -> None:
+    from app.domains.export.score_index import outline_bookmark_name
+
+    assert outline_bookmark_name("a1b2-c3d4") == "outline_a1b2_c3d4"

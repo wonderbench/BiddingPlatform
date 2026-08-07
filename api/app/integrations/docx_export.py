@@ -24,6 +24,12 @@ _BLIND_ORG_RE = re.compile(
 _next_bookmark_id = 0
 
 
+def _outline_bookmark_name(node_id: str) -> str:
+    """与 export.score_index.outline_bookmark_name 同规则，避免 integrations→domain 依赖。"""
+    safe = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in str(node_id))
+    return f"outline_{safe}"
+
+
 def _alloc_bookmark_id() -> int:
     global _next_bookmark_id  # noqa: PLW0603
     _next_bookmark_id += 1
@@ -234,7 +240,7 @@ def build_project_docx(
             heading_text = _sanitize_blind_text(heading_text)
         heading_para = doc.add_heading(heading_text, level=heading_level)
         if node_id:
-            _add_bookmark_to_paragraph(heading_para, f"outline_{node_id}")
+            _add_bookmark_to_paragraph(heading_para, _outline_bookmark_name(node_id))
         if content_md:
             body = _sanitize_blind_text(content_md) if blind_mode else content_md
             _add_body_paragraphs(doc, body)

@@ -12,6 +12,12 @@ from app.domains.parse.score_items import (
 )
 
 
+def outline_bookmark_name(node_id: str) -> str:
+    """Word 书签仅允许字母数字下划线；去掉 UUID 中的连字符。"""
+    safe = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in str(node_id))
+    return f"outline_{safe}"
+
+
 def _format_points(points: Any) -> str:
     if points is None or points == "":
         return ""
@@ -26,7 +32,7 @@ def build_score_index_rows(
 ) -> list[dict[str, str | None]]:
     """按评分项列出响应章节；无可用评分时返回空列表。
 
-    每行：name, points, chapters, bookmark（首个映射节点的 outline_{id}，供 PAGEREF）。
+    每行：name, points, chapters, bookmark（首个映射节点书签名，供 PAGEREF）。
     """
     if not has_usable_scores(raw_scores):
         return []
@@ -53,7 +59,7 @@ def build_score_index_rows(
         mappings = by_score.get(sid) or []
         if mappings:
             chapters = "；".join(t for _nid, t in mappings)
-            bookmark = f"outline_{mappings[0][0]}" if mappings[0][0] else None
+            bookmark = outline_bookmark_name(mappings[0][0]) if mappings[0][0] else None
         else:
             chapters = "（未映射）"
             bookmark = None
