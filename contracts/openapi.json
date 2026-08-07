@@ -1764,6 +1764,45 @@
       },
       "PlanPublic": {
         "properties": {
+          "catalog_level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Catalog Level"
+          },
+          "catalog_style": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Catalog Style"
+          },
+          "chapter_depths": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Chapter Depths"
+          },
           "confirmed": {
             "title": "Confirmed",
             "type": "boolean"
@@ -1771,6 +1810,11 @@
           "content_md": {
             "title": "Content Md",
             "type": "string"
+          },
+          "generating": {
+            "default": false,
+            "title": "Generating",
+            "type": "boolean"
           },
           "model_ref": {
             "anyOf": [
@@ -1786,6 +1830,11 @@
           "project_id": {
             "title": "Project Id",
             "type": "string"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
           },
           "updated_at": {
             "anyOf": [
@@ -1812,6 +1861,45 @@
       },
       "PlanSaveRequest": {
         "properties": {
+          "catalog_level": {
+            "anyOf": [
+              {
+                "maximum": 7.0,
+                "minimum": 3.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalog Level"
+          },
+          "catalog_style": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalog Style"
+          },
+          "chapter_depths": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapter Depths"
+          },
           "confirmed": {
             "anyOf": [
               {

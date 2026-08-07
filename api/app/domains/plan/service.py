@@ -35,6 +35,23 @@ def _loads_meta(raw: str | None) -> dict:
         return {}
 
 
+def _sanitize_chapter_depths(raw: dict[str, int] | None) -> dict[str, int] | None:
+    """仅保留 3–7 的分章深度；键截断防脏数据。"""
+    if not raw:
+        return None
+    out: dict[str, int] = {}
+    for key, val in raw.items():
+        if not isinstance(key, str):
+            continue
+        try:
+            level = int(val)
+        except (TypeError, ValueError):
+            continue
+        if 3 <= level <= 7:
+            out[key[:32]] = level
+    return out or None
+
+
 class PlanService:
     def __init__(self, db: Session) -> None:
         self._db = db
@@ -115,6 +132,12 @@ class PlanService:
             meta["catalog_style"] = payload.catalog_style
         if payload.catalog_level is not None:
             meta["catalog_level"] = payload.catalog_level
+        if payload.chapter_depths is not None:
+            cleaned = _sanitize_chapter_depths(payload.chapter_depths)
+            if cleaned is not None:
+                meta["chapter_depths"] = cleaned
+            else:
+                meta.pop("chapter_depths", None)
         row.content_md = content
         row.meta_json = json.dumps(meta, ensure_ascii=False)
         if payload.confirmed is not None:
@@ -145,6 +168,7 @@ class PlanService:
         truncated = False
         catalog_style = None
         catalog_level = None
+        chapter_depths = None
         meta = _loads_meta(row.meta_json)
         generating = bool(meta.get("generating"))
         truncated = bool(meta.get("truncated"))
@@ -152,6 +176,8 @@ class PlanService:
             catalog_style = meta["catalog_style"]
         if isinstance(meta.get("catalog_level"), int):
             catalog_level = meta["catalog_level"]
+        if isinstance(meta.get("chapter_depths"), dict):
+            chapter_depths = _sanitize_chapter_depths(meta["chapter_depths"])
         return PlanPublic(
             project_id=row.project_id,
             content_md=row.content_md,
@@ -162,4 +188,5 @@ class PlanService:
             truncated=truncated,
             catalog_style=catalog_style,
             catalog_level=catalog_level,
+            chapter_depths=chapter_depths,
         )

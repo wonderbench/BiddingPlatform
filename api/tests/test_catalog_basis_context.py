@@ -63,6 +63,23 @@ def test_outline_prompts_branch_by_mode() -> None:
     assert "写作规划" in user
 
 
+def test_outline_user_prompt_includes_catalog_prefs() -> None:
+    plan = "# 总体安排\n正文\n# 质量控制\n措施"
+    user = outline_user_prompt(
+        plan_text=plan,
+        parse_ctx="ctx",
+        basis_mode="score",
+        catalog_style="拆解型",
+        catalog_level=5,
+        chapter_depths={"0": 5, "1": 3},
+    )
+    assert "风格「拆解」" in user
+    assert "优势导向" in user
+    assert "全局目标层级约 5 级" in user
+    assert "第1章 总体安排→5级" in user
+    assert "第2章 质量控制→3级" in user
+
+
 def test_extract_hard_facts_from_huangdai_like_summary() -> None:
     summary = """# 工程概况
 

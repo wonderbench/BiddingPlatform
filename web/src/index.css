@@ -3311,3 +3311,114 @@ button {
     grid-template-columns: 1fr;
   }
 }
+
+/* Step2→3 方案目录生成配置（对齐小晓交互，无 VIP） */
+.catalog-config-section {
+  margin-bottom: 20px;
+}
+
+.catalog-config-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+  margin-bottom: 10px;
+}
+
+.catalog-style-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.catalog-style-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.catalog-style-card:hover {
+  border-color: var(--color-brand-soft);
+}
+
+.catalog-style-card.is-active {
+  border-color: var(--color-brand-primary);
+  background: color-mix(in srgb, var(--color-brand-primary) 8%, white);
+}
+
+.catalog-style-icon {
+  font-size: 18px;
+  color: var(--color-brand-primary);
+  line-height: 1;
+}
+
+.catalog-style-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+}
+
+.catalog-style-desc {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  line-height: 1.35;
+}
+
+.catalog-chapter-list {
+  margin-top: 12px;
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid var(--color-border-soft);
+  border-radius: var(--radius-md);
+  padding: 4px 12px;
+}
+
+.catalog-chapter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-border-soft);
+}
+
+.catalog-chapter-row:last-child {
+  border-bottom: none;
+}
+
+.catalog-chapter-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.catalog-chapter-index {
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+}
+
+.catalog-chapter-title {
+  font-size: 13px;
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.catalog-chapter-empty {
+  margin-top: 10px;
+}
+
+@media (max-width: 720px) {
+  .catalog-style-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -440,6 +440,7 @@ def outline_user_prompt(
     basis_mode: str,
     catalog_style: str | None = None,
     catalog_level: int | None = None,
+    chapter_depths: dict[str, int] | None = None,
 ) -> str:
     if basis_mode == "score":
         trail = "请生成 8-25 个节点的技术标目录 JSON 数组；招文中的评分要点已带 [id]，请在 score_refs 中引用。"
@@ -448,9 +449,78 @@ def outline_user_prompt(
             "请生成 8-25 个节点的技术标目录 JSON 数组；"
             "必须覆盖「目录依据」中的主要条目；评分 [id] 能映射则写入 score_refs。"
         )
-    prefs = ""
-    if catalog_style or catalog_level is not None:
-        style = catalog_style or "通用"
-        level = catalog_level if catalog_level is not None else 4
-        prefs = f"目录偏好：风格「{style}」，目标层级约 {level} 级（level 字段尽量覆盖到该深度）。\n\n"
+    prefs = _format_catalog_prefs(
+        catalog_style=catalog_style,
+        catalog_level=catalog_level,
+        chapter_depths=chapter_depths,
+        plan_text=plan_text,
+    )
     return f"{prefs}写作规划：\n{plan_text[:4000]}\n\n招文信息：\n{parse_ctx}\n\n{trail}"
+
+
+# 目录风格短约束（与前端卡片文案对齐；无 VIP 档）
+_CATALOG_STYLE_HINTS: dict[str, str] = {
+    "通用": "均衡规范的通用结构，章节覆盖完整、层级清楚。",
+    "简洁": "精简表达、突出重点，避免同义堆叠与过细拆分。",
+    "专业": "多用行业术语与规范表述，体现专业深度。",
+    "拆解": "优势导向、竞争性强，关键得分点拆细并前置响应。",
+    "承诺": "结构严谨、措施可核验，承诺类表述具体可落地。",
+}
+
+
+def extract_plan_chapter_titles(md: str) -> list[str]:
+    """从规划稿抽取章标题：优先一级标题，否则二级。"""
+    level1: list[str] = []
+    level2: list[str] = []
+    for raw in (md or "").splitlines():
+        line = raw.strip()
+        m = re.match(r"^(#{1,3})\s+(.+?)\s*$", line)
+        if not m:
+            continue
+        title = re.sub(r"\s+#+\s*$", "", m.group(2)).strip()
+        if not title:
+            continue
+        depth = len(m.group(1))
+        if depth == 1:
+            level1.append(title)
+        elif depth == 2:
+            level2.append(title)
+    return level1 or level2
+
+
+def _normalize_catalog_style(style: str | None) -> str:
+    text = (style or "通用").strip()
+    if text.endswith("型") and len(text) > 1:
+        text = text[:-1]
+    return text or "通用"
+
+
+def _format_catalog_prefs(
+    *,
+    catalog_style: str | None,
+    catalog_level: int | None,
+    chapter_depths: dict[str, int] | None,
+    plan_text: str,
+) -> str:
+    if not catalog_style and catalog_level is None and not chapter_depths:
+        return ""
+    style = _normalize_catalog_style(catalog_style)
+    level = catalog_level if catalog_level is not None else 3
+    hint = _CATALOG_STYLE_HINTS.get(style, _CATALOG_STYLE_HINTS["通用"])
+    lines = [
+        f"目录偏好：风格「{style}」——{hint}",
+        f"全局目标层级约 {level} 级（节点 level 尽量覆盖到该深度）。",
+    ]
+    chapters = extract_plan_chapter_titles(plan_text)
+    if chapters and chapter_depths:
+        detail_parts: list[str] = []
+        for idx, title in enumerate(chapters):
+            key = str(idx)
+            depth = chapter_depths.get(key)
+            if isinstance(depth, int) and 3 <= depth <= 7:
+                detail_parts.append(f"「第{idx + 1}章 {title}→{depth}级」")
+            else:
+                detail_parts.append(f"「第{idx + 1}章 {title}→沿用全局」")
+        if detail_parts:
+            lines.append("分章深度：" + "；".join(detail_parts) + "。")
+    return "\n".join(lines) + "\n\n"

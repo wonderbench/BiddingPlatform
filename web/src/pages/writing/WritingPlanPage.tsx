@@ -1,5 +1,5 @@
 import { DownOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
-import { Button, Dropdown, Input, Modal, Segmented, Select, Space, Spin, Table, message } from 'antd';
+import { Button, Dropdown, Input, Segmented, Space, Spin, Table, message } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -15,17 +15,13 @@ import {
   type BoqItem,
   type PlanPublic,
 } from '../../api/client';
+import { CatalogConfigModal } from '../../components/CatalogConfigModal';
 import { PlanMarkdownPreview } from '../../components/PlanMarkdownPreview';
 import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 import { extractPlanOutline } from '../../utils/planOutline';
 import { coerceScoreItems, type ScoreItem } from '../../utils/scoreItems';
 
 const PLAN_POLL_MS = 250;
-const CATALOG_STYLE_OPTS = [
-  { value: '通用', label: '通用' },
-  { value: '简洁', label: '简洁' },
-  { value: '专业', label: '专业' },
-];
 
 type CtxKey = 'score' | 'overview' | 'boq';
 type ViewMode = 'preview' | 'edit';
@@ -53,7 +49,8 @@ export function WritingPlanPage() {
   const [boqText, setBoqText] = useState('');
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [catalogStyle, setCatalogStyle] = useState('通用');
-  const [catalogLevel, setCatalogLevel] = useState(4);
+  const [catalogLevel, setCatalogLevel] = useState(3);
+  const [chapterDepths, setChapterDepths] = useState<Record<string, number>>({});
   /** 默认预览：生成中看层级；改稿切编辑 */
   const [viewMode, setViewMode] = useState<ViewMode>('preview');
   /** 规划大纲（从正文标题抽出）默认展开，位于左栏最上 */
@@ -78,6 +75,9 @@ export function WritingPlanPage() {
     setTruncated(Boolean(plan.truncated));
     if (plan.catalog_style) setCatalogStyle(plan.catalog_style);
     if (typeof plan.catalog_level === 'number') setCatalogLevel(plan.catalog_level);
+    if (plan.chapter_depths && typeof plan.chapter_depths === 'object') {
+      setChapterDepths(plan.chapter_depths);
+    }
   };
 
   const loadPlan = useCallback(async () => {
@@ -279,14 +279,22 @@ export function WritingPlanPage() {
     setCatalogOpen(true);
   };
 
-  const onCatalogOk = async () => {
+  const onCatalogOk = async (values: {
+    catalog_style: string;
+    catalog_level: number;
+    chapter_depths: Record<string, number>;
+  }) => {
     if (!id) return;
     setSaving(true);
     try {
+      setCatalogStyle(values.catalog_style);
+      setCatalogLevel(values.catalog_level);
+      setChapterDepths(values.chapter_depths);
       await savePlan(id, {
         content_md: content,
-        catalog_style: catalogStyle,
-        catalog_level: catalogLevel,
+        catalog_style: values.catalog_style,
+        catalog_level: values.catalog_level,
+        chapter_depths: values.chapter_depths,
       });
       await confirmPlan(id);
       setCatalogOpen(false);
@@ -364,7 +372,6 @@ export function WritingPlanPage() {
                 </Button>
                 <Button
                   type="primary"
-                  size="large"
                   loading={saving}
                   disabled={generating}
                   onClick={() => void onConfirmNext()}
@@ -533,40 +540,16 @@ export function WritingPlanPage() {
         </div>
       </Spin>
 
-      <Modal
-        title="目录生成配置"
+      <CatalogConfigModal
         open={catalogOpen}
-        onCancel={() => setCatalogOpen(false)}
-        onOk={() => void onCatalogOk()}
         confirmLoading={saving}
-        okText="确认并进入目录"
-        destroyOnClose
-      >
-        <Space direction="vertical" style={{ width: '100%' }} size="middle">
-          <div>
-            <div className="meta" style={{ marginBottom: 6 }}>
-              目录风格
-            </div>
-            <Select
-              style={{ width: '100%' }}
-              value={catalogStyle}
-              options={CATALOG_STYLE_OPTS}
-              onChange={setCatalogStyle}
-            />
-          </div>
-          <div>
-            <div className="meta" style={{ marginBottom: 6 }}>
-              目录层级（3–7）
-            </div>
-            <Select
-              style={{ width: '100%' }}
-              value={catalogLevel}
-              options={[3, 4, 5, 6, 7].map((n) => ({ value: n, label: `${n} 级` }))}
-              onChange={setCatalogLevel}
-            />
-          </div>
-        </Space>
-      </Modal>
+        planContent={content}
+        initialStyle={catalogStyle}
+        initialLevel={catalogLevel}
+        initialDepths={chapterDepths}
+        onCancel={() => setCatalogOpen(false)}
+        onOk={(values) => void onCatalogOk(values)}
+      />
     </WritingShell>
   );
 }
