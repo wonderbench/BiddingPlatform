@@ -1100,6 +1100,18 @@ button {
   min-height: 0;
   overflow: auto;
   padding: 16px 20px 12px;
+  position: relative;
+}
+
+.writing-main:has(.writing-split.is-aside-expanded) {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.writing-main:has(.writing-split.is-aside-expanded) > .writing-split {
+  flex: 1;
+  min-height: 0;
 }
 
 .writing-footer {
@@ -1686,6 +1698,22 @@ button {
 
 .writing-split.has-editor-aside {
   grid-template-columns: 1fr minmax(240px, 530px);
+}
+
+.writing-split.has-editor-aside.is-aside-expanded {
+  grid-template-columns: 1fr;
+  height: 100%;
+}
+
+.writing-split.has-editor-aside.is-aside-expanded .writing-split-main {
+  display: none;
+}
+
+.writing-split.has-editor-aside.is-aside-expanded .writing-split-aside {
+  max-width: none;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
 }
 
 .writing-split.write-layout {

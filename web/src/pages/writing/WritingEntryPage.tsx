@@ -11,12 +11,15 @@ import {
   ReloadOutlined,
   RocketOutlined,
   ThunderboltOutlined,
+  CompressOutlined,
+  ExpandOutlined,
   TrophyOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Dropdown, Input, InputNumber, Modal, Radio, Select, Space, Table, Upload, message } from 'antd';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Alert, Button, Dropdown, Input, InputNumber, Modal, Radio, Select, Space, Table, Upload, Tooltip, message } from 'antd';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { useAppSider } from '../../contexts/AppSiderContext';
 import {
   ApiError,
   confirmParseResult,
@@ -299,6 +302,31 @@ export function WritingEntryPage() {
   const [editing, setEditing] = useState<
     'overview' | 'boq' | 'basis' | 'darkCreate' | 'darkLayout' | null
   >(null);
+  /** 侧栏展开铺满写标主区；展开时收起左侧菜单 */
+  const [asideExpanded, setAsideExpanded] = useState(false);
+  const siderPrevCollapsedRef = useRef<boolean | null>(null);
+  const { collapsed: siderCollapsed, setCollapsed: setSiderCollapsed } = useAppSider();
+
+  const exitAsideExpand = () => {
+    setAsideExpanded(false);
+    if (siderPrevCollapsedRef.current !== null) {
+      setSiderCollapsed(siderPrevCollapsedRef.current);
+      siderPrevCollapsedRef.current = null;
+    }
+  };
+
+  const enterAsideExpand = () => {
+    if (!asideExpanded) {
+      siderPrevCollapsedRef.current = siderCollapsed;
+      setSiderCollapsed(true);
+    }
+    setAsideExpanded(true);
+  };
+
+  const closeAside = () => {
+    exitAsideExpand();
+    setEditing(null);
+  };
 
   const scoreText = useMemo(() => formatScoreItemsText(scoreItems), [scoreItems]);
 
@@ -1046,7 +1074,11 @@ export function WritingEntryPage() {
         />
       }
     >
-      <div className={`writing-split extract-layout ${editing ? 'has-editor-aside' : ''}`}>
+      <div
+        className={`writing-split extract-layout ${editing ? 'has-editor-aside' : ''} ${
+          editing && asideExpanded ? 'is-aside-expanded' : ''
+        }`}
+      >
         <div className="writing-split-main writing-page writing-entry">
           <section className="wc-block">
             <SectionBar title="服务配置" />
@@ -1501,7 +1533,7 @@ export function WritingEntryPage() {
         </div>
 
         {editing ? (
-          <aside className="writing-split-aside">
+          <aside className={`writing-split-aside${asideExpanded ? ' is-expanded' : ''}`}>
             <div className="aside-editor-head">
               <strong>{editorTitle}</strong>
               <Space>
@@ -1516,7 +1548,16 @@ export function WritingEntryPage() {
                 ) : editing === 'boq' && displayedBoqItems.length ? (
                   <span className="meta">{displayedBoqItems.length} 条</span>
                 ) : null}
-                <Button type="text" size="small" onClick={() => setEditing(null)}>
+                <Tooltip title={asideExpanded ? '退出展开' : '展开查看'}>
+                  <Button
+                    type="text"
+                    size="small"
+                    aria-label={asideExpanded ? '退出展开' : '展开查看'}
+                    icon={asideExpanded ? <CompressOutlined /> : <ExpandOutlined />}
+                    onClick={() => (asideExpanded ? exitAsideExpand() : enterAsideExpand())}
+                  />
+                </Tooltip>
+                <Button type="text" size="small" onClick={closeAside}>
                   ×
                 </Button>
               </Space>
