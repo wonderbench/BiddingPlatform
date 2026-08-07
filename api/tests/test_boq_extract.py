@@ -53,6 +53,7 @@ def test_extract_boq_items_inline_group_colspan() -> None:
     assert hit["unit"] == "块"
     assert hit["qty"] == "46"
     assert hit["price"] == "231.20"
+    assert hit["attachment"] == "附件1"
 
 
 def test_structure_includes_boq() -> None:
