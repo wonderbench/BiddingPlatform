@@ -13,8 +13,9 @@ class UserRepository:
     def get_by_id(self, user_id: str) -> User | None:
         return self._db.get(User, user_id)
 
-    def get_by_phone(self, phone: str) -> User | None:
-        stmt = select(User).where(User.phone == phone)
+    def get_by_username(self, username: str) -> User | None:
+        normalized = username.strip().lower()
+        stmt = select(User).where(User.username == normalized)
         return self._db.scalars(stmt).first()
 
     def add(self, user: User) -> User:

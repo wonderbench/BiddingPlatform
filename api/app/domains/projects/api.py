@@ -18,7 +18,7 @@ def list_projects(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    items = ProjectService(db).list_projects(user.id)
+    items = ProjectService(db).list_projects(user)
     return success(data=[item.model_dump(mode="json") for item in items])
 
 
@@ -28,7 +28,7 @@ def create_project(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = ProjectService(db).create_project(user.id, payload)
+    data = ProjectService(db).create_project(user, payload)
     return success(data=data.model_dump(mode="json"))
 
 
@@ -38,7 +38,7 @@ def get_project(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = ProjectService(db).get_project(user.id, project_id)
+    data = ProjectService(db).get_project(user, project_id)
     return success(data=data.model_dump(mode="json"))
 
 
@@ -49,7 +49,7 @@ def update_project(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = ProjectService(db).update_project(user.id, project_id, payload)
+    data = ProjectService(db).update_project(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
 
 
@@ -59,5 +59,5 @@ def delete_project(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    ProjectService(db).delete_project(user.id, project_id)
+    ProjectService(db).delete_project(user, project_id)
     return success(data=None)

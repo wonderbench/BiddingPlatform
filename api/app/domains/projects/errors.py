@@ -6,3 +6,8 @@ from app.core.errors import AppError
 class ProjectNotFoundError(AppError):
     def __init__(self) -> None:
         super().__init__(message="项目不存在", code=40401, http_status=404)
+
+
+class ProjectDeleteForbiddenError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="仅管理员可删除项目", code=40311, http_status=403)

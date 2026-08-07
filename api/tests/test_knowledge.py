@@ -15,6 +15,8 @@ from app.core.config import get_settings
 from app.core.db import get_db
 from app.main import app
 from app.models import Base
+from app.domains.auth.enums import UserRole
+from tests.auth_helpers import create_user, login_token
 
 
 @pytest.fixture()
@@ -41,19 +43,22 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[TestCli
 
     app.dependency_overrides[get_db] = _override_db
     with TestClient(app) as test_client:
+        test_client.sync_session_factory = TestingSession  # type: ignore[attr-defined]
         yield test_client
     app.dependency_overrides.clear()
     get_settings.cache_clear()
 
 
 def _token(client: TestClient) -> str:
-    phone = "13900007001"
-    client.post(
-        "/api/v1/auth/register",
-        json={"phone": phone, "password": "password1", "nickname": "知识库用户"},
-    )
-    login = client.post("/api/v1/auth/login", json={"phone": phone, "password": "password1"})
-    return login.json()["data"]["access_token"]
+    password = "password1"
+    username = "worker_knowledge"
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session = factory()
+    try:
+        create_user(session, username, UserRole.WORKER.value, password=password, nickname="知识库用户")
+    finally:
+        session.close()
+    return login_token(client, username, password)
 
 
 def test_knowledge_upload_list_delete(client: TestClient, tmp_path: Path) -> None:

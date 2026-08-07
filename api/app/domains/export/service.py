@@ -8,6 +8,7 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.domains.auth.models import User
 from app.domains.chapters.repository import ChapterRepository
 from app.domains.export.enums import ExportStatus
 from app.domains.export.errors import ExportBlockedError, ExportNotFoundError, ExportNotReadyError
@@ -18,7 +19,7 @@ from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
 from app.domains.outline.repository import OutlineRepository
-from app.domains.projects.errors import ProjectNotFoundError
+from app.domains.projects.access import assert_project_access
 from app.domains.projects.repository import ProjectRepository
 
 
@@ -47,10 +48,8 @@ class ExportService:
             download_ready=ready,
         )
 
-    def start_export(self, user_id: str, project_id: str) -> ExportStartResponse:
-        project = self._projects.get_by_id_for_user(project_id, user_id)
-        if project is None:
-            raise ProjectNotFoundError()
+    def start_export(self, user: User, project_id: str) -> ExportStartResponse:
+        assert_project_access(self._db, user, project_id, write=True)
 
         flat = self._outline.list_flat(project_id)
         if not flat:
@@ -73,29 +72,25 @@ class ExportService:
             JobCreateInput(
                 type=JobType.EXPORT_DOCX.value,
                 project_id=project_id,
-                user_id=user_id,
+                user_id=user.id,
                 payload={"export_id": export_id},
             )
         )
         self._db.commit()
         return ExportStartResponse(job_id=job.id, export_id=export_id)
 
-    def get_export(self, user_id: str, export_id: str) -> ExportPublic:
+    def get_export(self, user: User, export_id: str) -> ExportPublic:
         row = self._exports.get_by_id(export_id)
         if row is None:
             raise ExportNotFoundError()
-        project = self._projects.get_by_id_for_user(row.project_id, user_id)
-        if project is None:
-            raise ExportNotFoundError()
+        assert_project_access(self._db, user, row.project_id, write=False)
         return self._to_public(row)
 
-    def resolve_download_path(self, user_id: str, export_id: str) -> tuple[Path, str]:
+    def resolve_download_path(self, user: User, export_id: str) -> tuple[Path, str]:
         row = self._exports.get_by_id(export_id)
         if row is None:
             raise ExportNotFoundError()
-        project = self._projects.get_by_id_for_user(row.project_id, user_id)
-        if project is None:
-            raise ExportNotFoundError()
+        project = assert_project_access(self._db, user, row.project_id, write=False)
         if row.status != ExportStatus.SUCCEEDED.value or not row.path:
             raise ExportNotReadyError()
         path = Path(row.path)
@@ -111,3 +106,7 @@ class ExportService:
     def export_file_path(project_id: str, export_id: str) -> Path:
         root = Path(get_settings().FILES_ROOT)
         return root / project_id / "exports" / f"{export_id}.docx"
+
+    @staticmethod
+    def files_root() -> Path:
+        return Path(get_settings().FILES_ROOT)

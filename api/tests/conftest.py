@@ -9,6 +9,7 @@ from app.core.db import init_db_engine
 from app.models import Base
 
 import app.domains.auth.models  # noqa: F401
+import app.domains.admin.models  # noqa: F401
 import app.domains.chapters.models  # noqa: F401
 import app.domains.export.models  # noqa: F401
 import app.domains.jobs.models  # noqa: F401

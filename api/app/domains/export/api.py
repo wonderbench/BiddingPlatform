@@ -19,7 +19,7 @@ def start_project_export(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = ExportService(db).start_export(user.id, project_id)
+    data = ExportService(db).start_export(user, project_id)
     return success(data=data.model_dump(mode="json"))
 
 
@@ -29,7 +29,7 @@ def get_export_status(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = ExportService(db).get_export(user.id, export_id)
+    data = ExportService(db).get_export(user, export_id)
     return success(data=data.model_dump(mode="json"))
 
 
@@ -39,7 +39,7 @@ def download_export(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> FileResponse:
-    path, filename = ExportService(db).resolve_download_path(user.id, export_id)
+    path, filename = ExportService(db).resolve_download_path(user, export_id)
     return FileResponse(
         path,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",

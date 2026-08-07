@@ -20,7 +20,7 @@ def generate_plan(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = PlanService(db).generate(user.id, project_id, payload)
+    data = PlanService(db).generate(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
 
 
@@ -30,7 +30,7 @@ def get_plan(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = PlanService(db).get_plan(user.id, project_id)
+    data = PlanService(db).get_plan(user, project_id)
     return success(data=data.model_dump(mode="json"))
 
 
@@ -41,7 +41,7 @@ def put_plan(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = PlanService(db).save_plan(user.id, project_id, payload)
+    data = PlanService(db).save_plan(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
 
 
@@ -52,7 +52,7 @@ def patch_plan(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = PlanService(db).save_plan(user.id, project_id, payload)
+    data = PlanService(db).save_plan(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
 
 
@@ -62,5 +62,5 @@ def confirm_plan(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = PlanService(db).confirm_plan(user.id, project_id)
+    data = PlanService(db).confirm_plan(user, project_id)
     return success(data=data.model_dump(mode="json"))

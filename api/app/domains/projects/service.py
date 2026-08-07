@@ -4,7 +4,11 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
-from app.domains.projects.errors import ProjectNotFoundError
+from app.domains.auth.enums import UserRole
+from app.domains.auth.errors import ViewerWriteForbiddenError
+from app.domains.auth.models import User
+from app.domains.projects.access import assert_project_access
+from app.domains.projects.errors import ProjectDeleteForbiddenError
 from app.domains.projects.models import Project
 from app.domains.projects.repository import ProjectRepository
 from app.domains.projects.schemas import (
@@ -19,13 +23,19 @@ class ProjectService:
         self._db = db
         self._projects = ProjectRepository(db)
 
-    def list_projects(self, user_id: str) -> list[ProjectPublic]:
-        return [self._to_public(p) for p in self._projects.list_by_user(user_id)]
+    def list_projects(self, user: User) -> list[ProjectPublic]:
+        if user.role in (UserRole.ADMIN.value, UserRole.VIEWER.value):
+            rows = self._projects.list_all()
+        else:
+            rows = self._projects.list_by_user(user.id)
+        return [self._to_public(p) for p in rows]
 
-    def create_project(self, user_id: str, payload: ProjectCreateRequest) -> ProjectPublic:
+    def create_project(self, user: User, payload: ProjectCreateRequest) -> ProjectPublic:
+        if user.role == UserRole.VIEWER.value:
+            raise ViewerWriteForbiddenError()
         project = Project(
             id=str(uuid4()),
-            user_id=user_id,
+            user_id=user.id,
             title=payload.title.strip(),
             biz_type=payload.biz_type,
             appellation=payload.appellation,
@@ -37,17 +47,17 @@ class ProjectService:
         self._db.refresh(project)
         return self._to_public(project)
 
-    def get_project(self, user_id: str, project_id: str) -> ProjectPublic:
-        project = self._require_owned(user_id, project_id)
+    def get_project(self, user: User, project_id: str) -> ProjectPublic:
+        project = assert_project_access(self._db, user, project_id, write=False)
         return self._to_public(project)
 
     def update_project(
         self,
-        user_id: str,
+        user: User,
         project_id: str,
         payload: ProjectUpdateRequest,
     ) -> ProjectPublic:
-        project = self._require_owned(user_id, project_id)
+        project = assert_project_access(self._db, user, project_id, write=True)
         data = payload.model_dump(exclude_unset=True)
         if "title" in data and data["title"] is not None:
             project.title = data["title"].strip()
@@ -64,16 +74,12 @@ class ProjectService:
         self._db.refresh(project)
         return self._to_public(project)
 
-    def delete_project(self, user_id: str, project_id: str) -> None:
-        project = self._require_owned(user_id, project_id)
+    def delete_project(self, user: User, project_id: str) -> None:
+        if user.role != UserRole.ADMIN.value:
+            raise ProjectDeleteForbiddenError()
+        project = assert_project_access(self._db, user, project_id, write=False)
         self._projects.delete(project)
         self._db.commit()
-
-    def _require_owned(self, user_id: str, project_id: str) -> Project:
-        project = self._projects.get_by_id_for_user(project_id, user_id)
-        if project is None:
-            raise ProjectNotFoundError()
-        return project
 
     @staticmethod
     def _to_public(project: Project) -> ProjectPublic:

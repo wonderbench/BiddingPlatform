@@ -2,25 +2,19 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 
 class RegisterRequest(BaseModel):
-    phone: str = Field(..., min_length=11, max_length=11)
-    password: str = Field(..., min_length=8, max_length=72)
-    nickname: str | None = Field(default=None, max_length=64)
+    """注册已关闭；保留 schema 供契约兼容。"""
 
-    @field_validator("phone")
-    @classmethod
-    def validate_phone(cls, value: str) -> str:
-        if not value.isdigit() or not value.startswith("1"):
-            raise ValueError("手机号格式不正确")
-        return value
+    username: str | None = Field(default=None, max_length=32)
+    password: str | None = Field(default=None, max_length=72)
 
 
 class LoginRequest(BaseModel):
-    phone: str = Field(..., min_length=11, max_length=11)
-    password: str = Field(..., min_length=8, max_length=72)
+    username: str = Field(..., min_length=1, max_length=32)
+    password: str = Field(..., min_length=6, max_length=72)
 
 
 class TokenData(BaseModel):
@@ -30,8 +24,10 @@ class TokenData(BaseModel):
 
 class UserPublic(BaseModel):
     id: str
-    phone: str
+    username: str
     nickname: str | None
+    role: str
+    avatar_url: str | None
     created_at: datetime
 
 

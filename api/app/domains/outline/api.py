@@ -20,7 +20,7 @@ def generate_outline(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = OutlineService(db).generate(user.id, project_id, payload)
+    data = OutlineService(db).generate(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
 
 
@@ -30,7 +30,7 @@ def get_outline(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = OutlineService(db).get_outline(user.id, project_id)
+    data = OutlineService(db).get_outline(user, project_id)
     return success(data=data.model_dump(mode="json"))
 
 
@@ -41,7 +41,7 @@ def put_outline(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = OutlineService(db).replace_outline(user.id, project_id, payload)
+    data = OutlineService(db).replace_outline(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
 
 
@@ -51,5 +51,5 @@ def confirm_outline(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = OutlineService(db).confirm_outline(user.id, project_id)
+    data = OutlineService(db).confirm_outline(user, project_id)
     return success(data=data.model_dump(mode="json"))

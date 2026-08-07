@@ -10,6 +10,13 @@ class ProjectRepository:
     def __init__(self, db: Session) -> None:
         self._db = db
 
+    def list_all(self) -> list[Project]:
+        stmt = select(Project).order_by(Project.updated_at.desc())
+        return list(self._db.scalars(stmt).all())
+
+    def get_by_id(self, project_id: str) -> Project | None:
+        return self._db.get(Project, project_id)
+
     def list_by_user(self, user_id: str) -> list[Project]:
         stmt = (
             select(Project)

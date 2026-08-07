@@ -3,16 +3,26 @@
 from app.core.errors import AppError
 
 
-class PhoneAlreadyRegisteredError(AppError):
+class RegisterClosedError(AppError):
     def __init__(self) -> None:
-        super().__init__(message="手机号已注册", code=40901, http_status=409)
+        super().__init__(message="不开放注册", code=41001, http_status=410)
 
 
 class InvalidCredentialsError(AppError):
     def __init__(self) -> None:
-        super().__init__(message="手机号或密码错误", code=40101, http_status=401)
+        super().__init__(message="用户名或密码错误", code=40101, http_status=401)
 
 
 class UnauthorizedError(AppError):
     def __init__(self, message: str = "未登录或令牌无效") -> None:
         super().__init__(message=message, code=40100, http_status=401)
+
+
+class ForbiddenRoleError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="当前角色无权执行此操作", code=40310, http_status=403)
+
+
+class ViewerWriteForbiddenError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="观察端账号禁止写入", code=40313, http_status=403)

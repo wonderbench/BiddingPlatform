@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.domains.settings_ai.models import (
+    MINERU_SYSTEM_ID,
     AiProvider,
     AiProviderModel,
     MineruSettings,
@@ -15,7 +16,17 @@ class SettingsAiRepository:
     def __init__(self, db: Session) -> None:
         self._db = db
 
-    def list_providers(self, user_id: str) -> list[AiProvider]:
+    def list_providers(self, user_id: str | None = None) -> list[AiProvider]:
+        system_stmt = (
+            select(AiProvider)
+            .where(AiProvider.user_id.is_(None))
+            .order_by(AiProvider.created_at.asc())
+        )
+        system = list(self._db.scalars(system_stmt).all())
+        if system:
+            return system
+        if user_id is None:
+            return []
         stmt = (
             select(AiProvider)
             .where(AiProvider.user_id == user_id)
@@ -29,6 +40,16 @@ class SettingsAiRepository:
             AiProvider.user_id == user_id,
         )
         return self._db.scalars(stmt).first()
+
+    def get_resolved_provider(self, provider_id: str, user_id: str) -> AiProvider | None:
+        stmt = select(AiProvider).where(
+            AiProvider.id == provider_id,
+            AiProvider.user_id.is_(None),
+        )
+        row = self._db.scalars(stmt).first()
+        if row is not None:
+            return row
+        return self.get_provider_for_user(provider_id, user_id)
 
     def add_provider(self, provider: AiProvider) -> AiProvider:
         self._db.add(provider)
@@ -77,17 +98,18 @@ class SettingsAiRepository:
         self._db.flush()
         return existing
 
-    def get_mineru(self, user_id: str) -> MineruSettings | None:
-        stmt = select(MineruSettings).where(MineruSettings.user_id == user_id)
-        return self._db.scalars(stmt).first()
+    def get_mineru(self) -> MineruSettings | None:
+        return self._db.get(MineruSettings, MINERU_SYSTEM_ID)
 
     def upsert_mineru(self, row: MineruSettings) -> MineruSettings:
-        existing = self.get_mineru(row.user_id)
+        existing = self.get_mineru()
         if existing is None:
             self._db.add(row)
             self._db.flush()
             return row
         existing.token_enc = row.token_enc
         existing.model_version = row.model_version
+        if row.updated_by is not None:
+            existing.updated_by = row.updated_by
         self._db.flush()
         return existing

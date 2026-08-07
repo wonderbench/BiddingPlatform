@@ -1,10 +1,8 @@
 """鉴权用例。"""
 
-from uuid import uuid4
-
 from sqlalchemy.orm import Session
 
-from app.domains.auth.errors import InvalidCredentialsError, PhoneAlreadyRegisteredError
+from app.domains.auth.errors import InvalidCredentialsError, RegisterClosedError
 from app.domains.auth.models import User
 from app.domains.auth.repository import UserRepository
 from app.domains.auth.schemas import (
@@ -14,7 +12,7 @@ from app.domains.auth.schemas import (
     UserPublic,
     UserUpdateRequest,
 )
-from app.domains.auth.security import create_access_token, hash_password, verify_password
+from app.domains.auth.security import create_access_token, verify_password
 
 
 class AuthService:
@@ -23,22 +21,11 @@ class AuthService:
         self._users = UserRepository(db)
 
     def register(self, payload: RegisterRequest) -> UserPublic:
-        if self._users.get_by_phone(payload.phone):
-            raise PhoneAlreadyRegisteredError()
-
-        user = User(
-            id=str(uuid4()),
-            phone=payload.phone,
-            password_hash=hash_password(payload.password),
-            nickname=payload.nickname,
-        )
-        self._users.add(user)
-        self._db.commit()
-        self._db.refresh(user)
-        return self._to_public(user)
+        raise RegisterClosedError()
 
     def login(self, payload: LoginRequest) -> TokenData:
-        user = self._users.get_by_phone(payload.phone)
+        username = payload.username.strip().lower()
+        user = self._users.get_by_username(username)
         if user is None or not verify_password(payload.password, user.password_hash):
             raise InvalidCredentialsError()
         return TokenData(access_token=create_access_token(user.id))
@@ -58,7 +45,9 @@ class AuthService:
     def _to_public(user: User) -> UserPublic:
         return UserPublic(
             id=user.id,
-            phone=user.phone,
+            username=user.username,
             nickname=user.nickname,
+            role=user.role,
+            avatar_url=user.avatar_url,
             created_at=user.created_at,
         )

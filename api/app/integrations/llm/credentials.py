@@ -42,7 +42,7 @@ def resolve_llm_for_user(
 
     provider_id, provider_model_row_id = _parse_ref(ref)
     repo = SettingsAiRepository(db)
-    provider = repo.get_provider_for_user(provider_id, user_id)
+    provider = repo.get_resolved_provider(provider_id, user_id)
     if provider is None or not provider.enabled:
         raise LlmError("模型所属服务商不存在或已禁用")
 

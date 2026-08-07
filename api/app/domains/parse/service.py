@@ -10,6 +10,7 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.domains.auth.models import User
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
@@ -23,9 +24,8 @@ from app.domains.parse.schemas import (
     ParseStartRequest,
     ParseStartResponse,
 )
+from app.domains.projects.access import assert_project_access
 from app.domains.projects.enums import ProjectStep
-from app.domains.projects.errors import ProjectNotFoundError
-from app.domains.projects.repository import ProjectRepository
 from app.domains.sources.enums import SourceKind
 from app.domains.sources.errors import SourceNotFoundError
 from app.domains.sources.repository import SourceRepository
@@ -34,7 +34,6 @@ from app.domains.sources.repository import SourceRepository
 class ParseService:
     def __init__(self, db: Session) -> None:
         self._db = db
-        self._projects = ProjectRepository(db)
         self._sources = SourceRepository(db)
         self._parse = ParseRepository(db)
         self._jobs = JobService(db)
@@ -42,13 +41,11 @@ class ParseService:
 
     def start_parse(
         self,
-        user_id: str,
+        user: User,
         project_id: str,
         payload: ParseStartRequest,
     ) -> ParseStartResponse:
-        project = self._projects.get_by_id_for_user(project_id, user_id)
-        if project is None:
-            raise ProjectNotFoundError()
+        project = assert_project_access(self._db, user, project_id, write=True)
 
         source = self._resolve_source(project_id, payload)
         if payload.mode == ParseMode.MINERU:
@@ -68,7 +65,7 @@ class ParseService:
             JobCreateInput(
                 type=job_type,
                 project_id=project_id,
-                user_id=user_id,
+                user_id=user.id,
                 payload={"source_file_id": source.id},
             )
         )
@@ -78,10 +75,8 @@ class ParseService:
             parse_status=project.parse_status or ParseStatus.PENDING.value,
         )
 
-    def get_result(self, user_id: str, project_id: str) -> ParseResultPublic:
-        project = self._projects.get_by_id_for_user(project_id, user_id)
-        if project is None:
-            raise ProjectNotFoundError()
+    def get_result(self, user: User, project_id: str) -> ParseResultPublic:
+        assert_project_access(self._db, user, project_id, write=False)
         row = self._parse.get(project_id)
         if row is None:
             raise ParseResultNotFoundError()
@@ -89,13 +84,11 @@ class ParseService:
 
     def patch_result(
         self,
-        user_id: str,
+        user: User,
         project_id: str,
         payload: ParseResultPatchRequest,
     ) -> ParseResultPublic:
-        project = self._projects.get_by_id_for_user(project_id, user_id)
-        if project is None:
-            raise ProjectNotFoundError()
+        project = assert_project_access(self._db, user, project_id, write=True)
 
         data = payload.model_dump(exclude_unset=True)
         row = self._parse.get(project_id)
@@ -129,10 +122,8 @@ class ParseService:
         assert saved is not None
         return self._to_public(saved)
 
-    def confirm_result(self, user_id: str, project_id: str) -> ParseResultPublic:
-        project = self._projects.get_by_id_for_user(project_id, user_id)
-        if project is None:
-            raise ProjectNotFoundError()
+    def confirm_result(self, user: User, project_id: str) -> ParseResultPublic:
+        project = assert_project_access(self._db, user, project_id, write=True)
         row = self._parse.get(project_id)
         if row is None:
             raise ParseResultNotFoundError()

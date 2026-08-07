@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
+from app.domains.auth.models import User
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
@@ -17,27 +18,23 @@ from app.domains.plan.schemas import (
     PlanPublic,
     PlanSaveRequest,
 )
+from app.domains.projects.access import assert_project_access
 from app.domains.projects.enums import ProjectStep
-from app.domains.projects.errors import ProjectNotFoundError
-from app.domains.projects.repository import ProjectRepository
 
 
 class PlanService:
     def __init__(self, db: Session) -> None:
         self._db = db
-        self._projects = ProjectRepository(db)
         self._plans = PlanRepository(db)
         self._jobs = JobService(db)
 
     def generate(
         self,
-        user_id: str,
+        user: User,
         project_id: str,
         payload: PlanGenerateRequest,
     ) -> PlanGenerateResponse:
-        project = self._projects.get_by_id_for_user(project_id, user_id)
-        if project is None:
-            raise ProjectNotFoundError()
+        project = assert_project_access(self._db, user, project_id, write=True)
 
         if self._db.get(ParseResult, project_id) is None:
             raise PlanGenerateError("建议先完成招文解析或手动补录后再生成规划；也可直接手动编写并保存")
@@ -49,16 +46,14 @@ class PlanService:
             JobCreateInput(
                 type=JobType.GEN_PLAN.value,
                 project_id=project_id,
-                user_id=user_id,
+                user_id=user.id,
                 payload={"model_ref": payload.model_ref} if payload.model_ref else {},
             )
         )
         return PlanGenerateResponse(job_id=job.id)
 
-    def get_plan(self, user_id: str, project_id: str) -> PlanPublic:
-        project = self._projects.get_by_id_for_user(project_id, user_id)
-        if project is None:
-            raise ProjectNotFoundError()
+    def get_plan(self, user: User, project_id: str) -> PlanPublic:
+        assert_project_access(self._db, user, project_id, write=False)
         row = self._plans.get(project_id)
         if row is None:
             raise PlanNotFoundError()
@@ -66,13 +61,11 @@ class PlanService:
 
     def save_plan(
         self,
-        user_id: str,
+        user: User,
         project_id: str,
         payload: PlanSaveRequest,
     ) -> PlanPublic:
-        project = self._projects.get_by_id_for_user(project_id, user_id)
-        if project is None:
-            raise ProjectNotFoundError()
+        project = assert_project_access(self._db, user, project_id, write=True)
 
         row = self._plans.get(project_id)
         if row is None:
@@ -96,10 +89,8 @@ class PlanService:
         assert saved is not None
         return self._to_public(saved)
 
-    def confirm_plan(self, user_id: str, project_id: str) -> PlanPublic:
-        project = self._projects.get_by_id_for_user(project_id, user_id)
-        if project is None:
-            raise ProjectNotFoundError()
+    def confirm_plan(self, user: User, project_id: str) -> PlanPublic:
+        project = assert_project_access(self._db, user, project_id, write=True)
         row = self._plans.get(project_id)
         if row is None:
             raise PlanNotFoundError()

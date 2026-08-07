@@ -60,7 +60,7 @@ async def upload_source(
         raise SourceUploadError("文件内容为空")
 
     data = SourceService(db).upload_from_temp_file(
-        user.id,
+        user,
         project_id,
         kind=kind,
         filename=filename,
@@ -78,7 +78,7 @@ def start_parse(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = ParseService(db).start_parse(user.id, project_id, payload)
+    data = ParseService(db).start_parse(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
 
 
@@ -88,7 +88,7 @@ def get_parse_result(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = ParseService(db).get_result(user.id, project_id)
+    data = ParseService(db).get_result(user, project_id)
     return success(data=data.model_dump(mode="json"))
 
 
@@ -99,7 +99,7 @@ def patch_parse_result(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = ParseService(db).patch_result(user.id, project_id, payload)
+    data = ParseService(db).patch_result(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
 
 
@@ -109,5 +109,5 @@ def confirm_parse_result(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = ParseService(db).confirm_result(user.id, project_id)
+    data = ParseService(db).confirm_result(user, project_id)
     return success(data=data.model_dump(mode="json"))

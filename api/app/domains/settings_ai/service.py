@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.crypto import decrypt_secret, encrypt_secret, mask_secret
 from app.domains.settings_ai.errors import ConnectionTestError, ModelNotFoundError, ProviderNotFoundError
-from app.domains.settings_ai.models import AiProvider, AiProviderModel, MineruSettings, UserAiDefaults
+from app.domains.settings_ai.models import MINERU_SYSTEM_ID, AiProvider, AiProviderModel, MineruSettings, UserAiDefaults
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.settings_ai.schemas import (
     AiDefaultsPublic,
@@ -174,7 +174,7 @@ class SettingsAiService:
         )
 
     def get_mineru_settings(self, user_id: str) -> MineruSettingsPublic:
-        row = self._repo.get_mineru(user_id)
+        row = self._repo.get_mineru()
         if row is None:
             return MineruSettingsPublic(token_hint="", model_version="pipeline")
         plain = decrypt_secret(row.token_enc, self._settings.SECRET_KEY)
@@ -188,7 +188,7 @@ class SettingsAiService:
         user_id: str,
         payload: MineruSettingsUpdateRequest,
     ) -> MineruSettingsPublic:
-        existing = self._repo.get_mineru(user_id)
+        existing = self._repo.get_mineru()
         token_enc: str
         model_version: str
 
@@ -207,9 +207,10 @@ class SettingsAiService:
             model_version = payload.model_version.strip()
 
         row = MineruSettings(
-            user_id=user_id,
+            id=MINERU_SYSTEM_ID,
             token_enc=token_enc,
             model_version=model_version,
+            updated_by=user_id,
         )
         saved = self._repo.upsert_mineru(row)
         self._db.commit()
@@ -233,7 +234,7 @@ class SettingsAiService:
         return ConnectionTestResult(ok=True, message=message, latency_ms=latency_ms)
 
     def _require_provider(self, user_id: str, provider_id: str) -> AiProvider:
-        provider = self._repo.get_provider_for_user(provider_id, user_id)
+        provider = self._repo.get_resolved_provider(provider_id, user_id)
         if provider is None:
             raise ProviderNotFoundError()
         return provider

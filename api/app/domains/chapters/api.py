@@ -19,7 +19,7 @@ def list_chapters(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = ChapterService(db).list_chapters(user.id, project_id)
+    data = ChapterService(db).list_chapters(user, project_id)
     return success(data=data.model_dump(mode="json"))
 
 
@@ -31,7 +31,7 @@ def patch_chapter(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = ChapterService(db).patch_chapter(user.id, project_id, chapter_id, payload)
+    data = ChapterService(db).patch_chapter(user, project_id, chapter_id, payload)
     return success(data=data.model_dump(mode="json"))
 
 
@@ -42,7 +42,7 @@ def write_chapters(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = ChapterService(db).start_write(user.id, project_id, payload)
+    data = ChapterService(db).start_write(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
 
 
@@ -53,7 +53,7 @@ def rewrite_chapter(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = ChapterService(db).start_rewrite(user.id, project_id, chapter_id)
+    data = ChapterService(db).start_rewrite(user, project_id, chapter_id)
     return success(data=data.model_dump(mode="json"))
 
 
@@ -63,5 +63,5 @@ def confirm_write(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = ChapterService(db).confirm_write(user.id, project_id)
+    data = ChapterService(db).confirm_write(user, project_id)
     return success(data=data.model_dump(mode="json"))

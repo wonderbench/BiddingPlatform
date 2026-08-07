@@ -9,12 +9,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.core.db import get_db
+from app.domains.auth.enums import UserRole
 from app.main import app
 from app.models import Base
+from tests.auth_helpers import create_user, login_token
 
 
 @pytest.fixture()
-def client() -> Generator[TestClient, None, None]:
+def db_session() -> Generator[Session, None, None]:
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -22,13 +24,17 @@ def client() -> Generator[TestClient, None, None]:
     )
     Base.metadata.create_all(bind=engine)
     TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    session = TestingSession()
+    try:
+        yield session
+    finally:
+        session.close()
 
+
+@pytest.fixture()
+def client(db_session: Session) -> Generator[TestClient, None, None]:
     def _override_db() -> Generator[Session, None, None]:
-        session = TestingSession()
-        try:
-            yield session
-        finally:
-            session.close()
+        yield db_session
 
     app.dependency_overrides[get_db] = _override_db
     with TestClient(app) as test_client:
@@ -36,21 +42,14 @@ def client() -> Generator[TestClient, None, None]:
     app.dependency_overrides.clear()
 
 
-def _register_and_token(client: TestClient, phone: str = "13900139001") -> str:
+def _token(client: TestClient, db_session: Session, username: str = "settings_worker") -> str:
     password = "Passw0rd1"
-    client.post(
-        "/api/v1/auth/register",
-        json={"phone": phone, "password": password},
-    )
-    login = client.post(
-        "/api/v1/auth/login",
-        json={"phone": phone, "password": password},
-    )
-    return login.json()["data"]["access_token"]
+    create_user(db_session, username, UserRole.WORKER.value, password=password)
+    return login_token(client, username, password)
 
 
-def test_provider_create_lists_masked_key(client: TestClient) -> None:
-    token = _register_and_token(client)
+def test_provider_create_lists_masked_key(client: TestClient, db_session: Session) -> None:
+    token = _token(client, db_session)
     fake_key = "sk-fake-secret-key-ab12"
     created = client.post(
         "/api/v1/settings/providers",
@@ -84,8 +83,8 @@ def test_provider_create_lists_masked_key(client: TestClient) -> None:
     assert fake_key not in str(test_conn.json())
 
 
-def test_mineru_settings_masked(client: TestClient) -> None:
-    token = _register_and_token(client, phone="13900139002")
+def test_mineru_settings_masked(client: TestClient, db_session: Session) -> None:
+    token = _token(client, db_session, "settings_mineru")
     fake_token = "mineru-token-xy99"
     saved = client.put(
         "/api/v1/settings/mineru",

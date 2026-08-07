@@ -21,6 +21,8 @@ from app.domains.plan.handlers import handle_gen_plan
 from app.integrations.llm import openai_compat
 from app.main import app
 from app.models import Base
+from app.domains.auth.enums import UserRole
+from tests.auth_helpers import create_user, login_token
 
 
 @pytest.fixture()
@@ -54,11 +56,15 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[TestCli
 
 
 def _token(client: TestClient) -> str:
-    phone = "13800139999"
     password = "Passw0rd1"
-    client.post("/api/v1/auth/register", json={"phone": phone, "password": password})
-    login = client.post("/api/v1/auth/login", json={"phone": phone, "password": password})
-    return login.json()["data"]["access_token"]
+    username = "worker_plan"
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session = factory()
+    try:
+        create_user(session, username, UserRole.WORKER.value, password=password)
+    finally:
+        session.close()
+    return login_token(client, username, password)
 
 
 def _seed_parse(client: TestClient, headers: dict[str, str]) -> str:

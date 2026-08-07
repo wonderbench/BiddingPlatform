@@ -119,7 +119,7 @@ def handle_parse_mineru(db: Session, job: Job) -> dict:
         raise ParseJobError("源文件不存在或不属于该项目")
 
     settings = get_settings()
-    mineru_row = SettingsAiRepository(db).get_mineru(user_id)
+    mineru_row = SettingsAiRepository(db).get_mineru()
     if mineru_row is None or not mineru_row.token_enc:
         raise ParseJobError(
             "未配置 MinerU Token。请到「AI 设置」填写 Token，或改用 Markdown 上传 / 手动补录。"

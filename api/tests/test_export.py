@@ -45,6 +45,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[TestCli
 
     app.dependency_overrides[get_db] = _override_db
     with TestClient(app) as test_client:
+        test_client.sync_session_factory = TestingSession  # type: ignore[attr-defined]
         yield test_client
     app.dependency_overrides.clear()
     get_settings.cache_clear()

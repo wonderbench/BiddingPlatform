@@ -1,12 +1,13 @@
-"""鉴权依赖：当前登录用户。"""
+"""鉴权依赖：当前登录用户与角色门禁。"""
 
 import jwt
+from collections.abc import Callable
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
-from app.domains.auth.errors import UnauthorizedError
+from app.domains.auth.errors import ForbiddenRoleError, UnauthorizedError
 from app.domains.auth.models import User
 from app.domains.auth.repository import UserRepository
 from app.domains.auth.security import decode_access_token
@@ -29,3 +30,14 @@ def get_current_user(
     if user is None:
         raise UnauthorizedError()
     return user
+
+
+def require_roles(*roles: str) -> Callable[..., User]:
+    allowed = frozenset(roles)
+
+    def _dependency(user: User = Depends(get_current_user)) -> User:
+        if user.role not in allowed:
+            raise ForbiddenRoleError()
+        return user
+
+    return _dependency

@@ -6,10 +6,13 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
+from app.domains.auth.models import User
+from app.domains.chapters.service import ChapterService
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
 from app.domains.outline.errors import OutlineGenerateError, OutlineNotFoundError
+from app.domains.outline.models import OutlineNode
 from app.domains.outline.repository import OutlineRepository
 from app.domains.outline.schemas import (
     OutlineGenerateRequest,
@@ -19,31 +22,25 @@ from app.domains.outline.schemas import (
     OutlineReplaceRequest,
     OutlineTreePublic,
 )
-from app.domains.outline.models import OutlineNode
 from app.domains.outline.tree import build_tree
 from app.domains.parse.models import ParseResult
+from app.domains.projects.access import assert_project_access
 from app.domains.projects.enums import ProjectStep
-from app.domains.projects.errors import ProjectNotFoundError
-from app.domains.projects.repository import ProjectRepository
-from app.domains.chapters.service import ChapterService
 
 
 class OutlineService:
     def __init__(self, db: Session) -> None:
         self._db = db
-        self._projects = ProjectRepository(db)
         self._outline = OutlineRepository(db)
         self._jobs = JobService(db)
 
     def generate(
         self,
-        user_id: str,
+        user: User,
         project_id: str,
         payload: OutlineGenerateRequest,
     ) -> OutlineGenerateResponse:
-        project = self._projects.get_by_id_for_user(project_id, user_id)
-        if project is None:
-            raise ProjectNotFoundError()
+        project = assert_project_access(self._db, user, project_id, write=True)
 
         if self._db.get(ParseResult, project_id) is None:
             raise OutlineGenerateError("建议先完成招文解析；也可手动编写目录并保存")
@@ -55,16 +52,14 @@ class OutlineService:
             JobCreateInput(
                 type=JobType.GEN_OUTLINE.value,
                 project_id=project_id,
-                user_id=user_id,
+                user_id=user.id,
                 payload={"model_ref": payload.model_ref} if payload.model_ref else {},
             )
         )
         return OutlineGenerateResponse(job_id=job.id)
 
-    def get_outline(self, user_id: str, project_id: str) -> OutlineTreePublic:
-        project = self._projects.get_by_id_for_user(project_id, user_id)
-        if project is None:
-            raise ProjectNotFoundError()
+    def get_outline(self, user: User, project_id: str) -> OutlineTreePublic:
+        project = assert_project_access(self._db, user, project_id, write=False)
         flat = self._outline.list_flat(project_id)
         if not flat:
             raise OutlineNotFoundError()
@@ -77,13 +72,11 @@ class OutlineService:
 
     def replace_outline(
         self,
-        user_id: str,
+        user: User,
         project_id: str,
         payload: OutlineReplaceRequest,
     ) -> OutlineTreePublic:
-        project = self._projects.get_by_id_for_user(project_id, user_id)
-        if project is None:
-            raise ProjectNotFoundError()
+        project = assert_project_access(self._db, user, project_id, write=True)
 
         resolved_nodes: list[OutlineNode] = []
         for idx, item in enumerate(payload.nodes):
@@ -116,10 +109,8 @@ class OutlineService:
         )
         return OutlineTreePublic(project_id=project_id, nodes=roots, confirmed=confirmed)
 
-    def confirm_outline(self, user_id: str, project_id: str) -> OutlineTreePublic:
-        project = self._projects.get_by_id_for_user(project_id, user_id)
-        if project is None:
-            raise ProjectNotFoundError()
+    def confirm_outline(self, user: User, project_id: str) -> OutlineTreePublic:
+        project = assert_project_access(self._db, user, project_id, write=True)
         flat = self._outline.list_flat(project_id)
         if not flat:
             raise OutlineNotFoundError()

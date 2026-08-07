@@ -8,8 +8,8 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.domains.projects.errors import ProjectNotFoundError
-from app.domains.projects.repository import ProjectRepository
+from app.domains.auth.models import User
+from app.domains.projects.access import assert_project_access
 from app.domains.sources.enums import SourceKind
 from app.domains.sources.errors import SourceNotFoundError, SourceUploadError
 from app.domains.sources.models import SourceFile
@@ -26,21 +26,18 @@ ALLOWED_ATTACH_EXT = {".pdf", ".png", ".jpg", ".jpeg", ".docx", ".doc"}
 class SourceService:
     def __init__(self, db: Session) -> None:
         self._db = db
-        self._projects = ProjectRepository(db)
         self._sources = SourceRepository(db)
         self._files_root = Path(get_settings().FILES_ROOT)
 
     def upload(
         self,
-        user_id: str,
+        user: User,
         project_id: str,
         kind: str,
         filename: str,
         content: bytes,
     ) -> SourceFilePublic:
-        project = self._projects.get_by_id_for_user(project_id, user_id)
-        if project is None:
-            raise ProjectNotFoundError()
+        project = assert_project_access(self._db, user, project_id, write=True)
 
         try:
             source_kind = SourceKind(kind)
@@ -79,7 +76,7 @@ class SourceService:
 
     def upload_from_temp_file(
         self,
-        user_id: str,
+        user: User,
         project_id: str,
         kind: str,
         filename: str,
@@ -87,9 +84,7 @@ class SourceService:
         size: int,
         sha256: str,
     ) -> SourceFilePublic:
-        project = self._projects.get_by_id_for_user(project_id, user_id)
-        if project is None:
-            raise ProjectNotFoundError()
+        project = assert_project_access(self._db, user, project_id, write=True)
 
         try:
             source_kind = SourceKind(kind)
@@ -163,13 +158,11 @@ class SourceService:
 
     def require_owned_source(
         self,
-        user_id: str,
+        user: User,
         project_id: str,
         source_file_id: str,
     ) -> SourceFile:
-        project = self._projects.get_by_id_for_user(project_id, user_id)
-        if project is None:
-            raise ProjectNotFoundError()
+        assert_project_access(self._db, user, project_id, write=False)
         row = self._sources.get_by_id_for_project(source_file_id, project_id)
         if row is None:
             raise SourceNotFoundError()
