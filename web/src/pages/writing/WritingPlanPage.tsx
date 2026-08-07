@@ -73,11 +73,18 @@ export function WritingPlanPage() {
     setContent(plan.content_md || '');
     setEmpty(!plan.content_md?.trim());
     setTruncated(Boolean(plan.truncated));
-    if (plan.catalog_style) setCatalogStyle(plan.catalog_style);
-    if (typeof plan.catalog_level === 'number') setCatalogLevel(plan.catalog_level);
-    if (plan.chapter_depths && typeof plan.chapter_depths === 'object') {
-      setChapterDepths(plan.chapter_depths);
-    }
+    // 每次以服务端 meta 为准，避免换项目/无配置稿残留旧分章深度
+    setCatalogStyle(plan.catalog_style?.trim() || '通用');
+    setCatalogLevel(
+      typeof plan.catalog_level === 'number' && plan.catalog_level >= 3 && plan.catalog_level <= 7
+        ? plan.catalog_level
+        : 3,
+    );
+    setChapterDepths(
+      plan.chapter_depths && typeof plan.chapter_depths === 'object'
+        ? { ...plan.chapter_depths }
+        : {},
+    );
   };
 
   const loadPlan = useCallback(async () => {
