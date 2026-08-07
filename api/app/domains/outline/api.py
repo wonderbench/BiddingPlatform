@@ -9,6 +9,9 @@ from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
 from app.domains.outline.schemas import (
     OutlineGenerateRequest,
+    OutlineDirectionApplyPreviewRequest,
+    OutlineDirectionPreviewRequest,
+    OutlineDirectionRegenerateRequest,
     OutlineDirectionUpdateRequest,
     OutlineReplaceRequest,
 )
@@ -78,6 +81,42 @@ def update_outline_direction(
     db: Session = Depends(get_db),
 ) -> dict:
     data = OutlineService(db).update_direction(user, project_id, direction_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/{project_id}/outline/directions/{direction_id}/regenerate")
+def regenerate_outline_direction(
+    project_id: str,
+    direction_id: str,
+    payload: OutlineDirectionRegenerateRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = OutlineService(db).regenerate_direction(user, project_id, direction_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/{project_id}/outline/directions/{direction_id}/preview")
+def preview_outline_direction_chapter(
+    project_id: str,
+    direction_id: str,
+    payload: OutlineDirectionPreviewRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = OutlineService(db).preview_direction_chapter(user, project_id, direction_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/{project_id}/outline/directions/{direction_id}/apply-preview")
+def apply_outline_direction_preview(
+    project_id: str,
+    direction_id: str,
+    payload: OutlineDirectionApplyPreviewRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = OutlineService(db).apply_direction_preview(user, project_id, direction_id, payload)
     return success(data=data.model_dump(mode="json"))
 
 

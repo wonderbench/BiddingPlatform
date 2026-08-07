@@ -44,3 +44,7 @@ class OutlineDirection(Base):
     sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     title: Mapped[str] = mapped_column(String(512), nullable=False)
     content_md: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    catalog_style: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    catalog_level: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    extra_require: Mapped[str | None] = mapped_column(Text, nullable=True)
+    preview_json: Mapped[str | None] = mapped_column(Text, nullable=True)

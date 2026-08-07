@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 
 from sqlalchemy.orm import Session
 
@@ -12,6 +13,10 @@ from app.domains.parse.models import ParseResult
 from app.domains.parse.score_items import normalize_score_items
 from app.domains.plan.context import (
     build_parse_context,
+    chapter_preview_system_prompt,
+    chapter_preview_user_prompt,
+    direction_one_system_prompt,
+    direction_one_user_prompt,
     directions_system_prompt,
     directions_user_prompt,
     format_directions_block,
@@ -118,6 +123,241 @@ def _apply_directions_llm(
             row.content_md = content
             updated += 1
     return updated
+
+
+def _extract_json_object(text: str) -> dict:
+    cleaned = text.strip()
+    fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned)
+    if fence:
+        cleaned = fence.group(1).strip()
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start < 0 or end <= start:
+        raise LlmError("模型未返回可解析的 JSON 对象")
+    try:
+        data = json.loads(cleaned[start : end + 1])
+    except json.JSONDecodeError as exc:
+        raise LlmError("编写方向 JSON 解析失败") from exc
+    if not isinstance(data, dict):
+        raise LlmError("编写方向 JSON 应为对象")
+    return data
+
+
+def _resolve_llm(db: Session, user_id: str, job: Job, payload: dict) -> tuple:
+    model_ref_override = payload.get("model_ref")
+    defaults = SettingsAiRepository(db).get_defaults(user_id)
+    default_ref = defaults.write_model_ref if defaults else None
+    if not default_ref and defaults:
+        default_ref = defaults.plan_model_ref
+    try:
+        resolved = resolve_llm_for_user(
+            db,
+            user_id,
+            model_ref=model_ref_override,
+            default_ref=default_ref,
+        )
+    except LlmError as exc:
+        raise OutlineJobError(exc.message) from exc
+    return resolved
+
+
+def handle_gen_outline_direction_one(db: Session, job: Job) -> dict:
+    project_id = job.project_id
+    user_id = job.user_id
+    if not project_id or not user_id:
+        raise OutlineJobError("Job 缺少 project_id 或 user_id")
+
+    payload = json.loads(job.payload_json or "{}")
+    direction_id = str(payload.get("direction_id") or "")
+    if not direction_id:
+        raise OutlineJobError("Job 缺少 direction_id")
+
+    repo = OutlineRepository(db)
+    direction = repo.get_direction(project_id, direction_id)
+    if direction is None:
+        raise OutlineJobError("编写方向不存在")
+
+    resolved = _resolve_llm(db, user_id, job, payload)
+
+    plan = db.get(WritingPlan, project_id)
+    plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划。）"
+    parse_ctx = build_parse_context(db, project_id, md_limit=4000)
+    messages = [
+        ChatMessage(role="system", content=direction_one_system_prompt()),
+        ChatMessage(
+            role="user",
+            content=direction_one_user_prompt(
+                direction.title,
+                plan_text,
+                parse_ctx,
+                current_content=direction.content_md,
+                extra_require=direction.extra_require,
+            ),
+        ),
+    ]
+
+    try:
+        llm_out = openai_compat.chat(
+            messages=messages,
+            model=resolved.model_id,
+            base_url=resolved.base_url,
+            api_key=resolved.api_key,
+        )
+        raw = llm_out.content
+    except LlmError as exc:
+        actor = db.get(User, user_id)
+        record_usage(
+            db,
+            user_id=user_id,
+            username=actor.username if actor else None,
+            project_id=project_id,
+            job_id=job.id,
+            provider=resolved.model_ref,
+            model=resolved.model_id,
+            operation="gen_outline_direction_one",
+            status="failed",
+            error_code="llm_error",
+        )
+        raise OutlineJobError(exc.message) from exc
+
+    actor = db.get(User, user_id)
+    record_usage(
+        db,
+        user_id=user_id,
+        username=actor.username if actor else None,
+        project_id=project_id,
+        job_id=job.id,
+        provider=resolved.model_ref,
+        model=resolved.model_id,
+        operation="gen_outline_direction_one",
+        prompt_tokens=llm_out.usage.prompt_tokens,
+        completion_tokens=llm_out.usage.completion_tokens,
+        total_tokens=llm_out.usage.total_tokens,
+        status="succeeded",
+    )
+
+    try:
+        obj = _extract_json_object(raw)
+    except LlmError as exc:
+        raise OutlineJobError(exc.message) from exc
+
+    content = str(obj.get("content") or obj.get("content_md") or "").strip()
+    if not content:
+        raise OutlineJobError("模型未返回编写方向正文")
+
+    direction.content_md = content
+    db.commit()
+    return {
+        "project_id": project_id,
+        "direction_id": direction_id,
+        "model_ref": resolved.model_ref,
+    }
+
+
+def handle_gen_outline_chapter_preview(db: Session, job: Job) -> dict:
+    project_id = job.project_id
+    user_id = job.user_id
+    if not project_id or not user_id:
+        raise OutlineJobError("Job 缺少 project_id 或 user_id")
+
+    payload = json.loads(job.payload_json or "{}")
+    direction_id = str(payload.get("direction_id") or "")
+    if not direction_id:
+        raise OutlineJobError("Job 缺少 direction_id")
+
+    repo = OutlineRepository(db)
+    direction = repo.get_direction(project_id, direction_id)
+    if direction is None:
+        raise OutlineJobError("编写方向不存在")
+
+    catalog_style = payload.get("catalog_style") if payload.get("catalog_style") is not None else direction.catalog_style
+    catalog_level = payload.get("catalog_level") if payload.get("catalog_level") is not None else direction.catalog_level
+    extra_require = payload.get("extra_require") if payload.get("extra_require") is not None else direction.extra_require
+
+    if payload.get("catalog_style") is not None:
+        direction.catalog_style = str(payload["catalog_style"]).strip() or None
+    if payload.get("catalog_level") is not None:
+        direction.catalog_level = int(payload["catalog_level"])
+    if payload.get("extra_require") is not None:
+        direction.extra_require = str(payload["extra_require"]).strip() or None
+
+    level = catalog_level if catalog_level is not None else 4
+    level = max(3, min(7, int(level)))
+
+    resolved = _resolve_llm(db, user_id, job, payload)
+
+    plan = db.get(WritingPlan, project_id)
+    plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划。）"
+    parse_ctx = build_parse_context(db, project_id, md_limit=4000)
+    messages = [
+        ChatMessage(role="system", content=chapter_preview_system_prompt(level)),
+        ChatMessage(
+            role="user",
+            content=chapter_preview_user_prompt(
+                direction.title,
+                direction.content_md,
+                plan_text,
+                parse_ctx,
+                catalog_style=catalog_style,
+                catalog_level=level,
+                extra_require=extra_require,
+            ),
+        ),
+    ]
+
+    try:
+        llm_out = openai_compat.chat(
+            messages=messages,
+            model=resolved.model_id,
+            base_url=resolved.base_url,
+            api_key=resolved.api_key,
+        )
+        raw = llm_out.content
+    except LlmError as exc:
+        actor = db.get(User, user_id)
+        record_usage(
+            db,
+            user_id=user_id,
+            username=actor.username if actor else None,
+            project_id=project_id,
+            job_id=job.id,
+            provider=resolved.model_ref,
+            model=resolved.model_id,
+            operation="gen_outline_chapter_preview",
+            status="failed",
+            error_code="llm_error",
+        )
+        raise OutlineJobError(exc.message) from exc
+
+    actor = db.get(User, user_id)
+    record_usage(
+        db,
+        user_id=user_id,
+        username=actor.username if actor else None,
+        project_id=project_id,
+        job_id=job.id,
+        provider=resolved.model_ref,
+        model=resolved.model_id,
+        operation="gen_outline_chapter_preview",
+        prompt_tokens=llm_out.usage.prompt_tokens,
+        completion_tokens=llm_out.usage.completion_tokens,
+        total_tokens=llm_out.usage.total_tokens,
+        status="succeeded",
+    )
+
+    try:
+        raw_items = _extract_json_array(raw)
+    except LlmError as exc:
+        raise OutlineJobError(exc.message) from exc
+
+    direction.preview_json = json.dumps(raw_items, ensure_ascii=False)
+    db.commit()
+    return {
+        "project_id": project_id,
+        "direction_id": direction_id,
+        "preview_count": len(raw_items),
+        "model_ref": resolved.model_ref,
+    }
 
 
 def handle_gen_outline_directions(db: Session, job: Job) -> dict:

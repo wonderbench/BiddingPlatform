@@ -48,6 +48,10 @@ class OutlineDirectionPublic(BaseModel):
     sort: int
     title: str
     content_md: str
+    catalog_style: str | None = None
+    catalog_level: int | None = None
+    extra_require: str | None = None
+    preview_json: str | None = None
 
 
 class OutlineDirectionListPublic(BaseModel):
@@ -57,7 +61,34 @@ class OutlineDirectionListPublic(BaseModel):
 
 class OutlineDirectionUpdateRequest(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=512)
-    content_md: str = Field(default="", max_length=50_000)
+    content_md: str | None = Field(default=None, max_length=50_000)
+    catalog_style: str | None = Field(default=None, max_length=32)
+    catalog_level: int | None = Field(default=None, ge=3, le=7)
+    extra_require: str | None = Field(default=None, max_length=10_000)
+
+
+class OutlineDirectionRegenerateRequest(BaseModel):
+    model_ref: str | None = Field(default=None, max_length=80)
+
+
+class OutlineDirectionPreviewRequest(BaseModel):
+    catalog_style: str | None = Field(default=None, max_length=32)
+    catalog_level: int | None = Field(default=None, ge=3, le=7)
+    extra_require: str | None = Field(default=None, max_length=10_000)
+    model_ref: str | None = Field(default=None, max_length=80)
+
+
+class OutlineDirectionApplyPreviewRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=512)
+    content_md: str | None = Field(default=None, max_length=50_000)
+    catalog_style: str | None = Field(default=None, max_length=32)
+    catalog_level: int | None = Field(default=None, ge=3, le=7)
+    extra_require: str | None = Field(default=None, max_length=10_000)
+
+
+class OutlineDirectionApplyPreviewResponse(BaseModel):
+    direction: OutlineDirectionPublic
+    outline: OutlineTreePublic
 
 
 OutlineNodePublic.model_rebuild()

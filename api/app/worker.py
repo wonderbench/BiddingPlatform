@@ -22,6 +22,8 @@ from app.domains.chapters.handlers import ChapterJobError, handle_rewrite_chapte
 from app.domains.outline.handlers import (
     OutlineJobError,
     handle_gen_outline,
+    handle_gen_outline_chapter_preview,
+    handle_gen_outline_direction_one,
     handle_gen_outline_directions,
 )
 from app.domains.parse.handlers import (
@@ -67,6 +69,8 @@ HANDLERS: dict[str, Handler] = {
     JobType.GEN_PLAN.value: handle_gen_plan,
     JobType.GEN_OUTLINE.value: handle_gen_outline,
     JobType.GEN_OUTLINE_DIRECTIONS.value: handle_gen_outline_directions,
+    JobType.GEN_OUTLINE_DIRECTION_ONE.value: handle_gen_outline_direction_one,
+    JobType.GEN_OUTLINE_CHAPTER_PREVIEW.value: handle_gen_outline_chapter_preview,
     JobType.WRITE_CHAPTERS.value: handle_write_chapters,
     JobType.REWRITE_CHAPTER.value: handle_rewrite_chapter,
     JobType.EXPORT_DOCX.value: handle_export_docx,
