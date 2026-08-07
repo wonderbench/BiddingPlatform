@@ -1,14 +1,16 @@
-"""规划正文篇幅截断（对齐小晓约 8000 字口径）。"""
+"""规划正文篇幅：默认不硬截断；仅对异常超长稿做安全兜底。"""
 
 from __future__ import annotations
 
-PLAN_CHAR_LIMIT = 8000
-PLAN_SOFT_HINT = 7800
-_CLOSURE = "\n\n（篇幅已达上限，后续细节见方案目录与正文展开。）"
+# 历史产品口径曾用 8000；现改为软目标（prompt）+ 异常兜底，避免腰斩完整方案
+PLAN_SAFETY_LIMIT = 50_000
+# 兼容旧测试/引用名
+PLAN_CHAR_LIMIT = PLAN_SAFETY_LIMIT
+_CLOSURE = "\n\n（正文过长已做安全截断，后续细节见方案目录与正文展开。）"
 
 
-def truncate_plan_markdown(text: str, *, limit: int = PLAN_CHAR_LIMIT) -> tuple[str, bool]:
-    """在段落边界截断超长规划；返回 (正文, 是否截断)。"""
+def truncate_plan_markdown(text: str, *, limit: int = PLAN_SAFETY_LIMIT) -> tuple[str, bool]:
+    """仅当超过安全上限时在段落边界截断；常规篇幅原样返回。"""
     raw = (text or "").strip()
     if len(raw) <= limit:
         return raw, False
@@ -27,7 +29,6 @@ def truncate_plan_markdown(text: str, *, limit: int = PLAN_CHAR_LIMIT) -> tuple[
 
     out = cut + _CLOSURE
     if len(out) > limit:
-        # 收束句优先保留
         keep = max(0, limit - len(_CLOSURE))
         out = cut[:keep].rstrip() + _CLOSURE
     return out, True

@@ -19,7 +19,6 @@ import { PlanMarkdownPreview } from '../../components/PlanMarkdownPreview';
 import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 import { coerceScoreItems, type ScoreItem } from '../../utils/scoreItems';
 
-const PLAN_CHAR_LIMIT = 8000;
 const PLAN_POLL_MS = 400;
 const CATALOG_STYLE_OPTS = [
   { value: '通用', label: '通用' },
@@ -174,7 +173,7 @@ export function WritingPlanPage() {
       const plan = await getPlan(id);
       applyPlan(plan);
       if (plan.truncated) {
-        message.warning('已达字数上限，已按段落边界截断');
+        message.warning('正文过长，已做安全截断');
       } else {
         message.success('规划已生成');
       }
@@ -248,7 +247,7 @@ export function WritingPlanPage() {
     try {
       const plan = await savePlan(id, { content_md: content });
       applyPlan(plan);
-      message.success(plan.truncated ? '已保存（超长已截断）' : '已保存');
+      message.success(plan.truncated ? '已保存（异常超长已安全截断）' : '已保存');
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '保存失败';
       message.error(msg);
@@ -437,8 +436,8 @@ export function WritingPlanPage() {
               <strong>项目规划</strong>
               <Space size="middle">
                 <span className="meta">
-                  {content.length}/{PLAN_CHAR_LIMIT}
-                  {truncated ? ' · 已截断' : ''}
+                  {content.length} 字
+                  {truncated ? ' · 已安全截断' : ''}
                   {streamPhase === 'queued' ? ' · 排队中' : ''}
                   {streamPhase === 'streaming' ? ' · 输出中' : ''}
                 </span>
