@@ -336,9 +336,7 @@ export function WritingEntryPage() {
     // 只展示 API 实抽结果；空则留空，由用户补录（不再灌 seed）
     setOverview(summary);
     setTocText(tocTitles.length ? tocTitles.join('\n') : '');
-    // boq 字段在步骤2契约落地后由 API 返回；此前兼容缺省
-    const boqRaw = (result as ParseResultPublic & { boq?: string | null }).boq;
-    setBoq(typeof boqRaw === 'string' ? boqRaw : '');
+    setBoq(typeof result.boq === 'string' ? result.boq : '');
     setScoreItems(fromApi);
     setDarkCreate('');
     setDarkLayout('');

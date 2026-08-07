@@ -10,6 +10,7 @@ import type { ParseResultPublicScores } from './parseResultPublicScores';
 import type { ParseResultPublicVeto } from './parseResultPublicVeto';
 
 export interface ParseResultPublic {
+  boq?: string | null;
   markdown_path?: string | null;
   overview?: ParseResultPublicOverview;
   project_id: string;

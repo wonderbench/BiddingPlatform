@@ -1394,6 +1394,17 @@
       },
       "ParseResultPatchRequest": {
         "properties": {
+          "boq": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boq"
+          },
           "markdown_text": {
             "anyOf": [
               {
@@ -1475,6 +1486,18 @@
       },
       "ParseResultPublic": {
         "properties": {
+          "boq": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Boq"
+          },
           "markdown_path": {
             "anyOf": [
               {
@@ -5814,6 +5837,53 @@
       }
     },
     "/api/v1/projects/{project_id}/sources": {
+      "get": {
+        "operationId": "list_sources_api_v1_projects__project_id__sources_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Sources Api V1 Projects  Project Id  Sources Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Sources",
+        "tags": [
+          "parse"
+        ]
+      },
       "post": {
         "operationId": "upload_source_api_v1_projects__project_id__sources_post",
         "parameters": [

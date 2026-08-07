@@ -22,6 +22,7 @@ class ParseRepository:
         existing.scores_json = row.scores_json
         existing.veto_json = row.veto_json
         existing.quality_json = row.quality_json
+        existing.boq_text = row.boq_text
         existing.markdown_path = row.markdown_path
         self._db.flush()
         return existing

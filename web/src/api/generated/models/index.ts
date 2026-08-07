@@ -87,6 +87,7 @@ export * from './listGalleryImagesApiV1ImagesGalleriesGalleryIdImagesGet200';
 export * from './listKnowledgeApiV1KnowledgeGet200';
 export * from './listProjectsApiV1ProjectsGet200';
 export * from './listProvidersApiV1SettingsProvidersGet200';
+export * from './listSourcesApiV1ProjectsProjectIdSourcesGet200';
 export * from './listUsersApiV1AdminUsersGet200';
 export * from './loginApiV1AuthLoginPost200';
 export * from './loginRequest';
