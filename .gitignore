@@ -47,6 +47,11 @@ data/
 # Local API secrets (do not commit)
 apikey/
 
+# Local tender samples for live smoke (do not commit)
+test/*.doc
+test/*.docx
+test/*.pdf
+
 # Logs / temp
 logs/
 *.log
