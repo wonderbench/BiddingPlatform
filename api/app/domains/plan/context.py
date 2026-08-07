@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.domains.parse.models import ParseResult
+from app.domains.parse.score_items import format_scores_for_prompt, normalize_score_items
 
 
 def _loads(raw: str, default: object) -> object:
@@ -18,7 +19,14 @@ def _loads(raw: str, default: object) -> object:
         return default
 
 
-def build_parse_context(db: Session, project_id: str, *, md_limit: int = 6000) -> str:
+def build_parse_context(
+    db: Session,
+    project_id: str,
+    *,
+    md_limit: int = 6000,
+    score_limit: int = 30,
+    with_score_ids: bool = True,
+) -> str:
     row = db.get(ParseResult, project_id)
     if row is None:
         return "（暂无解析结果，请结合项目名称自行拟定结构。）"
@@ -36,18 +44,17 @@ def build_parse_context(db: Session, project_id: str, *, md_limit: int = 6000) -
         parts.append(str(overview))
 
     scores = _loads(row.scores_json, [])
-    if isinstance(scores, list) and scores:
-        score_lines: list[str] = []
-        for item in scores[:12]:
-            if isinstance(item, dict):
-                name = item.get("name") or item.get("title") or ""
-                pts = item.get("points") or item.get("score") or ""
-                if name:
-                    score_lines.append(f"- {name}" + (f"（{pts}分）" if pts else ""))
-            elif isinstance(item, str):
-                score_lines.append(f"- {item}")
-        if score_lines:
-            parts.append("评分要点：\n" + "\n".join(score_lines))
+    # 兼容旧版 {text} blob 与结构化 ScoreItem
+    score_block = format_scores_for_prompt(
+        scores,
+        limit=score_limit,
+        with_ids=with_score_ids,
+    )
+    if score_block:
+        parts.append("评分要点：\n" + score_block)
+    elif normalize_score_items(scores):
+        # 理论上不会到这里；兜底避免「有数据却空白」
+        parts.append("评分要点：（已录入但格式异常，请重新保存评分项）")
 
     if row.markdown_path:
         files_root = Path(get_settings().FILES_ROOT)

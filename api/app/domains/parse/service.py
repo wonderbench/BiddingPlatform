@@ -24,6 +24,7 @@ from app.domains.parse.schemas import (
     ParseStartRequest,
     ParseStartResponse,
 )
+from app.domains.parse.score_items import normalize_score_items
 from app.domains.projects.access import assert_project_access
 from app.domains.projects.enums import ProjectStep
 from app.domains.sources.enums import SourceKind
@@ -105,9 +106,13 @@ class ParseService:
         if "overview" in data:
             row.overview_json = json.dumps(data["overview"], ensure_ascii=False)
         if "scores" in data:
-            row.scores_json = json.dumps(data["scores"], ensure_ascii=False)
+            # 写入前归一化，保证后续 prompt 与 score_refs 可引用稳定 id
+            normalized = normalize_score_items(data["scores"], default_source="manual")
+            row.scores_json = json.dumps(normalized, ensure_ascii=False)
         if "veto" in data:
-            row.veto_json = json.dumps(data["veto"], ensure_ascii=False)
+            # 否决项复用同一形状（name/detail），便于前端表格
+            normalized_veto = normalize_score_items(data["veto"], default_source="manual")
+            row.veto_json = json.dumps(normalized_veto, ensure_ascii=False)
         if "quality" in data:
             row.quality_json = json.dumps(data["quality"], ensure_ascii=False)
 
@@ -162,11 +167,14 @@ class ParseService:
             return default
 
     def _to_public(self, row: ParseResult) -> ParseResultPublic:
+        raw_scores = self._loads(row.scores_json, [])
+        raw_veto = self._loads(row.veto_json, [])
         return ParseResultPublic(
             project_id=row.project_id,
             overview=self._loads(row.overview_json, {}),
-            scores=self._loads(row.scores_json, []),
-            veto=self._loads(row.veto_json, []),
+            # 读出时也归一化，兼容库内历史 {text} 数据
+            scores=normalize_score_items(raw_scores),
+            veto=normalize_score_items(raw_veto),
             quality=self._loads(row.quality_json, {}),
             markdown_path=row.markdown_path,
             updated_at=row.updated_at,
@@ -191,8 +199,8 @@ def upsert_parse_result(
     row = ParseResult(
         project_id=project_id,
         overview_json=json.dumps(overview, ensure_ascii=False),
-        scores_json=json.dumps(scores, ensure_ascii=False),
-        veto_json=json.dumps(veto, ensure_ascii=False),
+        scores_json=json.dumps(normalize_score_items(scores, default_source="auto"), ensure_ascii=False),
+        veto_json=json.dumps(normalize_score_items(veto, default_source="auto"), ensure_ascii=False),
         quality_json=json.dumps(quality, ensure_ascii=False),
         markdown_path=markdown_path,
     )

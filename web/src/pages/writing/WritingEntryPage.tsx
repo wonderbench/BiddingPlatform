@@ -13,7 +13,7 @@ import {
   TrophyOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Input, Space, Upload, message } from 'antd';
+import { Alert, Button, Input, InputNumber, Space, Table, Upload, message } from 'antd';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -29,6 +29,13 @@ import {
   type ParseResultPublic,
 } from '../../api/client';
 import { SectionBar, WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
+import {
+  coerceScoreItems,
+  emptyScoreItem,
+  formatScoreItemsText,
+  parseScoreTextToItems,
+  type ScoreItem,
+} from '../../utils/scoreItems';
 
 const extractModes: {
   key: 'light' | 'quality';
@@ -212,17 +219,19 @@ export function WritingEntryPage() {
   const [basis, setBasis] = useState<(typeof basisModes)[number]>(basisModes[0]);
   const [overview, setOverview] = useState('');
   const [boq, setBoq] = useState('');
-  const [score, setScore] = useState('');
+  const [scoreItems, setScoreItems] = useState<ScoreItem[]>([]);
   const [darkCreate, setDarkCreate] = useState('');
   const [darkLayout, setDarkLayout] = useState('');
   const [editing, setEditing] = useState<
     'overview' | 'boq' | 'basis' | 'darkCreate' | 'darkLayout' | null
   >(null);
 
+  const scoreText = useMemo(() => formatScoreItemsText(scoreItems), [scoreItems]);
+
   const basisBody = useMemo(() => {
     switch (basis) {
       case '按技术评分项':
-        return score;
+        return scoreText;
       case '按技术标目录要求':
         return tocRequireSeed;
       case '按已有目录生成':
@@ -230,9 +239,9 @@ export function WritingEntryPage() {
       case '按分部分项':
         return boqBasisSeed;
       default:
-        return score;
+        return scoreText;
     }
-  }, [basis, score]);
+  }, [basis, scoreText]);
 
   const editorValue = useMemo(() => {
     if (editing === 'overview') return overview;
@@ -252,11 +261,15 @@ export function WritingEntryPage() {
     return '';
   }, [editing, basis]);
 
+  const editingScoreTable = editing === 'basis' && basis === '按技术评分项';
+
   const setEditorValue = (v: string) => {
     if (editing === 'overview') setOverview(v);
     else if (editing === 'boq') setBoq(v);
-    else if (editing === 'basis' && basis === '按技术评分项') setScore(v);
-    else if (editing === 'darkCreate') setDarkCreate(v);
+    else if (editing === 'basis' && basis === '按技术评分项') {
+      // 粘贴整段文本时拆成逐项，避免再落回单 blob
+      setScoreItems(parseScoreTextToItems(v));
+    } else if (editing === 'darkCreate') setDarkCreate(v);
     else if (editing === 'darkLayout') setDarkLayout(v);
   };
 
@@ -272,19 +285,14 @@ export function WritingEntryPage() {
       if (typeof obj.summary === 'string') summary = obj.summary;
       else if (Array.isArray(obj.sections)) summary = (obj.sections as string[]).join('\n');
     }
-    const scoresText = Array.isArray(result.scores)
-      ? (result.scores as unknown[])
-          .map((s) => (typeof s === 'string' ? s : JSON.stringify(s)))
-          .join('\n')
-      : result.scores
-        ? JSON.stringify(result.scores, null, 2)
-        : '';
+    const fromApi = coerceScoreItems(result.scores);
+    const nextScores = fromApi.length > 0 ? fromApi : parseScoreTextToItems(scoreSeed);
 
     setBizKey((prev) => prev || guessBiz(name));
     setTitle((t) => t.trim() || resultTitle || name.replace(/\.[^.]+$/, '') || '未命名方案');
     setOverview(summary || overviewSeed);
     setBoq(boqSeed);
-    setScore(scoresText || scoreSeed);
+    setScoreItems(nextScores);
     setDarkCreate(
       '全文不得出现投标人名称、人员姓名、特定标识；统一使用“投标人”“项目负责人”等称谓。',
     );
@@ -397,9 +405,18 @@ export function WritingEntryPage() {
     }
     setSavingManual(true);
     try {
+      const scoresPayload = scoreItems
+        .filter((s) => s.name.trim() || (s.detail || '').trim())
+        .map((s) => ({
+          id: s.id,
+          name: s.name.trim() || (s.detail || '').trim().split('\n')[0] || '未命名评分项',
+          points: s.points ?? null,
+          detail: (s.detail || '').trim(),
+          source: s.source || 'manual',
+        }));
       await patchParseResult(id, {
         overview: { title: title.trim() || '未命名方案', summary: overview.trim() },
-        scores: score.trim() ? [{ text: score.trim() }] : [],
+        scores: scoresPayload,
         quality: { source: 'manual' },
         markdown_text: overview.trim(),
       });
@@ -433,27 +450,28 @@ export function WritingEntryPage() {
       message.error('项目尚未创建完成，请稍后重试');
       return;
     }
+    const scoresPayload = scoreItems
+      .filter((s) => s.name.trim() || (s.detail || '').trim())
+      .map((s) => ({
+        id: s.id,
+        name: s.name.trim() || (s.detail || '').trim().split('\n')[0] || '未命名评分项',
+        points: s.points ?? null,
+        detail: (s.detail || '').trim(),
+        source: s.source || 'manual',
+      }));
     try {
       await updateProject(id, {
         title: title.trim(),
         biz_type: bizKey,
       });
-      try {
-        await confirmParseResult(id);
-      } catch (err) {
-        // 尚无 parse_result 时先补录再确认
-        if (err instanceof ApiError && err.code === 40430) {
-          await patchParseResult(id, {
-            overview: { title: title.trim(), summary: overview.trim() },
-            scores: score.trim() ? [{ text: score.trim() }] : [],
-            quality: { source: 'manual' },
-            markdown_text: overview.trim(),
-          });
-          await confirmParseResult(id);
-        } else {
-          throw err;
-        }
-      }
+      // 进入下一步前落盘评分项，避免仅本地编辑未 PATCH
+      await patchParseResult(id, {
+        overview: { title: title.trim(), summary: overview.trim() },
+        scores: scoresPayload,
+        quality: { source: 'manual' },
+        markdown_text: overview.trim(),
+      });
+      await confirmParseResult(id);
       navigate(`/bids/${id}/plan`);
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '保存项目失败';
@@ -844,19 +862,125 @@ export function WritingEntryPage() {
             <div className="aside-editor-head">
               <strong>{editorTitle}</strong>
               <Space>
-                <span className="meta">{editorValue.length}/8000</span>
+                {editingScoreTable ? (
+                  <Button
+                    type="link"
+                    size="small"
+                    onClick={() => setScoreItems((prev) => [...prev, emptyScoreItem()])}
+                  >
+                    新增评分项
+                  </Button>
+                ) : (
+                  <span className="meta">{editorValue.length}/8000</span>
+                )}
                 <Button type="text" size="small" onClick={() => setEditing(null)}>
                   ×
                 </Button>
               </Space>
             </div>
-            <Input.TextArea
-              value={editorValue}
-              onChange={(e) => setEditorValue(e.target.value)}
-              maxLength={8000}
-              placeholder={`请填写或编辑${editorTitle}`}
-              className="aside-editor-body"
-            />
+            {editingScoreTable ? (
+              <div className="aside-editor-body" style={{ padding: 12, overflow: 'auto' }}>
+                <Table
+                  size="small"
+                  pagination={false}
+                  rowKey="id"
+                  dataSource={scoreItems}
+                  locale={{ emptyText: '暂无评分项，可新增或粘贴招文评分段落后自动拆分' }}
+                  columns={[
+                    {
+                      title: '名称',
+                      dataIndex: 'name',
+                      render: (_: unknown, row: ScoreItem) => (
+                        <Input
+                          value={row.name}
+                          placeholder="评分项名称"
+                          onChange={(e) =>
+                            setScoreItems((prev) =>
+                              prev.map((it) =>
+                                it.id === row.id ? { ...it, name: e.target.value } : it,
+                              ),
+                            )
+                          }
+                        />
+                      ),
+                    },
+                    {
+                      title: '分值',
+                      dataIndex: 'points',
+                      width: 88,
+                      render: (_: unknown, row: ScoreItem) => (
+                        <InputNumber
+                          value={typeof row.points === 'number' ? row.points : undefined}
+                          min={0}
+                          max={100}
+                          style={{ width: '100%' }}
+                          onChange={(v) =>
+                            setScoreItems((prev) =>
+                              prev.map((it) =>
+                                it.id === row.id ? { ...it, points: v ?? null } : it,
+                              ),
+                            )
+                          }
+                        />
+                      ),
+                    },
+                    {
+                      title: '细则',
+                      dataIndex: 'detail',
+                      render: (_: unknown, row: ScoreItem) => (
+                        <Input.TextArea
+                          value={row.detail || ''}
+                          autoSize={{ minRows: 1, maxRows: 4 }}
+                          placeholder="评分细则"
+                          onChange={(e) =>
+                            setScoreItems((prev) =>
+                              prev.map((it) =>
+                                it.id === row.id ? { ...it, detail: e.target.value } : it,
+                              ),
+                            )
+                          }
+                        />
+                      ),
+                    },
+                    {
+                      title: '',
+                      width: 48,
+                      render: (_: unknown, row: ScoreItem) => (
+                        <Button
+                          type="link"
+                          size="small"
+                          danger
+                          onClick={() =>
+                            setScoreItems((prev) => prev.filter((it) => it.id !== row.id))
+                          }
+                        >
+                          删
+                        </Button>
+                      ),
+                    },
+                  ]}
+                />
+                <Input.TextArea
+                  style={{ marginTop: 12 }}
+                  rows={3}
+                  placeholder="也可粘贴整段评分标准文本，失焦后自动拆项"
+                  onBlur={(e) => {
+                    const v = e.target.value.trim();
+                    if (!v) return;
+                    setScoreItems(parseScoreTextToItems(v));
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+            ) : (
+              <Input.TextArea
+                value={editorValue}
+                onChange={(e) => setEditorValue(e.target.value)}
+                maxLength={8000}
+                placeholder={`请填写或编辑${editorTitle}`}
+                className="aside-editor-body"
+              />
+            )}
           </aside>
         ) : null}
       </div>
