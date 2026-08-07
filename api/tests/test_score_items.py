@@ -217,3 +217,44 @@ def test_parse_markdown_llm_score_extract(client: TestClient, monkeypatch: pytes
     assert isinstance(scores, list) and scores
     assert any("质量保证" in str(s.get("name", "")) for s in scores)
     assert pr.json()["data"]["quality"].get("score_extract") == "llm"
+
+
+def test_confirm_empty_scores_requires_ack(client: TestClient) -> None:
+    password = "Passw0rd1"
+    username = "worker_gate"
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session = factory()
+    try:
+        create_user(session, username, UserRole.WORKER.value, password=password)
+    finally:
+        session.close()
+    headers = {"Authorization": f"Bearer {login_token(client, username, password)}"}
+
+    created = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={"title": "空评分门禁", "biz_type": "工程", "current_step": "extract"},
+    )
+    project_id = created.json()["data"]["id"]
+    client.patch(
+        f"/api/v1/projects/{project_id}/parse-result",
+        headers=headers,
+        json={"overview": {"title": "养护", "summary": "概况"}, "scores": []},
+    )
+
+    blocked = client.post(
+        f"/api/v1/projects/{project_id}/parse-result/confirm",
+        headers=headers,
+        json={},
+    )
+    assert blocked.status_code == 400
+    assert blocked.json()["code"] == 40041
+
+    ok = client.post(
+        f"/api/v1/projects/{project_id}/parse-result/confirm",
+        headers=headers,
+        json={"acknowledge_empty_scores": True},
+    )
+    assert ok.status_code == 200
+    proj = client.get(f"/api/v1/projects/{project_id}", headers=headers)
+    assert proj.json()["data"]["current_step"] == "plan"

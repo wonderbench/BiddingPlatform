@@ -38,3 +38,9 @@ class ParseResultPatchRequest(BaseModel):
         default=None,
         description="手动补录 Markdown 正文；写入 FILES_ROOT 并更新 markdown_path",
     )
+
+
+class ParseConfirmRequest(BaseModel):
+    """确认解析并进入规划。评分为空时须 acknowledge_empty_scores=true。"""
+
+    acknowledge_empty_scores: bool = False

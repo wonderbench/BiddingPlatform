@@ -13,7 +13,7 @@ import {
   TrophyOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Input, InputNumber, Space, Table, Upload, message } from 'antd';
+import { Alert, Button, Input, InputNumber, Modal, Space, Table, Upload, message } from 'antd';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -471,7 +471,27 @@ export function WritingEntryPage() {
         quality: { source: 'manual' },
         markdown_text: overview.trim(),
       });
-      await confirmParseResult(id);
+      try {
+        await confirmParseResult(id);
+      } catch (err) {
+        // 40041：评分为空须二次确认
+        if (err instanceof ApiError && err.code === 40041) {
+          const ok = await new Promise<boolean>((resolve) => {
+            Modal.confirm({
+              title: '评分标准为空',
+              content: '确认按自建目录写作？系统将记录此次确认。',
+              okText: '确认继续',
+              cancelText: '返回补录',
+              onOk: () => resolve(true),
+              onCancel: () => resolve(false),
+            });
+          });
+          if (!ok) return;
+          await confirmParseResult(id, { acknowledge_empty_scores: true });
+        } else {
+          throw err;
+        }
+      }
       navigate(`/bids/${id}/plan`);
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '保存项目失败';

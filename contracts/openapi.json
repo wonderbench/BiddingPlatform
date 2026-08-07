@@ -656,6 +656,18 @@
         "title": "OutlineReplaceRequest",
         "type": "object"
       },
+      "ParseConfirmRequest": {
+        "description": "确认解析并进入规划。评分为空时须 acknowledge_empty_scores=true。",
+        "properties": {
+          "acknowledge_empty_scores": {
+            "default": false,
+            "title": "Acknowledge Empty Scores",
+            "type": "boolean"
+          }
+        },
+        "title": "ParseConfirmRequest",
+        "type": "object"
+      },
       "ParseMode": {
         "enum": [
           "mineru",
@@ -4353,6 +4365,18 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParseConfirmRequest",
+                "default": {
+                  "acknowledge_empty_scores": false
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
