@@ -1,6 +1,7 @@
 import {
   CheckOutlined,
   CloudUploadOutlined,
+  DownOutlined,
   ExperimentOutlined,
   EyeOutlined,
   FastForwardOutlined,
@@ -13,7 +14,7 @@ import {
   TrophyOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Input, InputNumber, Modal, Select, Space, Table, Upload, message } from 'antd';
+import { Alert, Button, Dropdown, Input, InputNumber, Modal, Select, Space, Table, Upload, message } from 'antd';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -477,22 +478,27 @@ export function WritingEntryPage() {
     });
   };
 
-  /** 零成本：复用已落盘 MD 重抽目录/清单，保留评分 */
-  const runReExtractStructure = async () => {
+  /** 复用已落盘 MD 重抽；默认 light 保留评分；refreshScores 走 LLM 重抽评分 */
+  const runReExtractStructure = async (opts?: { refreshScores?: boolean }) => {
     const id = projectId || routeId;
     if (!id) {
       message.error('项目尚未创建完成，请稍后重试');
       return;
     }
+    const refreshScores = Boolean(opts?.refreshScores);
     setRecognizing(true);
     setParseError(null);
     setJobStatus('pending');
     try {
-      const started = await reExtractParseStructure(id);
+      const started = await reExtractParseStructure(id, {
+        ...(refreshScores
+          ? { refresh_scores: true, model_tier: model }
+          : { quality_tier: 'light' }),
+      });
       setJobStatus(started.parse_status || 'running');
       const job = await pollJobUntilDone(started.job_id, {
         intervalMs: 500,
-        timeoutMs: 2 * 60 * 1000,
+        timeoutMs: refreshScores ? 5 * 60 * 1000 : 2 * 60 * 1000,
       });
       setJobStatus(job.status);
       if (job.status === 'failed') {
@@ -503,7 +509,11 @@ export function WritingEntryPage() {
       }
       const result = await getParseResult(id);
       applyParseResult(result, fileName || title || '招标文件');
-      message.success('已重抽目录与清单（未调用 MinerU/模型）');
+      message.success(
+        refreshScores
+          ? '已重抽评分项（调用模型）'
+          : '已重抽目录与清单（未调用 MinerU/模型）',
+      );
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '重抽结构失败';
       setParseError(msg);
@@ -512,6 +522,17 @@ export function WritingEntryPage() {
     } finally {
       setRecognizing(false);
     }
+  };
+
+  const confirmRefreshScores = () => {
+    Modal.confirm({
+      title: '重抽评分（调用 LLM）',
+      content:
+        '将按当前模型档调用大模型重新抽取评分项，并覆盖现有评分。会消耗 Token 额度；概况与目录/清单会保留（目录/清单仍会轻量重抽）。是否继续？',
+      okText: '确认重抽评分',
+      cancelText: '取消',
+      onOk: () => runReExtractStructure({ refreshScores: true }),
+    });
   };
 
   const onUpload = (file: File) => {
@@ -748,13 +769,27 @@ export function WritingEntryPage() {
                   ? '重新解析'
                   : '开始解析'}
               </Button>
-              <Button
+              <Dropdown
                 disabled={creating || !(extracted || jobStatus === 'succeeded' || jobStatus === 'manual')}
-                loading={recognizing}
-                onClick={() => void runReExtractStructure()}
+                menu={{
+                  items: [
+                    {
+                      key: 'structure',
+                      label: '重抽目录/清单（零成本）',
+                      onClick: () => void runReExtractStructure(),
+                    },
+                    {
+                      key: 'scores',
+                      label: '重抽评分（调用 LLM）',
+                      onClick: () => confirmRefreshScores(),
+                    },
+                  ],
+                }}
               >
-                重抽目录/清单
-              </Button>
+                <Button loading={recognizing} icon={<DownOutlined />}>
+                  重抽目录/清单
+                </Button>
+              </Dropdown>
               <Button loading={savingManual} disabled={creating || !overview.trim()} onClick={() => void saveManualPatch()}>
                 保存补录
               </Button>
