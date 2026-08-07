@@ -133,7 +133,7 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
     leaves = leaf_outline_nodes(flat)
     if node_ids:
         allowed = {n.id for n in leaves}
-        target_nodes = [nodes_map[nid] for nid in node_ids if nid in allowed and nid in nodes_map]
+        target_nodes = [nodes_map[nid] for nid in node_ids if nid in allowed]
         if not target_nodes:
             raise ChapterJobError("未找到可编写的叶子章节")
     else:
@@ -181,10 +181,11 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
 
     if errors and written == 0:
         raise ChapterJobError("章节编写失败：" + "；".join(errors))
-    if errors:
-        raise ChapterJobError("部分章节编写失败：" + "；".join(errors))
 
-    return {"project_id": project_id, "written": written}
+    result: dict = {"project_id": project_id, "written": written}
+    if errors:
+        result["errors"] = errors
+    return result
 
 
 def handle_rewrite_chapter(db: Session, job: Job) -> dict:

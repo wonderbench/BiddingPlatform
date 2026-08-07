@@ -10,6 +10,9 @@ cp ../.env.example ../.env   # 或在本目录配置环境变量
 uv sync
 uv sync --extra dev          # 含 pytest
 
+# 首次或 schema 变更后初始化数据库
+uv run alembic upgrade head
+
 # API
 uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 

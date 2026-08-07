@@ -1,17 +1,25 @@
 """解析相关 HTTP：上传源文件、启动解析、结果读写。"""
 
+import hashlib
+from pathlib import Path
+from uuid import uuid4
+
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.response import success
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
 from app.domains.parse.schemas import ParseResultPatchRequest, ParseStartRequest
 from app.domains.parse.service import ParseService
-from app.domains.sources.service import SourceService
+from app.domains.sources.errors import SourceUploadError
+from app.domains.sources.service import MAX_UPLOAD_BYTES, SourceService
 
 router = APIRouter(prefix="/projects", tags=["parse"])
+
+_UPLOAD_CHUNK_BYTES = 1024 * 1024
 
 
 @router.post("/{project_id}/sources")
@@ -22,13 +30,43 @@ async def upload_source(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    content = await file.read()
-    data = SourceService(db).upload(
+    filename = file.filename or "upload.bin"
+    ext = Path(filename).suffix.lower()
+    files_root = Path(get_settings().FILES_ROOT)
+    tmp_dir = files_root / "tmp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    staging_id = uuid4().hex
+    tmp_path = tmp_dir / f"upload-{staging_id}{ext}"
+
+    hasher = hashlib.sha256()
+    size = 0
+    try:
+        with tmp_path.open("wb") as out:
+            while True:
+                chunk = await file.read(_UPLOAD_CHUNK_BYTES)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > MAX_UPLOAD_BYTES:
+                    raise SourceUploadError("单文件最大 200MB")
+                hasher.update(chunk)
+                out.write(chunk)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+    if size == 0:
+        tmp_path.unlink(missing_ok=True)
+        raise SourceUploadError("文件内容为空")
+
+    data = SourceService(db).upload_from_temp_file(
         user.id,
         project_id,
         kind=kind,
-        filename=file.filename or "upload.bin",
-        content=content,
+        filename=filename,
+        tmp_path=tmp_path,
+        size=size,
+        sha256=hasher.hexdigest(),
     )
     return success(data=data.model_dump(mode="json"))
 

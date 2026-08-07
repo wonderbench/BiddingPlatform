@@ -15,11 +15,10 @@ import {
   UserOutlined,
 } from '@ant-design/icons';
 import { Avatar, Dropdown, Layout, Menu, Tooltip, Typography } from 'antd';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import logo from '../assets/logo.png';
-import { clearStoredToken } from '../api/client';
-import { currentUser } from '../data/mock';
+import { clearStoredToken, fetchMe, type UserPublic } from '../api/client';
 import { AiAssistantFab } from '../components/AiAssistantFab';
 import { useUserAvatar } from '../hooks/useUserAvatar';
 import { useThemeMode } from '../theme/ThemeProvider';
@@ -50,6 +49,27 @@ export function AppShell() {
   const navigate = useNavigate();
   const { avatarUrl } = useUserAvatar();
   const { isDark, toggleMode } = useThemeMode();
+  const [me, setMe] = useState<UserPublic | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchMe()
+      .then((user) => {
+        if (!cancelled) {
+          setMe(user);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setMe(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const displayName = me?.nickname?.trim() || '用户';
 
   const selected = (() => {
     const path = location.pathname;
@@ -113,7 +133,7 @@ export function AppShell() {
           >
             <button type="button" className="user-trigger">
               <Avatar size={32} src={avatarUrl} />
-              <Typography.Text>{currentUser.nickname}</Typography.Text>
+              <Typography.Text>{displayName}</Typography.Text>
             </button>
           </Dropdown>
         </div>

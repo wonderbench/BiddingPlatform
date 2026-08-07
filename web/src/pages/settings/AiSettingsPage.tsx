@@ -10,6 +10,7 @@ import {
   Table,
   Tabs,
   Tag,
+  Typography,
   message,
 } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
@@ -29,7 +30,6 @@ import {
   type ProviderPublic,
 } from '../../api/client';
 import { ModelSelect } from '../../components/ModelSelect';
-import { mockCallLogs } from '../../data/mock';
 
 const PROTOCOL_OPTIONS = [
   { label: 'OpenAI 兼容', value: 'openai' },
@@ -376,32 +376,9 @@ export function AiSettingsPage() {
               key: 'logs',
               label: '调用日志',
               children: (
-                <Table
-                  rowKey="key"
-                  dataSource={mockCallLogs}
-                  pagination={false}
-                  columns={[
-                    { title: '时间', dataIndex: 'time', width: 150 },
-                    { title: '项目', dataIndex: 'project' },
-                    { title: '类型', dataIndex: 'type', width: 80 },
-                    { title: 'Provider', dataIndex: 'provider', width: 100 },
-                    { title: 'Model', dataIndex: 'model' },
-                    {
-                      title: 'Tokens',
-                      dataIndex: 'tokens',
-                      width: 100,
-                      render: (n: number) => n.toLocaleString(),
-                    },
-                    {
-                      title: '状态',
-                      dataIndex: 'status',
-                      width: 80,
-                      render: (s: string) => (
-                        <Tag color={s === '成功' ? 'success' : 'error'}>{s}</Tag>
-                      ),
-                    },
-                  ]}
-                />
+                <Typography.Text type="secondary">
+                  暂无调用记录。Token 计量仅在服务端内部记录，本期不提供用户侧账单与明细查询。
+                </Typography.Text>
               ),
             },
           ]}

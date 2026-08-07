@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 import logging
 import socket
+import threading
 import time
 import uuid
-from typing import Callable
+from contextlib import contextmanager
+from typing import Callable, Iterator
 
 from sqlalchemy.orm import Session
 
@@ -40,7 +42,6 @@ import app.domains.export.models  # noqa: F401
 import app.domains.sources.models  # noqa: F401
 
 HEARTBEAT_INTERVAL_SEC = 5
-LEASE_SECONDS = 120
 IDLE_SLEEP_SEC = 2
 
 logger = logging.getLogger(__name__)
@@ -59,10 +60,37 @@ HANDLERS: dict[str, Handler] = {
 }
 
 
+@contextmanager
+def _lease_renewal(job_id: str, worker_id: str, lease_seconds: int) -> Iterator[None]:
+    interval = max(30, lease_seconds // 3)
+    stop = threading.Event()
+
+    def _loop() -> None:
+        while not stop.wait(interval):
+            session = get_session_factory()()
+            try:
+                ok = JobRepository(session).renew_lease(job_id, worker_id, lease_seconds)
+                if not ok:
+                    logger.warning("lease renew rejected job=%s worker=%s", job_id, worker_id)
+            finally:
+                session.close()
+
+    thread = threading.Thread(target=_loop, daemon=True, name=f"lease-{job_id[:8]}")
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join(timeout=interval + 5)
+
+
 def process_one(db: Session, worker_id: str) -> bool:
     """认领并处理一条 Job；返回是否处理过。"""
+    settings = get_settings()
+    lease_seconds = settings.JOB_LEASE_SECONDS
+    max_attempts = settings.JOB_MAX_ATTEMPTS
     repo = JobRepository(db)
-    job = repo.claim_next(worker_id, LEASE_SECONDS)
+    job = repo.claim_next(worker_id, lease_seconds)
     if job is None:
         return False
 
@@ -74,15 +102,16 @@ def process_one(db: Session, worker_id: str) -> bool:
 
     logger.info("running job id=%s type=%s attempt=%s", job.id, job.type, job.attempts)
     try:
-        result = handler(db, job)
+        with _lease_renewal(job.id, worker_id, lease_seconds):
+            result = handler(db, job)
         repo.mark_succeeded(job, json.dumps(result, ensure_ascii=False))
         logger.info("job succeeded id=%s", job.id)
     except (ParseJobError, PlanJobError, OutlineJobError, ChapterJobError, ExportJobError) as exc:
-        repo.mark_failed(job, exc.message)
+        repo.mark_failed_or_retry(job, exc.message, max_attempts)
         logger.warning("job failed id=%s: %s", job.id, exc.message)
     except Exception as exc:  # noqa: BLE001 — 终端化，避免租约悬挂
         logger.exception("job crashed id=%s", job.id)
-        repo.mark_failed(job, f"内部错误: {type(exc).__name__}")
+        repo.mark_failed_or_retry(job, f"内部错误: {type(exc).__name__}", max_attempts)
     return True
 
 

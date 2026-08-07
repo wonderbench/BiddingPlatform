@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:5173,http://localhost:8080"
     JWT_EXPIRE_DAYS: int = 7
     JWT_ALGORITHM: str = "HS256"
+    JOB_LEASE_SECONDS: int = 300
+    JOB_MAX_ATTEMPTS: int = 3
 
     @property
     def cors_origins_list(self) -> list[str]:

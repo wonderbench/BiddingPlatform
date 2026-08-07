@@ -7,13 +7,14 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from sqlalchemy import inspect, text
+
 from app.api.router import api_router
 from app.core.config import get_settings
 from app.core.db import init_db_engine
 from app.core.errors import register_exception_handlers
-from app.models import Base
 
-# 确保域模型注册到 Base.metadata
+# 确保域模型注册（供 ORM 与迁移元数据一致）
 import app.domains.auth.models  # noqa: F401
 import app.domains.jobs.models  # noqa: F401
 import app.domains.parse.models  # noqa: F401
@@ -35,8 +36,14 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     Path(settings.FILES_ROOT).mkdir(parents=True, exist_ok=True)
 
     engine = init_db_engine()
-    # M0：尚无迁移表，用 create_all 初始化空元数据
-    Base.metadata.create_all(bind=engine)
+    with engine.connect() as conn:
+        conn.execute(text("SELECT 1"))
+    table_names = set(inspect(engine).get_table_names())
+    required = {"users", "jobs"}
+    missing = required - table_names
+    if missing:
+        msg = f"数据库表缺失 {sorted(missing)}，请先运行 alembic upgrade head"
+        raise RuntimeError(msg)
 
     yield
 

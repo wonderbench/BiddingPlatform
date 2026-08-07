@@ -3,11 +3,11 @@ import {
   MoreOutlined,
 } from '@ant-design/icons';
 import { Button, Dropdown, Input, Space, Typography, message } from 'antd';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ApiError, fetchProject, updateProject } from '../api/client';
 import { StepHeader } from './StepHeader';
 import type { BidStage } from '../data/mock';
-import { mockBids } from '../data/mock';
 
 interface WorkspaceHeaderProps {
   bidId: string;
@@ -23,9 +23,45 @@ export function WorkspaceHeader({
   extra,
 }: WorkspaceHeaderProps) {
   const navigate = useNavigate();
-  const bid = mockBids.find((b) => b.id === bidId);
-  const [title, setTitle] = useState(bid?.title ?? '未命名标书');
+  const [title, setTitle] = useState('未命名标书');
   const [editing, setEditing] = useState(false);
+  const [loadingTitle, setLoadingTitle] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingTitle(true);
+    fetchProject(bidId)
+      .then((project) => {
+        if (!cancelled) {
+          setTitle(project.title || '未命名标书');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTitle('未命名标书');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingTitle(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [bidId]);
+
+  const saveTitle = async (nextTitle: string) => {
+    const trimmed = nextTitle.trim() || '未命名标书';
+    setTitle(trimmed);
+    try {
+      await updateProject(bidId, { title: trimmed });
+      message.success('已保存');
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '保存失败';
+      message.error(msg);
+    }
+  };
 
   return (
     <div className="workspace-header">
@@ -45,21 +81,21 @@ export function WorkspaceHeader({
               onChange={(e) => setTitle(e.target.value)}
               onBlur={() => {
                 setEditing(false);
-                message.success('已保存');
+                void saveTitle(title);
               }}
               onPressEnter={() => {
                 setEditing(false);
-                message.success('已保存');
+                void saveTitle(title);
               }}
               style={{ width: 360 }}
             />
           ) : (
             <Typography.Title
               level={5}
-              style={{ margin: 0, cursor: 'pointer' }}
-              onClick={() => setEditing(true)}
+              style={{ margin: 0, cursor: loadingTitle ? 'default' : 'pointer' }}
+              onClick={() => !loadingTitle && setEditing(true)}
             >
-              {title}
+              {loadingTitle ? '加载中…' : title}
             </Typography.Title>
           )}
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>

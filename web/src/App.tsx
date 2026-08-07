@@ -6,7 +6,6 @@ import { RegisterPage } from './pages/auth/RegisterPage';
 import { HomePage } from './pages/home/HomePage';
 import { BidsPage } from './pages/bids/BidsPage';
 import { WritingEntryPage } from './pages/writing/WritingEntryPage';
-import { ExtractPage } from './pages/writing/ExtractPage';
 import { WritingPlanPage } from './pages/writing/WritingPlanPage';
 import { WritingOutlinePage } from './pages/writing/WritingOutlinePage';
 import { WritingWritePage } from './pages/writing/WritingWritePage';
@@ -31,7 +30,7 @@ export default function App() {
             <Route path="/home" element={<HomePage />} />
             <Route path="/bids" element={<BidsPage />} />
             <Route path="/bids/new" element={<WritingEntryPage />} />
-            <Route path="/bids/:id/extract" element={<ExtractPage />} />
+            <Route path="/bids/:id/extract" element={<WritingEntryPage />} />
             <Route path="/bids/:id/plan" element={<WritingPlanPage />} />
             <Route path="/bids/:id/outline" element={<WritingOutlinePage />} />
             <Route path="/bids/:id/write" element={<WritingWritePage />} />

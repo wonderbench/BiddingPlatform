@@ -55,21 +55,86 @@ class SourceService:
         ext = Path(filename).suffix.lower()
         self._validate_ext(source_kind, ext)
 
-        safe_name = self._safe_filename(filename)
         sha256 = hashlib.sha256(content).hexdigest()
-        source_id = str(uuid4())
-
         tmp_dir = self._files_root / "tmp"
-        formal_dir = self._files_root / "projects" / project_id
         tmp_dir.mkdir(parents=True, exist_ok=True)
-        formal_dir.mkdir(parents=True, exist_ok=True)
-
+        source_id = str(uuid4())
         tmp_path = tmp_dir / f"{source_id}{ext}"
+        try:
+            tmp_path.write_bytes(content)
+            return self._finalize_upload(
+                project_id=project_id,
+                source_kind=source_kind,
+                filename=filename,
+                tmp_path=tmp_path,
+                size=len(content),
+                sha256=sha256,
+                source_id=source_id,
+                ext=ext,
+            )
+        except OSError as exc:
+            if tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
+            raise SourceUploadError(f"文件写入失败: {exc}") from exc
+
+    def upload_from_temp_file(
+        self,
+        user_id: str,
+        project_id: str,
+        kind: str,
+        filename: str,
+        tmp_path: Path,
+        size: int,
+        sha256: str,
+    ) -> SourceFilePublic:
+        project = self._projects.get_by_id_for_user(project_id, user_id)
+        if project is None:
+            raise ProjectNotFoundError()
+
+        try:
+            source_kind = SourceKind(kind)
+        except ValueError as exc:
+            raise SourceUploadError("kind 须为 original / md / attach") from exc
+
+        if size <= 0:
+            raise SourceUploadError("文件内容为空")
+        if size > MAX_UPLOAD_BYTES:
+            raise SourceUploadError("单文件最大 200MB")
+
+        ext = Path(filename).suffix.lower()
+        self._validate_ext(source_kind, ext)
+
+        source_id = str(uuid4())
+        return self._finalize_upload(
+            project_id=project_id,
+            source_kind=source_kind,
+            filename=filename,
+            tmp_path=tmp_path,
+            size=size,
+            sha256=sha256,
+            source_id=source_id,
+            ext=ext,
+        )
+
+    def _finalize_upload(
+        self,
+        *,
+        project_id: str,
+        source_kind: SourceKind,
+        filename: str,
+        tmp_path: Path,
+        size: int,
+        sha256: str,
+        source_id: str,
+        ext: str,
+    ) -> SourceFilePublic:
+        safe_name = self._safe_filename(filename)
+        formal_dir = self._files_root / "projects" / project_id
+        formal_dir.mkdir(parents=True, exist_ok=True)
         formal_rel = f"projects/{project_id}/{source_id}_{safe_name}"
         formal_path = self._files_root / formal_rel
 
         try:
-            tmp_path.write_bytes(content)
             shutil.move(str(tmp_path), str(formal_path))
         except OSError as exc:
             if tmp_path.exists():
@@ -82,7 +147,7 @@ class SourceService:
             kind=source_kind.value,
             path=formal_rel,
             original_name=filename,
-            size=len(content),
+            size=size,
             sha256=sha256,
         )
         try:

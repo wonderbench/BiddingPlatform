@@ -80,6 +80,28 @@ class JobRepository:
         job.updated_at = now
         self._db.commit()
 
+    def renew_lease(self, job_id: str, worker_id: str, lease_seconds: int) -> bool:
+        """续租：仅当当前租约持有者与 status=running 时延长 lease_until。"""
+        now = datetime.now(timezone.utc)
+        lease_until = datetime.fromtimestamp(
+            now.timestamp() + lease_seconds,
+            tz=timezone.utc,
+        )
+        result = self._db.execute(
+            update(Job)
+            .where(
+                Job.id == job_id,
+                Job.lease_owner == worker_id,
+                Job.status == JobStatus.RUNNING.value,
+            )
+            .values(lease_until=lease_until, updated_at=now)
+        )
+        if result.rowcount != 1:
+            self._db.rollback()
+            return False
+        self._db.commit()
+        return True
+
     def mark_failed(self, job: Job, error: str) -> None:
         now = datetime.now(timezone.utc)
         job.status = JobStatus.FAILED.value
@@ -87,4 +109,17 @@ class JobRepository:
         job.lease_owner = None
         job.lease_until = None
         job.updated_at = now
+        self._db.commit()
+
+    def mark_failed_or_retry(self, job: Job, error: str, max_attempts: int) -> None:
+        """未达最大认领次数则回到 pending 等待重试，否则终端失败。"""
+        now = datetime.now(timezone.utc)
+        job.error = error
+        job.lease_owner = None
+        job.lease_until = None
+        job.updated_at = now
+        if job.attempts < max_attempts:
+            job.status = JobStatus.PENDING.value
+        else:
+            job.status = JobStatus.FAILED.value
         self._db.commit()

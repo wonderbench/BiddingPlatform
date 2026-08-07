@@ -138,6 +138,10 @@ export function createProject(payload: {
   return apiRequest<ProjectPublic>('/projects', { method: 'POST', body: payload });
 }
 
+export function fetchProject(id: string): Promise<ProjectPublic> {
+  return apiRequest<ProjectPublic>(`/projects/${id}`);
+}
+
 export function updateProject(
   id: string,
   payload: Partial<{
