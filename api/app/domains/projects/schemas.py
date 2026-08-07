@@ -5,6 +5,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 from app.domains.projects.enums import ProjectStep
+from app.domains.parse.enums import ParseStatus
 
 
 class ProjectCreateRequest(BaseModel):
@@ -20,7 +21,7 @@ class ProjectUpdateRequest(BaseModel):
     biz_type: str | None = Field(default=None, max_length=32)
     appellation: str | None = Field(default=None, max_length=64)
     current_step: ProjectStep | None = None
-    parse_status: str | None = Field(default=None, max_length=32)
+    parse_status: ParseStatus | None = None
     knowledge_ids: list[str] | None = None
 
 

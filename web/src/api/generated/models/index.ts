@@ -134,6 +134,7 @@ export * from './parseResultPublicQuality';
 export * from './parseResultPublicScores';
 export * from './parseResultPublicVeto';
 export * from './parseStartRequest';
+export * from './parseStatus';
 export * from './passwordChangeRequest';
 export * from './patchChapterApiV1ProjectsProjectIdChaptersChapterIdPatch200';
 export * from './patchParseResultApiV1ProjectsProjectIdParseResultPatch200';

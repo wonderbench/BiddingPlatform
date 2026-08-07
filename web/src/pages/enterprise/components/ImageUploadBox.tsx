@@ -1,6 +1,8 @@
 import { PlusOutlined } from '@ant-design/icons';
 import { Upload, message } from 'antd';
 import type { ReactNode } from 'react';
+import { useState } from 'react';
+import { ApiError, uploadEnterpriseAsset } from '../../../api/client';
 
 interface ImageUploadBoxProps {
   label?: string;
@@ -11,6 +13,8 @@ interface ImageUploadBoxProps {
   height?: number | string;
   value?: string | null;
   onChange?: (url: string | null) => void;
+  /** 后端 asset field，默认 attachment */
+  field?: string;
   children?: ReactNode;
 }
 
@@ -39,14 +43,18 @@ export function ImageUploadBox({
   height = 120,
   value,
   onChange,
+  field = 'attachment',
   children,
 }: ImageUploadBoxProps) {
+  const [uploading, setUploading] = useState(false);
+
   return (
     <div className="ent-upload-wrap">
       <Upload
         accept={accept}
         showUploadList={false}
-        beforeUpload={(file) => {
+        disabled={uploading}
+        beforeUpload={async (file) => {
           if (!isAccepted(file, accept)) {
             message.error(hint || '文件格式不正确');
             return false;
@@ -55,16 +63,33 @@ export function ImageUploadBox({
             message.error(`文件需 ≤${maxSizeMb}MB`);
             return false;
           }
-          const url = URL.createObjectURL(file);
-          onChange?.(url);
-          message.success('已选择文件');
+          setUploading(true);
+          try {
+            const uploaded = await uploadEnterpriseAsset(file, field);
+            onChange?.(uploaded.url);
+            message.success('上传成功');
+          } catch (err) {
+            const msg = err instanceof ApiError ? err.message : '上传失败';
+            message.error(msg);
+          } finally {
+            setUploading(false);
+          }
           return false;
         }}
       >
         <div className="ent-upload-box" style={{ width, height }}>
           {value ? (
-            value.startsWith('blob:') || /\.(png|jpe?g|gif|webp)$/i.test(value) ? (
-              <img src={value} alt={label || '附件'} className="ent-upload-preview" />
+            value.startsWith('blob:') ||
+            value.startsWith('/') ||
+            value.startsWith('http') ||
+            /\.(png|jpe?g|gif|webp|pdf)$/i.test(value) ? (
+              /\.pdf$/i.test(value) ? (
+                <div className="ent-upload-placeholder">
+                  <span>已上传 PDF</span>
+                </div>
+              ) : (
+                <img src={value} alt={label || '附件'} className="ent-upload-preview" />
+              )
             ) : (
               <div className="ent-upload-placeholder">
                 <span>已上传</span>

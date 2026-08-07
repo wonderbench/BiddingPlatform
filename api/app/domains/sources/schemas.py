@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
 class SourceFilePublic(BaseModel):
@@ -13,7 +13,3 @@ class SourceFilePublic(BaseModel):
     size: int
     sha256: str
     created_at: datetime
-
-
-class SourceUploadMeta(BaseModel):
-    kind: str = Field(description="original | md | attach")

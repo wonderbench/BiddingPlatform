@@ -20,6 +20,10 @@ import app.domains.knowledge.models  # noqa: F401
 import app.domains.projects.models  # noqa: F401
 import app.domains.settings_ai.models  # noqa: F401
 import app.domains.sources.models  # noqa: F401
+import app.domains.admin.models  # noqa: F401
+import app.domains.audit.models  # noqa: F401
+import app.domains.images.models  # noqa: F401
+import app.domains.enterprise.models  # noqa: F401
 
 config = context.config
 if config.config_file_name is not None:

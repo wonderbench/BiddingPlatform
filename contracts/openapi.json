@@ -2105,6 +2105,17 @@
         "title": "ParseStartRequest",
         "type": "object"
       },
+      "ParseStatus": {
+        "enum": [
+          "pending",
+          "running",
+          "succeeded",
+          "failed",
+          "manual"
+        ],
+        "title": "ParseStatus",
+        "type": "string"
+      },
       "PasswordChangeRequest": {
         "properties": {
           "new_password": {
@@ -2513,14 +2524,12 @@
           "parse_status": {
             "anyOf": [
               {
-                "maxLength": 32,
-                "type": "string"
+                "$ref": "#/components/schemas/ParseStatus"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Parse Status"
+            ]
           },
           "title": {
             "anyOf": [

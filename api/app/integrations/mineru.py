@@ -23,6 +23,11 @@ MINERU_API_ROOT = "https://mineru.net/api/v4"
 DEFAULT_POLL_INTERVAL_SEC = 5.0
 DEFAULT_POLL_TIMEOUT_SEC = 600.0
 DEFAULT_REQUEST_TIMEOUT_SEC = 120.0
+# 结果 Zip 上限，防止异常大包占满内存
+MAX_RESULT_ZIP_BYTES = 200 * 1024 * 1024
+# 瞬时网络错误有限重试
+_HTTP_RETRY_MAX = 3
+_HTTP_RETRY_BACKOFF_SEC = 1.5
 
 _DONE_STATES = frozenset({"done", "success", "succeeded", "completed"})
 _FAILED_STATES = frozenset({"failed", "error"})
@@ -91,6 +96,11 @@ def _pick_extract_result(
 
 def _markdown_from_zip(zip_bytes: bytes) -> str:
     """从 MinerU 结果 Zip 中读取 full.md（可能在子目录）。"""
+    if len(zip_bytes) > MAX_RESULT_ZIP_BYTES:
+        raise MineruError(
+            f"MinerU 结果包过大（>{MAX_RESULT_ZIP_BYTES // (1024 * 1024)}MB），已拒绝下载解压。"
+            "请改用 Markdown 上传或手动补录。"
+        )
     with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
         for name in zf.namelist():
             norm = Path(name)
@@ -280,11 +290,33 @@ def parse_document_to_markdown(
                     "请稍后重试，或改用 Markdown 上传 / 手动补录。"
                 )
 
-            # 4) 下载 Zip 并提取 Markdown
-            zip_resp = client.get(full_zip_url)
+            # 4) 下载 Zip 并提取 Markdown（有限重试 + 大小上限）
+            zip_resp: httpx.Response | None = None
+            last_http_err: Exception | None = None
+            for attempt in range(_HTTP_RETRY_MAX):
+                try:
+                    zip_resp = client.get(full_zip_url)
+                    last_http_err = None
+                    break
+                except httpx.HTTPError as exc:
+                    last_http_err = exc
+                    if attempt + 1 >= _HTTP_RETRY_MAX:
+                        break
+                    time.sleep(_HTTP_RETRY_BACKOFF_SEC * (attempt + 1))
+            if zip_resp is None:
+                raise MineruError(
+                    f"MinerU 结果下载网络错误（{type(last_http_err).__name__ if last_http_err else 'unknown'}）。"
+                    "可改用 Markdown 上传或手动补录。"
+                ) from last_http_err
             if zip_resp.status_code >= 400:
                 raise MineruError(
                     f"MinerU 结果下载失败（HTTP {zip_resp.status_code}）。"
+                )
+            content_len = zip_resp.headers.get("content-length")
+            if content_len and content_len.isdigit() and int(content_len) > MAX_RESULT_ZIP_BYTES:
+                raise MineruError(
+                    f"MinerU 结果包过大（Content-Length>{MAX_RESULT_ZIP_BYTES // (1024 * 1024)}MB），已拒绝。"
+                    "请改用 Markdown 上传或手动补录。"
                 )
             return _markdown_from_zip(zip_resp.content)
 

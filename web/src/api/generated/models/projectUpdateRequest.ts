@@ -4,6 +4,7 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { ParseStatus } from './parseStatus';
 import type { ProjectStep } from './projectStep';
 
 export interface ProjectUpdateRequest {
@@ -11,6 +12,6 @@ export interface ProjectUpdateRequest {
   biz_type?: string | null;
   current_step?: ProjectStep | null;
   knowledge_ids?: string[] | null;
-  parse_status?: string | null;
+  parse_status?: ParseStatus | null;
   title?: string | null;
 }

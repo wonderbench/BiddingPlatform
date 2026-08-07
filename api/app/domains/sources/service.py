@@ -1,6 +1,5 @@
 """源文件上传：两阶段临时区 → 正式目录。"""
 
-import hashlib
 import shutil
 from pathlib import Path
 from uuid import uuid4
@@ -11,7 +10,7 @@ from app.core.config import get_settings
 from app.domains.auth.models import User
 from app.domains.projects.access import assert_project_access
 from app.domains.sources.enums import SourceKind
-from app.domains.sources.errors import SourceNotFoundError, SourceUploadError
+from app.domains.sources.errors import SourceUploadError
 from app.domains.sources.models import SourceFile
 from app.domains.sources.repository import SourceRepository
 from app.domains.sources.schemas import SourceFilePublic
@@ -32,51 +31,6 @@ class SourceService:
     def list_sources(self, user: User, project_id: str) -> list[SourceFilePublic]:
         assert_project_access(self._db, user, project_id, write=False)
         return [self._to_public(row) for row in self._sources.list_by_project(project_id)]
-
-    def upload(
-        self,
-        user: User,
-        project_id: str,
-        kind: str,
-        filename: str,
-        content: bytes,
-    ) -> SourceFilePublic:
-        project = assert_project_access(self._db, user, project_id, write=True)
-
-        try:
-            source_kind = SourceKind(kind)
-        except ValueError as exc:
-            raise SourceUploadError("kind 须为 original / md / attach") from exc
-
-        if not content:
-            raise SourceUploadError("文件内容为空")
-        if len(content) > MAX_UPLOAD_BYTES:
-            raise SourceUploadError("单文件最大 200MB")
-
-        ext = Path(filename).suffix.lower()
-        self._validate_ext(source_kind, ext)
-
-        sha256 = hashlib.sha256(content).hexdigest()
-        tmp_dir = self._files_root / "tmp"
-        tmp_dir.mkdir(parents=True, exist_ok=True)
-        source_id = str(uuid4())
-        tmp_path = tmp_dir / f"{source_id}{ext}"
-        try:
-            tmp_path.write_bytes(content)
-            return self._finalize_upload(
-                project_id=project_id,
-                source_kind=source_kind,
-                filename=filename,
-                tmp_path=tmp_path,
-                size=len(content),
-                sha256=sha256,
-                source_id=source_id,
-                ext=ext,
-            )
-        except OSError as exc:
-            if tmp_path.exists():
-                tmp_path.unlink(missing_ok=True)
-            raise SourceUploadError(f"文件写入失败: {exc}") from exc
 
     def upload_from_temp_file(
         self,
@@ -159,18 +113,6 @@ class SourceService:
             raise
 
         return self._to_public(row)
-
-    def require_owned_source(
-        self,
-        user: User,
-        project_id: str,
-        source_file_id: str,
-    ) -> SourceFile:
-        assert_project_access(self._db, user, project_id, write=False)
-        row = self._sources.get_by_id_for_project(source_file_id, project_id)
-        if row is None:
-            raise SourceNotFoundError()
-        return row
 
     def absolute_path(self, source: SourceFile) -> Path:
         return self._files_root / source.path

@@ -41,3 +41,8 @@ class InvalidOldPasswordError(AppError):
 class MustChangePasswordError(AppError):
     def __init__(self) -> None:
         super().__init__(message="请先修改初始密码后再使用系统", code=40314, http_status=403)
+
+
+class TooManyLoginAttemptsError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="登录失败次数过多，请稍后再试", code=42901, http_status=429)

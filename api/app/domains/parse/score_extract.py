@@ -330,6 +330,23 @@ def enrich_structure_with_llm_scores(
             succeeded_chunks += 1
     except Exception:
         logger.exception("LLM 评分抽取异常")
+        if prompt_tokens or completion_tokens or total_tokens or succeeded_chunks:
+            actor = db.get(User, user_id)
+            record_usage(
+                db,
+                user_id=user_id,
+                username=actor.username if actor else None,
+                project_id=project_id,
+                job_id=job_id,
+                provider=resolved.model_ref,
+                model=resolved.model_id,
+                operation="extract_scores",
+                status="failed",
+                error_code="unexpected_error",
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                total_tokens=total_tokens,
+            )
         return structure
 
     if succeeded_chunks == 0:

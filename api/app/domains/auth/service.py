@@ -1,7 +1,10 @@
 """鉴权用例。"""
 
 import mimetypes
+import time
+from collections import defaultdict
 from pathlib import Path
+from threading import Lock
 from uuid import uuid4
 
 from sqlalchemy.orm import Session
@@ -13,6 +16,7 @@ from app.domains.auth.errors import (
     InvalidCredentialsError,
     InvalidOldPasswordError,
     RegisterClosedError,
+    TooManyLoginAttemptsError,
 )
 from app.domains.auth.models import User
 from app.domains.auth.repository import UserRepository
@@ -29,6 +33,49 @@ from app.domains.auth.security import create_access_token, hash_password, verify
 _AVATAR_MAX_BYTES = 2 * 1024 * 1024
 _AVATAR_TYPES = frozenset({"image/png", "image/jpeg", "image/webp"})
 
+# 进程内登录失败限流：同 IP+用户名窗口内超限直接拒绝，并降低失败日志写放大
+_LOGIN_FAIL_WINDOW_SEC = 300
+_LOGIN_FAIL_MAX = 20
+_LOGIN_FAIL_LOG_EVERY = 5
+_login_fail_lock = Lock()
+_login_fail_bucket: dict[str, list[float]] = defaultdict(list)
+
+
+def _login_fail_key(username: str, ip: str | None) -> str:
+    return f"{(ip or 'unknown').strip()}|{username}"
+
+
+def _prune_fail_times(times: list[float], now: float) -> list[float]:
+    cutoff = now - _LOGIN_FAIL_WINDOW_SEC
+    return [t for t in times if t >= cutoff]
+
+
+def _check_login_rate_limit(username: str, ip: str | None) -> None:
+    key = _login_fail_key(username, ip)
+    now = time.monotonic()
+    with _login_fail_lock:
+        times = _prune_fail_times(_login_fail_bucket.get(key, []), now)
+        _login_fail_bucket[key] = times
+        if len(times) >= _LOGIN_FAIL_MAX:
+            raise TooManyLoginAttemptsError()
+
+
+def _note_login_failure(username: str, ip: str | None) -> bool:
+    """记录失败时间戳；返回是否应写入 activity_logs（抽样降噪）。"""
+    key = _login_fail_key(username, ip)
+    now = time.monotonic()
+    with _login_fail_lock:
+        times = _prune_fail_times(_login_fail_bucket.get(key, []), now)
+        times.append(now)
+        _login_fail_bucket[key] = times
+        return len(times) == 1 or len(times) % _LOGIN_FAIL_LOG_EVERY == 0
+
+
+def _clear_login_failures(username: str, ip: str | None) -> None:
+    key = _login_fail_key(username, ip)
+    with _login_fail_lock:
+        _login_fail_bucket.pop(key, None)
+
 
 class AuthService:
     def __init__(self, db: Session) -> None:
@@ -40,29 +87,33 @@ class AuthService:
 
     def login(self, payload: LoginRequest, *, ip: str | None = None) -> TokenData:
         username = payload.username.strip().lower()
+        _check_login_rate_limit(username, ip)
         user = self._users.get_by_username(username)
         if user is None or not verify_password(payload.password, user.password_hash):
-            record_activity(
-                self._db,
-                actor_user_id=user.id if user else None,
-                actor_username=username,
-                action="auth.login_failed",
-                summary="登录失败",
-                ip=ip,
-            )
-            self._db.commit()
+            if _note_login_failure(username, ip):
+                record_activity(
+                    self._db,
+                    actor_user_id=user.id if user else None,
+                    actor_username=username,
+                    action="auth.login_failed",
+                    summary="登录失败",
+                    ip=ip,
+                )
+                self._db.commit()
             raise InvalidCredentialsError()
         if not user.is_active:
-            record_activity(
-                self._db,
-                actor_user_id=user.id,
-                actor_username=user.username,
-                action="auth.login_failed",
-                summary="禁用账号尝试登录",
-                ip=ip,
-            )
-            self._db.commit()
+            if _note_login_failure(username, ip):
+                record_activity(
+                    self._db,
+                    actor_user_id=user.id,
+                    actor_username=user.username,
+                    action="auth.login_failed",
+                    summary="禁用账号尝试登录",
+                    ip=ip,
+                )
+                self._db.commit()
             raise AccountDisabledError()
+        _clear_login_failures(username, ip)
         record_activity(
             self._db,
             actor_user_id=user.id,

@@ -25,13 +25,6 @@ class ProjectRepository:
         )
         return list(self._db.scalars(stmt).all())
 
-    def get_by_id_for_user(self, project_id: str, user_id: str) -> Project | None:
-        stmt = select(Project).where(
-            Project.id == project_id,
-            Project.user_id == user_id,
-        )
-        return self._db.scalars(stmt).first()
-
     def add(self, project: Project) -> Project:
         self._db.add(project)
         self._db.flush()

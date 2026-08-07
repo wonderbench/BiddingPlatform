@@ -26,9 +26,9 @@ from app.integrations.llm.base import ChatMessage, LlmError
 
 logger = logging.getLogger(__name__)
 
-# 流式增量落库：首包即写；其后更密刷新，缩短前端可见间隔
-_STREAM_COMMIT_MIN_CHARS = 24
-_STREAM_COMMIT_MIN_SEC = 0.2
+# 流式增量落库：首包即写；其后按字数/时间节流，降低长文写放大
+_STREAM_COMMIT_MIN_CHARS = 400
+_STREAM_COMMIT_MIN_SEC = 1.5
 
 
 def _merge_meta(raw: str | None, **patch: object) -> str:

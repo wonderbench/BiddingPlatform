@@ -6,13 +6,12 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ApiError,
-  fetchMe,
   listProjects,
   type ProjectPublic,
-  type UserPublic,
 } from '../../api/client';
 import { EmptyGuide } from '../../components/EmptyGuide';
 import { StageTag } from '../../components/StatusTag';
+import { useAuth } from '../../contexts/AuthContext';
 import { STAGE_ROUTE, type BidStage } from '../../data/mock';
 
 dayjs.extend(relativeTime);
@@ -66,8 +65,8 @@ function toHomeRow(p: ProjectPublic): HomeRow {
 
 export function HomePage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [nowText, setNowText] = useState(formatNow);
-  const [user, setUser] = useState<UserPublic | null>(null);
   const [projects, setProjects] = useState<HomeRow[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -81,9 +80,8 @@ export function HomePage() {
     let cancelled = false;
     void (async () => {
       try {
-        const [me, items] = await Promise.all([fetchMe(), listProjects()]);
+        const items = await listProjects();
         if (cancelled) return;
-        setUser(me);
         setProjects(items.map(toHomeRow));
         setLoadError(null);
       } catch (err) {

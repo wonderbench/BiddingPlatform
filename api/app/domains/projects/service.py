@@ -1,10 +1,14 @@
 """项目用例。"""
 
 import json
+import logging
+import shutil
+from pathlib import Path
 from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.domains.auth.enums import UserRole
 from app.domains.auth.errors import ViewerWriteForbiddenError
 from app.domains.auth.models import User
@@ -18,6 +22,8 @@ from app.domains.projects.schemas import (
     ProjectPublic,
     ProjectUpdateRequest,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _dumps_knowledge_ids(ids: list[str] | None) -> str | None:
@@ -104,7 +110,8 @@ class ProjectService:
             step = data["current_step"]
             project.current_step = step.value if hasattr(step, "value") else step
         if "parse_status" in data:
-            project.parse_status = data["parse_status"]
+            status = data["parse_status"]
+            project.parse_status = status.value if hasattr(status, "value") else status
         if "knowledge_ids" in data:
             project.knowledge_ids_json = _dumps_knowledge_ids(data["knowledge_ids"])
         self._db.commit()
@@ -140,6 +147,20 @@ class ProjectService:
             summary=f"删除项目「{title}」",
         )
         self._db.commit()
+        self._cleanup_project_files(project_id)
+
+    @staticmethod
+    def _cleanup_project_files(project_id: str) -> None:
+        """删除 FILES_ROOT/projects/{id}；路径须落在 FILES_ROOT 内。"""
+        root = Path(get_settings().FILES_ROOT).resolve()
+        target = (root / "projects" / project_id).resolve()
+        try:
+            target.relative_to(root)
+        except ValueError:
+            logger.warning("拒绝清理越界路径 project_id=%s", project_id)
+            return
+        if target.is_dir():
+            shutil.rmtree(target, ignore_errors=True)
 
     @staticmethod
     def _to_public(project: Project) -> ProjectPublic:

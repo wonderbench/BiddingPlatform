@@ -1,7 +1,9 @@
 """应用配置：自环境变量 / .env 加载。"""
 
 from functools import lru_cache
+from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,6 +23,13 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JOB_LEASE_SECONDS: int = 300
     JOB_MAX_ATTEMPTS: int = 3
+
+    @field_validator("FILES_ROOT", mode="before")
+    @classmethod
+    def _absolutize_files_root(cls, value: object) -> str:
+        # 持久化相对路径会随 CWD 断裂（Docker/worker）；启动时规范为绝对路径
+        raw = str(value or "./data/files")
+        return str(Path(raw).expanduser().resolve())
 
     @property
     def cors_origins_list(self) -> list[str]:

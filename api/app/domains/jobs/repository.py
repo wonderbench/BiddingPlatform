@@ -116,7 +116,33 @@ class JobRepository:
         return job
 
     def mark_succeeded(self, job: Job, result_json: str) -> None:
+        """仅当前租约持有者可将 RUNNING 置为成功；无租约时保留测试直写路径。"""
         now = _utc_now()
+        owner = job.lease_owner
+        if owner:
+            result = self._db.execute(
+                update(Job)
+                .where(
+                    Job.id == job.id,
+                    Job.lease_owner == owner,
+                    Job.status == JobStatus.RUNNING.value,
+                )
+                .values(
+                    status=JobStatus.SUCCEEDED.value,
+                    result_json=result_json,
+                    error=None,
+                    lease_owner=None,
+                    lease_until=None,
+                    updated_at=now,
+                ),
+                execution_options={"synchronize_session": False},
+            )
+            if result.rowcount != 1:
+                self._db.rollback()
+                return
+            self._db.commit()
+            self._db.refresh(job)
+            return
         job.status = JobStatus.SUCCEEDED.value
         job.result_json = result_json
         job.error = None
@@ -147,6 +173,30 @@ class JobRepository:
 
     def mark_failed(self, job: Job, error: str) -> None:
         now = _utc_now()
+        owner = job.lease_owner
+        if owner:
+            result = self._db.execute(
+                update(Job)
+                .where(
+                    Job.id == job.id,
+                    Job.lease_owner == owner,
+                    Job.status == JobStatus.RUNNING.value,
+                )
+                .values(
+                    status=JobStatus.FAILED.value,
+                    error=error,
+                    lease_owner=None,
+                    lease_until=None,
+                    updated_at=now,
+                ),
+                execution_options={"synchronize_session": False},
+            )
+            if result.rowcount != 1:
+                self._db.rollback()
+                return
+            self._db.commit()
+            self._db.refresh(job)
+            return
         job.status = JobStatus.FAILED.value
         job.error = error
         job.lease_owner = None
@@ -157,12 +207,38 @@ class JobRepository:
     def mark_failed_or_retry(self, job: Job, error: str, max_attempts: int) -> None:
         """未达最大认领次数则回到 pending 等待重试，否则终端失败。"""
         now = _utc_now()
+        next_status = (
+            JobStatus.PENDING.value
+            if job.attempts < max_attempts
+            else JobStatus.FAILED.value
+        )
+        owner = job.lease_owner
+        if owner:
+            result = self._db.execute(
+                update(Job)
+                .where(
+                    Job.id == job.id,
+                    Job.lease_owner == owner,
+                    Job.status == JobStatus.RUNNING.value,
+                )
+                .values(
+                    status=next_status,
+                    error=error,
+                    lease_owner=None,
+                    lease_until=None,
+                    updated_at=now,
+                ),
+                execution_options={"synchronize_session": False},
+            )
+            if result.rowcount != 1:
+                self._db.rollback()
+                return
+            self._db.commit()
+            self._db.refresh(job)
+            return
         job.error = error
         job.lease_owner = None
         job.lease_until = None
         job.updated_at = now
-        if job.attempts < max_attempts:
-            job.status = JobStatus.PENDING.value
-        else:
-            job.status = JobStatus.FAILED.value
+        job.status = next_status
         self._db.commit()

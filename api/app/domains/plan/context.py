@@ -365,10 +365,9 @@ def build_parse_context(
         boq_excerpt = str(row.boq_text)[:boq_cap]
         mileage_parts.append(str(row.boq_text))
     # 清单 JSON 很大：仅在尚未抽出里程时再扫，避免无谓拼接
-    need_boq_items_scan = True
-    if any(re.search(r"([\d.]+)\s*(?:km|公里)", p or "", flags=re.I) for p in mileage_parts):
-        # 初步有公里数，仍可能是「方圆5公里」；交给 extract 打分筛选
-        need_boq_items_scan = True
+    need_boq_items_scan = not any(
+        re.search(r"([\d.]+)\s*(?:km|公里)", p or "", flags=re.I) for p in mileage_parts
+    )
     if need_boq_items_scan and getattr(row, "boq_items_json", None):
         if not boq_excerpt:
             boq_cap = 2500 if purpose == "directions" else 6000
