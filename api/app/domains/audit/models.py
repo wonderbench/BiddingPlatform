@@ -28,6 +28,16 @@ class AuditProject(Base):
     check_types_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     risk_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     framework_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    framework_confirmed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    framework_source: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    tender_text_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    bid_text_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    report_docx_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    extract_job_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    check_job_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     report_summary_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

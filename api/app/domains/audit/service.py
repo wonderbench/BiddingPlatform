@@ -1,9 +1,10 @@
-"""标书审核用例：MVP 同步启发式读标与质检。"""
+"""标书审核用例：LLM 框架提取 + 确认门禁 + 异步质检。"""
 
 from __future__ import annotations
 
 import json
 import shutil
+from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -21,19 +22,24 @@ from app.domains.audit.models import AuditFinding, AuditProject
 from app.domains.audit.repository import AuditRepository
 from app.domains.audit.schemas import (
     AuditFindingPublic,
+    AuditFrameworkConfirmRequest,
+    AuditFrameworkUpdateRequest,
     AuditProjectCreateRequest,
     AuditProjectPublic,
     AuditReportPublic,
 )
+from app.domains.audit.text_extract import extract_plain_text, write_extracted_text
 from app.domains.auth.enums import UserRole
 from app.domains.auth.errors import ViewerWriteForbiddenError
 from app.domains.auth.models import User
 from app.domains.auth.repository import UserRepository
+from app.domains.jobs.enums import JobType
+from app.domains.jobs.schemas import JobCreateInput
+from app.domains.jobs.service import JobService
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 ALLOWED_EXT = {".doc", ".docx", ".pdf", ".txt", ".md", ".markdown"}
 
-# 投标稿文本扫描：缺失即记为风险项
 _CONTENT_RULES: list[tuple[str, str, str, str, str]] = [
     (
         "投标保证金",
@@ -92,6 +98,7 @@ class AuditService:
         self._db = db
         self._repo = AuditRepository(db)
         self._users = UserRepository(db)
+        self._jobs = JobService(db)
         self._files_root = Path(get_settings().FILES_ROOT)
 
     def list_projects(self, user: User) -> list[AuditProjectPublic]:
@@ -127,7 +134,13 @@ class AuditService:
 
     def delete_project(self, user: User, project_id: str) -> None:
         row = assert_audit_project_access(self._db, user, project_id, write=True)
-        for rel_path in (row.tender_path, row.bid_path):
+        for rel_path in (
+            row.tender_path,
+            row.bid_path,
+            row.tender_text_path,
+            row.bid_text_path,
+            row.report_docx_path,
+        ):
             if rel_path:
                 abs_path = self._files_root / rel_path
                 if abs_path.is_file():
@@ -147,25 +160,79 @@ class AuditService:
             AuditProjectStatus.DRAFT.value,
             AuditProjectStatus.READY_CHECK.value,
             AuditProjectStatus.FAILED.value,
+            AuditProjectStatus.PARSING.value,
         ):
             raise AuditStateError("已上传招文后请删除项目重建，或等待当前流程结束")
 
         rel_path = self._save_file(row.user_id, project_id, "tender", filename, content)
         row.tender_path = rel_path
         row.tender_name = Path(filename).name[:512]
+        row.framework_json = None
+        row.framework_confirmed_at = None
+        row.framework_source = None
         row.status = AuditProjectStatus.PARSING.value
         row.step = 1
-        self._db.commit()
 
-        # MVP：同步启发式「读标」，不挂 MinerU Job
-        framework = self._build_heuristic_framework(row.tender_name or filename)
-        row.framework_json = json.dumps(framework, ensure_ascii=False)
-        row.status = AuditProjectStatus.READY_CHECK.value
-        row.step = 2
+        abs_file = self._files_root / rel_path
+        plain = extract_plain_text(abs_file, row.tender_name or filename)
+        text_rel = f"audit/{row.user_id}/{project_id}/tender_text_{uuid4().hex[:8]}.txt"
+        row.tender_text_path = write_extracted_text(self._files_root, text_rel, plain)
+
+        job = self._jobs.create_job(
+            JobCreateInput(
+                type=JobType.AUDIT_EXTRACT_FRAMEWORK.value,
+                project_id=None,
+                user_id=user.id,
+                payload={"project_id": project_id},
+            )
+        )
+        row.extract_job_id = job.id
+
         if not row.name or row.name == "未命名质检项目":
             stem = Path(filename).stem
             if stem:
                 row.name = stem[:255]
+
+        self._db.commit()
+        self._db.refresh(row)
+        return self._to_public(row)
+
+    def confirm_framework(
+        self,
+        user: User,
+        project_id: str,
+        payload: AuditFrameworkConfirmRequest | None = None,
+    ) -> AuditProjectPublic:
+        row = assert_audit_project_access(self._db, user, project_id, write=True)
+        if row.status != AuditProjectStatus.READY_CHECK.value:
+            raise AuditStateError("读标未完成，暂不可确认框架")
+        if not row.framework_json:
+            raise AuditStateError("检查框架尚未生成")
+
+        body = payload.framework if payload and payload.framework else None
+        if body is not None:
+            row.framework_json = json.dumps(body, ensure_ascii=False)
+            row.framework_source = "manual"
+
+        row.framework_confirmed_at = datetime.now(timezone.utc)
+        self._db.commit()
+        self._db.refresh(row)
+        return self._to_public(row)
+
+    def update_framework(
+        self,
+        user: User,
+        project_id: str,
+        payload: AuditFrameworkUpdateRequest,
+    ) -> AuditProjectPublic:
+        row = assert_audit_project_access(self._db, user, project_id, write=True)
+        if row.status != AuditProjectStatus.READY_CHECK.value:
+            raise AuditStateError("当前状态不可编辑检查框架")
+        if not row.framework_json:
+            raise AuditStateError("检查框架尚未生成")
+        row.framework_json = json.dumps(payload.framework, ensure_ascii=False)
+        row.framework_source = "manual"
+        row.framework_confirmed_at = None
         self._db.commit()
         self._db.refresh(row)
         return self._to_public(row)
@@ -181,6 +248,8 @@ class AuditService:
         row = assert_audit_project_access(self._db, user, project_id, write=True)
         if row.status != AuditProjectStatus.READY_CHECK.value:
             raise AuditStateError("请先完成招标文件读标，且处于待质检状态")
+        if row.framework_confirmed_at is None:
+            raise AuditStateError("请先确认检查框架后再上传投标文件")
         if not check_types:
             raise AuditUploadError("请至少选择一种质检类型")
 
@@ -188,7 +257,13 @@ class AuditService:
         row.bid_path = rel_path
         row.bid_name = Path(filename).name[:512]
         row.check_types_json = json.dumps(check_types, ensure_ascii=False)
-        row.status = AuditProjectStatus.CHECKING.value
+
+        abs_file = self._files_root / rel_path
+        plain = extract_plain_text(abs_file, row.bid_name or filename)
+        text_rel = f"audit/{row.user_id}/{project_id}/bid_text_{uuid4().hex[:8]}.txt"
+        row.bid_text_path = write_extracted_text(self._files_root, text_rel, plain)
+
+        row.status = AuditProjectStatus.READY_CHECK.value
         row.step = 3
         self._db.commit()
         self._db.refresh(row)
@@ -198,33 +273,38 @@ class AuditService:
         row = assert_audit_project_access(self._db, user, project_id, write=True)
         if not row.bid_path:
             raise AuditStateError("请先上传投标文件")
+        if row.framework_confirmed_at is None:
+            raise AuditStateError("请先确认检查框架")
         if row.status not in (
-            AuditProjectStatus.CHECKING.value,
             AuditProjectStatus.READY_CHECK.value,
             AuditProjectStatus.DONE.value,
         ):
             raise AuditStateError("当前状态不可执行质检")
 
-        check_types = self._parse_check_types(row.check_types_json)
-        findings = self._scan_bid(row, check_types)
-        self._repo.replace_findings(project_id, findings)
-
-        by_severity = {"high": 0, "medium": 0, "low": 0}
-        for f in findings:
-            by_severity[f.severity] = by_severity.get(f.severity, 0) + 1
-
-        summary = {
-            "conclusion": self._conclusion_text(by_severity),
-            "by_severity": by_severity,
-            "check_types": check_types,
-        }
-        row.report_summary_json = json.dumps(summary, ensure_ascii=False)
-        row.risk_count = len(findings)
-        row.status = AuditProjectStatus.DONE.value
-        row.step = 3
+        job = self._jobs.create_job(
+            JobCreateInput(
+                type=JobType.AUDIT_CONTENT_QC.value,
+                project_id=None,
+                user_id=user.id,
+                payload={"project_id": project_id},
+            )
+        )
+        row.check_job_id = job.id
+        row.status = AuditProjectStatus.CHECKING.value
         self._db.commit()
         self._db.refresh(row)
         return self._to_public(row)
+
+    def resolve_report_docx(self, user: User, project_id: str) -> tuple[Path, str]:
+        row = assert_audit_project_access(self._db, user, project_id, write=False)
+        if not row.report_docx_path:
+            raise AuditStateError("报告尚未生成")
+        path = self._files_root / row.report_docx_path
+        if not path.is_file():
+            raise AuditStateError("报告文件缺失，请重新执行质检")
+        filename = f"{row.name or '质检报告'}.docx"
+        safe = "".join(c if c.isalnum() or c in "._-()" else "_" for c in filename)
+        return path, safe[:180] or "audit-report.docx"
 
     def list_findings(self, user: User, project_id: str) -> list[AuditFindingPublic]:
         assert_audit_project_access(self._db, user, project_id, write=False)
@@ -233,7 +313,7 @@ class AuditService:
     def get_report(self, user: User, project_id: str) -> AuditReportPublic:
         row = assert_audit_project_access(self._db, user, project_id, write=False)
         findings = [self._finding_to_public(f) for f in self._repo.list_findings(project_id)]
-        summary = self._load_json(row.report_summary_json) or {}
+        summary = self.load_json_dict(row.report_summary_json) or {}
         by_severity = summary.get("by_severity")
         if not isinstance(by_severity, dict):
             by_severity = {"high": 0, "medium": 0, "low": 0}
@@ -246,6 +326,9 @@ class AuditService:
             findings=findings,
             by_severity=by_severity,
         )
+
+    def scan_bid_heuristic(self, row: AuditProject, check_types: list[str]) -> list[AuditFinding]:
+        return self._scan_bid(row, check_types)
 
     def _save_file(
         self,
@@ -281,19 +364,22 @@ class AuditService:
     def _scan_bid(self, row: AuditProject, check_types: list[str]) -> list[AuditFinding]:
         findings: list[AuditFinding] = []
         bid_path = self._files_root / (row.bid_path or "")
-        ext = bid_path.suffix.lower() if bid_path.is_file() else ""
-
-        if "content" in check_types:
-            if ext in {".txt", ".md", ".markdown"} and bid_path.is_file():
+        text = ""
+        if row.bid_text_path:
+            text_path = self._files_root / row.bid_text_path
+            if text_path.is_file():
                 try:
-                    text = bid_path.read_text(encoding="utf-8", errors="ignore")
+                    text = text_path.read_text(encoding="utf-8", errors="ignore")
                 except OSError:
                     text = ""
+
+        if "content" in check_types:
+            if text.strip():
                 lowered = text.lower()
                 for keyword, category, severity, title, suggestion in _CONTENT_RULES:
                     if keyword.lower() not in lowered and keyword not in text:
                         findings.append(
-                            self._new_finding(
+                            self.new_finding(
                                 row.id,
                                 severity,
                                 category,
@@ -304,7 +390,7 @@ class AuditService:
                         )
                 if len(text.strip()) < 200:
                     findings.append(
-                        self._new_finding(
+                        self.new_finding(
                             row.id,
                             AuditFindingSeverity.MEDIUM.value,
                             "format",
@@ -314,9 +400,8 @@ class AuditService:
                         )
                     )
             else:
-                # PDF/DOCX 等：MVP 占位风险项
                 findings.append(
-                    self._new_finding(
+                    self.new_finding(
                         row.id,
                         AuditFindingSeverity.MEDIUM.value,
                         "format",
@@ -328,7 +413,7 @@ class AuditService:
 
         if "seal" in check_types:
             findings.append(
-                self._new_finding(
+                self.new_finding(
                     row.id,
                     AuditFindingSeverity.LOW.value,
                     "seal",
@@ -340,7 +425,7 @@ class AuditService:
 
         if not findings:
             findings.append(
-                self._new_finding(
+                self.new_finding(
                     row.id,
                     AuditFindingSeverity.LOW.value,
                     "response",
@@ -352,42 +437,45 @@ class AuditService:
         return findings
 
     @staticmethod
-    def _build_heuristic_framework(tender_name: str) -> dict:
+    def build_heuristic_framework(tender_name: str) -> dict:
         name_lower = (tender_name or "").lower()
         extra_reject = 2 if "废标" in tender_name or "否决" in tender_name else 0
+        reject_items = [
+            {"title": "投标保证金与有效期", "severity_hint": "high", "rule_text": "核对保证金与有效期"},
+            {"title": "联合体与分包限制", "severity_hint": "high", "rule_text": "核对联合体与分包条款"},
+            {"title": "签字盖章形式要求", "severity_hint": "medium", "rule_text": "核对签章要求"},
+        ]
+        response_items = [
+            {"title": "资质证书与业绩证明", "severity_hint": "medium", "rule_text": "资格证明材料"},
+            {"title": "技术参数逐条响应", "severity_hint": "medium", "rule_text": "技术响应完整性"},
+            {"title": "商务条款偏离表", "severity_hint": "medium", "rule_text": "商务偏离"},
+        ]
+        blind_items = [
+            {"title": "版式与字体统一", "severity_hint": "low", "rule_text": "暗标版式"},
+            {"title": "隐去投标人识别信息", "severity_hint": "low", "rule_text": "暗标匿名"},
+            {"title": "页码与目录规范", "severity_hint": "low", "rule_text": "格式规范"},
+        ]
         return {
-            "source": "heuristic_mvp",
+            "source": "heuristic",
             "tender_hint": tender_name,
             "groups": [
                 {
                     "key": "reject",
                     "title": "废标风险条款",
-                    "count": 12 + extra_reject,
-                    "items": [
-                        "投标保证金与有效期",
-                        "联合体与分包限制",
-                        "签字盖章形式要求",
-                    ],
+                    "count": len(reject_items) + extra_reject,
+                    "items": reject_items,
                 },
                 {
                     "key": "response",
                     "title": "资格与响应完整性",
-                    "count": 8,
-                    "items": [
-                        "资质证书与业绩证明",
-                        "技术参数逐条响应",
-                        "商务条款偏离表",
-                    ],
+                    "count": len(response_items),
+                    "items": response_items,
                 },
                 {
                     "key": "blind",
                     "title": "暗标与格式规范",
-                    "count": 5 if "暗标" not in name_lower else 7,
-                    "items": [
-                        "版式与字体统一",
-                        "隐去投标人识别信息",
-                        "页码与目录规范",
-                    ],
+                    "count": len(blind_items) + (2 if "暗标" in name_lower else 0),
+                    "items": blind_items,
                 },
             ],
         }
@@ -395,6 +483,9 @@ class AuditService:
     def _to_public(self, row: AuditProject) -> AuditProjectPublic:
         owner = self._users.get_by_id(row.user_id)
         nickname = owner.nickname if owner else None
+        report_ready = bool(
+            row.report_docx_path and (self._files_root / row.report_docx_path).is_file()
+        )
         return AuditProjectPublic(
             id=row.id,
             name=row.name,
@@ -402,10 +493,15 @@ class AuditService:
             step=row.step,
             tender_name=row.tender_name,
             bid_name=row.bid_name,
-            check_types=self._parse_check_types(row.check_types_json) or None,
+            check_types=self.parse_check_types(row.check_types_json) or None,
             risk_count=row.risk_count,
-            framework=self._load_json(row.framework_json),
-            report_summary=self._load_json(row.report_summary_json),
+            framework=self.load_json_dict(row.framework_json),
+            framework_confirmed_at=row.framework_confirmed_at,
+            framework_source=row.framework_source,
+            extract_job_id=row.extract_job_id,
+            check_job_id=row.check_job_id,
+            report_ready=report_ready,
+            report_summary=self.load_json_dict(row.report_summary_json),
             owner_nickname=nickname,
             created_at=row.created_at,
             updated_at=row.updated_at,
@@ -426,7 +522,7 @@ class AuditService:
         )
 
     @staticmethod
-    def _new_finding(
+    def new_finding(
         project_id: str,
         severity: str,
         category: str,
@@ -452,7 +548,7 @@ class AuditService:
         return cleaned[:180] or "file"
 
     @staticmethod
-    def _parse_check_types(raw: str | None) -> list[str]:
+    def parse_check_types(raw: str | None) -> list[str]:
         if not raw:
             return []
         try:
@@ -464,7 +560,7 @@ class AuditService:
         return [str(x) for x in data if str(x) in ("content", "seal")]
 
     @staticmethod
-    def _load_json(raw: str | None) -> dict | None:
+    def load_json_dict(raw: str | None) -> dict | None:
         if not raw:
             return None
         try:
@@ -474,7 +570,7 @@ class AuditService:
         return data if isinstance(data, dict) else None
 
     @staticmethod
-    def _conclusion_text(by_severity: dict[str, int]) -> str:
+    def conclusion_text(by_severity: dict[str, int]) -> str:
         high = by_severity.get("high", 0)
         if high > 0:
             return f"发现 {high} 项高风险，建议优先整改废标类问题后再递交。"

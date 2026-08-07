@@ -1,7 +1,8 @@
-"""M9：标书审核项目与 findings API。"""
+"""M9：标书审核 LLM 流程（Mock LLM，无实网）。"""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Generator
 from pathlib import Path
 
@@ -13,10 +14,52 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.config import get_settings
 from app.core.db import get_db
+from app.domains.audit.handlers import handle_audit_content_qc, handle_audit_extract_framework
+from app.domains.jobs.models import Job
+from app.domains.jobs.repository import JobRepository
+from app.integrations.llm import openai_compat
+from app.integrations.llm.base import LlmResult, LlmUsage
+from app.integrations.llm.credentials import ResolvedLlm
 from app.main import app
 from app.models import Base
 from app.domains.auth.enums import UserRole
 from tests.auth_helpers import create_user, login_token
+
+_MOCK_FRAMEWORK = {
+    "groups": [
+        {
+            "key": "reject",
+            "title": "废标",
+            "items": [
+                {
+                    "title": "保证金",
+                    "severity_hint": "high",
+                    "rule_text": "须缴纳保证金",
+                }
+            ],
+        },
+        {
+            "key": "response",
+            "title": "响应",
+            "items": [{"title": "资质", "severity_hint": "medium", "rule_text": "资质齐全"}],
+        },
+        {
+            "key": "blind",
+            "title": "暗标",
+            "items": [{"title": "匿名", "severity_hint": "low", "rule_text": "不得出现名称"}],
+        },
+    ]
+}
+
+_MOCK_FINDINGS = [
+    {
+        "severity": "high",
+        "category": "reject",
+        "title": "保证金表述不足",
+        "detail": "正文未明确保证金金额",
+        "suggestion": "补充保证金承诺",
+    }
+]
 
 
 @pytest.fixture()
@@ -50,21 +93,64 @@ def auth_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[tu
             session.close()
 
     app.dependency_overrides[get_db] = _override_db
+
+    call_idx = {"n": 0}
+
+    def fake_chat(**_kwargs: object) -> LlmResult:
+        call_idx["n"] += 1
+        if call_idx["n"] == 1:
+            content = json.dumps(_MOCK_FRAMEWORK, ensure_ascii=False)
+        else:
+            content = json.dumps(_MOCK_FINDINGS, ensure_ascii=False)
+        return LlmResult(
+            content=content,
+            usage=LlmUsage(prompt_tokens=5, completion_tokens=10, total_tokens=15),
+        )
+
+    monkeypatch.setattr(openai_compat, "chat", fake_chat)
+
+    def fake_resolve(*_args: object, **_kwargs: object) -> ResolvedLlm:
+        return ResolvedLlm(
+            model_ref="test:1",
+            model_id="deepseek-v4-flash",
+            base_url="http://llm.test",
+            api_key="sk-test",
+            protocol="openai",
+        )
+
+    monkeypatch.setattr(
+        "app.domains.audit.handlers.resolve_llm_for_user",
+        fake_resolve,
+    )
+
     with TestClient(app) as test_client:
+        test_client.sync_session_factory = TestingSession  # type: ignore[attr-defined]
         token = login_token(test_client, username, password)
         yield test_client, token
     app.dependency_overrides.clear()
     get_settings.cache_clear()
 
 
-def test_audit_flow(auth_client: tuple[TestClient, str]) -> None:
+def _run_job(session: Session, job_id: str) -> None:
+    job = session.get(Job, job_id)
+    assert job is not None
+    if job.type == "audit_extract_framework":
+        result = handle_audit_extract_framework(session, job)
+    elif job.type == "audit_content_qc":
+        result = handle_audit_content_qc(session, job)
+    else:
+        raise AssertionError(f"unexpected job type {job.type}")
+    JobRepository(session).mark_succeeded(job, json.dumps(result, ensure_ascii=False))
+
+
+def test_audit_llm_flow(auth_client: tuple[TestClient, str]) -> None:
     client, token = auth_client
     headers = {"Authorization": f"Bearer {token}"}
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
 
     created = client.post("/api/v1/audit/projects", headers=headers, json={"name": "测试质检"})
     assert created.status_code == 200
     project_id = created.json()["data"]["id"]
-    assert created.json()["data"]["status"] == "draft"
 
     tender_text = "招标文件：含废标条款与暗标要求".encode("utf-8")
     tender = client.post(
@@ -73,17 +159,41 @@ def test_audit_flow(auth_client: tuple[TestClient, str]) -> None:
         files={"file": ("招标说明.txt", tender_text, "text/plain")},
     )
     assert tender.status_code == 200
-    body = tender.json()["data"]
-    assert body["status"] == "ready_check"
-    assert body["step"] == 2
-    assert body["framework"] is not None
-    assert body["tender_name"] == "招标说明.txt"
+    extract_job_id = tender.json()["data"]["extract_job_id"]
+    assert extract_job_id
+    assert tender.json()["data"]["status"] == "parsing"
 
-    bid_text = (
-        "本项目投标函\n"
-        "我方承诺响应全部技术要求。\n"
-        "附：营业执照复印件。\n"
-    ).encode("utf-8")
+    session = factory()
+    try:
+        _run_job(session, extract_job_id)
+    finally:
+        session.close()
+
+    after_extract = client.get(f"/api/v1/audit/projects/{project_id}", headers=headers)
+    assert after_extract.status_code == 200
+    body = after_extract.json()["data"]
+    assert body["status"] == "ready_check"
+    assert body["framework"] is not None
+    assert body["framework_source"] == "llm"
+    assert body["framework_confirmed_at"] is None
+
+    bid_text = "短投标稿".encode("utf-8")
+    bid_without_confirm = client.post(
+        f"/api/v1/audit/projects/{project_id}/bid",
+        headers=headers,
+        data={"check_types": '["content"]'},
+        files={"file": ("投标稿.txt", bid_text, "text/plain")},
+    )
+    assert bid_without_confirm.status_code == 409
+
+    confirmed = client.post(
+        f"/api/v1/audit/projects/{project_id}/framework/confirm",
+        headers=headers,
+        json={},
+    )
+    assert confirmed.status_code == 200
+    assert confirmed.json()["data"]["framework_confirmed_at"] is not None
+
     bid = client.post(
         f"/api/v1/audit/projects/{project_id}/bid",
         headers=headers,
@@ -91,23 +201,32 @@ def test_audit_flow(auth_client: tuple[TestClient, str]) -> None:
         files={"file": ("投标稿.txt", bid_text, "text/plain")},
     )
     assert bid.status_code == 200
-    assert bid.json()["data"]["status"] == "checking"
+    assert bid.json()["data"]["status"] == "ready_check"
 
-    checked = client.post(f"/api/v1/audit/projects/{project_id}/check", headers=headers)
-    assert checked.status_code == 200
-    done = checked.json()["data"]
-    assert done["status"] == "done"
-    assert done["risk_count"] > 0
+    started = client.post(f"/api/v1/audit/projects/{project_id}/check", headers=headers)
+    assert started.status_code == 200
+    check_job_id = started.json()["data"]["check_job_id"]
+    assert check_job_id
+
+    session = factory()
+    try:
+        _run_job(session, check_job_id)
+    finally:
+        session.close()
+
+    done = client.get(f"/api/v1/audit/projects/{project_id}", headers=headers)
+    assert done.json()["data"]["status"] == "done"
+    assert done.json()["data"]["risk_count"] >= 1
+    assert done.json()["data"]["report_ready"] is True
+
+    docx = client.get(f"/api/v1/audit/projects/{project_id}/report/docx", headers=headers)
+    assert docx.status_code == 200
+    assert (
+        docx.headers["content-type"]
+        == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )
+    assert len(docx.content) > 100
 
     findings = client.get(f"/api/v1/audit/projects/{project_id}/findings", headers=headers)
     assert findings.status_code == 200
-    items = findings.json()["data"]
-    assert len(items) == done["risk_count"]
-
-    report = client.get(f"/api/v1/audit/projects/{project_id}/report", headers=headers)
-    assert report.status_code == 200
-    assert report.json()["data"]["risk_count"] == done["risk_count"]
-
-    listed = client.get("/api/v1/audit/projects", headers=headers)
-    assert listed.status_code == 200
-    assert any(p["id"] == project_id for p in listed.json()["data"])
+    assert any(f["title"] == "保证金表述不足" for f in findings.json()["data"])

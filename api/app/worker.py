@@ -28,6 +28,7 @@ from app.domains.parse.handlers import (
 )
 from app.domains.export.handlers import ExportJobError, handle_export_docx
 from app.domains.plan.handlers import PlanJobError, handle_gen_plan
+from app.domains.audit.handlers import AuditJobError, handle_audit_content_qc, handle_audit_extract_framework
 
 # 确保模型注册
 import app.domains.auth.models  # noqa: F401
@@ -40,6 +41,7 @@ import app.domains.plan.models  # noqa: F401
 import app.domains.chapters.models  # noqa: F401
 import app.domains.export.models  # noqa: F401
 import app.domains.sources.models  # noqa: F401
+import app.domains.audit.models  # noqa: F401
 
 HEARTBEAT_INTERVAL_SEC = 5
 IDLE_SLEEP_SEC = 2
@@ -57,6 +59,8 @@ HANDLERS: dict[str, Handler] = {
     JobType.WRITE_CHAPTERS.value: handle_write_chapters,
     JobType.REWRITE_CHAPTER.value: handle_rewrite_chapter,
     JobType.EXPORT_DOCX.value: handle_export_docx,
+    JobType.AUDIT_EXTRACT_FRAMEWORK.value: handle_audit_extract_framework,
+    JobType.AUDIT_CONTENT_QC.value: handle_audit_content_qc,
 }
 
 
@@ -106,7 +110,14 @@ def process_one(db: Session, worker_id: str) -> bool:
             result = handler(db, job)
         repo.mark_succeeded(job, json.dumps(result, ensure_ascii=False))
         logger.info("job succeeded id=%s", job.id)
-    except (ParseJobError, PlanJobError, OutlineJobError, ChapterJobError, ExportJobError) as exc:
+    except (
+        ParseJobError,
+        PlanJobError,
+        OutlineJobError,
+        ChapterJobError,
+        ExportJobError,
+        AuditJobError,
+    ) as exc:
         repo.mark_failed_or_retry(job, exc.message, max_attempts)
         logger.warning("job failed id=%s: %s", job.id, exc.message)
     except Exception as exc:  # noqa: BLE001 — 终端化，避免租约悬挂

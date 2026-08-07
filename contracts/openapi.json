@@ -137,6 +137,38 @@
         "title": "AiDefaultsUpdateRequest",
         "type": "object"
       },
+      "AuditFrameworkConfirmRequest": {
+        "properties": {
+          "framework": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Framework"
+          }
+        },
+        "title": "AuditFrameworkConfirmRequest",
+        "type": "object"
+      },
+      "AuditFrameworkUpdateRequest": {
+        "properties": {
+          "framework": {
+            "additionalProperties": true,
+            "title": "Framework",
+            "type": "object"
+          }
+        },
+        "required": [
+          "framework"
+        ],
+        "title": "AuditFrameworkUpdateRequest",
+        "type": "object"
+      },
       "AuditProjectCreateRequest": {
         "properties": {
           "name": {
@@ -1986,6 +2018,131 @@
         ]
       }
     },
+    "/api/v1/audit/projects/{project_id}/framework": {
+      "put": {
+        "operationId": "update_audit_framework_api_v1_audit_projects__project_id__framework_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuditFrameworkUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Update Audit Framework Api V1 Audit Projects  Project Id  Framework Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Audit Framework",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/api/v1/audit/projects/{project_id}/framework/confirm": {
+      "post": {
+        "operationId": "confirm_audit_framework_api_v1_audit_projects__project_id__framework_confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AuditFrameworkConfirmRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Confirm Audit Framework Api V1 Audit Projects  Project Id  Framework Confirm Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Confirm Audit Framework",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
     "/api/v1/audit/projects/{project_id}/report": {
       "get": {
         "operationId": "get_audit_report_api_v1_audit_projects__project_id__report_get",
@@ -2030,6 +2187,51 @@
           }
         ],
         "summary": "Get Audit Report",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/api/v1/audit/projects/{project_id}/report/docx": {
+      "get": {
+        "operationId": "download_audit_report_docx_api_v1_audit_projects__project_id__report_docx_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Download Audit Report Docx",
         "tags": [
           "audit"
         ]

@@ -10,6 +10,14 @@ class AuditProjectCreateRequest(BaseModel):
     name: str | None = Field(default=None, max_length=255)
 
 
+class AuditFrameworkUpdateRequest(BaseModel):
+    framework: dict
+
+
+class AuditFrameworkConfirmRequest(BaseModel):
+    framework: dict | None = None
+
+
 class AuditProjectPublic(BaseModel):
     id: str
     name: str
@@ -20,6 +28,11 @@ class AuditProjectPublic(BaseModel):
     check_types: list[Literal["content", "seal"]] | None
     risk_count: int
     framework: dict | None
+    framework_confirmed_at: datetime | None = None
+    framework_source: str | None = None
+    extract_job_id: str | None = None
+    check_job_id: str | None = None
+    report_ready: bool = False
     report_summary: dict | None
     owner_nickname: str | None
     created_at: datetime

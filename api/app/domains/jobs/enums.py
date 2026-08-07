@@ -12,6 +12,8 @@ class JobType(StrEnum):
     WRITE_CHAPTERS = "write_chapters"
     REWRITE_CHAPTER = "rewrite_chapter"
     EXPORT_DOCX = "export_docx"
+    AUDIT_EXTRACT_FRAMEWORK = "audit_extract_framework"
+    AUDIT_CONTENT_QC = "audit_content_qc"
 
 
 class JobStatus(StrEnum):

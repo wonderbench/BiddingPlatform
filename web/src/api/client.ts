@@ -877,8 +877,13 @@ export type AuditProjectPublic = {
   check_types: Array<'content' | 'seal'> | null;
   risk_count: number;
   framework: {
-    groups?: Array<{ key: string; title: string; count: number; items?: string[] }>;
+    groups?: Array<{ key: string; title: string; count: number; items?: unknown[] }>;
   } | null;
+  framework_confirmed_at: string | null;
+  framework_source: string | null;
+  extract_job_id: string | null;
+  check_job_id: string | null;
+  report_ready: boolean;
   report_summary: {
     conclusion?: string;
     by_severity?: Record<string, number>;
@@ -923,6 +928,20 @@ export function deleteAuditProject(id: string): Promise<null> {
   return apiRequest<null>(`/audit/projects/${id}`, { method: 'DELETE' });
 }
 
+export function getAuditProject(id: string): Promise<AuditProjectPublic> {
+  return apiRequest<AuditProjectPublic>(`/audit/projects/${id}`);
+}
+
+export function confirmAuditFramework(
+  projectId: string,
+  framework?: Record<string, unknown>,
+): Promise<AuditProjectPublic> {
+  return apiRequest<AuditProjectPublic>(`/audit/projects/${projectId}/framework/confirm`, {
+    method: 'POST',
+    body: framework ? { framework } : {},
+  });
+}
+
 export function uploadAuditTender(projectId: string, file: File): Promise<AuditProjectPublic> {
   const form = new FormData();
   form.append('file', file);
@@ -949,6 +968,33 @@ export function runAuditCheck(projectId: string): Promise<AuditProjectPublic> {
 
 export function getAuditReport(projectId: string): Promise<AuditReportPublic> {
   return apiRequest<AuditReportPublic>(`/audit/projects/${projectId}/report`);
+}
+
+export async function downloadAuditReportDocx(
+  projectId: string,
+  filename?: string,
+): Promise<void> {
+  const token = getStoredToken();
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const response = await fetch(`/api/v1/audit/projects/${projectId}/report/docx`, { headers });
+  if (!response.ok) {
+    let message = '下载失败';
+    try {
+      const envelope = (await response.json()) as ApiEnvelope<unknown>;
+      message = envelope.message || message;
+    } catch {
+      /* binary or empty */
+    }
+    throw new ApiError(message, response.status, response.status);
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename ?? `audit-report-${projectId}.docx`;
+  anchor.click();
+  URL.revokeObjectURL(url);
 }
 
 export type GalleryPublic = {

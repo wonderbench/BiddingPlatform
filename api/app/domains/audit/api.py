@@ -3,11 +3,16 @@
 import json
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.core.response import success
-from app.domains.audit.schemas import AuditProjectCreateRequest
+from app.domains.audit.schemas import (
+    AuditFrameworkConfirmRequest,
+    AuditFrameworkUpdateRequest,
+    AuditProjectCreateRequest,
+)
 from app.domains.audit.service import AuditService
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
@@ -95,6 +100,28 @@ async def upload_audit_bid(
     return success(data=data.model_dump(mode="json"))
 
 
+@router.post("/projects/{project_id}/framework/confirm")
+def confirm_audit_framework(
+    project_id: str,
+    payload: AuditFrameworkConfirmRequest | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = AuditService(db).confirm_framework(user, project_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.put("/projects/{project_id}/framework")
+def update_audit_framework(
+    project_id: str,
+    payload: AuditFrameworkUpdateRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = AuditService(db).update_framework(user, project_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
 @router.post("/projects/{project_id}/check")
 def run_audit_check(
     project_id: str,
@@ -113,6 +140,20 @@ def list_audit_findings(
 ) -> dict:
     items = AuditService(db).list_findings(user, project_id)
     return success(data=[item.model_dump(mode="json") for item in items])
+
+
+@router.get("/projects/{project_id}/report/docx")
+def download_audit_report_docx(
+    project_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    path, filename = AuditService(db).resolve_report_docx(user, project_id)
+    return FileResponse(
+        path,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        filename=filename,
+    )
 
 
 @router.get("/projects/{project_id}/report")

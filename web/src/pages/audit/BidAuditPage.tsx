@@ -25,10 +25,14 @@ import {
   ApiError,
   type AuditProjectPublic,
   type AuditReportPublic,
+  confirmAuditFramework,
   createAuditProject,
   deleteAuditProject,
+  downloadAuditReportDocx,
+  getAuditProject,
   getAuditReport,
   listAuditProjects,
+  pollJobUntilDone,
   runAuditCheck,
   uploadAuditBid,
   uploadAuditTender,
@@ -127,6 +131,7 @@ export function BidAuditPage() {
   );
 
   const severitySummary = selected?.report_summary?.by_severity;
+  const frameworkConfirmed = Boolean(selected?.framework_confirmed_at);
 
   const openCreate = () => {
     setPendingFile(null);
@@ -143,11 +148,19 @@ export function BidAuditPage() {
     message.loading({ content: '正在解析招标信息…', key: 'parse' });
     try {
       const created = await createAuditProject({ name });
-      const parsed = await uploadAuditTender(created.id, pendingFile);
-      mergeProject(parsed);
-      setSelectedId(parsed.id);
-      setCreateOpen(false);
-      message.success({ content: '招标信息解析完成，可上传投标文件', key: 'parse' });
+      const uploaded = await uploadAuditTender(created.id, pendingFile);
+      mergeProject(uploaded);
+      setSelectedId(uploaded.id);
+      if (uploaded.extract_job_id) {
+        await pollJobUntilDone(uploaded.extract_job_id, { timeoutMs: 300_000 });
+        const parsed = await getAuditProject(uploaded.id);
+        mergeProject(parsed);
+        setCreateOpen(false);
+        message.success({ content: '招标信息解析完成，请确认检查框架', key: 'parse' });
+      } else {
+        setCreateOpen(false);
+        message.success({ content: '招标信息已上传', key: 'parse' });
+      }
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '读标失败';
       message.error({ content: msg, key: 'parse' });
@@ -156,7 +169,22 @@ export function BidAuditPage() {
     }
   };
 
-  const startCheck = async () => {
+  const confirmFramework = async () => {
+    if (!selected) return;
+    setBusy(true);
+    try {
+      const updated = await confirmAuditFramework(selected.id);
+      mergeProject(updated);
+      message.success('检查框架已确认，可上传投标文件');
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '确认失败';
+      message.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const uploadBidOnly = async () => {
     if (!selected) return;
     if (!pendingBidFile) {
       message.warning('请先上传投标文件');
@@ -167,13 +195,33 @@ export function BidAuditPage() {
       return;
     }
     const id = selected.id;
-    setBidUploadOpen(false);
     setBusy(true);
-    message.loading({ content: '正在执行标书审核…', key: 'check' });
     try {
       const uploaded = await uploadAuditBid(id, pendingBidFile, checkTypes);
       mergeProject(uploaded);
-      const done = await runAuditCheck(id);
+      setBidUploadOpen(false);
+      setPendingBidFile(null);
+      message.success('投标文件已上传，可开始质检');
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '上传失败';
+      message.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runCheckJob = async () => {
+    if (!selected) return;
+    const id = selected.id;
+    setBusy(true);
+    message.loading({ content: '正在执行标书审核…', key: 'check' });
+    try {
+      const started = await runAuditCheck(id);
+      mergeProject(started);
+      if (started.check_job_id) {
+        await pollJobUntilDone(started.check_job_id, { timeoutMs: 300_000 });
+      }
+      const done = await getAuditProject(id);
       mergeProject(done);
       message.success({ content: '质检报告已生成', key: 'check' });
     } catch (err) {
@@ -182,7 +230,6 @@ export function BidAuditPage() {
       void refreshList();
     } finally {
       setBusy(false);
-      setPendingBidFile(null);
     }
   };
 
@@ -377,14 +424,25 @@ export function BidAuditPage() {
                 <div className="audit-panel-title">2. 检查框架</div>
                 <div className="audit-panel-body">
                   {selected.step >= 1 && selected.status !== 'parsing' && selected.framework?.groups ? (
-                    <ul className="audit-framework-list">
-                      {selected.framework.groups.map((g) => (
-                        <li key={g.key}>
-                          {g.title}（{g.count} 项）
-                        </li>
-                      ))}
-                      <li className="is-muted">后续支持智能提取 / 上传自定义框架</li>
-                    </ul>
+                    <>
+                      <ul className="audit-framework-list">
+                        {selected.framework.groups.map((g) => (
+                          <li key={g.key}>
+                            {g.title}（{g.count} 项）
+                          </li>
+                        ))}
+                      </ul>
+                      <Button
+                        type="primary"
+                        disabled={busy || frameworkConfirmed}
+                        onClick={() => void confirmFramework()}
+                        style={{ marginTop: 12 }}
+                      >
+                        {frameworkConfirmed ? '框架已确认' : '确认检查框架'}
+                      </Button>
+                    </>
+                  ) : selected.status === 'parsing' ? (
+                    <div className="audit-panel-hint">正在提取检查框架…</div>
                   ) : (
                     <div className="audit-panel-hint">解析招标信息后生成检查框架</div>
                   )}
@@ -408,18 +466,33 @@ export function BidAuditPage() {
                           </Tag>
                         ))}
                       </div>
+                      {selected.status !== 'checking' && selected.status !== 'done' ? (
+                        <Button
+                          type="primary"
+                          loading={busy}
+                          style={{ marginTop: 12 }}
+                          onClick={() => void runCheckJob()}
+                        >
+                          开始质检
+                        </Button>
+                      ) : null}
                     </>
                   ) : (
                     <Button
                       type="primary"
-                      disabled={busy || selected.status === 'parsing' || selected.step < 2}
+                      disabled={
+                        busy ||
+                        selected.status === 'parsing' ||
+                        selected.step < 2 ||
+                        !frameworkConfirmed
+                      }
                       onClick={() => {
                         setPendingBidFile(null);
                         setCheckTypes(['content']);
                         setBidUploadOpen(true);
                       }}
                     >
-                      上传投标文件并开始质检
+                      上传投标文件
                     </Button>
                   )}
                 </div>
@@ -442,6 +515,19 @@ export function BidAuditPage() {
                       <Button type="primary" onClick={() => void openReport()}>
                         查看完整报告
                       </Button>
+                      {selected.report_ready ? (
+                        <Button
+                          style={{ marginLeft: 8 }}
+                          onClick={() =>
+                            void downloadAuditReportDocx(
+                              selected.id,
+                              `${selected.name || '质检报告'}.docx`,
+                            )
+                          }
+                        >
+                          下载 DOCX 报告
+                        </Button>
+                      ) : null}
                     </div>
                   ) : selected.status === 'checking' ? (
                     <div className="audit-panel-hint">质检进行中，请稍候…</div>
@@ -502,8 +588,8 @@ export function BidAuditPage() {
           <Button key="cancel" onClick={() => setBidUploadOpen(false)}>
             取消
           </Button>,
-          <Button key="ok" type="primary" loading={busy} onClick={() => void startCheck()}>
-            开始质检
+          <Button key="ok" type="primary" loading={busy} onClick={() => void uploadBidOnly()}>
+            确认上传
           </Button>,
         ]}
         destroyOnHidden
@@ -567,6 +653,20 @@ export function BidAuditPage() {
         ) : reportDetail ? (
           <div className="audit-report-modal">
             <p>{String(reportDetail.summary.conclusion ?? '')}</p>
+            {selected?.report_ready ? (
+              <Button
+                type="primary"
+                style={{ marginBottom: 12 }}
+                onClick={() =>
+                  void downloadAuditReportDocx(
+                    selected.id,
+                    `${selected.name || '质检报告'}.docx`,
+                  )
+                }
+              >
+                下载 DOCX 报告
+              </Button>
+            ) : null}
             <ul className="audit-framework-list">
               {reportDetail.findings.map((f) => (
                 <li key={f.id}>
