@@ -14,6 +14,7 @@ import app.domains.chapters.models  # noqa: F401
 import app.domains.export.models  # noqa: F401
 import app.domains.jobs.models  # noqa: F401
 import app.domains.knowledge.models  # noqa: F401
+import app.domains.audit.models  # noqa: F401
 import app.domains.outline.models  # noqa: F401
 import app.domains.parse.models  # noqa: F401
 import app.domains.plan.models  # noqa: F401

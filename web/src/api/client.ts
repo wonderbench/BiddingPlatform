@@ -797,3 +797,87 @@ export function uploadKnowledge(file: File): Promise<KnowledgeItemPublic> {
 export function deleteKnowledge(id: string): Promise<null> {
   return apiRequest<null>(`/knowledge/${id}`, { method: 'DELETE' });
 }
+
+export type AuditProjectPublic = {
+  id: string;
+  name: string;
+  status: 'draft' | 'parsing' | 'ready_check' | 'checking' | 'done' | 'failed';
+  step: number;
+  tender_name: string | null;
+  bid_name: string | null;
+  check_types: Array<'content' | 'seal'> | null;
+  risk_count: number;
+  framework: {
+    groups?: Array<{ key: string; title: string; count: number; items?: string[] }>;
+  } | null;
+  report_summary: {
+    conclusion?: string;
+    by_severity?: Record<string, number>;
+  } | null;
+  owner_nickname: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AuditFindingPublic = {
+  id: string;
+  project_id: string;
+  severity: string;
+  category: string;
+  title: string;
+  detail: string;
+  suggestion: string;
+  status: string;
+  created_at: string;
+};
+
+export type AuditReportPublic = {
+  project_id: string;
+  risk_count: number;
+  summary: Record<string, unknown>;
+  findings: AuditFindingPublic[];
+  by_severity: Record<string, number>;
+};
+
+export function listAuditProjects(): Promise<AuditProjectPublic[]> {
+  return apiRequest<AuditProjectPublic[]>('/audit/projects');
+}
+
+export function createAuditProject(payload?: { name?: string }): Promise<AuditProjectPublic> {
+  return apiRequest<AuditProjectPublic>('/audit/projects', {
+    method: 'POST',
+    body: payload ?? {},
+  });
+}
+
+export function deleteAuditProject(id: string): Promise<null> {
+  return apiRequest<null>(`/audit/projects/${id}`, { method: 'DELETE' });
+}
+
+export function uploadAuditTender(projectId: string, file: File): Promise<AuditProjectPublic> {
+  const form = new FormData();
+  form.append('file', file);
+  return apiMultipart<AuditProjectPublic>(`/audit/projects/${projectId}/tender`, form);
+}
+
+export function uploadAuditBid(
+  projectId: string,
+  file: File,
+  checkTypes: Array<'content' | 'seal'>,
+): Promise<AuditProjectPublic> {
+  const form = new FormData();
+  form.append('file', file);
+  form.append('check_types', JSON.stringify(checkTypes));
+  return apiMultipart<AuditProjectPublic>(`/audit/projects/${projectId}/bid`, form);
+}
+
+export function runAuditCheck(projectId: string): Promise<AuditProjectPublic> {
+  return apiRequest<AuditProjectPublic>(`/audit/projects/${projectId}/check`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export function getAuditReport(projectId: string): Promise<AuditReportPublic> {
+  return apiRequest<AuditReportPublic>(`/audit/projects/${projectId}/report`);
+}

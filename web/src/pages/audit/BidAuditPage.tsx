@@ -13,30 +13,28 @@ import {
   Dropdown,
   Empty,
   Modal,
+  Spin,
   Steps,
   Tag,
   Upload,
   message,
 } from 'antd';
 import dayjs from 'dayjs';
-import { useMemo, useState } from 'react';
-import { currentUser } from '../../data/mock';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ApiError,
+  type AuditProjectPublic,
+  type AuditReportPublic,
+  createAuditProject,
+  deleteAuditProject,
+  getAuditReport,
+  listAuditProjects,
+  runAuditCheck,
+  uploadAuditBid,
+  uploadAuditTender,
+} from '../../api/client';
 
-type AuditStep = 0 | 1 | 2 | 3;
-type AuditStatus = 'draft' | 'parsing' | 'ready_check' | 'checking' | 'done' | 'failed';
-
-interface AuditProject {
-  id: string;
-  name: string;
-  ownerName: string;
-  createdAt: string;
-  status: AuditStatus;
-  step: AuditStep;
-  tenderFileName?: string;
-  bidFileName?: string;
-  checkTypes?: Array<'content' | 'seal'>;
-  riskCount?: number;
-}
+type AuditStatus = AuditProjectPublic['status'];
 
 const STATUS_LABEL: Record<AuditStatus, { text: string; color: string }> = {
   draft: { text: '待上传招文', color: 'default' },
@@ -74,58 +72,91 @@ const STEP_META = [
   },
 ];
 
-const initialProjects: AuditProject[] = [];
+function ownerAvatar(nickname: string | null): string {
+  const text = (nickname || '用').trim();
+  return text.slice(0, 1) || '用';
+}
+
+function formatCreatedAt(iso: string): string {
+  return dayjs(iso).format('YYYY-MM-DD HH:mm:ss');
+}
 
 export function BidAuditPage() {
-  const [projects, setProjects] = useState<AuditProject[]>(initialProjects);
+  const [projects, setProjects] = useState<AuditProjectPublic[]>([]);
+  const [listLoading, setListLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [bidUploadOpen, setBidUploadOpen] = useState(false);
   const [pendingBidFile, setPendingBidFile] = useState<File | null>(null);
   const [checkTypes, setCheckTypes] = useState<Array<'content' | 'seal'>>(['content']);
+  const [busy, setBusy] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportDetail, setReportDetail] = useState<AuditReportPublic | null>(null);
+  const [reportLoading, setReportLoading] = useState(false);
+
+  const mergeProject = useCallback((updated: AuditProjectPublic) => {
+    setProjects((prev) => {
+      const idx = prev.findIndex((p) => p.id === updated.id);
+      if (idx < 0) return [updated, ...prev];
+      const next = [...prev];
+      next[idx] = updated;
+      return next;
+    });
+  }, []);
+
+  const refreshList = useCallback(async () => {
+    try {
+      const rows = await listAuditProjects();
+      setProjects(rows);
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '加载质检项目失败';
+      message.error(msg);
+    } finally {
+      setListLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshList();
+  }, [refreshList]);
 
   const selected = useMemo(
     () => projects.find((p) => p.id === selectedId) ?? null,
     [projects, selectedId],
   );
 
+  const severitySummary = selected?.report_summary?.by_severity;
+
   const openCreate = () => {
     setPendingFile(null);
     setCreateOpen(true);
   };
 
-  const startReadTender = () => {
+  const startReadTender = async () => {
     if (!pendingFile) {
       message.warning('请先上传招标文件');
       return;
     }
-    const id = `audit-${Date.now()}`;
     const name = pendingFile.name.replace(/\.[^.]+$/, '') || '未命名质检项目';
-    const project: AuditProject = {
-      id,
-      name,
-      ownerName: currentUser.nickname.slice(0, 1) || '用',
-      createdAt: dayjs().format('YYYY-MM-DD HH:mm:ss'),
-      status: 'parsing',
-      step: 1,
-      tenderFileName: pendingFile.name,
-    };
-    setProjects((prev) => [project, ...prev]);
-    setSelectedId(id);
-    setCreateOpen(false);
+    setBusy(true);
     message.loading({ content: '正在解析招标信息…', key: 'parse' });
-    window.setTimeout(() => {
-      setProjects((prev) =>
-        prev.map((p) =>
-          p.id === id ? { ...p, status: 'ready_check', step: 2 } : p,
-        ),
-      );
+    try {
+      const created = await createAuditProject({ name });
+      const parsed = await uploadAuditTender(created.id, pendingFile);
+      mergeProject(parsed);
+      setSelectedId(parsed.id);
+      setCreateOpen(false);
       message.success({ content: '招标信息解析完成，可上传投标文件', key: 'parse' });
-    }, 1200);
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '读标失败';
+      message.error({ content: msg, key: 'parse' });
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const startCheck = () => {
+  const startCheck = async () => {
     if (!selected) return;
     if (!pendingBidFile) {
       message.warning('请先上传投标文件');
@@ -137,30 +168,22 @@ export function BidAuditPage() {
     }
     const id = selected.id;
     setBidUploadOpen(false);
-    setProjects((prev) =>
-      prev.map((p) =>
-        p.id === id
-          ? {
-              ...p,
-              status: 'checking',
-              step: 3,
-              bidFileName: pendingBidFile.name,
-              checkTypes: [...checkTypes],
-            }
-          : p,
-      ),
-    );
+    setBusy(true);
     message.loading({ content: '正在执行标书审核…', key: 'check' });
-    window.setTimeout(() => {
-      setProjects((prev) =>
-        prev.map((p) =>
-          p.id === id
-            ? { ...p, status: 'done', step: 3, riskCount: 6 }
-            : p,
-        ),
-      );
-      message.success({ content: '质检报告已生成（演示）', key: 'check' });
-    }, 1400);
+    try {
+      const uploaded = await uploadAuditBid(id, pendingBidFile, checkTypes);
+      mergeProject(uploaded);
+      const done = await runAuditCheck(id);
+      mergeProject(done);
+      message.success({ content: '质检报告已生成', key: 'check' });
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '质检失败';
+      message.error({ content: msg, key: 'check' });
+      void refreshList();
+    } finally {
+      setBusy(false);
+      setPendingBidFile(null);
+    }
   };
 
   const deleteProject = (id: string) => {
@@ -168,12 +191,35 @@ export function BidAuditPage() {
       title: '删除质检项目',
       content: '删除后不可恢复，是否继续？',
       okType: 'danger',
-      onOk: () => {
-        setProjects((prev) => prev.filter((p) => p.id !== id));
-        if (selectedId === id) setSelectedId(null);
-        message.success('已删除');
+      onOk: async () => {
+        try {
+          await deleteAuditProject(id);
+          setProjects((prev) => prev.filter((p) => p.id !== id));
+          if (selectedId === id) setSelectedId(null);
+          message.success('已删除');
+        } catch (err) {
+          const msg = err instanceof ApiError ? err.message : '删除失败';
+          message.error(msg);
+        }
       },
     });
+  };
+
+  const openReport = async () => {
+    if (!selected) return;
+    setReportOpen(true);
+    setReportLoading(true);
+    setReportDetail(null);
+    try {
+      const data = await getAuditReport(selected.id);
+      setReportDetail(data);
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '加载报告失败';
+      message.error(msg);
+      setReportOpen(false);
+    } finally {
+      setReportLoading(false);
+    }
   };
 
   const toggleCheckType = (type: 'content' | 'seal') => {
@@ -187,7 +233,11 @@ export function BidAuditPage() {
       <aside className="audit-sider">
         <div className="audit-sider-head">我的项目</div>
         <div className="audit-sider-list">
-          {projects.length === 0 ? (
+          {listLoading ? (
+            <div className="audit-sider-empty">
+              <Spin />
+            </div>
+          ) : projects.length === 0 ? (
             <div className="audit-sider-empty">
               <Empty
                 image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -229,12 +279,12 @@ export function BidAuditPage() {
                   </Dropdown>
                 </div>
                 <div className="audit-card-meta">
-                  <span className="audit-avatar">{p.ownerName}</span>
+                  <span className="audit-avatar">{ownerAvatar(p.owner_nickname)}</span>
                   <Tag color={STATUS_LABEL[p.status].color}>
                     {STATUS_LABEL[p.status].text}
                   </Tag>
                 </div>
-                <div className="audit-card-time">{p.createdAt}</div>
+                <div className="audit-card-time">{formatCreatedAt(p.created_at)}</div>
               </button>
             ))
           )}
@@ -288,11 +338,11 @@ export function BidAuditPage() {
                   <Tag color={STATUS_LABEL[selected.status].color}>
                     {STATUS_LABEL[selected.status].text}
                   </Tag>
-                  {selected.tenderFileName ? (
-                    <span>招标文件：{selected.tenderFileName}</span>
+                  {selected.tender_name ? (
+                    <span>招标文件：{selected.tender_name}</span>
                   ) : null}
-                  {selected.bidFileName ? (
-                    <span>投标文件：{selected.bidFileName}</span>
+                  {selected.bid_name ? (
+                    <span>投标文件：{selected.bid_name}</span>
                   ) : null}
                 </div>
               </div>
@@ -311,10 +361,10 @@ export function BidAuditPage() {
               <section className="audit-panel">
                 <div className="audit-panel-title">1. 招标文件</div>
                 <div className="audit-panel-body">
-                  {selected.tenderFileName ? (
+                  {selected.tender_name ? (
                     <div className="audit-file-row">
                       <FileTextOutlined />
-                      <span>{selected.tenderFileName}</span>
+                      <span>{selected.tender_name}</span>
                       <CheckCircleOutlined className="is-ok" />
                     </div>
                   ) : (
@@ -326,11 +376,13 @@ export function BidAuditPage() {
               <section className="audit-panel">
                 <div className="audit-panel-title">2. 检查框架</div>
                 <div className="audit-panel-body">
-                  {selected.step >= 1 && selected.status !== 'parsing' ? (
+                  {selected.step >= 1 && selected.status !== 'parsing' && selected.framework?.groups ? (
                     <ul className="audit-framework-list">
-                      <li>废标风险条款（演示 12 项）</li>
-                      <li>资格与响应完整性（演示 8 项）</li>
-                      <li>暗标与格式规范（演示 5 项）</li>
+                      {selected.framework.groups.map((g) => (
+                        <li key={g.key}>
+                          {g.title}（{g.count} 项）
+                        </li>
+                      ))}
                       <li className="is-muted">后续支持智能提取 / 上传自定义框架</li>
                     </ul>
                   ) : (
@@ -342,15 +394,15 @@ export function BidAuditPage() {
               <section className="audit-panel">
                 <div className="audit-panel-title">3. 投标文件与质检类型</div>
                 <div className="audit-panel-body">
-                  {selected.bidFileName ? (
+                  {selected.bid_name ? (
                     <>
                       <div className="audit-file-row">
                         <FileTextOutlined />
-                        <span>{selected.bidFileName}</span>
+                        <span>{selected.bid_name}</span>
                         <CheckCircleOutlined className="is-ok" />
                       </div>
                       <div className="audit-type-tags">
-                        {(selected.checkTypes || []).map((t) => (
+                        {(selected.check_types || []).map((t) => (
                           <Tag key={t} color="blue">
                             {t === 'content' ? '内容质检' : '签章质检'}
                           </Tag>
@@ -360,7 +412,7 @@ export function BidAuditPage() {
                   ) : (
                     <Button
                       type="primary"
-                      disabled={selected.status === 'parsing' || selected.step < 2}
+                      disabled={busy || selected.status === 'parsing' || selected.step < 2}
                       onClick={() => {
                         setPendingBidFile(null);
                         setCheckTypes(['content']);
@@ -379,15 +431,17 @@ export function BidAuditPage() {
                   {selected.status === 'done' ? (
                     <div className="audit-report-summary">
                       <div className="audit-report-score">
-                        <span className="num">{selected.riskCount ?? 0}</span>
+                        <span className="num">{selected.risk_count ?? 0}</span>
                         <span className="label">项风险待处理</span>
                       </div>
                       <ul>
-                        <li>高风险（废标类）：2</li>
-                        <li>中风险（响应缺失）：3</li>
-                        <li>低风险（格式/暗标）：1</li>
+                        <li>高风险（废标类）：{severitySummary?.high ?? 0}</li>
+                        <li>中风险（响应缺失）：{severitySummary?.medium ?? 0}</li>
+                        <li>低风险（格式/暗标）：{severitySummary?.low ?? 0}</li>
                       </ul>
-                      <Button type="primary">查看完整报告</Button>
+                      <Button type="primary" onClick={() => void openReport()}>
+                        查看完整报告
+                      </Button>
                     </div>
                   ) : selected.status === 'checking' ? (
                     <div className="audit-panel-hint">质检进行中，请稍候…</div>
@@ -409,7 +463,7 @@ export function BidAuditPage() {
           <Button key="cancel" onClick={() => setCreateOpen(false)}>
             取消
           </Button>,
-          <Button key="ok" type="primary" onClick={startReadTender}>
+          <Button key="ok" type="primary" loading={busy} onClick={() => void startReadTender()}>
             开始读标
           </Button>,
         ]}
@@ -417,7 +471,7 @@ export function BidAuditPage() {
         width={560}
       >
         <Upload.Dragger
-          accept=".doc,.docx,.pdf"
+          accept=".doc,.docx,.pdf,.txt"
           maxCount={1}
           showUploadList={false}
           beforeUpload={(file) => {
@@ -436,7 +490,7 @@ export function BidAuditPage() {
           <p className="audit-upload-title">
             {pendingFile ? pendingFile.name : '将文件拖拽至此区域，或点击添加'}
           </p>
-          <p className="audit-upload-hint">支持 .docx、.pdf，仅 1 个文件，最大 50MB</p>
+          <p className="audit-upload-hint">支持 .docx、.pdf、.txt，仅 1 个文件，最大 50MB</p>
         </Upload.Dragger>
       </Modal>
 
@@ -448,7 +502,7 @@ export function BidAuditPage() {
           <Button key="cancel" onClick={() => setBidUploadOpen(false)}>
             取消
           </Button>,
-          <Button key="ok" type="primary" onClick={startCheck}>
+          <Button key="ok" type="primary" loading={busy} onClick={() => void startCheck()}>
             开始质检
           </Button>,
         ]}
@@ -477,7 +531,7 @@ export function BidAuditPage() {
           </div>
         </div>
         <Upload.Dragger
-          accept=".doc,.docx,.pdf"
+          accept=".doc,.docx,.pdf,.txt"
           maxCount={1}
           showUploadList={false}
           beforeUpload={(file) => {
@@ -496,8 +550,45 @@ export function BidAuditPage() {
           <p className="audit-upload-title">
             {pendingBidFile ? pendingBidFile.name : '将投标文件拖拽至此区域，或点击添加'}
           </p>
-          <p className="audit-upload-hint">支持 .docx、.pdf，仅 1 个文件，最大 50MB</p>
+          <p className="audit-upload-hint">支持 .docx、.pdf、.txt，仅 1 个文件，最大 50MB</p>
         </Upload.Dragger>
+      </Modal>
+
+      <Modal
+        title="质检报告"
+        open={reportOpen}
+        onCancel={() => setReportOpen(false)}
+        footer={null}
+        width={720}
+        destroyOnHidden
+      >
+        {reportLoading ? (
+          <Spin />
+        ) : reportDetail ? (
+          <div className="audit-report-modal">
+            <p>{String(reportDetail.summary.conclusion ?? '')}</p>
+            <ul className="audit-framework-list">
+              {reportDetail.findings.map((f) => (
+                <li key={f.id}>
+                  <Tag
+                    color={
+                      f.severity === 'high'
+                        ? 'red'
+                        : f.severity === 'medium'
+                          ? 'orange'
+                          : 'default'
+                    }
+                  >
+                    {f.severity}
+                  </Tag>
+                  <strong>{f.title}</strong> — {f.detail}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <Empty description="暂无报告数据" />
+        )}
       </Modal>
     </div>
   );
