@@ -7,7 +7,7 @@ import json
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.domains.outline.models import OutlineNode
+from app.domains.outline.models import OutlineDirection, OutlineNode
 
 
 class OutlineRepository:
@@ -27,6 +27,26 @@ class OutlineRepository:
         for node in nodes:
             self._db.add(node)
         self._db.flush()
+
+    def list_directions(self, project_id: str) -> list[OutlineDirection]:
+        stmt = (
+            select(OutlineDirection)
+            .where(OutlineDirection.project_id == project_id)
+            .order_by(OutlineDirection.sort.asc())
+        )
+        return list(self._db.scalars(stmt).all())
+
+    def replace_directions(self, project_id: str, rows: list[OutlineDirection]) -> None:
+        self._db.execute(delete(OutlineDirection).where(OutlineDirection.project_id == project_id))
+        for row in rows:
+            self._db.add(row)
+        self._db.flush()
+
+    def get_direction(self, project_id: str, direction_id: str) -> OutlineDirection | None:
+        row = self._db.get(OutlineDirection, direction_id)
+        if row is None or row.project_id != project_id:
+            return None
+        return row
 
     @staticmethod
     def dumps_score_refs(refs: list[str] | None) -> str | None:

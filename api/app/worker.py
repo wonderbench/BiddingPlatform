@@ -19,7 +19,11 @@ from app.domains.jobs.enums import JobType
 from app.domains.jobs.models import Job
 from app.domains.jobs.repository import JobRepository
 from app.domains.chapters.handlers import ChapterJobError, handle_rewrite_chapter, handle_write_chapters
-from app.domains.outline.handlers import OutlineJobError, handle_gen_outline
+from app.domains.outline.handlers import (
+    OutlineJobError,
+    handle_gen_outline,
+    handle_gen_outline_directions,
+)
 from app.domains.parse.handlers import (
     ParseJobError,
     handle_extract_structure,
@@ -62,6 +66,7 @@ HANDLERS: dict[str, Handler] = {
     JobType.EXTRACT_STRUCTURE.value: handle_extract_structure,
     JobType.GEN_PLAN.value: handle_gen_plan,
     JobType.GEN_OUTLINE.value: handle_gen_outline,
+    JobType.GEN_OUTLINE_DIRECTIONS.value: handle_gen_outline_directions,
     JobType.WRITE_CHAPTERS.value: handle_write_chapters,
     JobType.REWRITE_CHAPTER.value: handle_rewrite_chapter,
     JobType.EXPORT_DOCX.value: handle_export_docx,

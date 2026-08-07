@@ -12,14 +12,17 @@ from app.domains.parse.models import ParseResult
 from app.domains.parse.score_items import normalize_score_items
 from app.domains.plan.context import (
     build_parse_context,
+    directions_system_prompt,
+    directions_user_prompt,
+    format_directions_block,
     load_catalog_basis,
     outline_system_prompt,
     outline_user_prompt,
 )
 from app.domains.plan.models import WritingPlan
-from app.domains.outline.models import OutlineNode
+from app.domains.outline.models import OutlineDirection, OutlineNode
 from app.domains.outline.repository import OutlineRepository
-from app.domains.outline.tree import nodes_from_llm_text
+from app.domains.outline.tree import _extract_json_array, nodes_from_llm_text
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
@@ -46,6 +49,7 @@ def _outline_messages(
     catalog_level: int | None = None,
     chapter_depths: dict[str, int] | None = None,
     catalog_chapters: list[str] | None = None,
+    directions_block: str | None = None,
 ) -> list[ChatMessage]:
     """按目录依据模式组装 prompt：score 走评分骨架，其余走目录列表骨架。"""
     # 非 score 但依据列表为空时回退评分骨架，避免空壳提示
@@ -62,6 +66,7 @@ def _outline_messages(
                 catalog_level=catalog_level,
                 chapter_depths=chapter_depths,
                 catalog_chapters=catalog_chapters,
+                directions_block=directions_block,
             ),
         ),
     ]
@@ -88,6 +93,127 @@ def _unmapped_score_ids(
         if refs:
             used.update(str(r) for r in refs)
     return sorted(all_ids - used)
+
+
+def _apply_directions_llm(
+    directions: list[OutlineDirection],
+    raw_items: list[dict],
+) -> int:
+    """按 sort 序与 title 匹配写入 content_md。"""
+    by_title = {
+        str(x.get("title") or "").strip(): str(x.get("content") or x.get("content_md") or "").strip()
+        for x in raw_items
+        if str(x.get("title") or "").strip()
+    }
+    updated = 0
+    for idx, row in enumerate(directions):
+        content = ""
+        if idx < len(raw_items):
+            item = raw_items[idx]
+            content = str(item.get("content") or item.get("content_md") or "").strip()
+        if not content:
+            content = by_title.get(row.title.strip(), "")
+        if content:
+            row.content_md = content
+            updated += 1
+    return updated
+
+
+def handle_gen_outline_directions(db: Session, job: Job) -> dict:
+    project_id = job.project_id
+    user_id = job.user_id
+    if not project_id:
+        raise OutlineJobError("Job 缺少 project_id")
+    if not user_id:
+        raise OutlineJobError("Job 缺少 user_id")
+
+    repo = OutlineRepository(db)
+    directions = repo.list_directions(project_id)
+    if not directions:
+        raise OutlineJobError("编写方向未初始化，请先触发生成")
+
+    payload = json.loads(job.payload_json or "{}")
+    model_ref_override = payload.get("model_ref")
+
+    defaults = SettingsAiRepository(db).get_defaults(user_id)
+    default_ref = defaults.write_model_ref if defaults else None
+    if not default_ref and defaults:
+        default_ref = defaults.plan_model_ref
+
+    try:
+        resolved = resolve_llm_for_user(
+            db,
+            user_id,
+            model_ref=model_ref_override,
+            default_ref=default_ref,
+        )
+    except LlmError as exc:
+        raise OutlineJobError(exc.message) from exc
+
+    plan = db.get(WritingPlan, project_id)
+    plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划。）"
+    chapters = [d.title for d in directions]
+    parse_ctx = build_parse_context(db, project_id, md_limit=4000)
+    messages = [
+        ChatMessage(role="system", content=directions_system_prompt()),
+        ChatMessage(
+            role="user",
+            content=directions_user_prompt(chapters, plan_text, parse_ctx),
+        ),
+    ]
+
+    try:
+        llm_out = openai_compat.chat(
+            messages=messages,
+            model=resolved.model_id,
+            base_url=resolved.base_url,
+            api_key=resolved.api_key,
+        )
+        raw = llm_out.content
+    except LlmError as exc:
+        actor = db.get(User, user_id)
+        record_usage(
+            db,
+            user_id=user_id,
+            username=actor.username if actor else None,
+            project_id=project_id,
+            job_id=job.id,
+            provider=resolved.model_ref,
+            model=resolved.model_id,
+            operation="gen_outline_directions",
+            status="failed",
+            error_code="llm_error",
+        )
+        raise OutlineJobError(exc.message) from exc
+
+    actor = db.get(User, user_id)
+    record_usage(
+        db,
+        user_id=user_id,
+        username=actor.username if actor else None,
+        project_id=project_id,
+        job_id=job.id,
+        provider=resolved.model_ref,
+        model=resolved.model_id,
+        operation="gen_outline_directions",
+        prompt_tokens=llm_out.usage.prompt_tokens,
+        completion_tokens=llm_out.usage.completion_tokens,
+        total_tokens=llm_out.usage.total_tokens,
+        status="succeeded",
+    )
+
+    try:
+        raw_items = _extract_json_array(raw)
+    except LlmError as exc:
+        raise OutlineJobError(exc.message) from exc
+
+    count = _apply_directions_llm(directions, raw_items)
+    db.commit()
+    return {
+        "project_id": project_id,
+        "count": count,
+        "model_ref": resolved.model_ref,
+    }
 
 
 def handle_gen_outline(db: Session, job: Job) -> dict:
@@ -155,6 +281,11 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
             pass
     basis_mode, catalog = load_catalog_basis(db, project_id)
     parse_ctx = build_parse_context(db, project_id, md_limit=4000)
+    repo = OutlineRepository(db)
+    dir_rows = repo.list_directions(project_id)
+    directions_block: str | None = None
+    if dir_rows:
+        directions_block = format_directions_block([(d.title, d.content_md) for d in dir_rows])
     messages = _outline_messages(
         plan_text=plan_text,
         parse_ctx=parse_ctx,
@@ -164,6 +295,7 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
         catalog_level=catalog_level,
         chapter_depths=chapter_depths,
         catalog_chapters=catalog_chapters,
+        directions_block=directions_block,
     )
 
     try:
@@ -206,7 +338,6 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
         status="succeeded",
     )
 
-    repo = OutlineRepository(db)
     try:
         nodes = nodes_from_llm_text(
             project_id,

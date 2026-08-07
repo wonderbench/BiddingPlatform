@@ -9,6 +9,7 @@ class JobType(StrEnum):
     EXTRACT_STRUCTURE = "extract_structure"
     GEN_PLAN = "gen_plan"
     GEN_OUTLINE = "gen_outline"
+    GEN_OUTLINE_DIRECTIONS = "gen_outline_directions"
     WRITE_CHAPTERS = "write_chapters"
     REWRITE_CHAPTER = "rewrite_chapter"
     EXPORT_DOCX = "export_docx"

@@ -645,6 +645,45 @@ export function generateOutline(
   });
 }
 
+export type OutlineDirectionPublic = {
+  id: string;
+  sort: number;
+  title: string;
+  content_md: string;
+};
+
+export type OutlineDirectionListPublic = {
+  project_id: string;
+  items: OutlineDirectionPublic[];
+};
+
+export function listOutlineDirections(
+  projectId: string,
+): Promise<OutlineDirectionListPublic> {
+  return apiRequest<OutlineDirectionListPublic>(`/projects/${projectId}/outline/directions`);
+}
+
+export function generateOutlineDirections(
+  projectId: string,
+  payload?: { model_ref?: string },
+): Promise<{ job_id: string }> {
+  return apiRequest<{ job_id: string }>(`/projects/${projectId}/outline/directions/generate`, {
+    method: 'POST',
+    body: payload ?? {},
+  });
+}
+
+export function updateOutlineDirection(
+  projectId: string,
+  directionId: string,
+  payload: { title?: string; content_md: string },
+): Promise<OutlineDirectionPublic> {
+  return apiRequest<OutlineDirectionPublic>(
+    `/projects/${projectId}/outline/directions/${directionId}`,
+    { method: 'PUT', body: payload },
+  );
+}
+
 export function getOutline(projectId: string): Promise<OutlineTreePublic> {
   return apiRequest<OutlineTreePublic>(`/projects/${projectId}/outline`);
 }
