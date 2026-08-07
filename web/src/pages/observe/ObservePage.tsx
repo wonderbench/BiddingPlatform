@@ -154,9 +154,7 @@ export function ObservePage() {
               ]}
             />
             <Typography.Paragraph type="secondary" style={{ marginTop: 16, marginBottom: 0 }}>
-              <Link to="/admin/usage">成员用量明细</Link>
-              {' · '}
-              <Link to="/admin/activities">行为日志</Link>
+              <Link to="/admin/team">团队协作</Link>
             </Typography.Paragraph>
           </div>
         </Col>

@@ -1,4 +1,4 @@
-import { Button, Form, Input, Modal, Select, Switch, Table, Tag, Typography, message } from 'antd';
+import { Button, Form, Input, Modal, Select, Switch, Table, Tag, message } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ApiError,
@@ -15,7 +15,8 @@ const ROLE_OPTIONS = [
   { value: 'admin', label: '管理员' },
 ];
 
-export function AdminUsersPage() {
+/** 用户管理（供「团队协作」页签嵌入） */
+export function AdminUsersPanel() {
   const [loading, setLoading] = useState(true);
   const [rows, setRows] = useState<AdminUserItem[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
@@ -57,61 +58,56 @@ export function AdminUsersPage() {
   );
 
   return (
-    <div className="page">
-      <div className="page-toolbar" style={{ display: 'flex', justifyContent: 'space-between' }}>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          用户管理
-        </Typography.Title>
+    <>
+      <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'flex-end' }}>
         <Button type="primary" onClick={() => setCreateOpen(true)}>
           新建用户
         </Button>
       </div>
-      <div className="card">
-        <Table
-          rowKey="id"
-          loading={loading}
-          dataSource={rows}
-          pagination={{ pageSize: 20, showSizeChanger: false }}
-          columns={[
-            { title: '账号', dataIndex: 'username' },
-            {
-              title: '昵称',
-              dataIndex: 'nickname',
-              render: (v: string | null) => v ?? '—',
-            },
-            {
-              title: '角色',
-              dataIndex: 'role',
-              render: (r: string) => userRoleLabel(r),
-            },
-            {
-              title: '状态',
-              dataIndex: 'is_active',
-              width: 100,
-              render: (active: boolean) =>
-                active ? <Tag color="success">启用</Tag> : <Tag>禁用</Tag>,
-            },
-            {
-              title: '首登改密',
-              dataIndex: 'must_change_password',
-              width: 100,
-              render: (v: boolean) => (v ? '是' : '—'),
-            },
-            {
-              title: '操作',
-              width: 120,
-              render: (_v, row) => (
-                <Switch
-                  checked={row.is_active}
-                  checkedChildren="启用"
-                  unCheckedChildren="禁用"
-                  onChange={(checked) => void toggleActive(row, checked)}
-                />
-              ),
-            },
-          ]}
-        />
-      </div>
+      <Table
+        rowKey="id"
+        loading={loading}
+        dataSource={rows}
+        pagination={{ pageSize: 20, showSizeChanger: false }}
+        columns={[
+          { title: '账号', dataIndex: 'username' },
+          {
+            title: '昵称',
+            dataIndex: 'nickname',
+            render: (v: string | null) => v ?? '—',
+          },
+          {
+            title: '角色',
+            dataIndex: 'role',
+            render: (r: string) => userRoleLabel(r),
+          },
+          {
+            title: '状态',
+            dataIndex: 'is_active',
+            width: 100,
+            render: (active: boolean) =>
+              active ? <Tag color="success">启用</Tag> : <Tag>禁用</Tag>,
+          },
+          {
+            title: '首登改密',
+            dataIndex: 'must_change_password',
+            width: 100,
+            render: (v: boolean) => (v ? '是' : '—'),
+          },
+          {
+            title: '操作',
+            width: 120,
+            render: (_v, row) => (
+              <Switch
+                checked={row.is_active}
+                checkedChildren="启用"
+                unCheckedChildren="禁用"
+                onChange={(checked) => void toggleActive(row, checked)}
+              />
+            ),
+          },
+        ]}
+      />
 
       <Modal
         title="新建用户"
@@ -169,6 +165,6 @@ export function AdminUsersPage() {
           </Form.Item>
         </Form>
       </Modal>
-    </div>
+    </>
   );
 }

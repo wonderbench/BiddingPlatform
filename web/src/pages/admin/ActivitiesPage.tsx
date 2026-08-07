@@ -1,4 +1,4 @@
-import { Input, Table, Typography, message } from 'antd';
+import { Input, Table, message } from 'antd';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -7,7 +7,8 @@ import {
   type ActivityLogItem,
 } from '../../api/client';
 
-export function ActivitiesPage() {
+/** 行为日志表（供「团队协作」页签嵌入） */
+export function ActivitiesPanel() {
   const [loading, setLoading] = useState(true);
   const [rows, setRows] = useState<ActivityLogItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -37,13 +38,8 @@ export function ActivitiesPage() {
   }, [load]);
 
   return (
-    <div className="page">
-      <div className="page-toolbar">
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          行为日志
-        </Typography.Title>
-      </div>
-      <div className="card filter-bar" style={{ marginBottom: 16 }}>
+    <>
+      <div className="filter-bar" style={{ marginBottom: 16 }}>
         <Input.Search
           placeholder="按 action 筛选"
           allowClear
@@ -54,36 +50,34 @@ export function ActivitiesPage() {
           }}
         />
       </div>
-      <div className="card">
-        <Table
-          rowKey="id"
-          loading={loading}
-          dataSource={rows}
-          pagination={{
-            current: page,
-            pageSize,
-            total,
-            showSizeChanger: false,
-            onChange: (p) => setPage(p),
-          }}
-          columns={[
-            {
-              title: '时间',
-              dataIndex: 'created_at',
-              width: 180,
-              render: (t: string) => dayjs(t).format('YYYY-MM-DD HH:mm:ss'),
-            },
-            {
-              title: '账号',
-              dataIndex: 'actor_username',
-              width: 120,
-              render: (v: string | null) => v ?? '—',
-            },
-            { title: '动作', dataIndex: 'action', width: 140 },
-            { title: '摘要', dataIndex: 'summary', ellipsis: true },
-          ]}
-        />
-      </div>
-    </div>
+      <Table
+        rowKey="id"
+        loading={loading}
+        dataSource={rows}
+        pagination={{
+          current: page,
+          pageSize,
+          total,
+          showSizeChanger: false,
+          onChange: (p) => setPage(p),
+        }}
+        columns={[
+          {
+            title: '时间',
+            dataIndex: 'created_at',
+            width: 180,
+            render: (t: string) => dayjs(t).format('YYYY-MM-DD HH:mm:ss'),
+          },
+          {
+            title: '账号',
+            dataIndex: 'actor_username',
+            width: 120,
+            render: (v: string | null) => v ?? '—',
+          },
+          { title: '动作', dataIndex: 'action', width: 140 },
+          { title: '摘要', dataIndex: 'summary', ellipsis: true },
+        ]}
+      />
+    </>
   );
 }

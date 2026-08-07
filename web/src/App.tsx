@@ -18,9 +18,7 @@ import { PlaceholderPage } from './pages/common/PlaceholderPage';
 import { EnterpriseInfoPage } from './pages/enterprise/EnterpriseInfoPage';
 import { ImageLibraryPage } from './pages/images/ImageLibraryPage';
 import { BidAuditPage } from './pages/audit/BidAuditPage';
-import { UsagePage } from './pages/admin/UsagePage';
-import { AdminUsersPage } from './pages/admin/AdminUsersPage';
-import { ActivitiesPage } from './pages/admin/ActivitiesPage';
+import { TeamCollaborationPage } from './pages/admin/TeamCollaborationPage';
 import { ObservePage } from './pages/observe/ObservePage';
 
 export default function App() {
@@ -36,13 +34,14 @@ export default function App() {
               <Route path="/" element={<Navigate to="/home" replace />} />
               <Route path="/home" element={<HomePage />} />
               <Route path="/bids" element={<BidsPage />} />
-              <Route path="/observe" element={<ObservePage />} />
-              <Route element={<RequireRole allowed={['admin', 'viewer']} />}>
-                <Route path="/admin/usage" element={<UsagePage />} />
-                <Route path="/admin/activities" element={<ActivitiesPage />} />
+              <Route element={<RequireRole allowed={['viewer']} />}>
+                <Route path="/observe" element={<ObservePage />} />
               </Route>
-              <Route element={<RequireRole allowed={['admin']} />}>
-                <Route path="/admin/users" element={<AdminUsersPage />} />
+              <Route element={<RequireRole allowed={['admin', 'viewer']} />}>
+                <Route path="/admin/team" element={<TeamCollaborationPage />} />
+                <Route path="/admin/usage" element={<Navigate to="/admin/team" replace />} />
+                <Route path="/admin/activities" element={<Navigate to="/admin/team" replace />} />
+                <Route path="/admin/users" element={<Navigate to="/admin/team" replace />} />
               </Route>
               <Route element={<RequireRole allowed={['admin', 'worker']} />}>
                 <Route path="/bids/new" element={<WritingEntryPage />} />

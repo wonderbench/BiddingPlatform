@@ -1,6 +1,7 @@
 import {
   AuditOutlined,
   BookOutlined,
+  ClusterOutlined,
   DashboardOutlined,
   FileTextOutlined,
   FormOutlined,
@@ -13,8 +14,6 @@ import {
   PictureOutlined,
   SettingOutlined,
   SunOutlined,
-  TeamOutlined,
-  UnorderedListOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import { Avatar, Dropdown, Layout, Menu, Tooltip, Typography } from 'antd';
@@ -61,16 +60,8 @@ export function AppShell() {
         { key: '/audit', icon: <AuditOutlined />, label: '标书审核' },
       );
     }
-    if (role === 'admin' || role === 'viewer') {
-      items.push(
-        { key: '/admin/usage', icon: <TeamOutlined />, label: '成员用量' },
-        { key: '/admin/activities', icon: <UnorderedListOutlined />, label: '行为日志' },
-      );
-    }
-    if (role === 'admin') {
-      items.push({ key: '/admin/users', icon: <UserOutlined />, label: '用户管理' });
-    }
-    if (role === 'viewer' || role === 'admin') {
+    // 观察面板仅观察端；管理员侧栏不展示
+    if (role === 'viewer') {
       items.push({ key: '/observe', icon: <DashboardOutlined />, label: '观察面板' });
     }
     return items;
@@ -78,6 +69,16 @@ export function AppShell() {
 
   const bottomMenuItems = useMemo(() => {
     const items: MenuItem[] = [];
+
+    // 分割线下方、系统设置上方：团队协作（页内横向栏切换子功能）
+    if (role === 'admin' || role === 'viewer') {
+      items.push({
+        key: '/admin/team',
+        icon: <ClusterOutlined />,
+        label: '团队协作',
+      });
+    }
+
     if (role === 'admin' || role === 'worker') {
       items.push({ key: '/settings/ai', icon: <SettingOutlined />, label: '系统设置' });
     }
@@ -85,11 +86,11 @@ export function AppShell() {
     return items;
   }, [role]);
 
-  const allMenuKeys = useMemo(
+  const allKeys = useMemo(
     () =>
       [...mainMenuItems, ...bottomMenuItems]
-        .map((m) => (m && 'key' in m ? String(m.key) : ''))
-        .filter(Boolean),
+        .map((m) => (m && 'key' in m && m.key != null ? String(m.key) : null))
+        .filter((k): k is string => Boolean(k)),
     [mainMenuItems, bottomMenuItems],
   );
 
@@ -101,8 +102,12 @@ export function AppShell() {
     ) {
       return '/bids/new';
     }
+    // 旧路径重定向前来时仍高亮团队协作
+    if (path.startsWith('/admin/')) {
+      return '/admin/team';
+    }
     return (
-      allMenuKeys
+      allKeys
         .filter((k) => path === k || (k !== '/home' && path.startsWith(k)))
         .sort((a, b) => b.length - a.length)[0] ?? '/home'
     );
