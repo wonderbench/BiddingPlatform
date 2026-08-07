@@ -2135,12 +2135,26 @@ button {
   color: var(--color-text-secondary);
 }
 
+.outline-doc-head-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-width: 0;
+}
+
 .outline-stats {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   font-size: 12px;
   color: var(--color-text-secondary);
 }
+
+.outline-layout .ant-tree .outline-row {
+  min-height: 28px;
+}
+
 
 .outline-tree-wrap {
   padding: 8px 12px 16px;

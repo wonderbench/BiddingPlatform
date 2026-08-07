@@ -27,6 +27,13 @@ import {
   resolveScoresByRefs,
   shortScoreName,
 } from '../../utils/scoreCoverage';
+import {
+  addChildNode,
+  countLeaves,
+  formatOutlineText,
+  nodeHasDescendants,
+  removeNode,
+} from '../../utils/outlineTreeOps';
 import { coerceScoreItems, type ScoreItem } from '../../utils/scoreItems';
 
 type GenPhase = 'idle' | 'directions' | 'tree';
@@ -69,18 +76,39 @@ function updateTitleInTree(nodes: OutlineNodePublic[], id: string, title: string
   });
 }
 
-function mapTreeEditable(
-  nodes: DataNode[],
-  editId: string | null,
-  editTitle: string,
-  plainTitle: (key: string) => string,
-  setEditId: (id: string | null) => void,
-  setEditTitle: (t: string) => void,
-  onCommit: (id: string, title: string) => void,
-): DataNode[] {
-  return nodes.map((node) => ({
-    ...node,
-    title:
+type MapTreeEditableOpts = {
+  nodes: DataNode[];
+  editId: string | null;
+  editTitle: string;
+  plainTitle: (key: string) => string;
+  setEditId: (id: string | null) => void;
+  setEditTitle: (t: string) => void;
+  onCommit: (id: string, title: string) => void;
+  onAddChild: (id: string) => void;
+  onRemove: (id: string) => void;
+  nodeLevel: (id: string) => number;
+  actionsDisabled: boolean;
+};
+
+function mapTreeEditable(opts: MapTreeEditableOpts): DataNode[] {
+  const {
+    nodes,
+    editId,
+    editTitle,
+    plainTitle,
+    setEditId,
+    setEditTitle,
+    onCommit,
+    onAddChild,
+    onRemove,
+    nodeLevel,
+    actionsDisabled,
+  } = opts;
+  return nodes.map((node) => {
+    const key = String(node.key);
+    const level = nodeLevel(key);
+    const canAddChild = level < 6;
+    const titleCell =
       editId === node.key ? (
         <Input
           size="small"
@@ -88,40 +116,69 @@ function mapTreeEditable(
           autoFocus
           onChange={(e) => setEditTitle(e.target.value)}
           onBlur={() => {
-            const fallback = plainTitle(String(node.key));
+            const fallback = plainTitle(key);
             if (editId) onCommit(editId, editTitle.trim() || fallback);
             setEditId(null);
           }}
           onPressEnter={() => {
-            const fallback = plainTitle(String(node.key));
+            const fallback = plainTitle(key);
             if (editId) onCommit(editId, editTitle.trim() || fallback);
             setEditId(null);
           }}
         />
       ) : (
         <span
+          className="outline-row-title"
           role="button"
           tabIndex={0}
           onDoubleClick={() => {
-            setEditId(String(node.key));
-            setEditTitle(plainTitle(String(node.key)));
+            setEditId(key);
+            setEditTitle(plainTitle(key));
           }}
         >
           {node.title as ReactNode}
         </span>
+      );
+
+    return {
+      ...node,
+      title: (
+        <span className="outline-row">
+          {titleCell}
+          {editId === node.key ? null : (
+            <span className="outline-row-actions">
+              <Button
+                type="link"
+                size="small"
+                disabled={actionsDisabled || !canAddChild}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onAddChild(key);
+                }}
+              >
+                增加
+              </Button>
+              <Button
+                type="link"
+                size="small"
+                danger
+                disabled={actionsDisabled}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRemove(key);
+                }}
+              >
+                删除
+              </Button>
+            </span>
+          )}
+        </span>
       ),
-    children: node.children
-      ? mapTreeEditable(
-          node.children,
-          editId,
-          editTitle,
-          plainTitle,
-          setEditId,
-          setEditTitle,
-          onCommit,
-        )
-      : undefined,
-  }));
+      children: node.children
+        ? mapTreeEditable({ ...opts, nodes: node.children })
+        : undefined,
+    };
+  });
 }
 
 async function waitJob(jobId: string) {
@@ -216,21 +273,98 @@ export function WritingOutlinePage() {
     return m;
   }, [tree]);
 
+  const levelById = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const n of flattenOutlineNodes(tree)) m.set(n.id, n.level);
+    return m;
+  }, [tree]);
+
+  const onAddChild = useCallback((parentId: string) => {
+    setTree((prev) => addChildNode(prev, parentId));
+    setEmpty(false);
+  }, []);
+
+  const onRemoveNode = useCallback((nodeId: string) => {
+    const runRemove = () => {
+      setTree((prev) => {
+        const next = removeNode(prev, nodeId);
+        setEmpty(next.length === 0);
+        return next;
+      });
+    };
+    if (nodeHasDescendants(tree, nodeId)) {
+      Modal.confirm({
+        title: '删除节点',
+        content: '将同时删除其下所有子节点，是否继续？',
+        okText: '删除',
+        okButtonProps: { danger: true },
+        cancelText: '取消',
+        onOk: runRemove,
+      });
+    } else {
+      runRemove();
+    }
+  }, [tree]);
+
+  const onCopyOutline = useCallback(async () => {
+    if (tree.length === 0) {
+      message.warning('暂无目录可复制');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(formatOutlineText(tree));
+      message.success('已复制到剪贴板');
+    } catch {
+      message.error('复制失败');
+    }
+  }, [tree]);
+
+  const onClearOutline = useCallback(() => {
+    Modal.confirm({
+      title: '清空目录',
+      content: '将清空预览目录（需点击保存后才会写入服务端）',
+      okText: '清空',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: () => {
+        setTree([]);
+        setEmpty(true);
+      },
+    });
+  }, []);
+
   const treeData = useMemo(() => {
     const base = toTreeData(tree, scoreItems);
     const plainTitle = (key: string) => plainTitleById.get(key) ?? '';
-    return mapTreeEditable(
-      base,
+    return mapTreeEditable({
+      nodes: base,
       editId,
       editTitle,
       plainTitle,
       setEditId,
       setEditTitle,
-      (nodeId, title) => setTree((prev) => updateTitleInTree(prev, nodeId, title)),
-    );
-  }, [tree, scoreItems, editId, editTitle, plainTitleById]);
+      onCommit: (nodeId, title) => setTree((prev) => updateTitleInTree(prev, nodeId, title)),
+      onAddChild,
+      onRemove: onRemoveNode,
+      nodeLevel: (id) => levelById.get(id) ?? 1,
+      actionsDisabled: generating,
+    });
+  }, [
+    tree,
+    scoreItems,
+    editId,
+    editTitle,
+    plainTitleById,
+    levelById,
+    onAddChild,
+    onRemoveNode,
+    generating,
+  ]);
 
   const nodeCount = useMemo(() => flattenOutlineNodes(tree).length, [tree]);
+  const leafCount = useMemo(() => countLeaves(tree), [tree]);
+  const estWords = leafCount * 1200;
+  const estPages = Math.ceil(estWords / 600);
 
   const coverage = useMemo(
     () => computeScoreCoverage(scoreItems, tree),
@@ -434,20 +568,31 @@ export function WritingOutlinePage() {
 
           <div className="wc-doc-panel">
             <div className="wc-doc-head">
-              <strong>预览目录</strong>
-              <Space size="middle" className="meta">
-                <span>节点 {nodeCount}</span>
-                {coverageMeta ? <span>{coverageMeta}</span> : null}
+              <div className="outline-doc-head-left">
+                <strong>预览目录</strong>
+                <span className="outline-stats">
+                  <span>全部节点 {nodeCount}</span>
+                  <span>正文节点 {leafCount}</span>
+                  <span>预估字数 {estWords.toLocaleString()}</span>
+                  <span>预估页数 {estPages}</span>
+                  {coverageMeta ? <span>{coverageMeta}</span> : null}
+                </span>
+              </div>
+              <Space size="small">
+                <Button type="link" size="small" disabled={generating} onClick={() => void onCopyOutline()}>
+                  复制目录
+                </Button>
+                <Button
+                  type="link"
+                  size="small"
+                  danger
+                  disabled={generating || tree.length === 0}
+                  onClick={onClearOutline}
+                >
+                  清空目录
+                </Button>
               </Space>
             </div>
-            {empty ? (
-              <Alert
-                type="info"
-                showIcon
-                message="生成目录后可在此编辑方案目录"
-                style={{ marginBottom: 12 }}
-              />
-            ) : null}
             {coverage.total > 0 && coverage.mapped < coverage.total ? (
               <Alert
                 type="warning"

@@ -54,8 +54,9 @@ def _outline_messages(
     """按目录依据模式组装 prompt：score 走评分骨架，其余走目录列表骨架。"""
     # 非 score 但依据列表为空时回退评分骨架，避免空壳提示
     effective = basis_mode if (basis_mode == "score" or catalog) else "score"
+    max_level = catalog_level if catalog_level is not None else 4
     return [
-        ChatMessage(role="system", content=outline_system_prompt(effective)),
+        ChatMessage(role="system", content=outline_system_prompt(effective, max_level=max_level)),
         ChatMessage(
             role="user",
             content=outline_user_prompt(
