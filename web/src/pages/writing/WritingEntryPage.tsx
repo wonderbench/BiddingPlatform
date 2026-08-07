@@ -482,6 +482,18 @@ export function WritingEntryPage() {
     message.info(`${field}可在右侧编辑区手动修改`);
   };
 
+  const buildOverviewPayload = () => {
+    const toc = tocText
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return {
+      title: title.trim() || '未命名方案',
+      summary: overview.trim(),
+      ...(toc.length ? { toc, sections: toc } : {}),
+    };
+  };
+
   const saveManualPatch = async () => {
     const id = projectId || routeId;
     if (!id) {
@@ -504,8 +516,9 @@ export function WritingEntryPage() {
           source: s.source || 'manual',
         }));
       await patchParseResult(id, {
-        overview: { title: title.trim() || '未命名方案', summary: overview.trim() },
+        overview: buildOverviewPayload(),
         scores: scoresPayload,
+        boq: boq.trim() || null,
         quality: { source: 'manual' },
         markdown_text: overview.trim(),
       });
@@ -553,10 +566,11 @@ export function WritingEntryPage() {
         title: title.trim(),
         biz_type: bizKey,
       });
-      // 进入下一步前落盘评分项，避免仅本地编辑未 PATCH
+      // 进入下一步前落盘概况/目录/清单/评分，避免仅本地编辑未 PATCH
       await patchParseResult(id, {
-        overview: { title: title.trim(), summary: overview.trim() },
+        overview: buildOverviewPayload(),
         scores: scoresPayload,
+        boq: boq.trim() || null,
         quality: { source: 'manual' },
         markdown_text: overview.trim(),
       });
