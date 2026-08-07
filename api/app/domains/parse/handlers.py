@@ -171,6 +171,11 @@ def handle_parse_markdown(db: Session, job: Job) -> dict:
         quality_tier=quality_tier,
         model_ref=model_ref,
     )
+    resolve_meta = payload.get("model_resolve")
+    if isinstance(resolve_meta, dict) and resolve_meta:
+        quality = dict(structure.get("quality") or {})
+        quality.update({k: v for k, v in resolve_meta.items() if v})
+        structure["quality"] = quality
 
     # MD 路径直接复用已上传文件作为 markdown_path
     upsert_parse_result(
@@ -227,6 +232,11 @@ def handle_extract_structure(db: Session, job: Job) -> dict:
         preserve_scores=preserve_scores,
         refresh_scores=refresh_scores,
     )
+    resolve_meta = payload.get("model_resolve")
+    if isinstance(resolve_meta, dict) and resolve_meta:
+        quality = dict(structure.get("quality") or {})
+        quality.update({k: v for k, v in resolve_meta.items() if v})
+        structure["quality"] = quality
 
     upsert_parse_result(
         db,
@@ -344,6 +354,11 @@ def handle_parse_mineru(db: Session, job: Job) -> dict:
         quality_tier=quality_tier,
         model_ref=model_ref,
     )
+    resolve_meta = payload.get("model_resolve")
+    if isinstance(resolve_meta, dict) and resolve_meta:
+        quality = dict(structure.get("quality") or {})
+        quality.update({k: v for k, v in resolve_meta.items() if v})
+        structure["quality"] = quality
     upsert_parse_result(
         db,
         project_id,

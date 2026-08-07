@@ -73,19 +73,19 @@ const modelOptions: {
   {
     key: 'standard',
     title: '标准模型',
-    desc: '稳定均衡，满足多数技术标写作场景。',
+    desc: 'deepseek-v4-flash：快且省，日常提取默认。',
     icon: <ThunderboltOutlined />,
   },
   {
     key: 'flagship',
     title: '旗舰模型',
-    desc: '更深逻辑与评分响应，提升方案专业度。',
+    desc: '暂同 flash（库内未配更高型号；确认后可改映射）。',
     icon: <RocketOutlined />,
   },
   {
     key: 'expert',
     title: '专家模型',
-    desc: '行业专家级表达，适合高竞争项目。',
+    desc: '暂同 flash（待配置高端型号后再分档）。',
     icon: <TrophyOutlined />,
   },
 ];
