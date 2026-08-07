@@ -4038,7 +4038,12 @@ button {
 }
 
 /* 定高 + 区内滚动（对齐小晓 min 104 / max 368） */
-.directions-batch-item-editor.ant-input {
+.directions-batch-item-body .ant-input-textarea {
+  width: 100%;
+}
+
+.directions-batch-item-editor.ant-input,
+textarea.directions-batch-item-editor {
   min-height: 104px !important;
   height: 368px !important;
   max-height: 368px !important;
@@ -4051,7 +4056,7 @@ button {
 }
 
 .directions-batch-item-editor.ant-input:focus,
-.directions-batch-item-editor.ant-input:focus-within {
+textarea.directions-batch-item-editor:focus {
   border-color: var(--color-brand-primary);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand-primary) 18%, transparent);
 }
