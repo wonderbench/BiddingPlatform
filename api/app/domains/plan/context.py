@@ -274,22 +274,29 @@ def build_parse_context(
     """拼装解析上下文。
 
     purpose=plan 时压缩摘录与评分细则，降低规划流式首包等待（仍保留硬指标与评分骨架）。
-    purpose=directions 时加长摘录并注入工程量清单摘录，支撑分点编写方向。
+    purpose=directions 时注入精简清单摘录，支撑分点编写方向（控长以换速度）。
     """
     # 规划生成：优先短上下文 → 更快 TTFT；硬指标仍从全量摘录抽取
-    # 编写方向：加长摘录并注入清单，便于输出可贴招文的分点议程
+    # 编写方向：保留清单但控长，避免单章/批量方向被超长 prompt 拖慢
     score_detail_limit = 400
     summary_limit = 0  # 0=不截
+    boq_inject_limit = 0
     if purpose == "plan":
         md_limit = min(md_limit, 2400)
         score_limit = min(score_limit, 22)
         score_detail_limit = 140
         summary_limit = 2200
     elif purpose == "directions":
-        md_limit = max(md_limit, 6000)
-        score_limit = max(score_limit, 30)
-        score_detail_limit = 280
-        summary_limit = 2800
+        md_limit = min(md_limit, 2800)
+        score_limit = min(score_limit, 18)
+        score_detail_limit = 140
+        summary_limit = 1400
+        boq_inject_limit = 1600
+    elif purpose == "outline":
+        md_limit = min(md_limit, 2800)
+        score_limit = min(score_limit, 24)
+        score_detail_limit = 160
+        summary_limit = 1600
 
     row = db.get(ParseResult, project_id)
     if row is None:
@@ -354,7 +361,8 @@ def build_parse_context(
     if md_full_for_facts or md_excerpt:
         mileage_parts.append(md_full_for_facts or md_excerpt or "")
     if getattr(row, "boq_text", None):
-        boq_excerpt = str(row.boq_text)[:6000]
+        boq_cap = 2500 if purpose == "directions" else 6000
+        boq_excerpt = str(row.boq_text)[:boq_cap]
         mileage_parts.append(str(row.boq_text))
     # 清单 JSON 很大：仅在尚未抽出里程时再扫，避免无谓拼接
     need_boq_items_scan = True
@@ -363,10 +371,11 @@ def build_parse_context(
         need_boq_items_scan = True
     if need_boq_items_scan and getattr(row, "boq_items_json", None):
         if not boq_excerpt:
-            boq_excerpt = str(row.boq_items_json)[:6000]
+            boq_cap = 2500 if purpose == "directions" else 6000
+            boq_excerpt = str(row.boq_items_json)[:boq_cap]
         # 规划路径只扫含数字+公里的片段，避免整表进 prompt（不进 parts，仅 mileage）
         items_raw = str(row.boq_items_json)
-        if purpose == "plan" and len(items_raw) > 24_000:
+        if purpose in ("plan", "directions", "outline") and len(items_raw) > 24_000:
             # 抽含 km/公里 的邻域切片
             slices: list[str] = []
             for m in re.finditer(r".{0,80}[\d.]+\s*(?:km|公里).{0,40}", items_raw, flags=re.I):
@@ -406,7 +415,8 @@ def build_parse_context(
 
     # 编写方向需要清单工序细节；规划路径仅用清单抽硬指标，不整段注入
     if purpose == "directions" and boq_excerpt:
-        parts.append("工程量清单摘录：\n" + boq_excerpt[:4000])
+        inject = boq_excerpt[: boq_inject_limit or 1600]
+        parts.append("工程量清单摘录：\n" + inject)
 
     if md_excerpt:
         parts.append("招文摘录：\n" + md_excerpt)
@@ -453,8 +463,8 @@ def directions_system_prompt() -> str:
     return (
         "你是投标技术标撰写顾问。仅输出 JSON 数组，不要 Markdown 说明。"
         "每项字段：title（字符串，与给定章名一致或高度对应）、"
-        "content（字符串，该章编写方向，约 400-1200 个汉字）。"
-        "content 必须严格换行编号：一级「1.」「2.」…（通常 4–8 个主题块），"
+        "content（字符串，该章编写方向，约 280-650 个汉字）。"
+        "content 必须严格换行编号：一级「1.」「2.」…（通常 3–5 个主题块），"
         "其下另起行「(1)」「(2)」…（每块至少 2 条可执行要点）；"
         "禁止把多个编号挤在同一行；禁止写成一段摘要。"
         "每条尽量引用招文硬指标（里程/片区/时限/清单工序/人员装备/验收等）。"
@@ -468,7 +478,7 @@ def directions_user_prompt(
     parse_ctx: str,
 ) -> str:
     chapter_lines = "\n".join(f"{i + 1}. {t}" for i, t in enumerate(chapters))
-    plan = (plan_excerpt or "（尚无写作规划）")[:4000]
+    plan = (plan_excerpt or "（尚无写作规划）")[:2000]
     return (
         "请为下列各章生成编写方向（写作议程：侧重点、须响应要点与叙述顺序；非标书正文、非最终目录树）。\n"
         "输出 JSON 数组：[{\"title\":\"章名\",\"content\":\"…\"}]。\n"
@@ -482,7 +492,7 @@ def directions_user_prompt(
         "若章名侧重「了解/认知/响应」，优先按下列六维展开（不相关可省略，勿机械凑空话）："
         "项目概况与核心需求、作业内容、工程量清单关键工序、资源配置与硬性指标、"
         "现场条件与外部环境、管理流程与工作机制。\n"
-        "每章 content 约 400-1200 汉字；每主题块下至少 2 条 (1)(2)。\n\n"
+        "每章 content 约 280-650 汉字；每主题块下至少 2 条 (1)(2)；通常 3–5 个主题块。\n\n"
         f"章序与章名：\n{chapter_lines}\n\n"
         f"写作规划摘录：\n{plan}\n\n"
         f"招文信息：\n{parse_ctx}"
@@ -492,8 +502,8 @@ def directions_user_prompt(
 def direction_one_system_prompt() -> str:
     return (
         "你是投标技术标撰写顾问。仅输出 JSON 对象，不要 Markdown 说明。"
-        "字段：content（字符串，该章编写方向，约 400-1200 个汉字）。"
-        "必须严格换行：「1.」「2.」主题块（通常 4–8 块，了解/认知类优先覆盖六维）"
+        "字段：content（字符串，该章编写方向，约 280-650 个汉字）。"
+        "必须严格换行：「1.」「2.」主题块（通常 3–5 块，了解/认知类优先覆盖六维）"
         "与另起行的「(1)」「(2)」要点（每块至少 2 条）；"
         "禁止同行堆编号、禁止一段摘要；须引用招文具体指标。"
     )
@@ -506,12 +516,12 @@ def direction_one_user_prompt(
     current_content: str | None = None,
     extra_require: str | None = None,
 ) -> str:
-    plan = (plan_excerpt or "（尚无写作规划）")[:4000]
+    plan = (plan_excerpt or "（尚无写作规划）")[:2000]
     prior = (current_content or "").strip()
     extra = (extra_require or "").strip()
     parts = [
         f"请为「{chapter_title}」重写一章编写方向。\n"
-        "输出 JSON：{\"content\":\"…\"}，content 约 400-1200 汉字。\n"
+        "输出 JSON：{\"content\":\"…\"}，content 约 280-650 汉字。\n"
         "强制格式（真实换行）：\n"
         "1. 主题块\n"
         "(1) 要点……\n"
@@ -521,13 +531,14 @@ def direction_one_user_prompt(
         "(2) ……\n"
         "若章名侧重了解/认知/响应，优先六维："
         "概况与需求、作业内容、清单工序、资源配置、现场环境、管理机制"
-        "（每维至少 2 条 (1)(2)；不相关可省略）。\n"
+        "（通常 3–5 块；每维至少 2 条 (1)(2)；不相关可省略）。\n"
         "禁止把多个 1. 2. 或 (1)(2) 写在同一行。\n\n",
         f"写作规划摘录：\n{plan}\n\n",
         f"招文信息：\n{parse_ctx}\n",
     ]
     if prior:
-        parts.append(f"\n当前编写方向（可参考或改写）：\n{prior[:3000]}\n")
+        # 仅保留风格参考，避免长旧文拖慢重写
+        parts.append(f"\n当前编写方向（可参考结构，勿照抄拉长）：\n{prior[:700]}\n")
     if extra:
         parts.append(f"\n补充要求：\n{extra}\n")
     return "".join(parts)
@@ -541,6 +552,7 @@ def chapter_preview_system_prompt(max_level: int = 4) -> str:
         "数组仅包含本章目录节点，按先序排列；可用扁平列表带 level，"
         f"勿输出其他章；展开深度约 {level} 级（level 最大值宜达到 {level}）。"
         "一级节标题宜带「一、」「二、」等序号风格（与章内相对，不含全书章号）。"
+        "标题宜短；总节点宜精炼，避免同义重复。"
     )
 
 
@@ -558,8 +570,8 @@ def chapter_preview_user_prompt(
     hint = _CATALOG_STYLE_HINTS.get(style, _CATALOG_STYLE_HINTS["通用"])
     level = catalog_level if catalog_level is not None else 4
     level = max(3, min(7, level))
-    plan = (plan_excerpt or "（尚无写作规划）")[:3000]
-    direction = (direction_content or "（待补充）")[:3500]
+    plan = (plan_excerpt or "（尚无写作规划）")[:1800]
+    direction = (direction_content or "（待补充）")[:2200]
     extra = (extra_require or "").strip()
     body = (
         f"请生成本章「{chapter_title}」的目录预览 JSON 数组。\n"
@@ -584,8 +596,8 @@ def format_directions_block(items: list[tuple[str, str]]) -> str:
     lines = []
     for idx, (title, content) in enumerate(items):
         body = (content or "").strip() or "（待补充）"
-        if len(body) > 2200:
-            body = body[:2200] + "…"
+        if len(body) > 900:
+            body = body[:900] + "…"
         lines.append(f"{idx + 1}. {title}：\n{body}")
     return "编写方向摘要：\n" + "\n\n".join(lines) + "\n\n"
 
@@ -629,7 +641,7 @@ def outline_user_prompt(
     )
     head = directions_block or ""
     return (
-        f"{head}{prefs}写作规划：\n{plan_text[:4000]}\n\n招文信息：\n{parse_ctx}\n\n{trail}"
+        f"{head}{prefs}写作规划：\n{plan_text[:2500]}\n\n招文信息：\n{parse_ctx}\n\n{trail}"
     )
 
 

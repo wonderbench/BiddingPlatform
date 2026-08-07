@@ -1,11 +1,15 @@
 """应用级异常与全局处理器。"""
 
+import logging
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.response import failure
+
+logger = logging.getLogger(__name__)
 
 
 class AppError(Exception):
@@ -49,8 +53,9 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(
-        _request: Request, exc: Exception
+        request: Request, exc: Exception
     ) -> JSONResponse:
+        logger.exception("未处理异常 path=%s", request.url.path)
         return JSONResponse(
             status_code=500,
             content=failure(message="服务内部错误", code=50000),

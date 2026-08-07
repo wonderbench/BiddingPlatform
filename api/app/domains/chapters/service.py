@@ -21,7 +21,7 @@ from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
 from app.domains.outline.repository import OutlineRepository
 from app.domains.projects.access import assert_project_access
-from app.domains.projects.enums import ProjectStep
+from app.domains.projects.enums import ProjectStep, advance_project_step
 
 
 class ChapterService:
@@ -148,6 +148,6 @@ class ChapterService:
         has_content = any((c.content_md or "").strip() for c in rows)
         if not has_content:
             raise ChapterWriteError("请至少完成一个章节的正文后再进入导出")
-        project.current_step = ProjectStep.EXPORT.value
+        project.current_step = advance_project_step(project.current_step, ProjectStep.EXPORT)
         self._db.commit()
         return self.list_chapters(user, project_id)

@@ -67,6 +67,7 @@ def _chat_json_array(
     resolved,
     messages: list[ChatMessage],
     operation: str,
+    max_tokens: int | None = None,
 ) -> list[dict]:
     try:
         llm_out = openai_compat.chat(
@@ -74,6 +75,7 @@ def _chat_json_array(
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
+            max_tokens=max_tokens,
         )
         raw = llm_out.content
     except LlmError as exc:
@@ -151,7 +153,7 @@ def handle_outline_ai_expand(db: Session, job: Job) -> dict:
 
     flat = repo.list_flat(project_id)
     subtree_text = serialize_subtree_text(flat, node_id)
-    parse_ctx = build_parse_context(db, project_id, md_limit=4000)
+    parse_ctx = build_parse_context(db, project_id, md_limit=2400, purpose="outline")
     resolved = _resolve_llm(db, user_id, job, payload)
 
     messages = [
@@ -179,6 +181,7 @@ def handle_outline_ai_expand(db: Session, job: Job) -> dict:
         resolved=resolved,
         messages=messages,
         operation="outline_ai_expand",
+        max_tokens=min(2400, 400 + count * 350),
     )
 
     base_level = min(6, node.level + 1) if mode == "add_child" else node.level
@@ -215,7 +218,7 @@ def handle_outline_ai_optimize(db: Session, job: Job) -> dict:
 
     flat = repo.list_flat(project_id)
     subtree_text = serialize_subtree_text(flat, node_id)
-    parse_ctx = build_parse_context(db, project_id, md_limit=4000)
+    parse_ctx = build_parse_context(db, project_id, md_limit=2400, purpose="outline")
     resolved = _resolve_llm(db, user_id, job, payload)
 
     messages = [
@@ -238,6 +241,7 @@ def handle_outline_ai_optimize(db: Session, job: Job) -> dict:
         resolved=resolved,
         messages=messages,
         operation="outline_ai_optimize",
+        max_tokens=2200,
     )
     nodes = _nested_to_public_dicts(raw_items, node.level)
     if not nodes:
@@ -288,7 +292,7 @@ def handle_outline_ai_diff(db: Session, job: Job) -> dict:
         # 节点差异化返回替换子节点，level 从锚点下一级起
         base_level = min(6, anchor.level + 1)
 
-    parse_ctx = build_parse_context(db, project_id, md_limit=4000)
+    parse_ctx = build_parse_context(db, project_id, md_limit=2400, purpose="outline")
     resolved = _resolve_llm(db, user_id, job, payload)
 
     messages = [
@@ -313,6 +317,7 @@ def handle_outline_ai_diff(db: Session, job: Job) -> dict:
         resolved=resolved,
         messages=messages,
         operation="outline_ai_diff",
+        max_tokens=6000 if all_l1 else 2800,
     )
     nodes = _nested_to_public_dicts(raw_items, base_level)
     if not nodes:

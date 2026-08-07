@@ -22,7 +22,7 @@ from app.domains.plan.schemas import (
 )
 from app.domains.plan.truncate import truncate_plan_markdown
 from app.domains.projects.access import assert_project_access
-from app.domains.projects.enums import ProjectStep
+from app.domains.projects.enums import ProjectStep, advance_project_step
 
 
 def _loads_meta(raw: str | None) -> dict:
@@ -177,7 +177,7 @@ class PlanService:
             raise PlanNotFoundError()
 
         row.confirmed = True
-        project.current_step = ProjectStep.OUTLINE.value
+        project.current_step = advance_project_step(project.current_step, ProjectStep.OUTLINE)
         self._db.commit()
         return self._to_public(row)
 

@@ -13,9 +13,9 @@ from app.domains.parse.score_items import (
 
 
 def outline_bookmark_name(node_id: str) -> str:
-    """Word 书签仅允许字母数字下划线；去掉 UUID 中的连字符。"""
-    safe = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in str(node_id))
-    return f"outline_{safe}"
+    """Word 书签≤40 字符且仅字母数字下划线；去掉 UUID 连字符使 outline_+32hex=40。"""
+    safe = "".join(ch for ch in str(node_id) if ch.isalnum() or ch == "_")
+    return f"outline_{safe}"[:40]
 
 
 def _format_points(points: Any) -> str:

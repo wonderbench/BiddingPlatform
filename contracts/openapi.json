@@ -1819,7 +1819,7 @@
         "properties": {
           "model_tier": {
             "$ref": "#/components/schemas/ParseModelTier",
-            "default": "flagship"
+            "default": "standard"
           },
           "quality_tier": {
             "$ref": "#/components/schemas/ParseQualityTier",
@@ -2081,7 +2081,7 @@
           },
           "model_tier": {
             "$ref": "#/components/schemas/ParseModelTier",
-            "default": "flagship"
+            "default": "standard"
           },
           "quality_tier": {
             "$ref": "#/components/schemas/ParseQualityTier",
@@ -6857,7 +6857,7 @@
               "schema": {
                 "$ref": "#/components/schemas/ParseReExtractRequest",
                 "default": {
-                  "model_tier": "flagship",
+                  "model_tier": "standard",
                   "quality_tier": "light",
                   "refresh_scores": false
                 }

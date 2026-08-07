@@ -43,6 +43,30 @@ def _make_job(session: Session, *, attempts: int = 0, status: str = JobStatus.PE
     return job
 
 
+def test_claim_next_expired_running_is_atomic(db_session: Session) -> None:
+    """租约过期的 RUNNING 只能被一个认领者原子抢走。"""
+    from datetime import datetime, timedelta, timezone
+
+    job = _make_job(db_session, status=JobStatus.RUNNING.value)
+    job.lease_owner = "worker-old"
+    job.lease_until = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=30)
+    job.attempts = 1
+    db_session.commit()
+
+    repo = JobRepository(db_session)
+    first = repo.claim_next("worker-a", 60)
+    assert first is not None
+    assert first.lease_owner == "worker-a"
+    assert first.attempts == 2
+
+    # 模拟另一连接在 lease 仍有效时再次认领：应失败
+    second = repo.claim_next("worker-b", 60)
+    assert second is None
+    db_session.refresh(job)
+    assert job.lease_owner == "worker-a"
+    assert job.attempts == 2
+
+
 def test_renew_lease_only_for_matching_owner(db_session: Session) -> None:
     job = _make_job(db_session)
     repo = JobRepository(db_session)

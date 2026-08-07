@@ -41,7 +41,7 @@ from app.domains.parse.schemas import (
 )
 from app.domains.parse.score_items import has_usable_scores, normalize_score_items
 from app.domains.projects.access import assert_project_access
-from app.domains.projects.enums import ProjectStep
+from app.domains.projects.enums import ProjectStep, advance_project_step
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.sources.enums import SourceKind
 from app.domains.sources.errors import SourceNotFoundError
@@ -57,7 +57,7 @@ def resolve_parse_model_selection(
     tier = (
         model_tier.value
         if isinstance(model_tier, ParseModelTier)
-        else (model_tier or ParseModelTier.FLAGSHIP.value)
+        else (model_tier or ParseModelTier.STANDARD.value)
     )
     requested = PARSE_MODEL_TIER_MODEL_IDS.get(tier, FALLBACK_MODEL_ID)
     repo = SettingsAiRepository(db)
@@ -156,7 +156,7 @@ class ParseService:
         project_id: str,
         *,
         quality_tier: ParseQualityTier = ParseQualityTier.LIGHT,
-        model_tier: ParseModelTier = ParseModelTier.FLAGSHIP,
+        model_tier: ParseModelTier = ParseModelTier.STANDARD,
         refresh_scores: bool = False,
     ) -> ParseStartResponse:
         """仅重抽结构；quality 档额外跑概况 LLM，默认 light 且保留评分。
@@ -316,8 +316,8 @@ class ParseService:
                 detail={"acknowledge_empty_scores": True},
             )
 
-        # 确认后推进到规划步骤
-        project.current_step = ProjectStep.PLAN.value
+        # 确认后推进到规划步骤（已到更后阶段则不回退）
+        project.current_step = advance_project_step(project.current_step, ProjectStep.PLAN)
         if project.parse_status in (None, ParseStatus.PENDING.value, ParseStatus.RUNNING.value):
             project.parse_status = ParseStatus.SUCCEEDED.value
         self._db.commit()

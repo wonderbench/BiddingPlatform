@@ -18,19 +18,32 @@ class JobService:
         self._db = db
         self._jobs = JobRepository(db)
 
-    def create_job(self, payload: JobCreateInput) -> Job:
+    def create_job(self, payload: JobCreateInput, *, commit: bool = True) -> Job:
+        payload_json = json.dumps(payload.payload, ensure_ascii=False)
+        # 同项目同类型且 payload 相同的未结束任务复用，避免双击重复排队
+        if payload.project_id:
+            existing = self._jobs.find_active(
+                job_type=payload.type,
+                project_id=payload.project_id,
+            )
+            if existing is not None and (existing.payload_json or "{}") == payload_json:
+                return existing
+
         job = Job(
             id=str(uuid4()),
             type=payload.type,
             project_id=payload.project_id,
             user_id=payload.user_id,
-            payload_json=json.dumps(payload.payload, ensure_ascii=False),
+            payload_json=payload_json,
             status=JobStatus.PENDING.value,
             attempts=0,
         )
         self._jobs.add(job)
-        self._db.commit()
-        self._db.refresh(job)
+        if commit:
+            self._db.commit()
+            self._db.refresh(job)
+        else:
+            self._db.flush()
         return job
 
     def get_job_for_user(self, user_id: str, job_id: str) -> JobPublic:

@@ -17,6 +17,8 @@ from app.domains.plan.context import (
     chapter_preview_user_prompt,
     direction_one_system_prompt,
     direction_one_user_prompt,
+    directions_system_prompt,
+    directions_user_prompt,
     format_directions_block,
     load_catalog_basis,
     outline_system_prompt,
@@ -107,7 +109,7 @@ def _apply_directions_llm(
     directions: list[OutlineDirection],
     raw_items: list[dict],
 ) -> int:
-    """按 sort 序与 title 匹配写入 content_md。"""
+    """优先按 title 匹配写入 content_md，避免批量 LLM 乱序错配；无标题命中再回退索引。"""
     by_title = {
         str(x.get("title") or "").strip(): str(x.get("content") or x.get("content_md") or "").strip()
         for x in raw_items
@@ -115,12 +117,10 @@ def _apply_directions_llm(
     }
     updated = 0
     for idx, row in enumerate(directions):
-        content = ""
-        if idx < len(raw_items):
+        content = by_title.get(row.title.strip(), "")
+        if not content and idx < len(raw_items):
             item = raw_items[idx]
             content = str(item.get("content") or item.get("content_md") or "").strip()
-        if not content:
-            content = by_title.get(row.title.strip(), "")
         if content:
             row.content_md = content
             updated += 1
@@ -197,6 +197,8 @@ def _llm_direction_content(
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
+            # 280-650 字 + JSON/换行转义；留余量避免截断导致解析失败
+            max_tokens=1800,
         )
         raw = llm_out.content
     except LlmError as exc:
@@ -320,7 +322,7 @@ def handle_gen_outline_direction_one(db: Session, job: Job) -> dict:
 
     plan = db.get(WritingPlan, project_id)
     plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划。）"
-    parse_ctx = build_parse_context(db, project_id, md_limit=6000, purpose="directions")
+    parse_ctx = build_parse_context(db, project_id, md_limit=2800, purpose="directions")
     content = _generate_direction_content_with_retry(
         db=db,
         job=job,
@@ -379,7 +381,7 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job) -> dict:
 
     plan = db.get(WritingPlan, project_id)
     plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划。）"
-    parse_ctx = build_parse_context(db, project_id, md_limit=4000)
+    parse_ctx = build_parse_context(db, project_id, md_limit=2400, purpose="outline")
     messages = [
         ChatMessage(role="system", content=chapter_preview_system_prompt(level)),
         ChatMessage(
@@ -402,6 +404,8 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job) -> dict:
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
+            # 章内预览：按层级给额度，避免无限拉长
+            max_tokens=min(3200, 700 + level * 450),
         )
         raw = llm_out.content
     except LlmError as exc:
@@ -451,8 +455,74 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job) -> dict:
     }
 
 
+def _llm_directions_batch(
+    *,
+    db: Session,
+    job: Job,
+    user_id: str,
+    project_id: str,
+    resolved,
+    chapters: list[str],
+    plan_text: str,
+    parse_ctx: str,
+    operation: str,
+) -> list[dict]:
+    """一次生成多章编写方向（小批量），返回原始 JSON 对象列表。"""
+    messages = [
+        ChatMessage(role="system", content=directions_system_prompt()),
+        ChatMessage(
+            role="user",
+            content=directions_user_prompt(chapters, plan_text, parse_ctx),
+        ),
+    ]
+    try:
+        llm_out = openai_compat.chat(
+            messages=messages,
+            model=resolved.model_id,
+            base_url=resolved.base_url,
+            api_key=resolved.api_key,
+            max_tokens=min(4800, 1400 * max(1, len(chapters))),
+        )
+        raw = llm_out.content
+    except LlmError as exc:
+        actor = db.get(User, user_id)
+        record_usage(
+            db,
+            user_id=user_id,
+            username=actor.username if actor else None,
+            project_id=project_id,
+            job_id=job.id,
+            provider=resolved.model_ref,
+            model=resolved.model_id,
+            operation=operation,
+            status="failed",
+            error_code="llm_error",
+        )
+        raise OutlineJobError(exc.message) from exc
+
+    actor = db.get(User, user_id)
+    record_usage(
+        db,
+        user_id=user_id,
+        username=actor.username if actor else None,
+        project_id=project_id,
+        job_id=job.id,
+        provider=resolved.model_ref,
+        model=resolved.model_id,
+        operation=operation,
+        prompt_tokens=llm_out.usage.prompt_tokens,
+        completion_tokens=llm_out.usage.completion_tokens,
+        total_tokens=llm_out.usage.total_tokens,
+        status="succeeded",
+    )
+    try:
+        return _extract_json_array(raw)
+    except LlmError as exc:
+        raise OutlineJobError(exc.message) from exc
+
+
 def handle_gen_outline_directions(db: Session, job: Job) -> dict:
-    """批量编写方向：按章串行调用单章 prompt，避免一次挤干 12 章。"""
+    """批量编写方向：每批最多 3 章一次生成，结构弱的再单章补强。"""
     project_id = job.project_id
     user_id = job.user_id
     if not project_id:
@@ -470,29 +540,84 @@ def handle_gen_outline_directions(db: Session, job: Job) -> dict:
 
     plan = db.get(WritingPlan, project_id)
     plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划。）"
-    parse_ctx = build_parse_context(db, project_id, md_limit=6000, purpose="directions")
+    parse_ctx = build_parse_context(db, project_id, md_limit=2800, purpose="directions")
 
+    batch_size = 3
     count = 0
     structured_n = 0
-    for direction in directions:
-        content = _generate_direction_content_with_retry(
-            db=db,
-            job=job,
-            user_id=user_id,
-            project_id=project_id,
-            resolved=resolved,
-            chapter_title=direction.title,
-            plan_text=plan_text,
-            parse_ctx=parse_ctx,
-            current_content=direction.content_md or None,
-            extra_require=direction.extra_require,
-            operation="gen_outline_directions",
-        )
-        direction.content_md = content
-        count += 1
-        if direction_content_is_structured(content):
-            structured_n += 1
-        # 逐章落盘，长任务中断时可保留已完成章
+    for start in range(0, len(directions), batch_size):
+        raw_chunk = directions[start : start + batch_size]
+        # Job 重试时跳过已有结构化内容的章，避免从头重生成
+        chunk = [
+            d
+            for d in raw_chunk
+            if not (
+                (d.content_md or "").strip()
+                and direction_content_is_structured(d.content_md or "")
+            )
+        ]
+        for d in raw_chunk:
+            if d not in chunk and direction_content_is_structured(d.content_md or ""):
+                count += 1
+                structured_n += 1
+        if not chunk:
+            continue
+        titles = [d.title for d in chunk]
+        try:
+            raw_items = _llm_directions_batch(
+                db=db,
+                job=job,
+                user_id=user_id,
+                project_id=project_id,
+                resolved=resolved,
+                chapters=titles,
+                plan_text=plan_text,
+                parse_ctx=parse_ctx,
+                operation="gen_outline_directions_batch",
+            )
+            _apply_directions_llm(chunk, raw_items)
+        except OutlineJobError:
+            # 整批失败则退回逐章，保证可完成
+            logger.warning(
+                "directions batch failed, fallback serial project=%s start=%s",
+                project_id,
+                start,
+            )
+            for direction in chunk:
+                direction.content_md = _generate_direction_content_with_retry(
+                    db=db,
+                    job=job,
+                    user_id=user_id,
+                    project_id=project_id,
+                    resolved=resolved,
+                    chapter_title=direction.title,
+                    plan_text=plan_text,
+                    parse_ctx=parse_ctx,
+                    current_content=None,
+                    extra_require=direction.extra_require,
+                    operation="gen_outline_directions",
+                )
+
+        for direction in chunk:
+            content = (direction.content_md or "").strip()
+            if not content or not direction_content_is_structured(content):
+                direction.content_md = _generate_direction_content_with_retry(
+                    db=db,
+                    job=job,
+                    user_id=user_id,
+                    project_id=project_id,
+                    resolved=resolved,
+                    chapter_title=direction.title,
+                    plan_text=plan_text,
+                    parse_ctx=parse_ctx,
+                    current_content=content or None,
+                    extra_require=direction.extra_require,
+                    operation="gen_outline_directions",
+                )
+            count += 1
+            if direction_content_is_structured(direction.content_md or ""):
+                structured_n += 1
+        # 逐批落盘，长任务中断时可保留已完成章
         db.commit()
 
     return {
@@ -567,7 +692,7 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
         except json.JSONDecodeError:
             pass
     basis_mode, catalog = load_catalog_basis(db, project_id)
-    parse_ctx = build_parse_context(db, project_id, md_limit=4000)
+    parse_ctx = build_parse_context(db, project_id, md_limit=2800, purpose="outline")
     repo = OutlineRepository(db)
     dir_rows = repo.list_directions(project_id)
     directions_block: str | None = None
@@ -591,6 +716,8 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
+            # 全书目录较大，仍封顶避免失控长输出
+            max_tokens=8000,
         )
         raw = llm_out.content
     except LlmError as exc:

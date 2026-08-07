@@ -167,7 +167,7 @@ export function WritingEntryPage() {
 
   const [creating, setCreating] = useState(!routeId);
   const [extractMode, setExtractMode] = useState<'light' | 'quality'>('quality');
-  const [model, setModel] = useState<'standard' | 'flagship' | 'expert'>('flagship');
+  const [model, setModel] = useState<'standard' | 'flagship' | 'expert'>('standard');
   /** 服务配置默认收起，减少首屏噪音 */
   const [svcConfigOpen, setSvcConfigOpen] = useState(false);
   const [bizKey, setBizKey] = useState<BizKey | ''>('');

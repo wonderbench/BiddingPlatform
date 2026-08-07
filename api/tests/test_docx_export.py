@@ -29,7 +29,7 @@ def test_docx_renders_markdown_headings_and_bold() -> None:
     assert "加粗" in xml
     assert "小节标题" in xml
     assert "bookmarkStart" in xml
-    assert 'w:name="outline_node_1"' in xml
+    assert 'w:name="outline_node1"' in xml
 
 
 def test_docx_includes_score_index_table() -> None:
@@ -58,6 +58,8 @@ def test_docx_includes_score_index_table() -> None:
 
 def test_docx_bookmark_sanitizes_uuid_hyphens() -> None:
     node_id = "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+    expected = "outline_a1b2c3d4e5f67890abcdef1234567890"
+    assert len(expected) == 40
     doc = build_project_docx(
         "测试项目",
         [(1, "第一章", "正文", node_id)],
@@ -66,7 +68,7 @@ def test_docx_bookmark_sanitizes_uuid_hyphens() -> None:
                 "name": "质量",
                 "points": "6",
                 "chapters": "第一章",
-                "bookmark": "outline_a1b2c3d4_e5f6_7890_abcd_ef1234567890",
+                "bookmark": expected,
             },
         ],
     )
@@ -74,5 +76,6 @@ def test_docx_bookmark_sanitizes_uuid_hyphens() -> None:
     doc.save(buf)
     with zipfile.ZipFile(buf) as zf:
         xml = zf.read("word/document.xml").decode("utf-8")
-    assert "outline_a1b2c3d4_e5f6_7890_abcd_ef1234567890" in xml
+    assert expected in xml
     assert f"outline_{node_id}" not in xml
+    assert len(expected) <= 40

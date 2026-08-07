@@ -269,7 +269,11 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
         chapter = by_node.get(node.id)
         if chapter is None:
             continue
-        if chapter.status == ChapterStatus.DONE.value and (chapter.content_md or "").strip():
+        if chapter.status in (
+            ChapterStatus.DONE.value,
+            ChapterStatus.DRAFT.value,
+        ) and (chapter.content_md or "").strip():
+            # 已有正文则跳过，避免 Job 重试/重复提交重复烧钱；强制重写走 rewrite 入口
             continue
         chapter.status = ChapterStatus.GENERATING.value
         db.commit()

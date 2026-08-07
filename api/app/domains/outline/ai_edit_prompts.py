@@ -81,7 +81,7 @@ def expand_user_prompt(
         f"生成数量：{count}；相对最大深度：{max_depth}\n"
         f"用户要求：{require}\n\n"
         f"锚点所在子树：\n{subtree_text or '（空）'}\n\n"
-        f"招文摘录：\n{parse_ctx[:4000] or '（无）'}\n"
+        f"招文摘录：\n{parse_ctx[:2400] or '（无）'}\n"
     )
 
 
@@ -103,7 +103,7 @@ def optimize_user_prompt(
         f"{_style_hint(catalog_style)}\n"
         f"用户优化要求（必须遵守）：{user_require.strip()}\n\n"
         f"待优化子树：\n{subtree_text or '（空）'}\n\n"
-        f"招文摘录：\n{parse_ctx[:4000] or '（无）'}\n"
+        f"招文摘录：\n{parse_ctx[:2400] or '（无）'}\n"
     )
 
 
@@ -139,5 +139,5 @@ def diff_user_prompt(
         f"{level_hint}"
         f"用户要求：{require}\n\n"
         f"原目录：\n{subtree_text or '（空）'}\n\n"
-        f"招文摘录：\n{parse_ctx[:4000] or '（无）'}\n"
+        f"招文摘录：\n{parse_ctx[:2400] or '（无）'}\n"
     )

@@ -1,5 +1,5 @@
 import { ReloadOutlined } from '@ant-design/icons';
-import { Button, Input, Modal, Select, message } from 'antd';
+import { Button, Empty, Input, Modal, Select, message } from 'antd';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ApiError,
@@ -15,11 +15,11 @@ import {
 } from '../api/client';
 
 const STYLE_OPTS = [
-  { value: '通用', label: '通用' },
-  { value: '简洁', label: '简洁' },
-  { value: '专业', label: '专业' },
-  { value: '拆解', label: '拆解' },
-  { value: '承诺', label: '承诺' },
+  { value: '通用', label: '通用型' },
+  { value: '简洁', label: '简洁型' },
+  { value: '专业', label: '专业型' },
+  { value: '拆解', label: '拆解型' },
+  { value: '承诺', label: '承诺型' },
 ];
 
 const LEVEL_OPTS = [3, 4, 5, 6, 7].map((n) => ({ value: n, label: `${n}级` }));
@@ -176,7 +176,9 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
       title="修改目录编写方向"
       open={open}
       width={960}
+      centered
       destroyOnClose
+      maskClosable={false}
       onCancel={onCancel}
       rootClassName="direction-edit-modal-root"
       footer={[
@@ -218,7 +220,6 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
             </div>
             <Input.TextArea
               value={contentMd}
-              rows={9}
               className="direction-edit-modal-direction-textarea"
               onChange={(e) => setContentMd(e.target.value)}
               disabled={regenLoading || previewLoading || confirmLoading}
@@ -237,7 +238,7 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
               />
             </div>
             <div className="direction-edit-modal-field direction-edit-modal-field-inline">
-              <label className="direction-edit-modal-label">目录层级</label>
+              <label className="direction-edit-modal-label">目录层级要求</label>
               <Select
                 value={catalogLevel}
                 options={LEVEL_OPTS}
@@ -248,14 +249,14 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
             </div>
           </div>
 
-          <div className="direction-edit-modal-field">
+          <div className="direction-edit-modal-field direction-edit-modal-field-require">
             <label className="direction-edit-modal-label">目录编写要求</label>
             <Input.TextArea
               value={extraRequire}
               maxLength={2000}
               showCount
-              rows={3}
-              placeholder="补充本章目录生成要求"
+              rows={4}
+              placeholder="请输入本章节目录生成的补充要求"
               onChange={(e) => setExtraRequire(e.target.value)}
               disabled={regenLoading || previewLoading || confirmLoading}
             />
@@ -289,7 +290,12 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
                 ))}
               </ul>
             ) : (
-              <div className="direction-edit-modal-preview-empty">点击「生成目录」后在此预览</div>
+              <div className="direction-edit-modal-preview-empty">
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="点击生成目录后预览生成的目录"
+                />
+              </div>
             )}
           </div>
         </div>

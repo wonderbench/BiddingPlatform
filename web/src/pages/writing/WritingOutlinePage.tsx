@@ -18,7 +18,7 @@ import {
   OutlineAiEditModal,
   type OutlineAiEditMode,
 } from '../../components/OutlineAiEditModal';
-import { useCallback, useEffect, useMemo, useState, type Key, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Key, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ApiError,
@@ -180,40 +180,46 @@ function mapTreeEditable(opts: MapTreeEditableOpts): DataNode[] {
                   ],
                 }}
               >
+                <Tooltip title="增加节点">
+                  <Button
+                    size="small"
+                    className="outline-row-action-btn outline-row-action-btn--labeled"
+                    icon={<SubnodeOutlined />}
+                    disabled={actionsDisabled}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <span className="outline-row-action-label">增加节点</span>
+                  </Button>
+                </Tooltip>
+              </Dropdown>
+              <Tooltip title="目录优化">
                 <Button
                   size="small"
-                  className="outline-row-action-btn"
-                  icon={<SubnodeOutlined />}
+                  className="outline-row-action-btn outline-row-action-btn--labeled"
+                  icon={<UnorderedListOutlined />}
                   disabled={actionsDisabled}
-                  onClick={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenOptimize(key);
+                  }}
                 >
-                  增加节点
+                  <span className="outline-row-action-label">目录优化</span>
                 </Button>
-              </Dropdown>
-              <Button
-                size="small"
-                className="outline-row-action-btn"
-                icon={<UnorderedListOutlined />}
-                disabled={actionsDisabled}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenOptimize(key);
-                }}
-              >
-                目录优化
-              </Button>
-              <Button
-                size="small"
-                className="outline-row-action-btn"
-                icon={<StarOutlined />}
-                disabled={actionsDisabled}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenDiff(key);
-                }}
-              >
-                差异化
-              </Button>
+              </Tooltip>
+              <Tooltip title="差异化">
+                <Button
+                  size="small"
+                  className="outline-row-action-btn outline-row-action-btn--labeled"
+                  icon={<StarOutlined />}
+                  disabled={actionsDisabled}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenDiff(key);
+                  }}
+                >
+                  <span className="outline-row-action-label">差异化</span>
+                </Button>
+              </Tooltip>
               <Tooltip title="删除">
                 <Button
                   size="small"
@@ -227,15 +233,15 @@ function mapTreeEditable(opts: MapTreeEditableOpts): DataNode[] {
                   }}
                 />
               </Tooltip>
-              <Tooltip title={actionsDisabled ? '生成中不可拖拽' : '拖拽排序'}>
-                <span
-                  className={`outline-drag-handle${actionsDisabled ? ' is-disabled' : ''}`}
-                  onClick={(e) => e.stopPropagation()}
-                  aria-label="拖拽排序"
-                >
-                  <HolderOutlined />
-                </span>
-              </Tooltip>
+              <span
+                className={`outline-drag-handle${actionsDisabled ? ' is-disabled' : ''}`}
+                title={actionsDisabled ? '生成中不可拖拽' : '拖拽排序'}
+                aria-label="拖拽排序"
+                onClick={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+              >
+                <HolderOutlined />
+              </span>
             </span>
           )}
         </span>
@@ -476,8 +482,78 @@ export function WritingOutlinePage() {
     [tree],
   );
 
+  const treeWrapRef = useRef<HTMLDivElement | null>(null);
+  const [treeDragging, setTreeDragging] = useState(false);
+  /** dragstart 的 target 是整行 treenode，需用 mousedown 记录是否从手柄发起 */
+  const dragFromHandleRef = useRef(false);
+
+  // 对齐小晓：仅允许从手柄发起拖拽（捕获阶段拦截，避免 rc-tree 整行 dragging）
+  useEffect(() => {
+    const wrap = treeWrapRef.current;
+    if (!wrap) return;
+
+    const onMouseDownCapture = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      const handle = target?.closest?.('.outline-drag-handle') as HTMLElement | null;
+      dragFromHandleRef.current = Boolean(
+        handle && !handle.classList.contains('is-disabled') && !generating,
+      );
+    };
+
+    const clearAllow = () => {
+      dragFromHandleRef.current = false;
+    };
+
+    const onDragStartCapture = (e: DragEvent) => {
+      if (!dragFromHandleRef.current) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      dragFromHandleRef.current = false;
+    };
+
+    wrap.addEventListener('mousedown', onMouseDownCapture, true);
+    wrap.addEventListener('mouseup', clearAllow, true);
+    wrap.addEventListener('dragend', clearAllow, true);
+    wrap.addEventListener('dragstart', onDragStartCapture, true);
+    return () => {
+      wrap.removeEventListener('mousedown', onMouseDownCapture, true);
+      wrap.removeEventListener('mouseup', clearAllow, true);
+      wrap.removeEventListener('dragend', clearAllow, true);
+      wrap.removeEventListener('dragstart', onDragStartCapture, true);
+    };
+  }, [generating]);
+
+  const onTreeDragStart = useCallback<NonNullable<TreeProps['onDragStart']>>(
+    ({ event, node }) => {
+      setTreeDragging(true);
+      try {
+        event.dataTransfer.effectAllowed = 'move';
+      } catch {
+        /* ignore */
+      }
+      const title = plainTitleById.get(String(node.key)) || '目录节点';
+      const ghost = document.createElement('div');
+      ghost.className = 'outline-tree-drag-preview';
+      ghost.textContent = title;
+      document.body.appendChild(ghost);
+      try {
+        event.dataTransfer.setDragImage(ghost, 16, 14);
+      } catch {
+        /* 部分环境不支持自定义拖影 */
+      }
+      window.setTimeout(() => ghost.remove(), 0);
+    },
+    [plainTitleById],
+  );
+
+  const onTreeDragEnd = useCallback<NonNullable<TreeProps['onDragEnd']>>(() => {
+    setTreeDragging(false);
+  }, []);
+
   const onTreeDrop = useCallback<NonNullable<TreeProps['onDrop']>>(
     (info) => {
+      setTreeDragging(false);
       if (generating) return;
       const dragId = String(info.dragNode.key);
       const dropId = String(info.node.key);
@@ -963,15 +1039,24 @@ export function WritingOutlinePage() {
                     </div>
                   </div>
                 </div>
-                <div className="outline-tree-wrap">
+                <div
+                  ref={treeWrapRef}
+                  className={`outline-tree-wrap${treeDragging ? ' is-dragging' : ''}`}
+                >
                   {tree.length > 0 ? (
                     <Tree
                       blockNode
                       selectable={false}
-                      draggable={!generating}
+                      draggable={
+                        generating
+                          ? false
+                          : { icon: false, nodeDraggable: () => true }
+                      }
                       treeData={treeData}
                       expandedKeys={expandedKeys}
                       onExpand={(keys) => setExpandedKeys(keys)}
+                      onDragStart={onTreeDragStart}
+                      onDragEnd={onTreeDragEnd}
                       onDrop={onTreeDrop}
                     />
                   ) : (

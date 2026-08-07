@@ -26,8 +26,8 @@ _next_bookmark_id = 0
 
 def _outline_bookmark_name(node_id: str) -> str:
     """与 export.score_index.outline_bookmark_name 同规则，避免 integrations→domain 依赖。"""
-    safe = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in str(node_id))
-    return f"outline_{safe}"
+    safe = "".join(ch for ch in str(node_id) if ch.isalnum() or ch == "_")
+    return f"outline_{safe}"[:40]
 
 
 def _alloc_bookmark_id() -> int:

@@ -2,10 +2,10 @@ import {
   ArrowLeftOutlined,
   MoreOutlined,
 } from '@ant-design/icons';
-import { Button, Dropdown, Input, Space, Typography, message } from 'antd';
+import { Button, Dropdown, Input, Modal, Space, Typography, message } from 'antd';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ApiError, fetchProject, updateProject } from '../api/client';
+import { ApiError, deleteProject, fetchProject, updateProject } from '../api/client';
 import { StepHeader } from './StepHeader';
 import type { BidStage } from '../data/mock';
 
@@ -123,8 +123,24 @@ export function WorkspaceHeader({
                   label: '删除项目',
                   danger: true,
                   onClick: () => {
-                    message.success('已删除');
-                    navigate('/bids');
+                    Modal.confirm({
+                      title: '确认删除该项目？',
+                      content: '删除后不可恢复。',
+                      okText: '删除',
+                      okType: 'danger',
+                      cancelText: '取消',
+                      onOk: async () => {
+                        try {
+                          await deleteProject(bidId);
+                          message.success('已删除');
+                          navigate('/bids');
+                        } catch (err) {
+                          const msg = err instanceof ApiError ? err.message : '删除失败';
+                          message.error(msg);
+                          throw err;
+                        }
+                      },
+                    });
                   },
                 },
               ],
