@@ -1,6 +1,6 @@
 ---
 name: Bidding Platform Design Baseline
-version: 1.0
+version: 1.1
 status: frontend-mock visual baseline
 language: zh-CN
 primary_ui_library: Ant Design
@@ -151,6 +151,21 @@ product: 路润集团智慧投标管理系统（标书 AI）
 
 写标工作区（`WritingShell`）在内容区使用：步骤条 + 主编辑区 + 可选 sticky 底栏。
 
+### 7.0 登录页（`/login`）
+
+登录页可使用与嵌入插图适配的蓝系渐变底（Token：`--gradient-login-bg`），不套用工作台默认页底。
+
+```text
+┌─ Logo（加大）+ 路润集团智慧投标管理平台 ──────────────┐
+│  左侧：logoinpic 嵌入图    │  右侧：白色登录面板      │
+└─────────────────────────────────────────────────────┘
+```
+
+- Logo 右侧固定产品全称文案；勿改回「标书 AI」短名
+- 插图资源：`web/src/assets/logoinpic.png`（源自 `asset/logoinpic.png`）
+- 登录面板保持白表面 + 表单密度规则；渐变仅用于登录页底，不扩散到工作台
+- 响应式：优先保持左插图 / 右登录面板；宽度 ≤960px 时隐藏插图，三个能力标签保留在登录卡片上方
+
 ### 7.1 侧栏信息架构（当前产品）
 
 | 菜单 | 路由 | 说明 |
@@ -226,4 +241,5 @@ product: 路润集团智慧投标管理系统（标书 AI）
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| 1.1 | 2026-08-08 | 登录页：蓝系渐变底 + 左插图右面板；Logo 旁产品全称 |
 | 1.0 | 2026-08-06 | 首版：从 DesignTokens + 前端实现收敛为仓库设计基线 |
