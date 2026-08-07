@@ -47,3 +47,15 @@ async def upload_enterprise_asset(
         content=content,
     )
     return success(data=data.model_dump(mode="json"))
+
+
+@router.get("/assets/file")
+def download_enterprise_asset(
+    path: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from fastapi.responses import FileResponse
+
+    abs_path, filename, media_type = EnterpriseService(db).resolve_asset_file(user, path)
+    return FileResponse(abs_path, media_type=media_type, filename=filename)

@@ -67,17 +67,14 @@ def create_app() -> FastAPI:
     register_exception_handlers(app)
     app.include_router(api_router, prefix="/api/v1")
 
+    # 仅头像为非敏感公开资源；图库/企业附件必须走鉴权下载端点，禁止静态旁路
     avatars_dir = Path(settings.FILES_ROOT) / "avatars"
     avatars_dir.mkdir(parents=True, exist_ok=True)
     app.mount("/files/avatars", StaticFiles(directory=str(avatars_dir)), name="avatars")
 
-    galleries_dir = Path(settings.FILES_ROOT) / "galleries"
-    galleries_dir.mkdir(parents=True, exist_ok=True)
-    app.mount("/files/galleries", StaticFiles(directory=str(galleries_dir)), name="galleries")
-
-    enterprise_dir = Path(settings.FILES_ROOT) / "enterprise"
-    enterprise_dir.mkdir(parents=True, exist_ok=True)
-    app.mount("/files/enterprise", StaticFiles(directory=str(enterprise_dir)), name="enterprise")
+    # 预创建业务目录（不对外挂载）
+    (Path(settings.FILES_ROOT) / "galleries").mkdir(parents=True, exist_ok=True)
+    (Path(settings.FILES_ROOT) / "enterprise").mkdir(parents=True, exist_ok=True)
 
     return app
 

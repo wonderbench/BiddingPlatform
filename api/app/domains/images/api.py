@@ -89,3 +89,15 @@ def delete_gallery_image(
 ) -> dict:
     ImageGalleryService(db).delete_image(user, image_id)
     return success(data=None)
+
+
+@router.get("/images/{image_id}/file")
+def download_gallery_image(
+    image_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from fastapi.responses import FileResponse
+
+    path, filename, media_type = ImageGalleryService(db).resolve_image_file(user, image_id)
+    return FileResponse(path, media_type=media_type, filename=filename)

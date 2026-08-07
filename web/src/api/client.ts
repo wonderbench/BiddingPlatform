@@ -1002,6 +1002,20 @@ export function deleteGalleryImage(imageId: string): Promise<null> {
   return apiRequest<null>(`/images/images/${imageId}`, { method: 'DELETE' });
 }
 
+/** 带 Bearer 拉取受保护文件，返回 blob: URL（调用方负责 revoke）。 */
+export async function fetchAuthedBlobUrl(path: string): Promise<string> {
+  const token = getStoredToken();
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const url = path.startsWith('http') || path.startsWith('blob:') ? path : path;
+  const response = await fetch(url, { headers });
+  if (!response.ok) {
+    throw new ApiError('文件加载失败', response.status, response.status);
+  }
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
+}
+
 export type EnterpriseProfilePublic = {
   basic_json: Record<string, unknown>;
   certificates_json: unknown[];

@@ -7,13 +7,15 @@ import shutil
 from pathlib import Path
 from uuid import uuid4
 
+from urllib.parse import quote
+
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.domains.auth.enums import UserRole
 from app.domains.auth.errors import ViewerWriteForbiddenError
 from app.domains.auth.models import User
-from app.domains.enterprise.errors import EnterpriseUploadError
+from app.domains.enterprise.errors import EnterpriseAssetNotFoundError, EnterpriseUploadError
 from app.domains.enterprise.models import EnterpriseProfile
 from app.domains.enterprise.repository import EnterpriseRepository
 from app.domains.enterprise.schemas import (
@@ -104,8 +106,40 @@ class EnterpriseService:
                 tmp_path.unlink(missing_ok=True)
             raise EnterpriseUploadError(f"文件写入失败: {exc}") from exc
 
-        url = f"/files/{rel_path}"
+        url = self._asset_download_url(rel_path)
         return EnterpriseAssetPublic(url=url, path=rel_path)
+
+    def resolve_asset_file(self, user: User, rel_path: str) -> tuple[Path, str, str]:
+        """仅允许访问本人 enterprise/{user_id}/ 下的附件（禁止路径穿越）。"""
+        normalized = self._normalize_enterprise_rel(rel_path)
+        prefix = f"enterprise/{user.id}/"
+        if not normalized.startswith(prefix):
+            raise EnterpriseAssetNotFoundError()
+        abs_path = (self._files_root / normalized).resolve()
+        root = (self._files_root / "enterprise" / user.id).resolve()
+        if not str(abs_path).startswith(str(root)) or not abs_path.is_file():
+            raise EnterpriseAssetNotFoundError()
+        ext = abs_path.suffix.lower()
+        media = {
+            ".png": "image/png",
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".webp": "image/webp",
+            ".gif": "image/gif",
+        }.get(ext, "application/octet-stream")
+        return abs_path, abs_path.name, media
+
+    @staticmethod
+    def _asset_download_url(rel_path: str) -> str:
+        return f"/api/v1/enterprise/assets/file?path={quote(rel_path, safe='')}"
+
+    @staticmethod
+    def _normalize_enterprise_rel(raw: str) -> str:
+        text = (raw or "").strip().lstrip("/")
+        if text.startswith("files/"):
+            text = text[len("files/") :]
+        # 历史公开静态 URL：/files/enterprise/...
+        return text.replace("\\", "/")
 
     @staticmethod
     def _empty_public() -> EnterpriseProfilePublic:
@@ -120,14 +154,36 @@ class EnterpriseService:
 
     @staticmethod
     def _to_public(row: EnterpriseProfile) -> EnterpriseProfilePublic:
+        basic = EnterpriseService._load_json_object(row.basic_json)
         return EnterpriseProfilePublic(
-            basic_json=EnterpriseService._load_json_object(row.basic_json),
-            certificates_json=EnterpriseService._load_json_array(row.certificates_json),
-            personnel_json=EnterpriseService._load_json_array(row.personnel_json),
-            performance_json=EnterpriseService._load_json_array(row.performance_json),
-            finance_json=EnterpriseService._load_json_array(row.finance_json),
+            basic_json=EnterpriseService._rewrite_legacy_file_urls(basic),
+            certificates_json=EnterpriseService._rewrite_legacy_file_urls(
+                EnterpriseService._load_json_array(row.certificates_json)
+            ),
+            personnel_json=EnterpriseService._rewrite_legacy_file_urls(
+                EnterpriseService._load_json_array(row.personnel_json)
+            ),
+            performance_json=EnterpriseService._rewrite_legacy_file_urls(
+                EnterpriseService._load_json_array(row.performance_json)
+            ),
+            finance_json=EnterpriseService._rewrite_legacy_file_urls(
+                EnterpriseService._load_json_array(row.finance_json)
+            ),
             updated_at=row.updated_at,
         )
+
+    @classmethod
+    def _rewrite_legacy_file_urls(cls, data: object) -> object:
+        """将历史 /files/enterprise/... 改为鉴权下载 URL。"""
+        if isinstance(data, dict):
+            return {k: cls._rewrite_legacy_file_urls(v) for k, v in data.items()}
+        if isinstance(data, list):
+            return [cls._rewrite_legacy_file_urls(v) for v in data]
+        if isinstance(data, str) and "/files/enterprise/" in data:
+            idx = data.find("/files/enterprise/")
+            rel = data[idx + len("/files/") :]
+            return cls._asset_download_url(rel)
+        return data
 
     @staticmethod
     def _load_json_object(raw: str) -> dict:

@@ -15,7 +15,7 @@ from app.domains.auth.models import User
 from app.domains.auth.repository import UserRepository
 from app.domains.images.access import assert_gallery_access, assert_gallery_image_access
 from app.domains.images.enums import GalleryImageStatus
-from app.domains.images.errors import GalleryUploadError
+from app.domains.images.errors import GalleryImageNotFoundError, GalleryUploadError
 from app.domains.images.models import GalleryImage, ImageGallery
 from app.domains.images.repository import ImageGalleryRepository
 from app.domains.images.schemas import (
@@ -154,6 +154,22 @@ class ImageGalleryService:
         self._db.commit()
         self._unlink_image_file(path)
 
+    def resolve_image_file(self, user: User, image_id: str) -> tuple[Path, str, str]:
+        """鉴权后返回图片绝对路径、下载文件名与 media_type。"""
+        row = assert_gallery_image_access(self._db, user, image_id, write=False)
+        abs_path = self._files_root / row.path
+        if not abs_path.is_file():
+            raise GalleryImageNotFoundError()
+        ext = abs_path.suffix.lower()
+        media = {
+            ".png": "image/png",
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".webp": "image/webp",
+            ".gif": "image/gif",
+        }.get(ext, "application/octet-stream")
+        return abs_path, row.name, media
+
     def _gallery_to_public(self, row: ImageGallery) -> GalleryPublic:
         owner = self._users.get_by_id(row.user_id)
         nickname = owner.nickname if owner else None
@@ -166,7 +182,8 @@ class ImageGalleryService:
         )
 
     def _image_to_public(self, row: GalleryImage) -> GalleryImagePublic:
-        url = f"/files/{row.path}"
+        # 鉴权下载入口，禁止再暴露公开 /files/galleries 路径
+        url = f"/api/v1/images/images/{row.id}/file"
         return GalleryImagePublic(
             id=row.id,
             gallery_id=row.gallery_id,

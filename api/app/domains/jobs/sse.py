@@ -18,9 +18,13 @@ _MAX_WAIT_SEC = 600.0
 
 
 def iter_job_status_events(db: Session, user_id: str, job_id: str) -> Iterator[str]:
-    """轮询 DB 并以 SSE data 行推送任务状态，直至终端态或超时。"""
+    """轮询 DB 并以 SSE data 行推送任务状态，直至终端态或超时。
+
+    闲置时定期发注释心跳，降低经 Nginx 等反代被掐断的概率。
+    """
     started = time.monotonic()
     last_status: str | None = None
+    last_ping = started
     while True:
         public = JobService(db).get_job_for_user(user_id, job_id)
         payload = public.model_dump(mode="json")
@@ -28,9 +32,14 @@ def iter_job_status_events(db: Session, user_id: str, job_id: str) -> Iterator[s
         if status != last_status:
             yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
             last_status = status
+            last_ping = time.monotonic()
         if status in _TERMINAL:
             break
         if time.monotonic() - started > _MAX_WAIT_SEC:
             break
+        now = time.monotonic()
+        if now - last_ping >= 15.0:
+            yield ": ping\n\n"
+            last_ping = now
         time.sleep(_POLL_INTERVAL_SEC)
         db.expire_all()

@@ -34,6 +34,7 @@ import {
   type GalleryImagePublic,
   type GalleryPublic,
 } from '../../api/client';
+import { AuthImage } from '../../components/AuthImage';
 
 export interface ImageGallery {
   id: string;
@@ -428,7 +429,7 @@ export function ImageLibraryPage() {
                       <div key={img.id} className="img-lib-item">
                         <div className="img-lib-thumb">
                           {img.url ? (
-                            <img src={img.url} alt={img.name} />
+                            <AuthImage src={img.url} alt={img.name} />
                           ) : (
                             <div className="img-lib-thumb-placeholder">
                               <PictureOutlined />

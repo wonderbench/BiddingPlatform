@@ -2350,6 +2350,51 @@
         ]
       }
     },
+    "/api/v1/enterprise/assets/file": {
+      "get": {
+        "operationId": "download_enterprise_asset_api_v1_enterprise_assets_file_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Download Enterprise Asset",
+        "tags": [
+          "enterprise"
+        ]
+      }
+    },
     "/api/v1/enterprise/profile": {
       "get": {
         "operationId": "get_enterprise_profile_api_v1_enterprise_profile_get",
@@ -2919,6 +2964,51 @@
           }
         ],
         "summary": "Delete Gallery Image",
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/api/v1/images/images/{image_id}/file": {
+      "get": {
+        "operationId": "download_gallery_image_api_v1_images_images__image_id__file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Download Gallery Image",
         "tags": [
           "images"
         ]

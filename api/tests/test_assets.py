@@ -97,8 +97,20 @@ def test_gallery_crud_and_image_upload(client: TestClient) -> None:
     image = uploaded.json()["data"]
     assert image["gallery_id"] == gallery_id
     assert image["status"] == "ready"
-    assert image["url"].startswith("/files/galleries/")
+    assert image["url"].startswith("/api/v1/images/images/")
+    assert image["url"].endswith("/file")
     image_id = image["id"]
+
+    # 鉴权下载成功；无 token 不可读
+    file_ok = client.get(f"/api/v1/images/images/{image_id}/file", headers=headers)
+    assert file_ok.status_code == 200
+    assert file_ok.content.startswith(b"\x89PNG")
+    anon = client.get(f"/api/v1/images/images/{image_id}/file")
+    assert anon.status_code == 401
+
+    # 公开静态路径已拆除
+    static = client.get(f"/files/galleries/should-not-exist.png")
+    assert static.status_code == 404
 
     listed = client.get(f"/api/v1/images/galleries/{gallery_id}/images", headers=headers)
     assert listed.status_code == 200
@@ -138,3 +150,28 @@ def test_enterprise_profile_get_put(client: TestClient) -> None:
 
     again = client.get("/api/v1/enterprise/profile", headers=headers)
     assert again.json()["data"]["basic_json"]["license"]["enterpriseName"] == "路润集团"
+
+
+def test_enterprise_asset_requires_auth(client: TestClient) -> None:
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    uploaded = client.post(
+        "/api/v1/enterprise/profile/assets",
+        headers=headers,
+        files={"file": ("logo.png", png, "image/png")},
+        data={"field": "logo"},
+    )
+    assert uploaded.status_code == 200
+    data = uploaded.json()["data"]
+    assert data["url"].startswith("/api/v1/enterprise/assets/file?")
+    assert data["path"].startswith("enterprise/")
+
+    ok = client.get(data["url"], headers=headers)
+    assert ok.status_code == 200
+    assert ok.content.startswith(b"\x89PNG")
+
+    anon = client.get(data["url"])
+    assert anon.status_code == 401
+
+    static = client.get("/files/enterprise/x.png")
+    assert static.status_code == 404
