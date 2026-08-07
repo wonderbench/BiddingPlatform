@@ -1,15 +1,18 @@
-"""知识库章节匹配摘录单测（无 LLM / 无外网）。"""
+"""知识库章节匹配摘录单测（FTS5 + 分块，无 LLM / 无外网）。"""
 
 from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.core.config import get_settings
+from app.domains.knowledge import fts
 from app.domains.knowledge.matching import match_knowledge_excerpts, _score_title
+from app.domains.knowledge.matching import resolve_item_body
 from app.domains.knowledge.models import KnowledgeItem
 from app.models import Base
 import app.domains.knowledge.models  # noqa: F401
@@ -21,7 +24,7 @@ def test_score_title_overlap() -> None:
     assert _score_title("完全无关章节", "财务审计报告") == 0
 
 
-def test_match_knowledge_excerpts_injects_body(tmp_path: Path, monkeypatch) -> None:
+def _make_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Session:
     files_root = tmp_path / "files"
     files_root.mkdir()
     monkeypatch.setenv("FILES_ROOT", str(files_root))
@@ -33,41 +36,130 @@ def test_match_knowledge_excerpts_injects_body(tmp_path: Path, monkeypatch) -> N
         poolclass=StaticPool,
     )
     Base.metadata.create_all(bind=engine)
-    SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
-    db: Session = SessionLocal()
+    db = sessionmaker(bind=engine, autoflush=False, autocommit=False)()
+    fts.ensure_schema(db)
+    db.commit()
+    return db
 
+
+def _upsert_item(db: Session, item: KnowledgeItem, files_root: Path) -> None:
+    db.add(item)
+    db.flush()
+    body = resolve_item_body(files_root, item)
+    fts.upsert_item(db, item.id, item.title, item.keywords, body)
+    db.commit()
+
+
+def test_match_knowledge_excerpts_injects_body(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    db = _make_db(tmp_path, monkeypatch)
+    files_root = Path(get_settings().FILES_ROOT)
     user_id = "u-kb-1"
     rel = f"knowledge/{user_id}/item1_施工组织.md"
     abs_path = files_root / rel
     abs_path.parent.mkdir(parents=True)
     abs_path.write_text("# 施工组织\n\n本方案采用流水施工。", encoding="utf-8")
 
-    db.add(
+    _upsert_item(
+        db,
         KnowledgeItem(
             id="item1",
             user_id=user_id,
             title="市政工程施工组织设计模板",
             path=rel,
             status="ready",
+            scope="user",
             size=abs_path.stat().st_size,
-        )
+        ),
+        files_root,
     )
-    db.add(
+    _upsert_item(
+        db,
         KnowledgeItem(
             id="item2",
             user_id=user_id,
             title="财务审计报告",
             path=f"knowledge/{user_id}/other.md",
             status="ready",
+            scope="user",
             size=10,
-        )
+        ),
+        files_root,
     )
-    db.commit()
 
     text = match_knowledge_excerpts(db, user_id, "施工组织设计专篇")
     assert "流水施工" in text
     assert "市政工程施工组织设计模板" in text
     assert "财务审计报告" not in text
+
+    db.close()
+    get_settings.cache_clear()
+
+
+@pytest.mark.parametrize(
+    ("chapter_title", "score_query_text", "must_contain", "must_not_contain"),
+    [
+        (
+            "质量保证措施",
+            "工程验收合格标准与抽检要求",
+            "验收抽检应按批次执行",
+            "前言占位请勿命中",
+        ),
+    ],
+)
+def test_match_prefers_heading_chunk_not_file_head(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    chapter_title: str,
+    score_query_text: str,
+    must_contain: str,
+    must_not_contain: str,
+) -> None:
+    db = _make_db(tmp_path, monkeypatch)
+    files_root = Path(get_settings().FILES_ROOT)
+    user_id = "u-kb-2"
+    rel = f"knowledge/{user_id}/养护验收规范.md"
+    abs_path = files_root / rel
+    abs_path.parent.mkdir(parents=True)
+    abs_path.write_text(
+        "\n".join(
+            [
+                "# 公路养护工程规范",
+                "",
+                "## 总则",
+                "前言占位请勿命中。本节仅说明编制目的与适用范围。",
+                "",
+                "## 验收标准与质量保证",
+                "验收抽检应按批次执行，质量保证措施须覆盖材料进场与工序交接。",
+                "",
+                "## 附录",
+                "术语表与引用标准列表。",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    _upsert_item(
+        db,
+        KnowledgeItem(
+            id="spec1",
+            user_id=user_id,
+            title="公路养护工程验收规范",
+            path=rel,
+            status="ready",
+            scope="user",
+            size=abs_path.stat().st_size,
+        ),
+        files_root,
+    )
+
+    text = match_knowledge_excerpts(
+        db,
+        user_id,
+        chapter_title,
+        score_query_text=score_query_text,
+    )
+    assert must_contain in text
+    assert must_not_contain not in text
+    assert "验收标准与质量保证" in text
 
     db.close()
     get_settings.cache_clear()

@@ -1,5 +1,6 @@
 """FastAPI 应用入口。"""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -12,8 +13,10 @@ from sqlalchemy import inspect, text
 
 from app.api.router import api_router
 from app.core.config import get_settings
-from app.core.db import init_db_engine
+from app.core.db import get_session_factory, init_db_engine
 from app.core.errors import register_exception_handlers
+
+logger = logging.getLogger(__name__)
 
 # 确保域模型注册（供 ORM 与迁移元数据一致）
 import app.domains.auth.models  # noqa: F401
@@ -48,6 +51,21 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     if missing:
         msg = f"数据库表缺失 {sorted(missing)}，请先运行 alembic upgrade head"
         raise RuntimeError(msg)
+
+    # 系统知识目录 + 启动扫描注册（失败不阻断服务）
+    system_dir = Path(settings.FILES_ROOT) / "knowledge" / "_system"
+    system_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        from app.domains.knowledge import fts
+        from app.domains.knowledge.seed import scan_and_register_system_knowledge
+
+        SessionLocal = get_session_factory()
+        with SessionLocal() as session:
+            fts.ensure_schema(session)
+            scan_and_register_system_knowledge(session)
+            session.commit()
+    except Exception:
+        logger.exception("启动时系统知识库扫描失败")
 
     yield
 

@@ -13,6 +13,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.config import get_settings
 from app.core.db import get_db
+from app.domains.knowledge import fts
 from app.main import app
 from app.models import Base
 from app.domains.auth.enums import UserRole
@@ -32,6 +33,9 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[TestCli
         poolclass=StaticPool,
     )
     Base.metadata.create_all(bind=engine)
+    with engine.connect() as conn:
+        fts.ensure_schema(conn)
+        conn.commit()
     TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
     def _override_db() -> Generator[Session, None, None]:

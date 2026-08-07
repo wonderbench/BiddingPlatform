@@ -6,6 +6,7 @@ import pytest
 
 from app.core.config import get_settings
 from app.core.db import init_db_engine
+from app.domains.knowledge import fts
 from app.models import Base
 
 import app.domains.auth.models  # noqa: F401
@@ -34,5 +35,8 @@ def _lifespan_schema_db(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     get_settings.cache_clear()
     engine = init_db_engine()
     Base.metadata.create_all(bind=engine)
+    with engine.connect() as conn:
+        fts.ensure_schema(conn)
+        conn.commit()
     yield
     get_settings.cache_clear()

@@ -10,6 +10,7 @@ if [[ -f "${ROOT}/data/sqlite/bid.db" ]]; then
 fi
 if [[ -d "${ROOT}/data/files" ]]; then
   # 仅打包结构示意体积可控时全量；大文件环境可改为 rsync
+  # knowledge/_system 系统知识种子目录亦包含在 files.tgz 内（不入库 git）
   tar -C "${ROOT}/data" -czf "${DEST}/files.tgz" files 2>/dev/null || true
 fi
 echo "backup written to ${DEST}"

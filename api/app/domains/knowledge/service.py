@@ -9,8 +9,10 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.domains.knowledge.enums import KnowledgeStatus
+from app.domains.knowledge import fts
+from app.domains.knowledge.enums import KnowledgeScope, KnowledgeStatus
 from app.domains.knowledge.errors import KnowledgeNotFoundError, KnowledgeUploadError
+from app.domains.knowledge.matching import resolve_item_body
 from app.domains.knowledge.models import KnowledgeItem
 from app.domains.knowledge.repository import KnowledgeRepository
 from app.domains.knowledge.schemas import KnowledgeItemPublic
@@ -57,7 +59,7 @@ class KnowledgeService:
                 tmp_path.unlink(missing_ok=True)
             raise KnowledgeUploadError(f"文件写入失败: {exc}") from exc
 
-        # MVP：文本类直接就绪；PDF 仅落盘标记就绪（不做解析）
+        # 文本类直接就绪并入 FTS；PDF 本阶段仅落盘就绪（解析进 FTS 留给 M13b）
         status = KnowledgeStatus.READY.value
         row = KnowledgeItem(
             id=item_id,
@@ -65,13 +67,18 @@ class KnowledgeService:
             title=title[:255],
             path=formal_rel,
             status=status,
+            scope=KnowledgeScope.USER.value,
             size=len(content),
         )
         try:
             self._repo.add(row)
+            fts.ensure_schema(self._db)
+            body = resolve_item_body(self._files_root, row)
+            fts.upsert_item(self._db, row.id, row.title, row.keywords, body)
             self._db.commit()
             self._db.refresh(row)
         except Exception:
+            self._db.rollback()
             if formal_path.exists():
                 formal_path.unlink(missing_ok=True)
             raise
@@ -84,6 +91,8 @@ class KnowledgeService:
             raise KnowledgeNotFoundError()
 
         abs_path = self._files_root / row.path
+        fts.ensure_schema(self._db)
+        fts.delete_item(self._db, row.id)
         self._repo.delete(row)
         self._db.commit()
         if abs_path.is_file():
@@ -102,6 +111,9 @@ class KnowledgeService:
             id=row.id,
             title=row.title,
             status=row.status,
+            scope=row.scope,
+            keywords=row.keywords,
+            summary=row.summary,
             size=row.size,
             created_at=row.created_at,
             file_ext=ext,
