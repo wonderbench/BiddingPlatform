@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 
 from sqlalchemy.orm import Session
 
@@ -30,6 +31,11 @@ from app.domains.outline.direction_structure import (
 )
 from app.domains.outline.models import OutlineDirection, OutlineNode
 from app.domains.outline.repository import OutlineRepository
+from app.domains.outline.stream_peek import (
+    finalize_direction_content,
+    peek_direction_content,
+    peek_preview_items,
+)
 from app.domains.outline.tree import nodes_from_llm_text
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
@@ -37,9 +43,14 @@ from app.domains.auth.models import User
 from app.integrations.llm import openai_compat
 from app.integrations.llm.base import ChatMessage, LlmError
 from app.integrations.llm.credentials import resolve_llm_for_user
-from app.integrations.llm.json_util import extract_json_array, extract_json_object
+from app.integrations.llm.json_util import extract_json_array
 
 logger = logging.getLogger(__name__)
+
+# 弹窗流式：阈值低于写章，优先首字可见
+_DIR_STREAM_MIN_CHARS = 48
+_DIR_STREAM_MIN_SEC = 0.25
+_PREVIEW_STREAM_MIN_SEC = 0.35
 
 
 class OutlineJobError(Exception):
@@ -158,8 +169,10 @@ def _llm_direction_content(
     current_content: str | None,
     extra_require: str | None,
     operation: str,
+    direction_id: str | None = None,
+    stream_commit: bool = False,
 ) -> str:
-    """单章编写方向一次 LLM 调用，返回 content 正文。"""
+    """单章编写方向一次 LLM 调用；可选流式增量写入 content_md。"""
     messages = [
         ChatMessage(role="system", content=direction_one_system_prompt()),
         ChatMessage(
@@ -173,14 +186,42 @@ def _llm_direction_content(
             ),
         ),
     ]
+
+    last_commit_len = 0
+    last_commit_at = 0.0
+
+    def _on_delta(accumulated: str) -> None:
+        nonlocal last_commit_len, last_commit_at
+        if not stream_commit or not direction_id:
+            return
+        body = peek_direction_content(accumulated)
+        if not body:
+            return
+        now = time.monotonic()
+        grew = len(body) - last_commit_len
+        first = last_commit_len == 0
+        if (
+            not first
+            and grew < _DIR_STREAM_MIN_CHARS
+            and (now - last_commit_at) < _DIR_STREAM_MIN_SEC
+        ):
+            return
+        row = db.get(OutlineDirection, direction_id)
+        if row is None or row.project_id != project_id:
+            return
+        row.content_md = body
+        db.commit()
+        last_commit_len = len(body)
+        last_commit_at = now
+
     try:
-        llm_out = openai_compat.chat(
+        llm_out = openai_compat.chat_stream(
             messages=messages,
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
-            # 280-650 字 + JSON/换行转义；留余量避免截断导致解析失败
             max_tokens=1800,
+            on_delta=_on_delta,
         )
         raw = llm_out.content
     except LlmError as exc:
@@ -215,12 +256,7 @@ def _llm_direction_content(
         status="succeeded",
     )
 
-    try:
-        obj = extract_json_object(raw, kind="编写方向")
-    except LlmError as exc:
-        raise OutlineJobError(exc.message) from exc
-
-    content = str(obj.get("content") or obj.get("content_md") or "").strip()
+    content = finalize_direction_content(raw)
     if not content:
         raise OutlineJobError("模型未返回编写方向正文")
     return content
@@ -239,6 +275,8 @@ def _generate_direction_content_with_retry(
     current_content: str | None,
     extra_require: str | None,
     operation: str,
+    direction_id: str | None = None,
+    stream_commit: bool = False,
 ) -> str:
     """生成单章方向；结构不合格时带 STRUCTURE_RETRY_HINT 再试一次。"""
     content = _llm_direction_content(
@@ -253,6 +291,8 @@ def _generate_direction_content_with_retry(
         current_content=current_content,
         extra_require=extra_require,
         operation=operation,
+        direction_id=direction_id,
+        stream_commit=stream_commit,
     )
     if direction_content_is_structured(content):
         return content
@@ -278,6 +318,8 @@ def _generate_direction_content_with_retry(
             current_content=content,
             extra_require=retry_extra,
             operation=f"{operation}_retry",
+            direction_id=direction_id,
+            stream_commit=stream_commit,
         )
     except OutlineJobError:
         # 重试失败仍保留首轮结果，避免整批 Job 失败
@@ -305,6 +347,10 @@ def handle_gen_outline_direction_one(db: Session, job: Job) -> dict:
     plan = db.get(WritingPlan, project_id)
     plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划。）"
     parse_ctx = build_parse_context(db, project_id, md_limit=2800, purpose="directions")
+    # 清空旧文，流式增量写入时前端可直接轮询 content_md
+    prior = direction.content_md
+    direction.content_md = ""
+    db.commit()
     content = _generate_direction_content_with_retry(
         db=db,
         job=job,
@@ -314,9 +360,11 @@ def handle_gen_outline_direction_one(db: Session, job: Job) -> dict:
         chapter_title=direction.title,
         plan_text=plan_text,
         parse_ctx=parse_ctx,
-        current_content=direction.content_md,
+        current_content=prior,
         extra_require=direction.extra_require,
         operation="gen_outline_direction_one",
+        direction_id=direction.id,
+        stream_commit=True,
     )
 
     direction.content_md = content
@@ -380,14 +428,37 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job) -> dict:
         ),
     ]
 
+    direction_row_id = direction.id
+    direction.preview_json = "[]"
+    db.commit()
+
+    last_item_n = 0
+    last_commit_at = 0.0
+
+    def _on_preview_delta(accumulated: str) -> None:
+        nonlocal last_item_n, last_commit_at
+        items = peek_preview_items(accumulated)
+        if not items:
+            return
+        now = time.monotonic()
+        if len(items) <= last_item_n and (now - last_commit_at) < _PREVIEW_STREAM_MIN_SEC:
+            return
+        row = db.get(OutlineDirection, direction_row_id)
+        if row is None or row.project_id != project_id:
+            return
+        row.preview_json = json.dumps(items, ensure_ascii=False)
+        db.commit()
+        last_item_n = len(items)
+        last_commit_at = now
+
     try:
-        llm_out = openai_compat.chat(
+        llm_out = openai_compat.chat_stream(
             messages=messages,
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
-            # 章内预览：按层级给额度，避免无限拉长
             max_tokens=min(3200, 700 + level * 450),
+            on_delta=_on_preview_delta,
         )
         raw = llm_out.content
     except LlmError as exc:
@@ -424,8 +495,10 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job) -> dict:
 
     try:
         raw_items = extract_json_array(raw, kind="目录")
-    except LlmError as exc:
-        raise OutlineJobError(exc.message) from exc
+    except LlmError:
+        raw_items = peek_preview_items(raw)
+        if not raw_items:
+            raise OutlineJobError("模型未返回可解析的章目录预览") from None
 
     direction.preview_json = json.dumps(raw_items, ensure_ascii=False)
     db.commit()
