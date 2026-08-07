@@ -126,7 +126,27 @@ function coerceBizKey(raw: unknown): BizKey | null {
 }
 
 const tocEmptyHint = "暂未抽到目录，请手动补录或重新解析";
+const existingTocHint = "可粘贴已有技术标目录，每行一章";
 const boqEmptyHint = "暂无工程量清单，请从招标文件或附件提取";
+
+function preserveWritingMainScroll(run: () => void) {
+  const scroller = document.querySelector('.writing-main') as HTMLElement | null;
+  const top = scroller?.scrollTop ?? 0;
+  const active = document.activeElement as HTMLElement | null;
+  // 切换页签时 aside 在表格/文本域间切换，失焦避免浏览器把焦点元素滚进视口导致跳顶
+  if (active && scroller?.contains(active)) {
+    active.blur();
+  }
+  run();
+  const restore = () => {
+    if (scroller) scroller.scrollTop = top;
+  };
+  restore();
+  requestAnimationFrame(() => {
+    restore();
+    requestAnimationFrame(restore);
+  });
+}
 
 /** 第①步：提取基础信息（服务配置 / 招文 / 类型 / 名称 + 项目信息） */
 export function WritingEntryPage() {
@@ -247,8 +267,12 @@ export function WritingEntryPage() {
   const [basis, setBasis] = useState<(typeof basisModes)[number]>(basisModes[0]);
   const [overview, setOverview] = useState('');
   const [boq, setBoq] = useState('');
-  /** 解析得到的真实目录（toc / sections），供目录依据页签使用 */
+  /** 解析得到的真实目录（toc / sections）：「按技术标目录要求」 */
   const [tocText, setTocText] = useState('');
+  /** 用户粘贴的已有目录：「按已有目录生成」 */
+  const [existingTocText, setExistingTocText] = useState('');
+  /** 分部分项目录草稿（P2 壳；可手改，默认展示清单） */
+  const [partBasisText, setPartBasisText] = useState('');
   const [scoreItems, setScoreItems] = useState<ScoreItem[]>([]);
   const [darkCreate, setDarkCreate] = useState('');
   const [darkLayout, setDarkLayout] = useState('');
@@ -263,25 +287,44 @@ export function WritingEntryPage() {
       case '按技术评分项':
         return scoreText;
       case '按技术标目录要求':
-      case '按已有目录生成':
         return tocText.trim() ? tocText : tocEmptyHint;
+      case '按已有目录生成':
+        return existingTocText.trim() ? existingTocText : existingTocHint;
       case '按分部分项':
+        if (partBasisText.trim()) return partBasisText;
         return boq.trim()
           ? `依据工程量清单生成分部分项目录：\n${boq}`
           : boqEmptyHint;
       default:
         return scoreText;
     }
-  }, [basis, scoreText, tocText, boq]);
+  }, [basis, scoreText, tocText, existingTocText, partBasisText, boq]);
+
+  /** 右侧编辑区：不把空态提示文案当作可保存正文 */
+  const basisEditorValue = useMemo(() => {
+    switch (basis) {
+      case '按技术评分项':
+        return scoreText;
+      case '按技术标目录要求':
+        return tocText;
+      case '按已有目录生成':
+        return existingTocText;
+      case '按分部分项':
+        if (partBasisText.trim()) return partBasisText;
+        return boq.trim() ? `依据工程量清单生成分部分项目录：\n${boq}` : '';
+      default:
+        return scoreText;
+    }
+  }, [basis, scoreText, tocText, existingTocText, partBasisText, boq]);
 
   const editorValue = useMemo(() => {
     if (editing === 'overview') return overview;
     if (editing === 'boq') return boq;
-    if (editing === 'basis') return basisBody;
+    if (editing === 'basis') return basisEditorValue;
     if (editing === 'darkCreate') return darkCreate;
     if (editing === 'darkLayout') return darkLayout;
     return '';
-  }, [editing, overview, boq, basisBody, darkCreate, darkLayout]);
+  }, [editing, overview, boq, basisEditorValue, darkCreate, darkLayout]);
 
   const editorTitle = useMemo(() => {
     if (editing === 'overview') return '工程概况';
@@ -297,9 +340,16 @@ export function WritingEntryPage() {
   const setEditorValue = (v: string) => {
     if (editing === 'overview') setOverview(v);
     else if (editing === 'boq') setBoq(v);
-    else if (editing === 'basis' && basis === '按技术评分项') {
-      // 粘贴整段文本时拆成逐项，避免再落回单 blob
-      setScoreItems(parseScoreTextToItems(v));
+    else if (editing === 'basis') {
+      if (basis === '按技术评分项') {
+        setScoreItems(parseScoreTextToItems(v));
+      } else if (basis === '按技术标目录要求') {
+        setTocText(v);
+      } else if (basis === '按已有目录生成') {
+        setExistingTocText(v);
+      } else if (basis === '按分部分项') {
+        setPartBasisText(v);
+      }
     } else if (editing === 'darkCreate') setDarkCreate(v);
     else if (editing === 'darkLayout') setDarkLayout(v);
   };
@@ -527,14 +577,43 @@ export function WritingEntryPage() {
       message.warning('请先完成解析，或手动编辑补录');
       return;
     }
+    if (field === '按技术评分项') {
+      message.info('评分项已从解析结果载入，可在右侧表格中增删改');
+      return;
+    }
+    if (field === '按技术标目录要求') {
+      message.info(tocText.trim() ? '目录已从招标文件抽取，可在右侧编辑' : '暂未抽到目录，请手动补录或重抽目录');
+      return;
+    }
+    if (field === '按已有目录生成') {
+      message.info('请在右侧粘贴或编辑已有技术标目录');
+      return;
+    }
+    if (field === '按分部分项') {
+      message.info(
+        boq.trim()
+          ? '已展示工程量清单，可在右侧改写为分部分项目录（完整自动生成属后续能力）'
+          : '暂无清单，请先解析或补录工程量清单',
+      );
+      return;
+    }
     message.info(`${field}可在右侧编辑区手动修改`);
   };
 
   const buildOverviewPayload = () => {
-    const toc = tocText
+    // 按当前目录依据页签决定写入 overview.toc 的来源
+    let tocSource = tocText;
+    if (basis === '按已有目录生成' && existingTocText.trim()) {
+      tocSource = existingTocText;
+    } else if (basis === '按分部分项' && partBasisText.trim()) {
+      tocSource = partBasisText;
+    }
+    const toc = tocSource
       .split('\n')
       .map((s) => s.trim())
-      .filter(Boolean);
+      .filter(Boolean)
+      // 去掉「依据工程量清单…」引导行，避免进规划
+      .filter((s) => !s.startsWith('依据工程量清单'));
     return {
       title: title.trim() || '未命名方案',
       summary: overview.trim(),
@@ -1009,8 +1088,10 @@ export function WritingEntryPage() {
                       type="button"
                       className={`basis-tab ${basis === m ? 'is-active' : ''}`}
                       onClick={() => {
-                        setBasis(m);
-                        if (extracted) setEditing('basis');
+                        preserveWritingMainScroll(() => {
+                          setBasis(m);
+                          if (extracted) setEditing('basis');
+                        });
                       }}
                     >
                       {basis === m ? <CheckOutlined className="basis-tab-check" /> : null}
@@ -1022,7 +1103,12 @@ export function WritingEntryPage() {
             />
             <div
               className={`info-card ${editing === 'basis' ? 'is-focused' : ''}`}
-              onClick={() => extracted && setEditing('basis')}
+              onClick={() =>
+                extracted &&
+                preserveWritingMainScroll(() => {
+                  setEditing('basis');
+                })
+              }
             >
               <div className="info-card-head">
                 <span>
@@ -1034,7 +1120,11 @@ export function WritingEntryPage() {
                     size="small"
                     icon={<EyeOutlined />}
                     disabled={!extracted}
-                    onClick={() => setEditing('basis')}
+                    onClick={() =>
+                      preserveWritingMainScroll(() => {
+                        setEditing('basis');
+                      })
+                    }
                   >
                     查看
                   </Button>
