@@ -3876,6 +3876,65 @@ button {
   color: var(--color-text-quaternary);
 }
 
+.directions-batch-modal-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding-right: 28px;
+}
+
+.directions-batch-modal-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  max-height: min(62vh, 560px);
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.directions-batch-modal-empty {
+  padding: var(--space-24) var(--space-8);
+  text-align: center;
+}
+
+.directions-batch-item {
+  border: 1px solid var(--color-border-soft);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--color-bg-surface);
+}
+
+.directions-batch-item-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-12);
+  background: var(--color-bg-muted);
+}
+
+.directions-batch-item-chap {
+  flex-shrink: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.directions-batch-item-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.directions-batch-item-actions {
+  flex-shrink: 0;
+}
+
+.directions-batch-item-body {
+  padding: var(--space-12);
+  border-top: 1px solid var(--color-border-soft);
+  background: var(--color-bg-surface);
+}
+
 .outline-layout .wc-doc-panel {
   min-height: 0;
   height: 100%;

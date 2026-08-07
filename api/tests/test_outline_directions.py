@@ -150,6 +150,41 @@ def test_seed_and_update_direction_via_service(client: TestClient) -> None:
         session.close()
 
 
+def test_delete_direction_renumbers_sort(client: TestClient) -> None:
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session = factory()
+    try:
+        user = _worker_user(session)
+        from app.domains.projects.models import Project
+        from app.domains.outline.models import OutlineDirection
+
+        project = Project(
+            id="proj-dir-del",
+            user_id=user.id,
+            title="删除方向",
+            biz_type="工程",
+            current_step="outline",
+        )
+        session.add(project)
+        for idx, title in enumerate(["章A", "章B", "章C"]):
+            session.add(
+                OutlineDirection(
+                    id=f"dir-del-{idx}",
+                    project_id=project.id,
+                    sort=idx,
+                    title=title,
+                    content_md=f"内容{idx}",
+                )
+            )
+        session.commit()
+        svc = OutlineService(session)
+        listed = svc.delete_direction(user, project.id, "dir-del-1")
+        assert [d.title for d in listed.items] == ["章A", "章C"]
+        assert [d.sort for d in listed.items] == [0, 1]
+    finally:
+        session.close()
+
+
 def test_generate_directions_errors_without_titles(client: TestClient) -> None:
     factory = client.sync_session_factory  # type: ignore[attr-defined]
     session = factory()

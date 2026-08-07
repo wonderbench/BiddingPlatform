@@ -48,6 +48,19 @@ class OutlineRepository:
             return None
         return row
 
+    def delete_direction(self, project_id: str, direction_id: str) -> bool:
+        row = self.get_direction(project_id, direction_id)
+        if row is None:
+            return False
+        self._db.delete(row)
+        self._db.flush()
+        # 删除后按当前顺序重编号，避免 sort 空洞
+        remaining = self.list_directions(project_id)
+        for idx, item in enumerate(remaining):
+            item.sort = idx
+        self._db.flush()
+        return True
+
     def delete_descendants_of(self, project_id: str, root_id: str) -> None:
         flat = self.list_flat(project_id)
         children_map: dict[str, list[str]] = {}

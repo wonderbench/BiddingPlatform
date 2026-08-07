@@ -62,6 +62,7 @@ class OutlineDirectionListPublic(BaseModel):
 class OutlineDirectionUpdateRequest(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=512)
     content_md: str | None = Field(default=None, max_length=50_000)
+    sort: int | None = Field(default=None, ge=0)
     catalog_style: str | None = Field(default=None, max_length=32)
     catalog_level: int | None = Field(default=None, ge=3, le=7)
     extra_require: str | None = Field(default=None, max_length=10_000)

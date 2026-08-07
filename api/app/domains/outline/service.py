@@ -117,6 +117,8 @@ class OutlineService:
             row.title = payload.title.strip()
         if payload.content_md is not None:
             row.content_md = payload.content_md
+        if payload.sort is not None:
+            row.sort = payload.sort
         if payload.catalog_style is not None:
             row.catalog_style = payload.catalog_style.strip() or None
         if payload.catalog_level is not None:
@@ -125,6 +127,22 @@ class OutlineService:
             row.extra_require = payload.extra_require.strip() or None
         self._db.commit()
         return _direction_public(row)
+
+    def delete_direction(
+        self,
+        user: User,
+        project_id: str,
+        direction_id: str,
+    ) -> OutlineDirectionListPublic:
+        assert_project_access(self._db, user, project_id, write=True)
+        if not self._outline.delete_direction(project_id, direction_id):
+            raise OutlineDirectionNotFoundError()
+        self._db.commit()
+        rows = self._outline.list_directions(project_id)
+        return OutlineDirectionListPublic(
+            project_id=project_id,
+            items=[_direction_public(r) for r in rows],
+        )
 
     def regenerate_direction(
         self,
