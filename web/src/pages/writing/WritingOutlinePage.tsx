@@ -9,6 +9,7 @@ import {
 } from '@ant-design/icons';
 import { Alert, Button, Dropdown, Input, Modal, Space, Spin, Tag, Tooltip, Tree, message } from 'antd';
 import { DirectionEditModal } from '../../components/DirectionEditModal';
+import { DirectionsBatchEditModal } from '../../components/DirectionsBatchEditModal';
 import type { DataNode } from 'antd/es/tree';
 import { useCallback, useEffect, useMemo, useState, type Key, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -238,6 +239,7 @@ export function WritingOutlinePage() {
   const [editTitle, setEditTitle] = useState('');
   const [scoreItems, setScoreItems] = useState<ScoreItem[]>([]);
   const [editDir, setEditDir] = useState<OutlineDirectionPublic | null>(null);
+  const [batchEditOpen, setBatchEditOpen] = useState(false);
   /** 左栏「目录编写方向」折叠，默认展开（对齐小晓） */
   const [dirPanelOpen, setDirPanelOpen] = useState(true);
   /** 预览树展开键（层级操作） */
@@ -302,6 +304,22 @@ export function WritingOutlinePage() {
       setLoading(false);
     }
   }, [id]);
+
+  const onBatchDirectionsChanged = (items: OutlineDirectionPublic[]) => {
+    setDirections(items);
+  };
+
+  const onBatchDirectionsSaved = (
+    items: OutlineDirectionPublic[],
+    regeneratedOutline?: boolean,
+  ) => {
+    setDirections(items);
+    setBatchEditOpen(false);
+    if (regeneratedOutline) {
+      void loadOutline();
+    }
+  };
+
 
   useEffect(() => {
     void (async () => {
@@ -590,7 +608,7 @@ export function WritingOutlinePage() {
                     onClick={() => {
                       if (!hasDirections) return;
                       setDirPanelOpen(true);
-                      openDirectionEditor(directions[0]);
+                      setBatchEditOpen(true);
                     }}
                   >
                     编辑
@@ -768,6 +786,15 @@ export function WritingOutlinePage() {
         direction={editDir}
         onCancel={() => setEditDir(null)}
         onApplied={onDirectionApplied}
+      />
+      <DirectionsBatchEditModal
+        open={batchEditOpen}
+        projectId={id ?? ''}
+        directions={directions}
+        hasOutlineTree={tree.length > 0}
+        onCancel={() => setBatchEditOpen(false)}
+        onChanged={onBatchDirectionsChanged}
+        onSaved={onBatchDirectionsSaved}
       />
     </WritingShell>
   );

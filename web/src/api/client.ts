@@ -659,6 +659,7 @@ export type OutlineDirectionPublic = {
 export type OutlineDirectionUpdatePayload = {
   title?: string;
   content_md?: string;
+  sort?: number;
   catalog_style?: string;
   catalog_level?: number;
   extra_require?: string;
@@ -705,6 +706,16 @@ export function updateOutlineDirection(
   return apiRequest<OutlineDirectionPublic>(
     `/projects/${projectId}/outline/directions/${directionId}`,
     { method: 'PUT', body: payload },
+  );
+}
+
+export function deleteOutlineDirection(
+  projectId: string,
+  directionId: string,
+): Promise<OutlineDirectionListPublic> {
+  return apiRequest<OutlineDirectionListPublic>(
+    `/projects/${projectId}/outline/directions/${directionId}`,
+    { method: 'DELETE' },
   );
 }
 

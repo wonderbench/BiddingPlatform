@@ -84,6 +84,17 @@ def update_outline_direction(
     return success(data=data.model_dump(mode="json"))
 
 
+@router.delete("/{project_id}/outline/directions/{direction_id}")
+def delete_outline_direction(
+    project_id: str,
+    direction_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = OutlineService(db).delete_direction(user, project_id, direction_id)
+    return success(data=data.model_dump(mode="json"))
+
+
 @router.post("/{project_id}/outline/directions/{direction_id}/regenerate")
 def regenerate_outline_direction(
     project_id: str,

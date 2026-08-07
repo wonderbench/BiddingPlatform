@@ -4,11 +4,18 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { PlanPublicChapterDepths } from './planPublicChapterDepths';
 
 export interface PlanPublic {
+  catalog_chapters?: string[] | null;
+  catalog_level?: number | null;
+  catalog_style?: string | null;
+  chapter_depths?: PlanPublicChapterDepths;
   confirmed: boolean;
   content_md: string;
+  generating?: boolean;
   model_ref: string | null;
   project_id: string;
+  truncated?: boolean;
   updated_at: string | null;
 }
