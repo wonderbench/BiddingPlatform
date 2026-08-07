@@ -35,6 +35,4 @@ def assert_project_access(
     # worker：非本人项目与不存在统一 404，避免枚举
     if project.user_id != user.id:
         raise ProjectNotFoundError()
-    if write:
-        return project
     return project

@@ -51,13 +51,16 @@ export function AppShell() {
       items.push({ key: '/bids/new', icon: <FormOutlined />, label: '写标中心' });
     }
     items.push({ key: '/bids', icon: <FileTextOutlined />, label: '我的标书' });
-    items.push(
-      { key: '/assets/knowledge', icon: <BookOutlined />, label: '知识库' },
-      { key: '/assets/images', icon: <PictureOutlined />, label: '图片库' },
-      { key: '/assets/tenders', icon: <NotificationOutlined />, label: '招标讯息' },
-      { key: '/assets/qualifications', icon: <IdcardOutlined />, label: '企业信息' },
-      { key: '/audit', icon: <AuditOutlined />, label: '标书审核' },
-    );
+    // viewer：侧栏仅保留只读观察相关入口；P1 壳页对观察端隐藏（后端写门禁仍兜底）
+    if (role === 'admin' || role === 'worker') {
+      items.push(
+        { key: '/assets/knowledge', icon: <BookOutlined />, label: '知识库' },
+        { key: '/assets/images', icon: <PictureOutlined />, label: '图片库' },
+        { key: '/assets/tenders', icon: <NotificationOutlined />, label: '招标讯息' },
+        { key: '/assets/qualifications', icon: <IdcardOutlined />, label: '企业信息' },
+        { key: '/audit', icon: <AuditOutlined />, label: '标书审核' },
+      );
+    }
     if (role === 'admin' || role === 'viewer') {
       items.push(
         { key: '/admin/usage', icon: <TeamOutlined />, label: '成员用量' },

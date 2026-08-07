@@ -1,4 +1,10 @@
-"""M8a: users 角色/username、系统级 MinerU/Provider、行为与用量日志表。"""
+"""M8a: users 角色/username、系统级 MinerU/Provider、行为与用量日志表。
+
+注意：downgrade() 会将 users.phone 改回 NOT NULL。种子账号 phone 为 NULL，
+直接 downgrade 会在 batch 重建时约束冲突。若必须回滚，请先删除种子用户
+（admin1/admin2/view/toubiao1…toubiao5）或为其补 phone，再执行 downgrade。
+数据迁移回滚本身有损，生产环境应优先前进修复而非依赖 downgrade。
+"""
 
 from __future__ import annotations
 
@@ -237,6 +243,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # 有损回滚：种子账号 phone=NULL，改回 NOT NULL 前须先删种子或补 phone（见模块 docstring）
     op.drop_index("ix_usage_logs_created_at", table_name="usage_logs")
     op.drop_index("ix_usage_logs_operation", table_name="usage_logs")
     op.drop_index("ix_usage_logs_job_id", table_name="usage_logs")
