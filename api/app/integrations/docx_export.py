@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Any
 
 from docx import Document
 from docx.enum.text import WD_BREAK
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from docx.shared import Pt
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
@@ -17,6 +20,64 @@ _INLINE_RE = re.compile(r"(\*\*[^*]+\*\*|\*[^*]+\*)")
 _BLIND_ORG_RE = re.compile(
     r"[\u4e00-\u9fff]{2,20}(?:有限公司|股份有限公司|有限责任公司|集团公司)"
 )
+
+_next_bookmark_id = 0
+
+
+def _outline_bookmark_name(node_id: str) -> str:
+    """与 export.score_index.outline_bookmark_name 同规则，避免 integrations→domain 依赖。"""
+    safe = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in str(node_id))
+    return f"outline_{safe}"
+
+
+def _alloc_bookmark_id() -> int:
+    global _next_bookmark_id  # noqa: PLW0603
+    _next_bookmark_id += 1
+    return _next_bookmark_id
+
+
+def _reset_bookmark_ids() -> None:
+    global _next_bookmark_id  # noqa: PLW0603
+    _next_bookmark_id = 0
+
+
+def _add_bookmark_to_paragraph(paragraph, bookmark_name: str) -> None:
+    bid = _alloc_bookmark_id()
+    if paragraph.runs:
+        anchor = paragraph.runs[0]._r
+    else:
+        anchor = paragraph.add_run()._r
+    start = OxmlElement("w:bookmarkStart")
+    start.set(qn("w:id"), str(bid))
+    start.set(qn("w:name"), bookmark_name)
+    anchor.addprevious(start)
+    end = OxmlElement("w:bookmarkEnd")
+    end.set(qn("w:id"), str(bid))
+    anchor.addnext(end)
+
+
+def _add_pageref_field(paragraph, bookmark_name: str) -> None:
+    """Word 打开或打印时由 PAGEREF 解析页码。"""
+    run_begin = paragraph.add_run()
+    fld_begin = OxmlElement("w:fldChar")
+    fld_begin.set(qn("w:fldCharType"), "begin")
+    run_begin._r.append(fld_begin)
+
+    run_instr = paragraph.add_run()
+    instr = OxmlElement("w:instrText")
+    instr.set(qn("xml:space"), "preserve")
+    instr.text = f" PAGEREF {bookmark_name} \\h "
+    run_instr._r.append(instr)
+
+    run_sep = paragraph.add_run()
+    fld_sep = OxmlElement("w:fldChar")
+    fld_sep.set(qn("w:fldCharType"), "separate")
+    run_sep._r.append(fld_sep)
+
+    run_result = paragraph.add_run("—")
+    fld_end = OxmlElement("w:fldChar")
+    fld_end.set(qn("w:fldCharType"), "end")
+    run_result._r.append(fld_end)
 
 
 def _add_inline_runs(paragraph, text: str) -> None:
@@ -113,13 +174,53 @@ def _apply_blind_styles(doc: Document) -> None:
             style.font.size = Pt(14 if style_name == "Heading 1" else 12)
 
 
+def _add_score_index_table(doc: Document, rows: list[dict[str, Any]], *, blind_mode: bool) -> None:
+    doc.add_heading("评分响应索引表", level=1)
+    table = doc.add_table(rows=1 + len(rows), cols=4)
+    table.style = "Table Grid"
+    headers = ("评分项", "分值", "响应章节", "页码")
+    for col, label in enumerate(headers):
+        table.rows[0].cells[col].text = label
+
+    for row_idx, row in enumerate(rows, start=1):
+        name = str(row.get("name") or "")
+        points = str(row.get("points") or "")
+        chapters = str(row.get("chapters") or "")
+        bookmark = row.get("bookmark")
+        if blind_mode:
+            name = _sanitize_blind_text(name)
+            chapters = _sanitize_blind_text(chapters)
+
+        cells = table.rows[row_idx].cells
+        cells[0].text = name
+        cells[1].text = points
+        cells[2].text = chapters
+        page_cell = cells[3]
+        page_cell.text = ""
+        para = page_cell.paragraphs[0]
+        if bookmark:
+            _add_pageref_field(para, str(bookmark))
+        else:
+            para.add_run("—")
+
+
+def _unpack_section(entry: tuple[Any, ...]) -> tuple[int, str, str | None, str | None]:
+    if len(entry) >= 4:
+        level, title, content_md, node_id = entry[0], entry[1], entry[2], entry[3]
+        return int(level), str(title), content_md, (str(node_id) if node_id else None)
+    level, title, content_md = entry[0], entry[1], entry[2]
+    return int(level), str(title), content_md, None
+
+
 def build_project_docx(
     project_title: str,
-    sections: list[tuple[int, str, str | None]],
+    sections: list[tuple[int, str, str | None] | tuple[int, str, str | None, str | None]],
     *,
     blind_mode: bool = False,
+    score_index_rows: list[dict[str, Any]] | None = None,
 ) -> Document:
-    """sections: (outline_level, title, optional chapter content_md)."""
+    """sections: (outline_level, title, optional content_md[, optional outline_node_id])."""
+    _reset_bookmark_ids()
     doc = Document()
     if blind_mode:
         _apply_blind_styles(doc)
@@ -127,12 +228,19 @@ def build_project_docx(
         doc.add_heading("投标文件", level=0)
     else:
         doc.add_heading(project_title.strip() or "投标文件", level=0)
-    for level, title, content_md in sections:
+
+    if score_index_rows:
+        _add_score_index_table(doc, score_index_rows, blind_mode=blind_mode)
+
+    for entry in sections:
+        level, title, content_md, node_id = _unpack_section(entry)
         heading_level = min(max(level, 1), 9)
         heading_text = title.strip() or "未命名"
         if blind_mode:
             heading_text = _sanitize_blind_text(heading_text)
-        doc.add_heading(heading_text, level=heading_level)
+        heading_para = doc.add_heading(heading_text, level=heading_level)
+        if node_id:
+            _add_bookmark_to_paragraph(heading_para, _outline_bookmark_name(node_id))
         if content_md:
             body = _sanitize_blind_text(content_md) if blind_mode else content_md
             _add_body_paragraphs(doc, body)

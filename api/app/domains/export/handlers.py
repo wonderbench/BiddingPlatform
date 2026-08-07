@@ -10,9 +10,11 @@ from sqlalchemy.orm import Session
 from app.domains.chapters.repository import ChapterRepository
 from app.domains.export.enums import ExportStatus
 from app.domains.export.models import Export
+from app.domains.export.score_index import build_score_index_rows, load_scores_from_parse_row
 from app.domains.export.service import ExportService
 from app.domains.jobs.models import Job
 from app.domains.outline.repository import OutlineRepository
+from app.domains.parse.models import ParseResult
 from app.domains.projects.models import Project
 from app.integrations.docx_export import build_project_docx, save_docx
 
@@ -74,15 +76,30 @@ def handle_export_docx(db: Session, job: Job) -> dict:
 
         blind_mode = bool(payload.get("blind_mode"))
 
-        sections: list[tuple[int, str, str | None]] = []
+        sections: list[tuple[int, str, str | None, str]] = []
         for node in flat:
             chapter = by_outline.get(node.id)
             content: str | None = None
             if chapter and (chapter.content_md or "").strip():
                 content = chapter.content_md
-            sections.append((node.level, node.title, content))
+            sections.append((node.level, node.title, content, node.id))
 
-        doc = build_project_docx(project.title, sections, blind_mode=blind_mode)
+        parse_row = db.get(ParseResult, project_id)
+        raw_scores = load_scores_from_parse_row(parse_row)
+        score_index_rows = build_score_index_rows(
+            raw_scores,
+            flat,
+            load_score_refs=OutlineRepository.loads_score_refs,
+        )
+        if not score_index_rows:
+            score_index_rows = None
+
+        doc = build_project_docx(
+            project.title,
+            sections,
+            blind_mode=blind_mode,
+            score_index_rows=score_index_rows,
+        )
         out_path = ExportService.export_file_path(project_id, export_id)
         save_docx(doc, out_path)
 
