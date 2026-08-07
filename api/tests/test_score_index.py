@@ -42,4 +42,13 @@ def test_build_score_index_rows_maps_refs_and_unmapped() -> None:
 def test_outline_bookmark_name_strips_hyphens() -> None:
     from app.domains.export.score_index import outline_bookmark_name
 
-    assert outline_bookmark_name("a1b2-c3d4") == "outline_a1b2_c3d4"
+    assert outline_bookmark_name("a1b2-c3d4") == "outline_a1b2c3d4"
+
+
+def test_outline_bookmark_name_uuid_within_word_limit() -> None:
+    from app.domains.export.score_index import outline_bookmark_name
+
+    name = outline_bookmark_name("550e8400-e29b-41d4-a716-446655440000")
+    assert name == "outline_550e8400e29b41d4a716446655440000"
+    assert len(name) == 40
+    assert name == name[:40]

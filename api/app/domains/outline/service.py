@@ -45,6 +45,29 @@ from app.domains.projects.access import assert_project_access
 from app.domains.projects.enums import ProjectStep
 
 
+def _validate_outline_parent_refs(nodes: list[OutlineNode]) -> None:
+    """拒绝自引用与环，避免 build_tree 排序无限递归。"""
+    by_id = {n.id: n for n in nodes}
+    for node in nodes:
+        parent_id = node.parent_id
+        if not parent_id:
+            continue
+        if parent_id == node.id:
+            raise OutlineGenerateError("目录节点不能以自身为父节点")
+        if parent_id not in by_id:
+            raise OutlineGenerateError("目录父节点必须属于本次提交的节点集")
+        seen = {node.id}
+        cur = parent_id
+        while cur:
+            if cur in seen:
+                raise OutlineGenerateError("目录父子关系存在环")
+            seen.add(cur)
+            parent = by_id.get(cur)
+            if parent is None:
+                break
+            cur = parent.parent_id
+
+
 def _direction_public(row: OutlineDirection) -> OutlineDirectionPublic:
     return OutlineDirectionPublic(
         id=row.id,
@@ -427,6 +450,7 @@ class OutlineService:
                     score_refs_json=self._outline.dumps_score_refs(item.score_refs),
                 )
             )
+        _validate_outline_parent_refs(resolved_nodes)
 
         self._outline.replace_all(project_id, resolved_nodes)
 

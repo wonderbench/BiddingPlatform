@@ -68,9 +68,13 @@ class JobRepository:
 
         expected_status = job.status
         lease_until = datetime.fromtimestamp(now.timestamp() + lease_seconds)
+        # RUNNING 认领必须带租约过期条件，避免双 worker 同时通过 Python 侧检查后双增 attempts
+        claim_filters = [Job.id == job.id, Job.status == expected_status]
+        if expected_status == JobStatus.RUNNING.value:
+            claim_filters.append(or_(Job.lease_until.is_(None), Job.lease_until < now))
         result = self._db.execute(
             update(Job)
-            .where(Job.id == job.id, Job.status == expected_status)
+            .where(*claim_filters)
             .values(
                 status=JobStatus.RUNNING.value,
                 lease_owner=worker_id,

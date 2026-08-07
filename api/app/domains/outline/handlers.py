@@ -109,7 +109,7 @@ def _apply_directions_llm(
     directions: list[OutlineDirection],
     raw_items: list[dict],
 ) -> int:
-    """按 sort 序与 title 匹配写入 content_md。"""
+    """优先按 title 匹配写入 content_md，避免批量 LLM 乱序错配；无标题命中再回退索引。"""
     by_title = {
         str(x.get("title") or "").strip(): str(x.get("content") or x.get("content_md") or "").strip()
         for x in raw_items
@@ -117,12 +117,10 @@ def _apply_directions_llm(
     }
     updated = 0
     for idx, row in enumerate(directions):
-        content = ""
-        if idx < len(raw_items):
+        content = by_title.get(row.title.strip(), "")
+        if not content and idx < len(raw_items):
             item = raw_items[idx]
             content = str(item.get("content") or item.get("content_md") or "").strip()
-        if not content:
-            content = by_title.get(row.title.strip(), "")
         if content:
             row.content_md = content
             updated += 1
