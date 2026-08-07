@@ -16,6 +16,8 @@ from app.core.config import get_settings
 from app.core.db import get_db
 from app.domains.jobs.models import Job
 from app.domains.jobs.repository import JobRepository
+from app.domains.outline.handlers import handle_gen_outline
+from app.domains.outline.repository import OutlineRepository
 from app.domains.outline.tree import nodes_from_llm_text
 from app.domains.plan.handlers import handle_gen_plan
 from app.integrations.llm import openai_compat
@@ -83,7 +85,11 @@ def _seed_parse(client: TestClient, headers: dict[str, str]) -> str:
             "markdown_text": "# 招标\n\n## 评分\n质量保证（6分）",
         },
     )
-    client.post(f"/api/v1/projects/{project_id}/parse-result/confirm", headers=headers, json={})
+    client.post(
+        f"/api/v1/projects/{project_id}/parse-result/confirm",
+        headers=headers,
+        json={"acknowledge_empty_scores": True},
+    )
     return project_id
 
 
@@ -229,3 +235,111 @@ def test_nodes_from_llm_json() -> None:
     nodes = nodes_from_llm_text("p1", raw, lambda x: None)
     assert len(nodes) == 2
     assert nodes[1].parent_id == nodes[0].id
+
+
+def test_gen_outline_job_persists_score_refs(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    score_id = "score-outline-a"
+    captured_messages: list = []
+
+    def fake_chat(**kwargs: object) -> LlmResult:
+        captured_messages.append(kwargs.get("messages"))
+        body = json.dumps(
+            [
+                {"title": "第一章 质量", "level": 1, "score_refs": [score_id]},
+                {"title": "第一节 方案", "level": 2, "score_refs": [score_id]},
+            ],
+            ensure_ascii=False,
+        )
+        return LlmResult(
+            content=body,
+            usage=LlmUsage(prompt_tokens=10, completion_tokens=20, total_tokens=30),
+        )
+
+    monkeypatch.setattr(openai_compat, "chat", fake_chat)
+
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id = _seed_parse(client, headers)
+    client.patch(
+        f"/api/v1/projects/{project_id}/parse-result",
+        headers=headers,
+        json={
+            "scores": [
+                {
+                    "id": score_id,
+                    "name": "质量保证",
+                    "points": 6,
+                    "detail": "养护质量保障方案",
+                },
+                {
+                    "id": "score-outline-b",
+                    "name": "安全措施",
+                    "points": 4,
+                    "detail": "安全组织与应急",
+                },
+            ],
+        },
+    )
+    client.put(
+        f"/api/v1/projects/{project_id}/plan",
+        headers=headers,
+        json={"content_md": "按评分项展开目录。"},
+    )
+
+    admin_headers = _admin_headers(client)
+    provider = client.post(
+        "/api/v1/settings/providers",
+        headers=admin_headers,
+        json={
+            "name": "DeepSeek",
+            "protocol": "openai",
+            "base_url": "https://api.deepseek.com",
+            "api_key": "sk-test-key",
+        },
+    )
+    pid = provider.json()["data"]["id"]
+    model = client.post(
+        f"/api/v1/settings/providers/{pid}/models",
+        headers=admin_headers,
+        json={"model_id": "deepseek-v4-flash", "display_name": "Flash"},
+    )
+    mid = model.json()["data"]["id"]
+    client.put(
+        "/api/v1/settings/defaults",
+        headers=headers,
+        json={"plan_model": f"{pid}:{mid}", "write_model": f"{pid}:{mid}"},
+    )
+
+    started = client.post(
+        f"/api/v1/projects/{project_id}/outline/generate",
+        headers=headers,
+        json={},
+    )
+    assert started.status_code == 200
+    job_id = started.json()["data"]["job_id"]
+
+    SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
+    session: Session = SessionLocal()
+    try:
+        job = session.get(Job, job_id)
+        assert job is not None
+        result = handle_gen_outline(session, job)
+        assert "unmapped_score_ids" in result
+        assert "score-outline-b" in result["unmapped_score_ids"]
+
+        flat = OutlineRepository(session).list_flat(project_id)
+        refs = {score_id}
+        for node in flat:
+            loaded = OutlineRepository.loads_score_refs(node.score_refs_json)
+            if loaded:
+                assert loaded == [score_id]
+        assert len(flat) >= 2
+    finally:
+        session.close()
+
+    prompt_blob = " ".join(
+        m.content for batch in captured_messages if batch for m in batch if hasattr(m, "content")
+    )
+    assert "score_refs" in prompt_blob or "评分" in prompt_blob

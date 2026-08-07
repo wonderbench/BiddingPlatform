@@ -14,6 +14,8 @@ from app.domains.jobs.models import Job
 from app.domains.knowledge.matching import match_knowledge_excerpts
 from app.domains.outline.models import OutlineNode
 from app.domains.outline.repository import OutlineRepository
+from app.domains.parse.models import ParseResult
+from app.domains.parse.score_items import resolve_scores_by_refs
 from app.domains.plan.context import build_parse_context
 from app.domains.plan.models import WritingPlan
 from app.domains.settings_ai.repository import SettingsAiRepository
@@ -50,6 +52,36 @@ def _node_title(nodes: dict[str, OutlineNode], node_id: str) -> str:
     return node.title if node else "未命名章节"
 
 
+def _chapter_score_prompt_section(
+    db: Session,
+    project_id: str,
+    score_refs: list[str] | None,
+) -> str:
+    """按目录节点 score_refs 拼装本章须回应的评分点段落。"""
+    if not score_refs:
+        return ""
+    row = db.get(ParseResult, project_id)
+    if row is None:
+        return ""
+    try:
+        raw_scores = json.loads(row.scores_json or "[]")
+    except json.JSONDecodeError:
+        raw_scores = []
+    matched = resolve_scores_by_refs(raw_scores, score_refs)
+    if not matched:
+        return ""
+    lines: list[str] = []
+    for item in matched:
+        pts = item.get("points")
+        pts_s = f"（{pts}分）" if pts is not None and pts != "" else ""
+        lines.append(f"- {item['name']}{pts_s}")
+        detail = str(item.get("detail") or "").strip()
+        if detail and detail != item["name"]:
+            clipped = detail if len(detail) <= 500 else detail[:500] + "…"
+            lines.append(f"  细则：{clipped}")
+    return "## 本章须响应的评分点\n" + "\n".join(lines)
+
+
 def _generate_chapter_content(
     db: Session,
     *,
@@ -60,6 +92,7 @@ def _generate_chapter_content(
     model_ref_override: str | None,
     rewrite: bool,
     job_id: str | None = None,
+    outline_node_id: str | None = None,
 ) -> str:
     defaults = SettingsAiRepository(db).get_defaults(user_id)
     default_ref = defaults.write_model_ref if defaults else None
@@ -77,7 +110,18 @@ def _generate_chapter_content(
     plan_ctx = _plan_excerpt(db, project_id)
     # 章节级引用：标题关键词匹配 + 短摘录（非向量检索）
     knowledge_ctx = match_knowledge_excerpts(db, user_id, node_title)
+    score_refs: list[str] | None = None
+    if outline_node_id:
+        outline_node = db.get(OutlineNode, outline_node_id)
+        if outline_node is not None:
+            score_refs = OutlineRepository.loads_score_refs(outline_node.score_refs_json)
+    score_section = _chapter_score_prompt_section(db, project_id, score_refs)
     action = "重写" if rewrite else "撰写"
+    system_tail = (
+        "必须逐项回应用户消息中「本章须响应的评分点」所列条目，勿遗漏关键要求。"
+        if score_section
+        else ""
+    )
     messages = [
         ChatMessage(
             role="system",
@@ -85,6 +129,7 @@ def _generate_chapter_content(
                 "你是投标技术文件撰写专家。根据写作规划、招文摘录、目录章节标题与知识库摘录，"
                 f"{action}该章节的中文 Markdown 正文。要求条理清晰、贴合招标要求，"
                 "可合理引用知识库中的既有表述，但不编造与招文矛盾的硬性承诺与数据。"
+                f"{system_tail}"
                 "只输出正文 Markdown，不要解释。"
             ),
         ),
@@ -94,7 +139,8 @@ def _generate_chapter_content(
                 f"## 章节标题\n{node_title}\n\n"
                 f"## 写作规划摘录\n{plan_ctx}\n\n"
                 f"## 招文与解析摘录\n{parse_ctx}\n\n"
-                f"## 知识库摘录（按章节标题匹配）\n{knowledge_ctx}\n\n"
+                + (f"{score_section}\n\n" if score_section else "")
+                + f"## 知识库摘录（按章节标题匹配）\n{knowledge_ctx}\n\n"
                 f"请{action}本章正文。"
             ),
         ),
@@ -194,6 +240,7 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
                 model_ref_override=model_ref_override,
                 rewrite=False,
                 job_id=job.id,
+                outline_node_id=node.id,
             )
             chapter.content_md = content
             chapter.status = ChapterStatus.DRAFT.value
@@ -253,6 +300,7 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
             model_ref_override=payload.get("model_ref"),
             rewrite=True,
             job_id=job.id,
+            outline_node_id=chapter.outline_node_id,
         )
         chapter.content_md = content
         chapter.status = ChapterStatus.DRAFT.value

@@ -8,8 +8,11 @@ import logging
 from sqlalchemy.orm import Session
 
 from app.domains.jobs.models import Job
+from app.domains.parse.models import ParseResult
+from app.domains.parse.score_items import normalize_score_items
 from app.domains.plan.context import build_parse_context
 from app.domains.plan.models import WritingPlan
+from app.domains.outline.models import OutlineNode
 from app.domains.outline.repository import OutlineRepository
 from app.domains.outline.tree import nodes_from_llm_text
 from app.domains.settings_ai.repository import SettingsAiRepository
@@ -26,6 +29,29 @@ class OutlineJobError(Exception):
     def __init__(self, message: str) -> None:
         self.message = message
         super().__init__(message)
+
+
+def _unmapped_score_ids(
+    db: Session,
+    project_id: str,
+    nodes: list[OutlineNode],
+    load_refs,
+) -> list[str]:
+    """解析结果中有 id 但目录节点未引用的评分项（软提示，不阻断 Job）。"""
+    row = db.get(ParseResult, project_id)
+    if row is None:
+        return []
+    try:
+        raw_scores = json.loads(row.scores_json or "[]")
+    except json.JSONDecodeError:
+        return []
+    all_ids = {str(x["id"]) for x in normalize_score_items(raw_scores)}
+    used: set[str] = set()
+    for node in nodes:
+        refs = load_refs(node.score_refs_json)
+        if refs:
+            used.update(str(r) for r in refs)
+    return sorted(all_ids - used)
 
 
 def handle_gen_outline(db: Session, job: Job) -> dict:
@@ -63,7 +89,10 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
             role="system",
             content=(
                 "你是投标技术标目录专家。仅输出 JSON 数组，不要 Markdown 说明。"
-                '每项字段：title（字符串）、level（1-3 整数）、target_words（整数，可选）。'
+                "每项字段：title（字符串）、level（1-3 整数）、target_words（整数，可选）、"
+                "score_refs（字符串数组，元素为招文「评分要点」列表中的 [id]）。"
+                "以评分项为骨架逐项响应；每个叶子或相关节点应引用对应 score id；"
+                "无法映射时可置 score_refs 为空数组。"
                 "层级用 level 表示，数组顺序即文档顺序。"
             ),
         ),
@@ -71,7 +100,8 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
             role="user",
             content=(
                 f"写作规划：\n{plan_text[:4000]}\n\n招文信息：\n{parse_ctx}\n\n"
-                "请生成 8-25 个节点的技术标目录 JSON 数组。"
+                "请生成 8-25 个节点的技术标目录 JSON 数组；"
+                "招文中的评分要点已带 [id]，请在 score_refs 中引用。"
             ),
         ),
     ]
@@ -129,8 +159,12 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
     repo.replace_all(project_id, nodes)
     db.commit()
 
-    return {
+    result: dict = {
         "project_id": project_id,
         "node_count": len(nodes),
         "model_ref": resolved.model_ref,
     }
+    unmapped = _unmapped_score_ids(db, project_id, nodes, repo.loads_score_refs)
+    if unmapped:
+        result["unmapped_score_ids"] = unmapped
+    return result
