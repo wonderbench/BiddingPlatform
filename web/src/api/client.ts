@@ -489,6 +489,7 @@ export function patchParseResult(
     scores?: unknown;
     veto?: unknown;
     quality?: Record<string, unknown>;
+    boq?: string | null;
     markdown_text?: string;
   },
 ): Promise<ParseResultPublic> {
