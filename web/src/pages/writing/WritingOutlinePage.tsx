@@ -1,8 +1,16 @@
-import { DownOutlined, EditOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
-import { Alert, Button, Dropdown, Input, Modal, Space, Spin, Tag, Tree, message } from 'antd';
+import {
+  CopyOutlined,
+  DeleteOutlined,
+  DownOutlined,
+  EditOutlined,
+  HolderOutlined,
+  ReloadOutlined,
+  RightOutlined,
+} from '@ant-design/icons';
+import { Alert, Button, Dropdown, Input, Modal, Space, Spin, Tag, Tooltip, Tree, message } from 'antd';
 import { DirectionEditModal } from '../../components/DirectionEditModal';
 import type { DataNode } from 'antd/es/tree';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type Key, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ApiError,
@@ -157,8 +165,22 @@ function mapTreeEditable(opts: MapTreeEditableOpts): DataNode[] {
                   onAddChild(key);
                 }}
               >
-                增加
+                增加节点
               </Button>
+              <Tooltip title="即将支持">
+                <span className="outline-row-action-disabled">
+                  <Button type="link" size="small" disabled>
+                    目录优化
+                  </Button>
+                </span>
+              </Tooltip>
+              <Tooltip title="即将支持">
+                <span className="outline-row-action-disabled">
+                  <Button type="link" size="small" disabled>
+                    差异化
+                  </Button>
+                </span>
+              </Tooltip>
               <Button
                 type="link"
                 size="small"
@@ -171,6 +193,15 @@ function mapTreeEditable(opts: MapTreeEditableOpts): DataNode[] {
               >
                 删除
               </Button>
+              <Tooltip title="即将支持">
+                <span
+                  className="outline-drag-handle"
+                  onClick={(e) => e.stopPropagation()}
+                  aria-hidden
+                >
+                  <HolderOutlined />
+                </span>
+              </Tooltip>
             </span>
           )}
         </span>
@@ -209,6 +240,8 @@ export function WritingOutlinePage() {
   const [editDir, setEditDir] = useState<OutlineDirectionPublic | null>(null);
   /** 左栏「目录编写方向」折叠，默认展开（对齐小晓） */
   const [dirPanelOpen, setDirPanelOpen] = useState(true);
+  /** 预览树展开键（层级操作） */
+  const [expandedKeys, setExpandedKeys] = useState<Key[]>([]);
 
   const generating = genPhase !== 'idle';
 
@@ -337,14 +370,15 @@ export function WritingOutlinePage() {
 
   const onClearOutline = useCallback(() => {
     Modal.confirm({
-      title: '清空目录',
+      title: '删除目录',
       content: '将清空预览目录（需点击保存后才会写入服务端）',
-      okText: '清空',
+      okText: '删除',
       okButtonProps: { danger: true },
       cancelText: '取消',
       onOk: () => {
         setTree([]);
         setEmpty(true);
+        setExpandedKeys([]);
       },
     });
   }, []);
@@ -379,8 +413,20 @@ export function WritingOutlinePage() {
 
   const nodeCount = useMemo(() => flattenOutlineNodes(tree).length, [tree]);
   const leafCount = useMemo(() => countLeaves(tree), [tree]);
-  const estWords = leafCount * 1200;
-  const estPages = Math.ceil(estWords / 600);
+  /** 与小晓统计口径对齐：单段 1200、每页 625 */
+  const SEGMENT_WORDS = 1200;
+  const PAGE_WORDS = 625;
+  const estWords = leafCount * SEGMENT_WORDS;
+  const estPages = leafCount === 0 ? 0 : Math.ceil(estWords / PAGE_WORDS);
+
+  const allNodeKeys = useMemo(
+    () => flattenOutlineNodes(tree).map((n) => n.id),
+    [tree],
+  );
+
+  useEffect(() => {
+    setExpandedKeys(allNodeKeys);
+  }, [allNodeKeys]);
 
   const coverage = useMemo(
     () => computeScoreCoverage(scoreItems, tree),
@@ -508,6 +554,11 @@ export function WritingOutlinePage() {
                 <Button icon={<ReloadOutlined />} onClick={() => void onGenerate()}>
                   {empty && !dirsFilled ? '生成目录' : '重新生成'}
                 </Button>
+                <Tooltip title="即将支持">
+                  <span>
+                    <Button disabled>一键差异化</Button>
+                  </span>
+                </Tooltip>
                 <Button type="primary" loading={saving} onClick={() => void onConfirmNext()}>
                   下一步：生成方案正文
                 </Button>
@@ -598,39 +649,89 @@ export function WritingOutlinePage() {
             </div>
           </aside>
 
-          <div className="wc-doc-panel">
-            <div className="wc-doc-head">
-              <div className="outline-doc-head-left">
-                <strong>预览目录</strong>
-                <span className="outline-stats">
-                  <span>全部节点 {nodeCount}</span>
-                  <span>正文节点 {leafCount}</span>
-                  <span>预估字数 {estWords.toLocaleString()}</span>
-                  <span>预估页数 {estPages}</span>
-                  {coverageMeta ? <span>{coverageMeta}</span> : null}
-                </span>
+          <div className="wc-doc-panel outline-preview-panel">
+            <div className="outline-preview-toolbar">
+              <div className="outline-preview-toolbar-main">
+                <strong className="outline-preview-title">预览目录</strong>
+                <Space size={4} wrap>
+                  <Dropdown
+                    menu={{
+                      items: [
+                        {
+                          key: 'expand',
+                          label: '全部展开',
+                          disabled: tree.length === 0,
+                          onClick: () => setExpandedKeys(allNodeKeys),
+                        },
+                        {
+                          key: 'collapse',
+                          label: '全部收起',
+                          disabled: tree.length === 0,
+                          onClick: () => setExpandedKeys([]),
+                        },
+                      ],
+                    }}
+                  >
+                    <Button size="small" disabled={generating || tree.length === 0}>
+                      层级操作 <DownOutlined />
+                    </Button>
+                  </Dropdown>
+                  <Button
+                    size="small"
+                    icon={<CopyOutlined />}
+                    disabled={generating}
+                    onClick={() => void onCopyOutline()}
+                  >
+                    复制目录
+                  </Button>
+                  <Button
+                    size="small"
+                    danger
+                    icon={<DeleteOutlined />}
+                    disabled={generating || tree.length === 0}
+                    onClick={onClearOutline}
+                  >
+                    删除目录
+                  </Button>
+                </Space>
               </div>
-              <Space size="small">
-                <Button type="link" size="small" disabled={generating} onClick={() => void onCopyOutline()}>
-                  复制目录
-                </Button>
-                <Button
-                  type="link"
-                  size="small"
-                  danger
-                  disabled={generating || tree.length === 0}
-                  onClick={onClearOutline}
-                >
-                  清空目录
-                </Button>
-              </Space>
+              <div className="outline-preview-toolbar-divider" aria-hidden />
+              <div className="outline-preview-stats">
+                <div className="outline-stat-row">
+                  <span className="outline-stat-item">
+                    <span className="outline-stat-label">全部节点</span>
+                    <span className="outline-stat-value">{nodeCount}</span>
+                    <span className="outline-stat-unit">个</span>
+                  </span>
+                  <span className="outline-stat-item">
+                    <span className="outline-stat-label">预估字数</span>
+                    <span className="outline-stat-value">{estWords.toLocaleString()}</span>
+                    <span className="outline-stat-hint">（单段 {SEGMENT_WORDS} 字）</span>
+                  </span>
+                </div>
+                <div className="outline-stat-row">
+                  <span className="outline-stat-item">
+                    <span className="outline-stat-label">正文节点</span>
+                    <span className="outline-stat-value">{leafCount}</span>
+                    <span className="outline-stat-unit">个</span>
+                  </span>
+                  <span className="outline-stat-item">
+                    <span className="outline-stat-label">预估页数</span>
+                    <span className="outline-stat-value">{estPages}</span>
+                    <span className="outline-stat-hint">（每页 {PAGE_WORDS} 字）</span>
+                  </span>
+                </div>
+                {coverageMeta ? (
+                  <div className="outline-stat-row outline-stat-coverage meta">{coverageMeta}</div>
+                ) : null}
+              </div>
             </div>
             {coverage.total > 0 && coverage.mapped < coverage.total ? (
               <Alert
                 type="warning"
                 showIcon
                 closable
-                style={{ margin: '0 0 12px' }}
+                style={{ margin: '0 12px 8px' }}
                 message={
                   coverage.unmappedItems.length <= 3
                     ? `未映射：${coverage.unmappedItems.map((it) => it.name).join('、')}`
@@ -643,7 +744,14 @@ export function WritingOutlinePage() {
             ) : null}
             <div className="outline-tree-wrap">
               {tree.length > 0 ? (
-                <Tree showLine defaultExpandAll selectable={false} treeData={treeData} blockNode />
+                <Tree
+                  showLine
+                  blockNode
+                  selectable={false}
+                  treeData={treeData}
+                  expandedKeys={expandedKeys}
+                  onExpand={(keys) => setExpandedKeys(keys)}
+                />
               ) : (
                 <span className="meta">
                   {genPhase === 'tree' ? '目录树生成中…' : '暂无目录节点'}
