@@ -481,6 +481,7 @@ export function reExtractParseStructure(
   payload?: {
     quality_tier?: 'light' | 'quality';
     model_tier?: 'standard' | 'flagship' | 'expert';
+    refresh_scores?: boolean;
   },
 ): Promise<ParseStartResult> {
   return apiRequest<ParseStartResult>(`/projects/${projectId}/parse-result/re-extract`, {

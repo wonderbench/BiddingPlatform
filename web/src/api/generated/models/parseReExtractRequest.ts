@@ -9,8 +9,11 @@ import type { ParseQualityTier } from './parseQualityTier';
 
 /**
  * 重抽结构。默认 light（零成本）；quality 额外整理概况。
+ *
+ * refresh_scores=true 时不保留旧评分，并按 quality 档重跑评分多段抽取。
  */
 export interface ParseReExtractRequest {
   model_tier?: ParseModelTier;
   quality_tier?: ParseQualityTier;
+  refresh_scores?: boolean;
 }

@@ -1412,7 +1412,7 @@
         "type": "string"
       },
       "ParseReExtractRequest": {
-        "description": "重抽结构。默认 light（零成本）；quality 额外整理概况。",
+        "description": "重抽结构。默认 light（零成本）；quality 额外整理概况。\n\nrefresh_scores=true 时不保留旧评分，并按 quality 档重跑评分多段抽取。",
         "properties": {
           "model_tier": {
             "$ref": "#/components/schemas/ParseModelTier",
@@ -1421,6 +1421,11 @@
           "quality_tier": {
             "$ref": "#/components/schemas/ParseQualityTier",
             "default": "light"
+          },
+          "refresh_scores": {
+            "default": false,
+            "title": "Refresh Scores",
+            "type": "boolean"
           }
         },
         "title": "ParseReExtractRequest",
@@ -5609,7 +5614,7 @@
     },
     "/api/v1/projects/{project_id}/parse-result/re-extract": {
       "post": {
-        "description": "复用已落盘 MD 重抽目录/清单；quality 档额外整理概况（保留已有评分）。",
+        "description": "复用已落盘 MD 重抽目录/清单；quality 档额外整理概况（默认保留评分）。",
         "operationId": "re_extract_structure_api_v1_projects__project_id__parse_result_re_extract_post",
         "parameters": [
           {
@@ -5629,7 +5634,8 @@
                 "$ref": "#/components/schemas/ParseReExtractRequest",
                 "default": {
                   "model_tier": "flagship",
-                  "quality_tier": "light"
+                  "quality_tier": "light",
+                  "refresh_scores": false
                 }
               }
             }

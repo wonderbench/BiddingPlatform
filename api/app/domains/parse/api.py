@@ -104,12 +104,13 @@ def re_extract_structure(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    """复用已落盘 MD 重抽目录/清单；quality 档额外整理概况（保留已有评分）。"""
+    """复用已落盘 MD 重抽目录/清单；quality 档额外整理概况（默认保留评分）。"""
     data = ParseService(db).start_re_extract_structure(
         user,
         project_id,
         quality_tier=payload.quality_tier,
         model_tier=payload.model_tier,
+        refresh_scores=payload.refresh_scores,
     )
     return success(data=data.model_dump(mode="json"))
 

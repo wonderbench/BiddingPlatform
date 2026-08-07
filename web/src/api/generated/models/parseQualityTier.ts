@@ -6,7 +6,7 @@
  */
 
 /**
- * 解析质量档：轻量仅启发式；高质量叠加 LLM 评分增强。
+ * 解析质量档：light 仅启发式；quality 叠加概况 LLM + 评分 LLM。
  */
 export type ParseQualityTier = typeof ParseQualityTier[keyof typeof ParseQualityTier];
 

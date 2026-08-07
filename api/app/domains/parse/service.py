@@ -113,8 +113,12 @@ class ParseService:
         *,
         quality_tier: ParseQualityTier = ParseQualityTier.LIGHT,
         model_tier: ParseModelTier = ParseModelTier.FLAGSHIP,
+        refresh_scores: bool = False,
     ) -> ParseStartResponse:
-        """仅重抽结构；quality 档额外跑概况 LLM，默认 light 且保留评分。"""
+        """仅重抽结构；quality 档额外跑概况 LLM，默认 light 且保留评分。
+
+        refresh_scores：丢弃旧评分并强制 quality，走多段评分抽取。
+        """
         project = assert_project_access(self._db, user, project_id, write=True)
         row = self._parse.get(project_id)
         if row is None or not row.markdown_path:
@@ -123,6 +127,12 @@ class ParseService:
         md_abs = self._files_root / row.markdown_path
         if not md_abs.is_file():
             raise ParseStartError(f"Markdown 文件缺失: {row.markdown_path}")
+
+        tier = quality_tier
+        preserve_scores = True
+        if refresh_scores:
+            preserve_scores = False
+            tier = ParseQualityTier.QUALITY
 
         project.parse_status = ParseStatus.PENDING.value
         model_ref = _resolve_parse_model_ref(self._db, user.id, model_tier)
@@ -133,8 +143,9 @@ class ParseService:
                 user_id=user.id,
                 payload={
                     "markdown_path": row.markdown_path,
-                    "quality_tier": quality_tier.value,
-                    "preserve_scores": True,
+                    "quality_tier": tier.value,
+                    "preserve_scores": preserve_scores,
+                    "refresh_scores": refresh_scores,
                     "model_tier": model_tier.value,
                     "model_ref": model_ref,
                 },
