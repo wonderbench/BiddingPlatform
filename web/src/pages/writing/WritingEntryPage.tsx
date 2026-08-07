@@ -17,7 +17,7 @@ import {
   TrophyOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Dropdown, Input, InputNumber, Modal, Popconfirm, Radio, Select, Space, Switch, Table, Upload, Tooltip, message } from 'antd';
+import { Alert, Button, Dropdown, Input, InputNumber, Modal, Popconfirm, Radio, Space, Switch, Table, Upload, Tooltip, message } from 'antd';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAppSider } from '../../contexts/AppSiderContext';
@@ -27,7 +27,6 @@ import {
   createProject,
   fetchProject,
   getParseResult,
-  listKnowledge,
   listProjectSources,
   patchParseResult,
   pollJobUntilDone,
@@ -36,7 +35,6 @@ import {
   startProjectParse,
   updateProject,
   uploadProjectSource,
-  type KnowledgeItemPublic,
   type ParseResultPublic,
   type BoqItem,
   type LotOption,
@@ -182,9 +180,6 @@ export function WritingEntryPage() {
   const [jobStatus, setJobStatus] = useState<string | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
   const [savingManual, setSavingManual] = useState(false);
-  const [knowledgeIds, setKnowledgeIds] = useState<string[]>([]);
-  const [knowledgeOptions, setKnowledgeOptions] = useState<KnowledgeItemPublic[]>([]);
-  const [savingKnowledge, setSavingKnowledge] = useState(false);
 
   // /bids/new：先创建真实项目，再落到 /bids/:id/extract
   useEffect(() => {
@@ -206,7 +201,6 @@ export function WritingEntryPage() {
         setProjectId(project.id);
         setTitle(project.title);
         setBizKey((project.biz_type as BizKey) || '其他');
-        setKnowledgeIds(project.knowledge_ids ?? []);
         navigate(`/bids/${project.id}/extract`, { replace: true });
       } catch (err) {
         if (!cancelled) {
@@ -222,23 +216,20 @@ export function WritingEntryPage() {
     };
   }, [routeId, navigate]);
 
-  // 已有项目：回填标题/类型/知识库；并恢复源文件与解析结果（避免切页丢失）
+  // 已有项目：回填标题/类型；并恢复源文件与解析结果（避免切页丢失）
   useEffect(() => {
     const id = projectId || routeId;
     if (!id) return;
     let cancelled = false;
     (async () => {
       try {
-        const [project, items, sources] = await Promise.all([
+        const [project, sources] = await Promise.all([
           fetchProject(id),
-          listKnowledge(),
           listProjectSources(id),
         ]);
         if (cancelled) return;
         setTitle((t) => t || project.title);
         setBizKey((prev) => prev || ((project.biz_type as BizKey) || '其他'));
-        setKnowledgeIds(project.knowledge_ids ?? []);
-        setKnowledgeOptions(items.filter((it) => it.status === 'ready'));
 
         const primary =
           sources.find((s) => s.kind === 'original') ||
@@ -1273,41 +1264,6 @@ export function WritingEntryPage() {
                 </Button>
               </div>
             ) : null}
-            <div style={{ marginTop: 12 }}>
-              <div style={{ marginBottom: 6, color: 'var(--color-text-secondary)', fontSize: 13 }}>
-                引用知识库
-              </div>
-              <Select
-                mode="multiple"
-                allowClear
-                style={{ width: '100%' }}
-                placeholder="选择写作时优先引用的资料"
-                value={knowledgeIds}
-                loading={savingKnowledge}
-                options={knowledgeOptions.map((it) => ({
-                  value: it.id,
-                  label: it.scope === 'system' ? `${it.title}（内置）` : it.title,
-                }))}
-                onChange={(ids: string[]) => {
-                  const id = projectId || routeId;
-                  if (!id) return;
-                  setKnowledgeIds(ids);
-                  void (async () => {
-                    setSavingKnowledge(true);
-                    try {
-                      const updated = await updateProject(id, { knowledge_ids: ids });
-                      setKnowledgeIds(updated.knowledge_ids ?? ids);
-                    } catch (err) {
-                      message.error(err instanceof ApiError ? err.message : '保存知识库引用失败');
-                    } finally {
-                      setSavingKnowledge(false);
-                    }
-                  })();
-                }}
-                optionFilterProp="label"
-                maxTagCount="responsive"
-              />
-            </div>
           </section>
 
           <section className="wc-block">

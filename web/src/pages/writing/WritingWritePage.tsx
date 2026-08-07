@@ -1,19 +1,23 @@
 import { DownOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons';
-import { Alert, Button, Dropdown, Input, Modal, Progress, Space, Spin, Tag, message } from 'antd';
+import { Alert, Button, Dropdown, Input, Modal, Progress, Select, Space, Spin, Tag, message } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ApiError,
+  fetchProject,
   getOutline,
   getParseResult,
   listChapters,
+  listKnowledge,
   patchChapter,
   pollJobUntilDone,
   rewriteChapter,
+  updateProject,
   waitJobTerminalViaSse,
   writeChapters,
   type ChapterPublic,
   type JobPublic,
+  type KnowledgeItemPublic,
   type OutlineNodePublic,
 } from '../../api/client';
 import { ChapterStatusDot } from '../../components/StatusTag';
@@ -76,6 +80,9 @@ export function WritingWritePage() {
   const [error, setError] = useState<string | null>(null);
   const [outlineNodes, setOutlineNodes] = useState<OutlineNodePublic[]>([]);
   const [scoreItems, setScoreItems] = useState<ScoreItem[]>([]);
+  const [knowledgeIds, setKnowledgeIds] = useState<string[]>([]);
+  const [knowledgeOptions, setKnowledgeOptions] = useState<KnowledgeItemPublic[]>([]);
+  const [savingKnowledge, setSavingKnowledge] = useState(false);
   const activeIdRef = useRef<string | null>(null);
 
   const active = useMemo(
@@ -92,9 +99,16 @@ export function WritingWritePage() {
     setLoading(true);
     setError(null);
     try {
-      const [data, outline] = await Promise.all([listChapters(id), getOutline(id)]);
+      const [data, outline, project, kb] = await Promise.all([
+        listChapters(id),
+        getOutline(id),
+        fetchProject(id),
+        listKnowledge(),
+      ]);
       setChapters(data.chapters);
       setOutlineNodes(outline.nodes);
+      setKnowledgeIds(project.knowledge_ids ?? []);
+      setKnowledgeOptions(kb.filter((it) => it.status === 'ready'));
       try {
         const parse = await getParseResult(id);
         setScoreItems(coerceScoreItems(parse.scores));
@@ -404,6 +418,52 @@ export function WritingWritePage() {
           <div className="aside-editor-head">
             <strong>评分点对照</strong>
             <span className="meta">{responseMeta ?? coverageMeta}</span>
+          </div>
+          <div
+            style={{
+              padding: '10px 12px',
+              borderBottom: '1px solid var(--color-border-soft)',
+            }}
+          >
+            <div
+              style={{
+                marginBottom: 6,
+                color: 'var(--color-text-secondary)',
+                fontSize: 12,
+              }}
+            >
+              引用知识库
+            </div>
+            <Select
+              mode="multiple"
+              allowClear
+              size="small"
+              style={{ width: '100%' }}
+              placeholder="写作时优先引用的资料"
+              value={knowledgeIds}
+              loading={savingKnowledge}
+              options={knowledgeOptions.map((it) => ({
+                value: it.id,
+                label: it.scope === 'system' ? `${it.title}（内置）` : it.title,
+              }))}
+              onChange={(ids: string[]) => {
+                if (!id) return;
+                setKnowledgeIds(ids);
+                void (async () => {
+                  setSavingKnowledge(true);
+                  try {
+                    const updated = await updateProject(id, { knowledge_ids: ids });
+                    setKnowledgeIds(updated.knowledge_ids ?? ids);
+                  } catch (err) {
+                    message.error(err instanceof ApiError ? err.message : '保存知识库引用失败');
+                  } finally {
+                    setSavingKnowledge(false);
+                  }
+                })();
+              }}
+              optionFilterProp="label"
+              maxTagCount="responsive"
+            />
           </div>
           <div className="aside-editor-body">
             {chapterScores.length === 0 ? (
