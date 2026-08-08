@@ -810,7 +810,7 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
     directions_block: str | None = None
     if dir_rows:
         directions_block = format_directions_block([(d.title, d.content_md) for d in dir_rows])
-    messages = _outline_messages(
+    rendered = _outline_messages(
         plan_text=plan_text,
         parse_ctx=parse_ctx,
         basis_mode=basis_mode,
@@ -821,7 +821,6 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
         catalog_chapters=catalog_chapters,
         directions_block=directions_block,
     )
-    rendered = messages
     chat_messages = list(rendered.messages)
 
     last_node_n = 0
