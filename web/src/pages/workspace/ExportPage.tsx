@@ -123,16 +123,35 @@ export function ExportPage() {
 
   const reloadMeta = useCallback(async () => {
     if (!id) return;
-    const [prefs, list, gate, project] = await Promise.all([
-      getExportPrefs(id),
-      listProjectExports(id),
-      getExportPreflight(id),
-      fetchProject(id),
-    ]);
-    setOptions({ ...PROFILE_META.normal.defaults, ...prefs.options });
-    setHistory(list.items);
-    setPreflight(gate);
-    setProjectTitle(project.title || '');
+    // 分项加载，避免单接口失败拖垮整页并连弹多条相同 toast
+    const errors: string[] = [];
+    try {
+      const prefs = await getExportPrefs(id);
+      setOptions({ ...PROFILE_META.normal.defaults, ...prefs.options });
+    } catch (err) {
+      errors.push(err instanceof ApiError ? err.message : '加载导出偏好失败');
+    }
+    try {
+      const list = await listProjectExports(id);
+      setHistory(list.items);
+    } catch (err) {
+      errors.push(err instanceof ApiError ? err.message : '加载导出历史失败');
+    }
+    try {
+      const gate = await getExportPreflight(id);
+      setPreflight(gate);
+    } catch (err) {
+      errors.push(err instanceof ApiError ? err.message : '加载导出预检失败');
+    }
+    try {
+      const project = await fetchProject(id);
+      setProjectTitle(project.title || '');
+    } catch (err) {
+      errors.push(err instanceof ApiError ? err.message : '加载项目失败');
+    }
+    if (errors.length) {
+      message.error(errors[0]);
+    }
   }, [id]);
 
   useEffect(() => {
@@ -230,7 +249,7 @@ export function ExportPage() {
 
       <div className="workspace-body">
         <div className="split-40-60">
-          <div className="card panel">
+          <div className={`card panel ${styles.configPanel}`}>
             <div className="section-title" style={{ marginBottom: 16 }}>
               导出配置
             </div>
@@ -354,27 +373,28 @@ export function ExportPage() {
               ]}
             />
 
-            <Checkbox
-              style={{ marginTop: 12 }}
-              checked={saveAsPrefs}
-              onChange={(e) => setSaveAsPrefs(e.target.checked)}
-            >
-              导出时保存为项目偏好
-            </Checkbox>
+            <div className={styles.configActions}>
+              <Checkbox
+                checked={saveAsPrefs}
+                onChange={(e) => setSaveAsPrefs(e.target.checked)}
+              >
+                导出时保存为项目偏好
+              </Checkbox>
 
-            <Button
-              type="primary"
-              block
-              style={{ marginTop: 16 }}
-              loading={exporting}
-              disabled={Boolean(preflight && !preflight.can_export)}
-              onClick={() => void startExport()}
-            >
-              开始导出
-            </Button>
-            <Button block style={{ marginTop: 8 }} loading={savingPrefs} onClick={() => void savePrefsOnly()}>
-              仅保存偏好
-            </Button>
+              <Button
+                type="primary"
+                block
+                style={{ marginTop: 16 }}
+                loading={exporting}
+                disabled={Boolean(preflight && !preflight.can_export)}
+                onClick={() => void startExport()}
+              >
+                开始导出
+              </Button>
+              <Button block style={{ marginTop: 8 }} loading={savingPrefs} onClick={() => void savePrefsOnly()}>
+                仅保存偏好
+              </Button>
+            </div>
           </div>
 
           <div className="card panel">
