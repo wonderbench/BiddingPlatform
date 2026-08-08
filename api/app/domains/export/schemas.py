@@ -3,23 +3,90 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.domains.export.enums import ExportProfile
+
+FontCn = Literal["宋体", "黑体", "仿宋", "楷体"]
+TocLeader = Literal["dots", "none", "dash"]
+PageAlign = Literal["left", "center", "right"]
+PageFormat = Literal["numeric", "cn_page"]
+HeadingAlign = Literal["left", "center"]
+
+
+class HeadingStyleOptions(BaseModel):
+    """单级标题样式；缺省继承正文。"""
+
+    font_cn: FontCn | None = None
+    size_pt: float | None = Field(default=None, ge=9, le=42)
+    align: HeadingAlign = "left"
+
+
+class HeadingStylesOptions(BaseModel):
+    h1: HeadingStyleOptions = Field(default_factory=HeadingStyleOptions)
+    h2: HeadingStyleOptions = Field(default_factory=HeadingStyleOptions)
+    h3: HeadingStyleOptions = Field(default_factory=HeadingStyleOptions)
+
+
+class TableStyleOptions(BaseModel):
+    """Markdown 表导出样式。"""
+
+    outer_border_pt: float = Field(default=0.5, ge=0.25, le=3.0)
+    inner_border_pt: float = Field(default=0.5, ge=0.25, le=3.0)
+    header_fill: str | None = Field(default=None, max_length=6)
+    odd_row_fill: str | None = Field(default=None, max_length=6)
+    even_row_fill: str | None = Field(default=None, max_length=6)
+
+    @field_validator("header_fill", "odd_row_fill", "even_row_fill", mode="before")
+    @classmethod
+    def _normalize_hex(cls, value: object) -> str | None:
+        if value is None or value == "":
+            return None
+        text = str(value).strip().lstrip("#").upper()
+        if len(text) != 6 or any(c not in "0123456789ABCDEF" for c in text):
+            raise ValueError("颜色须为 6 位十六进制")
+        return text
 
 
 class ExportOptions(BaseModel):
     """写入 DOCX 的排版选项；由预设灌默认值，可被高级项覆盖。"""
 
     profile: ExportProfile = ExportProfile.NORMAL
-    font_cn: Literal["宋体", "黑体", "仿宋", "楷体"] = "宋体"
+    font_cn: FontCn = "宋体"
     body_font_size_pt: float = Field(default=12, ge=9, le=42)
     line_height: float = Field(default=1.5, ge=1.0, le=3.0)
-    margin_mm: float = Field(default=25, ge=10, le=40)
+    # 兼容旧字段：单边距；resolve 时展开为四边
+    margin_mm: float | None = Field(default=None, ge=10, le=40)
+    margin_top_mm: float = Field(default=25, ge=10, le=40)
+    margin_bottom_mm: float = Field(default=25, ge=10, le=40)
+    margin_left_mm: float = Field(default=25, ge=10, le=40)
+    margin_right_mm: float = Field(default=25, ge=10, le=40)
     page_numbers: bool = True
+    page_number_align: PageAlign = "center"
+    page_number_format: PageFormat = "numeric"
     include_static_toc: bool = True
+    toc_max_level: int = Field(default=3, ge=1, le=4)
+    toc_leader: TocLeader = "dots"
     header_text: str | None = Field(default=None, max_length=200)
+    # 后置：页眉背景图 key（本期引擎忽略）
+    header_background_key: str | None = Field(default=None, max_length=64)
     blind_mode: bool = False
+    heading_styles: HeadingStylesOptions = Field(default_factory=HeadingStylesOptions)
+    table_style: TableStyleOptions = Field(default_factory=TableStyleOptions)
+    # 后置钩子：封面/图片画框（本期引擎忽略）
+    cover_enabled: bool = False
+    image_frame_enabled: bool = False
+
+    @model_validator(mode="after")
+    def _expand_legacy_margin(self) -> "ExportOptions":
+        if self.margin_mm is not None:
+            # 旧 prefs 只带 margin_mm 时四边对齐
+            m = self.margin_mm
+            object.__setattr__(self, "margin_top_mm", m)
+            object.__setattr__(self, "margin_bottom_mm", m)
+            object.__setattr__(self, "margin_left_mm", m)
+            object.__setattr__(self, "margin_right_mm", m)
+        return self
 
 
 class ExportStartRequest(BaseModel):

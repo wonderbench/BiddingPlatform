@@ -873,6 +873,11 @@
             "title": "Body Font Size Pt",
             "type": "number"
           },
+          "cover_enabled": {
+            "default": false,
+            "title": "Cover Enabled",
+            "type": "boolean"
+          },
           "font_cn": {
             "default": "宋体",
             "enum": [
@@ -883,6 +888,18 @@
             ],
             "title": "Font Cn",
             "type": "string"
+          },
+          "header_background_key": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Header Background Key"
           },
           "header_text": {
             "anyOf": [
@@ -896,6 +913,14 @@
             ],
             "title": "Header Text"
           },
+          "heading_styles": {
+            "$ref": "#/components/schemas/HeadingStylesOptions"
+          },
+          "image_frame_enabled": {
+            "default": false,
+            "title": "Image Frame Enabled",
+            "type": "boolean"
+          },
           "include_static_toc": {
             "default": true,
             "title": "Include Static Toc",
@@ -908,12 +933,65 @@
             "title": "Line Height",
             "type": "number"
           },
-          "margin_mm": {
+          "margin_bottom_mm": {
             "default": 25,
             "maximum": 40.0,
             "minimum": 10.0,
-            "title": "Margin Mm",
+            "title": "Margin Bottom Mm",
             "type": "number"
+          },
+          "margin_left_mm": {
+            "default": 25,
+            "maximum": 40.0,
+            "minimum": 10.0,
+            "title": "Margin Left Mm",
+            "type": "number"
+          },
+          "margin_mm": {
+            "anyOf": [
+              {
+                "maximum": 40.0,
+                "minimum": 10.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin Mm"
+          },
+          "margin_right_mm": {
+            "default": 25,
+            "maximum": 40.0,
+            "minimum": 10.0,
+            "title": "Margin Right Mm",
+            "type": "number"
+          },
+          "margin_top_mm": {
+            "default": 25,
+            "maximum": 40.0,
+            "minimum": 10.0,
+            "title": "Margin Top Mm",
+            "type": "number"
+          },
+          "page_number_align": {
+            "default": "center",
+            "enum": [
+              "left",
+              "center",
+              "right"
+            ],
+            "title": "Page Number Align",
+            "type": "string"
+          },
+          "page_number_format": {
+            "default": "numeric",
+            "enum": [
+              "numeric",
+              "cn_page"
+            ],
+            "title": "Page Number Format",
+            "type": "string"
           },
           "page_numbers": {
             "default": true,
@@ -923,6 +1001,26 @@
           "profile": {
             "$ref": "#/components/schemas/ExportProfile",
             "default": "normal"
+          },
+          "table_style": {
+            "$ref": "#/components/schemas/TableStyleOptions"
+          },
+          "toc_leader": {
+            "default": "dots",
+            "enum": [
+              "dots",
+              "none",
+              "dash"
+            ],
+            "title": "Toc Leader",
+            "type": "string"
+          },
+          "toc_max_level": {
+            "default": 3,
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "title": "Toc Max Level",
+            "type": "integer"
           }
         },
         "title": "ExportOptions",
@@ -1268,6 +1366,67 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HeadingStyleOptions": {
+        "description": "单级标题样式；缺省继承正文。",
+        "properties": {
+          "align": {
+            "default": "left",
+            "enum": [
+              "left",
+              "center"
+            ],
+            "title": "Align",
+            "type": "string"
+          },
+          "font_cn": {
+            "anyOf": [
+              {
+                "enum": [
+                  "宋体",
+                  "黑体",
+                  "仿宋",
+                  "楷体"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Font Cn"
+          },
+          "size_pt": {
+            "anyOf": [
+              {
+                "maximum": 42.0,
+                "minimum": 9.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Pt"
+          }
+        },
+        "title": "HeadingStyleOptions",
+        "type": "object"
+      },
+      "HeadingStylesOptions": {
+        "properties": {
+          "h1": {
+            "$ref": "#/components/schemas/HeadingStyleOptions"
+          },
+          "h2": {
+            "$ref": "#/components/schemas/HeadingStyleOptions"
+          },
+          "h3": {
+            "$ref": "#/components/schemas/HeadingStyleOptions"
+          }
+        },
+        "title": "HeadingStylesOptions",
         "type": "object"
       },
       "ImageKeywordsRequest": {
@@ -3355,6 +3514,63 @@
           "created_at"
         ],
         "title": "SourceFilePublic",
+        "type": "object"
+      },
+      "TableStyleOptions": {
+        "description": "Markdown 表导出样式。",
+        "properties": {
+          "even_row_fill": {
+            "anyOf": [
+              {
+                "maxLength": 6,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Even Row Fill"
+          },
+          "header_fill": {
+            "anyOf": [
+              {
+                "maxLength": 6,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Header Fill"
+          },
+          "inner_border_pt": {
+            "default": 0.5,
+            "maximum": 3.0,
+            "minimum": 0.25,
+            "title": "Inner Border Pt",
+            "type": "number"
+          },
+          "odd_row_fill": {
+            "anyOf": [
+              {
+                "maxLength": 6,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Odd Row Fill"
+          },
+          "outer_border_pt": {
+            "default": 0.5,
+            "maximum": 3.0,
+            "minimum": 0.25,
+            "title": "Outer Border Pt",
+            "type": "number"
+          }
+        },
+        "title": "TableStyleOptions",
         "type": "object"
       },
       "TextTransformRequest": {

@@ -154,8 +154,11 @@ def test_docx_static_toc_and_markdown_table() -> None:
             include_static_toc=True,
             page_numbers=True,
             font_cn="黑体",
-            margin_mm=20,
-            emphasize_tables=True,
+            margin_top_mm=20,
+            margin_bottom_mm=20,
+            margin_left_mm=20,
+            margin_right_mm=20,
+            table_header_fill="D9E2F3",
         ),
     )
     buf = BytesIO()
@@ -173,6 +176,67 @@ def test_docx_static_toc_and_markdown_table() -> None:
     assert "加粗" in xml
     assert "tbl" in xml
     assert "PAGE" in footer_xml
+    assert 'w:fill="D9E2F3"' in xml
+
+
+def test_docx_toc_max_level_filters_deep_entries() -> None:
+    from app.integrations.docx_export import DocxExportOptions
+
+    doc = build_project_docx(
+        "测试项目",
+        [
+            (1, "一级可见", "正文", "n1"),
+            (2, "二级可见", "正文", "n2"),
+            (3, "三级应隐藏", "正文", "n3"),
+        ],
+        options=DocxExportOptions(
+            include_static_toc=True,
+            toc_max_level=2,
+            toc_leader="dash",
+        ),
+    )
+    buf = BytesIO()
+    doc.save(buf)
+    with zipfile.ZipFile(buf) as zf:
+        xml = zf.read("word/document.xml").decode("utf-8")
+
+    # 目录 + 正文各一次；三级仅正文 heading
+    assert xml.count("一级可见") == 2
+    assert xml.count("二级可见") == 2
+    assert xml.count("三级应隐藏") == 1
+    assert " ---- " in xml
+
+
+def test_docx_four_margins_in_sect_pr() -> None:
+    from app.integrations.docx_export import DocxExportOptions
+
+    doc = build_project_docx(
+        "测试项目",
+        [(1, "第一章", "正文")],
+        options=DocxExportOptions(
+            include_static_toc=False,
+            page_numbers=False,
+            margin_top_mm=18,
+            margin_bottom_mm=22,
+            margin_left_mm=28,
+            margin_right_mm=30,
+        ),
+    )
+    section = doc.sections[0]
+    assert abs(float(section.top_margin.mm) - 18) < 0.05
+    assert abs(float(section.bottom_margin.mm) - 22) < 0.05
+    assert abs(float(section.left_margin.mm) - 28) < 0.05
+    assert abs(float(section.right_margin.mm) - 30) < 0.05
+
+    buf = BytesIO()
+    doc.save(buf)
+    with zipfile.ZipFile(buf) as zf:
+        xml = zf.read("word/document.xml").decode("utf-8")
+    assert "w:pgMar" in xml
+    assert 'w:top="' in xml
+    assert 'w:bottom="' in xml
+    assert 'w:left="' in xml
+    assert 'w:right="' in xml
 
 
 def test_docx_blind_strips_org_and_skips_header() -> None:

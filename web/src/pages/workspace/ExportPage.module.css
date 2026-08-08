@@ -1,3 +1,16 @@
+.layoutGrid {
+  display: grid;
+  grid-template-columns: 44fr 56fr;
+  gap: var(--space-16);
+  align-items: stretch;
+}
+
+@media (max-width: 1279px) {
+  .layoutGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .presetGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -35,18 +48,64 @@
   margin-bottom: var(--space-16);
 }
 
+.checkListUl {
+  margin: var(--space-8) 0 0;
+  padding-left: 18px;
+}
+
 .blindHits {
   margin-top: var(--space-8);
   font-size: 12px;
   color: var(--color-warning);
 }
 
-/* 左栏配置过长时内部滚动，避免挤掉「开始导出」 */
 .configPanel {
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - var(--layout-header-h) - var(--layout-step-h) - var(--layout-footer-bar-h) - 48px);
+  max-height: calc(
+    100vh - var(--layout-header-h) - var(--layout-step-h) - var(--layout-footer-bar-h) - 48px
+  );
   overflow: auto;
+}
+
+.segmentForm {
+  flex: 1;
+  min-height: 0;
+}
+
+.subLabel {
+  display: block;
+  margin-bottom: var(--space-8);
+  font-size: 12px;
+}
+
+.headingRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin-bottom: var(--space-8);
+}
+
+.headingLabel {
+  width: 28px;
+  flex-shrink: 0;
+  font-weight: 600;
+}
+
+.moreCollapse {
+  margin-top: var(--space-12);
+  margin-bottom: var(--space-8);
+}
+
+.comingList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  color: var(--color-text-secondary);
+  font-size: 13px;
 }
 
 .configActions {
@@ -55,4 +114,30 @@
   padding-top: var(--space-12);
   background: var(--color-bg-surface);
   z-index: 1;
+}
+
+.resultPanel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.summaryStrip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8) var(--space-16);
+  padding: var(--space-12);
+  margin-bottom: var(--space-12);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-panel-soft);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-text-primary);
+}
+
+.historyWrap {
+  flex: 1;
+  min-height: 200px;
+  overflow: auto;
 }

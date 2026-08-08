@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.domains.chapters.repository import ChapterRepository
-from app.domains.export.enums import ExportProfile, ExportStatus
+from app.domains.export.enums import ExportStatus
 from app.domains.export.models import Export
 from app.domains.export.options import options_from_payload
 from app.domains.export.score_index import build_score_index_rows, load_scores_from_parse_row
@@ -57,16 +57,44 @@ def _make_gallery_image_resolver(db: Session, files_root: Path):
 
 def _to_docx_options(payload: dict) -> DocxExportOptions:
     options = options_from_payload(payload)
+    hs = options.heading_styles
+    ts = options.table_style
+
+    def _heading(h) -> tuple[str, float, str]:
+        return (
+            h.font_cn or options.font_cn,
+            float(h.size_pt if h.size_pt is not None else options.body_font_size_pt),
+            h.align,
+        )
+
+    margin_legacy = (
+        options.margin_mm if options.margin_mm is not None else options.margin_top_mm
+    )
     return DocxExportOptions(
         font_cn=options.font_cn,
         body_font_size_pt=options.body_font_size_pt,
         line_height=options.line_height,
-        margin_mm=options.margin_mm,
+        margin_mm=margin_legacy,
+        margin_top_mm=options.margin_top_mm,
+        margin_bottom_mm=options.margin_bottom_mm,
+        margin_left_mm=options.margin_left_mm,
+        margin_right_mm=options.margin_right_mm,
         page_numbers=options.page_numbers,
+        page_number_align=options.page_number_align,
+        page_number_format=options.page_number_format,
         include_static_toc=options.include_static_toc,
+        toc_max_level=options.toc_max_level,
+        toc_leader=options.toc_leader,
         header_text=options.header_text,
         blind_mode=options.blind_mode,
-        emphasize_tables=options.profile == ExportProfile.TABLE,
+        heading_h1=_heading(hs.h1),
+        heading_h2=_heading(hs.h2),
+        heading_h3=_heading(hs.h3),
+        table_outer_border_pt=ts.outer_border_pt,
+        table_inner_border_pt=ts.inner_border_pt,
+        table_header_fill=ts.header_fill,
+        table_odd_row_fill=ts.odd_row_fill,
+        table_even_row_fill=ts.even_row_fill,
     )
 
 
