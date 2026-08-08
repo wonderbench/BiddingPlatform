@@ -733,7 +733,7 @@ export function patchParseResult(
 
 export function confirmParseResult(
   projectId: string,
-  payload?: { acknowledge_empty_scores?: boolean },
+  payload?: { acknowledge_empty_scores?: boolean; acknowledge_low_confidence?: boolean },
 ): Promise<ParseResultPublic> {
   return apiRequest<ParseResultPublic>(`/projects/${projectId}/parse-result/confirm`, {
     method: 'POST',
@@ -1135,7 +1135,7 @@ export function patchChapter(
 
 export function writeChapters(
   projectId: string,
-  payload?: { node_ids?: string[]; force?: boolean },
+  payload?: { node_ids?: string[]; force?: boolean; model_ref?: string },
 ): Promise<{ job_id: string }> {
   return apiRequest<{ job_id: string }>(`/projects/${projectId}/chapters/write`, {
     method: 'POST',
@@ -1143,10 +1143,14 @@ export function writeChapters(
   });
 }
 
-export function rewriteChapter(projectId: string, chapterId: string): Promise<{ job_id: string }> {
+export function rewriteChapter(
+  projectId: string,
+  chapterId: string,
+  payload?: { model_ref?: string },
+): Promise<{ job_id: string }> {
   return apiRequest<{ job_id: string }>(`/projects/${projectId}/chapters/${chapterId}/rewrite`, {
     method: 'POST',
-    body: {},
+    body: payload ?? {},
   });
 }
 

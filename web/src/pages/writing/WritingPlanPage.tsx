@@ -9,14 +9,17 @@ import {
   generatePlan,
   getPlan,
   getParseResult,
+  listAiProviders,
   pollJobUntilDone,
   cancelJob,
   savePlan,
   waitJobTerminalViaSse,
   type BoqItem,
   type PlanPublic,
+  type ProviderPublic,
 } from '../../api/client';
 import { CatalogConfigModal } from '../../components/CatalogConfigModal';
+import { ModelSelect } from '../../components/ModelSelect';
 import { PlanMarkdownPreview } from '../../components/PlanMarkdownPreview';
 import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 import { confirmProjectRollback } from './confirmProjectRollback';
@@ -95,6 +98,8 @@ export function WritingPlanPage() {
   const [previewContent, setPreviewContent] = useState('');
   /** 乐观锁：保存时带 expected_revision */
   const [planRevision, setPlanRevision] = useState<number | null>(null);
+  const [modelRef, setModelRef] = useState<string | undefined>();
+  const [providers, setProviders] = useState<ProviderPublic[]>([]);
   const autoStartedRef = useRef(false);
   const generatingRef = useRef(false);
   const activeJobIdRef = useRef<string | null>(null);
@@ -107,6 +112,12 @@ export function WritingPlanPage() {
     const t = window.setTimeout(() => setPreviewContent(content), 280);
     return () => window.clearTimeout(t);
   }, [content, generating]);
+
+  useEffect(() => {
+    void listAiProviders()
+      .then(setProviders)
+      .catch(() => setProviders([]));
+  }, []);
 
   const applyPlan = (plan: PlanPublic) => {
     setContent(plan.content_md || '');
@@ -239,7 +250,7 @@ export function WritingPlanPage() {
     const signal = { stopped: false };
     const timer = pollPlanWhileGenerating(signal);
     try {
-      const { job_id } = await generatePlan(id);
+      const { job_id } = await generatePlan(id, modelRef ? { model_ref: modelRef } : undefined);
       activeJobIdRef.current = job_id;
       rememberJob('plan', id, job_id);
       const job = await waitJobDone(job_id);
@@ -471,6 +482,14 @@ export function WritingPlanPage() {
               />
             ) : (
               <Space>
+                <ModelSelect
+                  providers={providers}
+                  value={modelRef}
+                  onChange={(v) => setModelRef(v || undefined)}
+                  size="small"
+                  placeholder="默认模型"
+                  style={{ width: 200 }}
+                />
                 <Button
                   icon={<ReloadOutlined />}
                   loading={generating}

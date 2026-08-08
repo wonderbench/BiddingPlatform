@@ -6,7 +6,7 @@ import {
   ThunderboltOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Dropdown, Modal, Spin, message } from 'antd';
+import { Alert, Button, Dropdown, Modal, Space, Spin, message } from 'antd';
 import type { Key } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -22,13 +22,16 @@ import {
   listKnowledge,
   rewriteChapter,
   waitJobTerminalViaSse,
+  listAiProviders,
   writeChapters,
   type ChapterPublic,
   type JobPublic,
   type KnowledgeItemPublic,
   type OutlineNodePublic,
+  type ProviderPublic,
 } from '../../api/client';
 import { PAGE_WORDS } from '../../components/LengthPresetModal';
+import { ModelSelect } from '../../components/ModelSelect';
 import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 import {
   collectLeafIds,
@@ -88,6 +91,15 @@ export function WritingWritePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [writing, setWriting] = useState(false);
+  const [modelRef, setModelRef] = useState<string | undefined>();
+  const [providers, setProviders] = useState<ProviderPublic[]>([]);
+
+  useEffect(() => {
+    void listAiProviders()
+      .then(setProviders)
+      .catch(() => setProviders([]));
+  }, []);
+
   const [expandedKeys, setExpandedKeys] = useState<Key[]>([]);
   const [scoreItems, setScoreItems] = useState<ScoreItem[]>([]);
   const [knowledgeIds, setKnowledgeIds] = useState<string[]>([]);
@@ -375,6 +387,7 @@ export function WritingWritePage() {
       const { job_id } = await writeChapters(id, {
         ...(opts?.nodeIds ? { node_ids: opts.nodeIds } : {}),
         ...(opts?.force ? { force: true } : {}),
+        ...(modelRef ? { model_ref: modelRef } : {}),
       });
       const job = await waitWriteJobWithPoll(job_id, 300_000);
       reportWriteJobResult(job);
@@ -422,7 +435,7 @@ export function WritingWritePage() {
     if (chapter && isChapterDone(chapter)) {
       setWriting(true);
       try {
-        const { job_id } = await rewriteChapter(id, chapter.id);
+        const { job_id } = await rewriteChapter(id, chapter.id, modelRef ? { model_ref: modelRef } : undefined);
         const job = await waitWriteJobWithPoll(job_id, 180_000);
         if (job.status === 'cancelled') {
           message.info('已取消重写');
@@ -638,15 +651,25 @@ export function WritingWritePage() {
                 终止
               </Button>
             ) : (
-              <Button
-                type="primary"
-                size="large"
-                icon={<ThunderboltOutlined />}
-                disabled={leaves.length === 0}
-                onClick={startBatchAll}
-              >
-                {batchFooterLabel}
-              </Button>
+              <Space>
+                <ModelSelect
+                  providers={providers}
+                  value={modelRef}
+                  onChange={(v) => setModelRef(v || undefined)}
+                  size="middle"
+                  placeholder="默认模型"
+                  style={{ width: 200 }}
+                />
+                <Button
+                  type="primary"
+                  size="large"
+                  icon={<ThunderboltOutlined />}
+                  disabled={leaves.length === 0}
+                  onClick={startBatchAll}
+                >
+                  {batchFooterLabel}
+                </Button>
+              </Space>
             )
           }
           right={

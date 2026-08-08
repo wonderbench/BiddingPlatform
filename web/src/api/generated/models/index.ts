@@ -37,6 +37,7 @@ export * from './changePasswordApiV1AuthMePasswordPost200';
 export * from './chapterListPublic';
 export * from './chapterPatchRequest';
 export * from './chapterPublic';
+export * from './chapterRewriteRequest';
 export * from './chapterWriteRequest';
 export * from './confirmAuditFrameworkApiV1AuditProjectsProjectIdFrameworkConfirmPost200';
 export * from './confirmOutlineApiV1ProjectsProjectIdOutlineConfirmPost200';

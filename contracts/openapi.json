@@ -832,12 +832,42 @@
         "title": "ChapterPublic",
         "type": "object"
       },
+      "ChapterRewriteRequest": {
+        "properties": {
+          "model_ref": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Ref"
+          }
+        },
+        "title": "ChapterRewriteRequest",
+        "type": "object"
+      },
       "ChapterWriteRequest": {
         "properties": {
           "force": {
             "default": false,
             "title": "Force",
             "type": "boolean"
+          },
+          "model_ref": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Ref"
           },
           "node_ids": {
             "anyOf": [
@@ -2580,11 +2610,16 @@
         "type": "object"
       },
       "ParseConfirmRequest": {
-        "description": "确认解析并进入规划。评分为空时须 acknowledge_empty_scores=true。",
+        "description": "确认解析并进入规划。评分为空/低置信时须对应 acknowledge。",
         "properties": {
           "acknowledge_empty_scores": {
             "default": false,
             "title": "Acknowledge Empty Scores",
+            "type": "boolean"
+          },
+          "acknowledge_low_confidence": {
+            "default": false,
+            "title": "Acknowledge Low Confidence",
             "type": "boolean"
           }
         },
@@ -7671,6 +7706,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ChapterRewriteRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -9065,7 +9117,8 @@
               "schema": {
                 "$ref": "#/components/schemas/ParseConfirmRequest",
                 "default": {
-                  "acknowledge_empty_scores": false
+                  "acknowledge_empty_scores": false,
+                  "acknowledge_low_confidence": false
                 }
               }
             }

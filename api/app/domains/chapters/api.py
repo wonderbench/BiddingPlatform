@@ -9,6 +9,7 @@ from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
 from app.domains.chapters.schemas import (
     ChapterPatchRequest,
+    ChapterRewriteRequest,
     ChapterWriteRequest,
     ImageKeywordsRequest,
     TextTransformRequest,
@@ -88,10 +89,11 @@ def image_keywords(
 def rewrite_chapter(
     project_id: str,
     chapter_id: str,
+    payload: ChapterRewriteRequest | None = None,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = ChapterService(db).start_rewrite(user, project_id, chapter_id)
+    data = ChapterService(db).start_rewrite(user, project_id, chapter_id, payload)
     return success(data=data.model_dump(mode="json"))
 
 

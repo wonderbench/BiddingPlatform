@@ -22,7 +22,7 @@ import {
   message,
 } from 'antd';
 import dayjs from 'dayjs';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   ApiError,
@@ -152,6 +152,42 @@ export function BidAuditPage() {
     () => projects.find((p) => p.id === selectedId) ?? null,
     [projects, selectedId],
   );
+
+  // 刷新后若有进行中的 extract/check Job，自动重挂轮询
+  const resumedJobsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (listLoading || !selected) return;
+    const jobId =
+      selected.status === 'parsing'
+        ? selected.extract_job_id
+        : selected.status === 'checking'
+          ? selected.check_job_id
+          : null;
+    if (!jobId || resumedJobsRef.current.has(jobId)) return;
+    resumedJobsRef.current.add(jobId);
+    let cancelled = false;
+    setBusy(true);
+    void (async () => {
+      try {
+        const job = await pollJobUntilDone(jobId, { timeoutMs: 300_000 });
+        if (cancelled) return;
+        const parsed = await getAuditProject(selected.id);
+        mergeProject(parsed);
+        if (job.status === 'failed') {
+          message.error(job.error || '任务失败');
+        }
+      } catch (err) {
+        if (!cancelled) {
+          message.error(err instanceof ApiError ? err.message : '恢复任务失败');
+        }
+      } finally {
+        if (!cancelled) setBusy(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [listLoading, selected, mergeProject]);
 
   const severitySummary = selected?.report_summary?.by_severity;
   const frameworkConfirmed = Boolean(selected?.framework_confirmed_at);

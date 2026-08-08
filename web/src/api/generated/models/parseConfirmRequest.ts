@@ -6,8 +6,9 @@
  */
 
 /**
- * 确认解析并进入规划。评分为空时须 acknowledge_empty_scores=true。
+ * 确认解析并进入规划。评分为空/低置信时须对应 acknowledge。
  */
 export interface ParseConfirmRequest {
   acknowledge_empty_scores?: boolean;
+  acknowledge_low_confidence?: boolean;
 }

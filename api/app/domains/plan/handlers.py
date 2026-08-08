@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 from app.domains.jobs.models import Job
 from app.domains.plan.context import (
     build_parse_context,
-    plan_system_prompt,
     plan_user_prompt,
 )
 from app.domains.plan.models import WritingPlan
@@ -22,6 +21,7 @@ from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.integrations.llm.credentials import resolve_llm_for_user
 from app.integrations.llm import openai_compat
+from app.integrations.llm.prompts import get_prompt
 from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
 from app.integrations.llm.base import ChatMessage, LlmError
 
@@ -112,8 +112,9 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         db.commit()
 
     context = build_parse_context(db, project_id, purpose="plan")
+    plan_spec = get_prompt("plan.generate")
     messages = [
-        ChatMessage(role="system", content=plan_system_prompt()),
+        ChatMessage(role="system", content=plan_spec.system),
         ChatMessage(role="user", content=plan_user_prompt(context)),
     ]
 
@@ -249,6 +250,9 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         failed=False,
         draft_md=None,
         prior_content_md=None,
+        prompt_key=plan_spec.key,
+        prompt_version=plan_spec.version,
+        prompt_hash=plan_spec.content_hash,
     )
     # _merge_meta 会写入 null 键；显式去掉恢复字段
     try:
