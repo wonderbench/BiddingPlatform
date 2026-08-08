@@ -5,7 +5,12 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { ExportOptionsFontCn } from './exportOptionsFontCn';
+import type { ExportOptionsPageNumberAlign } from './exportOptionsPageNumberAlign';
+import type { ExportOptionsPageNumberFormat } from './exportOptionsPageNumberFormat';
+import type { ExportOptionsTocLeader } from './exportOptionsTocLeader';
 import type { ExportProfile } from './exportProfile';
+import type { HeadingStylesOptions } from './headingStylesOptions';
+import type { TableStyleOptions } from './tableStyleOptions';
 
 /**
  * 写入 DOCX 的排版选项；由预设灌默认值，可被高级项覆盖。
@@ -17,8 +22,12 @@ export interface ExportOptions {
      * @maximum 42
      */
   body_font_size_pt?: number;
+  cover_enabled?: boolean;
   font_cn?: ExportOptionsFontCn;
+  header_background_key?: string | null;
   header_text?: string | null;
+  heading_styles?: HeadingStylesOptions;
+  image_frame_enabled?: boolean;
   include_static_toc?: boolean;
   /**
      * @minimum 1
@@ -29,7 +38,32 @@ export interface ExportOptions {
      * @minimum 10
      * @maximum 40
      */
-  margin_mm?: number;
+  margin_bottom_mm?: number;
+  /**
+     * @minimum 10
+     * @maximum 40
+     */
+  margin_left_mm?: number;
+  margin_mm?: number | null;
+  /**
+     * @minimum 10
+     * @maximum 40
+     */
+  margin_right_mm?: number;
+  /**
+     * @minimum 10
+     * @maximum 40
+     */
+  margin_top_mm?: number;
+  page_number_align?: ExportOptionsPageNumberAlign;
+  page_number_format?: ExportOptionsPageNumberFormat;
   page_numbers?: boolean;
   profile?: ExportProfile;
+  table_style?: TableStyleOptions;
+  toc_leader?: ExportOptionsTocLeader;
+  /**
+     * @minimum 1
+     * @maximum 4
+     */
+  toc_max_level?: number;
 }

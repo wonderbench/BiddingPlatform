@@ -1,0 +1,447 @@
+import {
+  Button,
+  Checkbox,
+  Collapse,
+  Form,
+  Input,
+  InputNumber,
+  Segmented,
+  Select,
+  Switch,
+  Typography,
+} from 'antd';
+import { useState } from 'react';
+import type { ExportOptions, ExportPreflightPublic, ExportProfile } from '../../api/client';
+import type { HeadingStyleOptions } from '../../api/generated/models/headingStyleOptions';
+import { PROFILE_META, patchMargins } from './exportPresets';
+import styles from './ExportPage.module.css';
+
+type SegmentKey = 'body' | 'toc' | 'page' | 'table';
+
+type Props = {
+  profile: ExportProfile;
+  options: ExportOptions;
+  preflight: ExportPreflightPublic | null;
+  saveAsPrefs: boolean;
+  exporting: boolean;
+  savingPrefs: boolean;
+  onApplyProfile: (next: ExportProfile) => void;
+  onPatchOptions: (patch: Partial<ExportOptions>) => void;
+  onSaveAsPrefsChange: (checked: boolean) => void;
+  onStartExport: () => void;
+  onSavePrefsOnly: () => void;
+};
+
+const FONT_OPTIONS = ['宋体', '黑体', '仿宋', '楷体'].map((v) => ({ value: v, label: v }));
+const HEADING_FONT_OPTIONS = [
+  { value: '', label: '同正文' },
+  ...FONT_OPTIONS,
+];
+
+function HeadingRow({
+  label,
+  value,
+  blind,
+  onChange,
+}: {
+  label: string;
+  value: HeadingStyleOptions | undefined;
+  blind: boolean;
+  onChange: (next: HeadingStyleOptions) => void;
+}) {
+  return (
+    <div className={styles.headingRow}>
+      <Typography.Text className={styles.headingLabel}>{label}</Typography.Text>
+      <Select
+        size="small"
+        style={{ width: 96 }}
+        disabled={blind}
+        value={value?.font_cn ?? ''}
+        options={HEADING_FONT_OPTIONS}
+        onChange={(v) => onChange({ ...value, font_cn: v ? (v as HeadingStyleOptions['font_cn']) : null })}
+      />
+      <InputNumber
+        size="small"
+        min={9}
+        max={42}
+        style={{ width: 72 }}
+        value={value?.size_pt ?? undefined}
+        onChange={(v) => onChange({ ...value, size_pt: Number(v) || null })}
+      />
+      <Select
+        size="small"
+        style={{ width: 72 }}
+        value={value?.align ?? 'left'}
+        options={[
+          { value: 'left', label: '左' },
+          { value: 'center', label: '中' },
+        ]}
+        onChange={(align) => onChange({ ...value, align })}
+      />
+    </div>
+  );
+}
+
+export function ExportSettingsPanel({
+  profile,
+  options,
+  preflight,
+  saveAsPrefs,
+  exporting,
+  savingPrefs,
+  onApplyProfile,
+  onPatchOptions,
+  onSaveAsPrefsChange,
+  onStartExport,
+  onSavePrefsOnly,
+}: Props) {
+  const [segment, setSegment] = useState<SegmentKey>('body');
+  const blind = profile === 'blind';
+  const hs = options.heading_styles;
+  const ts = options.table_style;
+
+  const patchHeading = (key: 'h1' | 'h2' | 'h3', next: HeadingStyleOptions) => {
+    onPatchOptions({ heading_styles: { [key]: next } });
+  };
+
+  const patchMarginSide = (
+    side: 'margin_top_mm' | 'margin_bottom_mm' | 'margin_left_mm' | 'margin_right_mm',
+    value: number,
+  ) => {
+    onPatchOptions(patchMargins(options, { [side]: value }));
+  };
+
+  return (
+    <div className={`card panel ${styles.configPanel}`}>
+      <div className="section-title" style={{ marginBottom: 12 }}>
+        导出配置
+      </div>
+
+      <div className={styles.presetGrid}>
+        {(Object.keys(PROFILE_META) as ExportProfile[]).map((key) => {
+          const meta = PROFILE_META[key];
+          const active = profile === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              className={`${styles.presetCard} ${active ? styles.presetCardActive : ''}`}
+              onClick={() => onApplyProfile(key)}
+            >
+              <div className={styles.presetTitle}>{meta.title}</div>
+              <div className={styles.presetDesc}>{meta.desc}</div>
+            </button>
+          );
+        })}
+      </div>
+
+      {preflight ? (
+        <div className={styles.checkList}>
+          <Typography.Text strong>预检</Typography.Text>
+          <ul className={styles.checkListUl}>
+            {preflight.checks.map((c) => (
+              <li key={c.id}>
+                <Typography.Text type={c.ok ? undefined : 'danger'}>
+                  {c.ok ? '✓' : '✗'} {c.message}
+                </Typography.Text>
+              </li>
+            ))}
+          </ul>
+          {blind && (preflight.blind_hits?.length ?? 0) > 0 ? (
+            <div className={styles.blindHits}>
+              暗标提示：正文/目录仍可能含「{(preflight.blind_hits ?? []).slice(0, 5).join('、')}」
+              {(preflight.blind_hits?.length ?? 0) > 5 ? '…' : ''}，导出会尝试隐去企业称谓。
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <Segmented<SegmentKey>
+        block
+        size="small"
+        value={segment}
+        onChange={setSegment}
+        options={[
+          { label: '正文', value: 'body' },
+          { label: '目录', value: 'toc' },
+          { label: '页面', value: 'page' },
+          { label: '表格', value: 'table' },
+        ]}
+        style={{ marginBottom: 12 }}
+      />
+
+      <Form layout="vertical" size="small" className={styles.segmentForm}>
+        {segment === 'body' ? (
+          <>
+            <div className="form-grid-2">
+              <Form.Item label="中文字体">
+                <Select
+                  value={options.font_cn ?? '宋体'}
+                  disabled={blind}
+                  options={FONT_OPTIONS}
+                  onChange={(font_cn) => onPatchOptions({ font_cn })}
+                />
+              </Form.Item>
+              <Form.Item label="正文字号(pt)">
+                <Select
+                  value={options.body_font_size_pt ?? 12}
+                  disabled={blind}
+                  options={[10.5, 12, 14, 16].map((v) => ({ value: v, label: String(v) }))}
+                  onChange={(body_font_size_pt) => onPatchOptions({ body_font_size_pt })}
+                />
+              </Form.Item>
+              <Form.Item label="行距">
+                <Select
+                  value={options.line_height ?? 1.5}
+                  options={[
+                    { value: 1.5, label: '1.5 倍' },
+                    { value: 1.0, label: '单倍' },
+                    { value: 2.0, label: '2 倍' },
+                  ]}
+                  onChange={(line_height) => onPatchOptions({ line_height })}
+                />
+              </Form.Item>
+            </div>
+            <Typography.Text type="secondary" className={styles.subLabel}>
+              标题 H1–H3（字号 pt · 对齐；字体默认同正文）
+            </Typography.Text>
+            <HeadingRow label="H1" value={hs?.h1} blind={blind} onChange={(n) => patchHeading('h1', n)} />
+            <HeadingRow label="H2" value={hs?.h2} blind={blind} onChange={(n) => patchHeading('h2', n)} />
+            <HeadingRow label="H3" value={hs?.h3} blind={blind} onChange={(n) => patchHeading('h3', n)} />
+          </>
+        ) : null}
+
+        {segment === 'toc' ? (
+          <>
+            <Form.Item label="静态目录页">
+              <Switch
+                checked={options.include_static_toc !== false}
+                onChange={(include_static_toc) => onPatchOptions({ include_static_toc })}
+              />
+            </Form.Item>
+            <div className="form-grid-2">
+              <Form.Item label="显示级别">
+                <Select
+                  disabled={options.include_static_toc === false}
+                  value={options.toc_max_level ?? 3}
+                  options={[1, 2, 3].map((v) => ({ value: v, label: `到第 ${v} 级` }))}
+                  onChange={(toc_max_level) => onPatchOptions({ toc_max_level })}
+                />
+              </Form.Item>
+              <Form.Item label="前导符">
+                <Select
+                  disabled={options.include_static_toc === false}
+                  value={options.toc_leader ?? 'dots'}
+                  options={[
+                    { value: 'dots', label: '……' },
+                    { value: 'none', label: '无' },
+                    { value: 'dash', label: '----' },
+                  ]}
+                  onChange={(toc_leader) => onPatchOptions({ toc_leader })}
+                />
+              </Form.Item>
+            </div>
+          </>
+        ) : null}
+
+        {segment === 'page' ? (
+          <>
+            <div className="form-grid-2">
+              <Form.Item label="上边距(mm)">
+                <InputNumber
+                  min={10}
+                  max={40}
+                  style={{ width: '100%' }}
+                  value={options.margin_top_mm ?? options.margin_mm ?? 25}
+                  onChange={(v) => patchMarginSide('margin_top_mm', Number(v) || 25)}
+                />
+              </Form.Item>
+              <Form.Item label="下边距(mm)">
+                <InputNumber
+                  min={10}
+                  max={40}
+                  style={{ width: '100%' }}
+                  value={options.margin_bottom_mm ?? options.margin_mm ?? 25}
+                  onChange={(v) => patchMarginSide('margin_bottom_mm', Number(v) || 25)}
+                />
+              </Form.Item>
+              <Form.Item label="左边距(mm)">
+                <InputNumber
+                  min={10}
+                  max={40}
+                  style={{ width: '100%' }}
+                  value={options.margin_left_mm ?? options.margin_mm ?? 25}
+                  onChange={(v) => patchMarginSide('margin_left_mm', Number(v) || 25)}
+                />
+              </Form.Item>
+              <Form.Item label="右边距(mm)">
+                <InputNumber
+                  min={10}
+                  max={40}
+                  style={{ width: '100%' }}
+                  value={options.margin_right_mm ?? options.margin_mm ?? 25}
+                  onChange={(v) => patchMarginSide('margin_right_mm', Number(v) || 25)}
+                />
+              </Form.Item>
+            </div>
+            <Form.Item label="页眉文案">
+              <Input
+                placeholder={blind ? '暗标模式已禁用页眉' : '可选'}
+                disabled={blind}
+                value={options.header_text ?? ''}
+                onChange={(e) => onPatchOptions({ header_text: e.target.value || null })}
+              />
+            </Form.Item>
+            <div className="form-grid-2">
+              <Form.Item label="页码">
+                <Switch
+                  checked={options.page_numbers !== false}
+                  onChange={(page_numbers) => onPatchOptions({ page_numbers })}
+                />
+              </Form.Item>
+              <Form.Item label="页码对齐">
+                <Select
+                  disabled={options.page_numbers === false}
+                  value={options.page_number_align ?? 'center'}
+                  options={[
+                    { value: 'left', label: '左' },
+                    { value: 'center', label: '中' },
+                    { value: 'right', label: '右' },
+                  ]}
+                  onChange={(page_number_align) => onPatchOptions({ page_number_align })}
+                />
+              </Form.Item>
+              <Form.Item label="页码格式">
+                <Select
+                  disabled={options.page_numbers === false}
+                  value={options.page_number_format ?? 'numeric'}
+                  options={[
+                    { value: 'numeric', label: '1, 2, 3' },
+                    { value: 'cn_page', label: '第1页' },
+                  ]}
+                  onChange={(page_number_format) => onPatchOptions({ page_number_format })}
+                />
+              </Form.Item>
+            </div>
+          </>
+        ) : null}
+
+        {segment === 'table' ? (
+          <>
+            <div className="form-grid-2">
+              <Form.Item label="外框线宽(pt)">
+                <InputNumber
+                  min={0.25}
+                  max={3}
+                  step={0.25}
+                  style={{ width: '100%' }}
+                  value={ts?.outer_border_pt ?? 0.5}
+                  onChange={(v) =>
+                    onPatchOptions({ table_style: { outer_border_pt: Number(v) || 0.5 } })
+                  }
+                />
+              </Form.Item>
+              <Form.Item label="内框线宽(pt)">
+                <InputNumber
+                  min={0.25}
+                  max={3}
+                  step={0.25}
+                  style={{ width: '100%' }}
+                  value={ts?.inner_border_pt ?? 0.5}
+                  onChange={(v) =>
+                    onPatchOptions({ table_style: { inner_border_pt: Number(v) || 0.5 } })
+                  }
+                />
+              </Form.Item>
+              <Form.Item label="表头底色">
+                <Input
+                  placeholder={blind ? '暗标禁用彩色' : '如 D9E2F3'}
+                  disabled={blind}
+                  value={ts?.header_fill ?? ''}
+                  onChange={(e) =>
+                    onPatchOptions({
+                      table_style: { header_fill: e.target.value.trim() || null },
+                    })
+                  }
+                />
+              </Form.Item>
+              <Form.Item label="奇数行底色">
+                <Input
+                  placeholder={blind ? '暗标禁用彩色' : '可选 hex'}
+                  disabled={blind}
+                  value={ts?.odd_row_fill ?? ''}
+                  onChange={(e) =>
+                    onPatchOptions({
+                      table_style: { odd_row_fill: e.target.value.trim() || null },
+                    })
+                  }
+                />
+              </Form.Item>
+              <Form.Item label="偶数行底色">
+                <Input
+                  placeholder={blind ? '暗标禁用彩色' : '可选 hex'}
+                  disabled={blind}
+                  value={ts?.even_row_fill ?? ''}
+                  onChange={(e) =>
+                    onPatchOptions({
+                      table_style: { even_row_fill: e.target.value.trim() || null },
+                    })
+                  }
+                />
+              </Form.Item>
+            </div>
+          </>
+        ) : null}
+      </Form>
+
+      <Collapse
+        size="small"
+        className={styles.moreCollapse}
+        items={[
+          {
+            key: 'more',
+            label: '更多版式（后续）',
+            children: (
+              <ul className={styles.comingList}>
+                <li>
+                  <Switch disabled checked={false} /> 封面墙 <Typography.Text type="secondary">即将完善</Typography.Text>
+                </li>
+                <li>
+                  <Switch disabled checked={false} /> 页眉背景图{' '}
+                  <Typography.Text type="secondary">即将完善</Typography.Text>
+                </li>
+                <li>
+                  <Switch disabled checked={false} /> 图片画框{' '}
+                  <Typography.Text type="secondary">即将完善</Typography.Text>
+                </li>
+                <li>
+                  <Switch disabled checked={false} /> 布局框架 / 模板市场{' '}
+                  <Typography.Text type="secondary">即将完善</Typography.Text>
+                </li>
+              </ul>
+            ),
+          },
+        ]}
+      />
+
+      <div className={styles.configActions}>
+        <Checkbox checked={saveAsPrefs} onChange={(e) => onSaveAsPrefsChange(e.target.checked)}>
+          导出时保存为项目偏好
+        </Checkbox>
+        <Button
+          type="primary"
+          block
+          style={{ marginTop: 12 }}
+          loading={exporting}
+          disabled={Boolean(preflight && !preflight.can_export)}
+          onClick={onStartExport}
+        >
+          开始导出
+        </Button>
+        <Button block style={{ marginTop: 8 }} loading={savingPrefs} onClick={onSavePrefsOnly}>
+          仅保存偏好
+        </Button>
+      </div>
+    </div>
+  );
+}
