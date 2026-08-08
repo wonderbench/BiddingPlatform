@@ -16,6 +16,9 @@ def test_resolve_forces_blind_when_profile_blind() -> None:
     assert opts.blind_mode is True
     assert opts.profile == "blind"
     assert opts.header_text is None
+    assert opts.table_style.header_fill is None
+    assert opts.table_style.odd_row_fill is None
+    assert opts.table_style.even_row_fill is None
 
 
 def test_options_from_payload_resolves_inconsistent_blind_flags() -> None:
@@ -28,6 +31,7 @@ def test_options_from_payload_resolves_inconsistent_blind_flags() -> None:
                 "blind_mode": False,
                 "font_cn": "黑体",
                 "header_text": "应清除",
+                "table_style": {"header_fill": "D9E2F3"},
             },
         }
     )
@@ -35,9 +39,20 @@ def test_options_from_payload_resolves_inconsistent_blind_flags() -> None:
     assert opts.profile == "blind"
     assert opts.font_cn == "宋体"
     assert opts.header_text is None
+    assert opts.table_style.header_fill is None
 
 
 def test_options_from_payload_top_level_blind_mode() -> None:
     opts = options_from_payload({"blind_mode": True})
     assert opts.blind_mode is True
     assert opts.profile == "blind"
+
+
+def test_resolve_table_profile_sets_header_fill() -> None:
+    opts = resolve_export_options(
+        ExportStartRequest(options=ExportOptions(profile="table"))
+    )
+    assert opts.profile == "table"
+    assert opts.table_style.header_fill == "D9E2F3"
+    assert opts.table_style.outer_border_pt == 0.75
+    assert opts.body_font_size_pt == 10.5

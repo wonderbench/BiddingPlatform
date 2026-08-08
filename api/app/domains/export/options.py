@@ -6,7 +6,13 @@ import re
 from typing import Any
 
 from app.domains.export.enums import ExportProfile
-from app.domains.export.schemas import ExportOptions, ExportStartRequest
+from app.domains.export.schemas import (
+    ExportOptions,
+    ExportStartRequest,
+    HeadingStyleOptions,
+    HeadingStylesOptions,
+    TableStyleOptions,
+)
 
 # 暗标扫描：企业称谓与常见标识片段
 _ORG_RE = re.compile(
@@ -17,6 +23,25 @@ _BLIND_HINT_RE = re.compile(
 )
 
 
+def _default_heading_styles(body_pt: float, font_cn: str) -> HeadingStylesOptions:
+    return HeadingStylesOptions(
+        h1=HeadingStyleOptions(font_cn=font_cn, size_pt=max(body_pt + 4, 16), align="center"),
+        h2=HeadingStyleOptions(font_cn=font_cn, size_pt=max(body_pt + 2, 14), align="left"),
+        h3=HeadingStyleOptions(font_cn=font_cn, size_pt=max(body_pt + 1, 12), align="left"),
+    )
+
+
+def _fill_heading_defaults(options: ExportOptions) -> None:
+    base = _default_heading_styles(options.body_font_size_pt, options.font_cn)
+    for key in ("h1", "h2", "h3"):
+        cur = getattr(options.heading_styles, key)
+        fallback = getattr(base, key)
+        if cur.font_cn is None:
+            cur.font_cn = fallback.font_cn
+        if cur.size_pt is None:
+            cur.size_pt = fallback.size_pt
+
+
 def resolve_export_options(body: ExportStartRequest | None) -> ExportOptions:
     """合并请求体、预设与兼容字段 blind_mode。"""
     req = body or ExportStartRequest()
@@ -25,20 +50,40 @@ def resolve_export_options(body: ExportStartRequest | None) -> ExportOptions:
     if req.blind_mode or base.profile == ExportProfile.BLIND:
         base.profile = ExportProfile.BLIND
         base.blind_mode = True
-        # 暗标：去掉可识别页眉，统一宋体小字号
+        # 暗标：去掉可识别页眉，统一宋体小字号，禁止彩色表头
         base.header_text = None
+        base.header_background_key = None
         base.font_cn = "宋体"
         if base.body_font_size_pt > 12:
             base.body_font_size_pt = 12
+        base.table_style = TableStyleOptions(
+            outer_border_pt=base.table_style.outer_border_pt,
+            inner_border_pt=base.table_style.inner_border_pt,
+            header_fill=None,
+            odd_row_fill=None,
+            even_row_fill=None,
+        )
+        base.heading_styles = HeadingStylesOptions(
+            h1=HeadingStyleOptions(font_cn="宋体", size_pt=14, align="left"),
+            h2=HeadingStyleOptions(font_cn="宋体", size_pt=12, align="left"),
+            h3=HeadingStyleOptions(font_cn="宋体", size_pt=12, align="left"),
+        )
     elif base.profile == ExportProfile.TABLE:
-        # 表格强化：略收紧正文，默认出目录
         base.include_static_toc = True
         if base.body_font_size_pt == 12:
             base.body_font_size_pt = 10.5
+        # 表格强化默认：略粗外框 + 表头浅底
+        if base.table_style.header_fill is None:
+            base.table_style.header_fill = "D9E2F3"
+        if base.table_style.outer_border_pt == 0.5:
+            base.table_style.outer_border_pt = 0.75
     else:
         base.profile = ExportProfile.NORMAL
         base.blind_mode = False
 
+    _fill_heading_defaults(base)
+    # 同步兼容字段，便于旧前端/摘要展示
+    base.margin_mm = base.margin_top_mm
     return base
 
 
@@ -50,7 +95,6 @@ def options_from_payload(payload: dict[str, Any]) -> ExportOptions:
     """从 Job payload 还原选项；始终再走 resolve，避免 profile/blind_mode 不一致。"""
     raw = payload.get("options")
     nested = ExportOptions.model_validate(raw) if isinstance(raw, dict) else None
-    # 顶层 blind_mode 与 options 内字段一并交给 resolve（旧 Job 可能只有顶层）
     return resolve_export_options(
         ExportStartRequest(
             blind_mode=bool(payload.get("blind_mode")),
