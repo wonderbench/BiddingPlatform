@@ -74,6 +74,21 @@ class KnowledgeRepository:
         )
         return self._db.scalars(stmt).first()
 
+    def get_visible_for_user(self, item_id: str, user_id: str) -> KnowledgeItem | None:
+        """用户自有或系统预置条目（预览/详情）。"""
+        stmt = select(KnowledgeItem).where(
+            KnowledgeItem.id == item_id,
+            or_(
+                KnowledgeItem.user_id == user_id,
+                KnowledgeItem.scope == KnowledgeScope.SYSTEM.value,
+            ),
+        )
+        return self._db.scalars(stmt).first()
+
+    def list_system_items(self) -> list[KnowledgeItem]:
+        stmt = select(KnowledgeItem).where(KnowledgeItem.scope == KnowledgeScope.SYSTEM.value)
+        return list(self._db.scalars(stmt).all())
+
     def get_by_content_hash(self, content_hash: str) -> KnowledgeItem | None:
         stmt = select(KnowledgeItem).where(KnowledgeItem.content_hash == content_hash)
         return self._db.scalars(stmt).first()

@@ -1,14 +1,17 @@
-import { App, Button, Space, Table, Tag, Upload } from 'antd';
+import { App, Button, Drawer, Space, Table, Tag, Upload } from 'antd';
 import dayjs from 'dayjs';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ApiError,
   deleteKnowledge,
+  getKnowledgeContent,
   listKnowledge,
+  reparseKnowledge,
   uploadKnowledge,
   type KnowledgeItemPublic,
 } from '../../api/client';
 import { EmptyGuide } from '../../components/EmptyGuide';
+import { PlanMarkdownPreview } from '../../components/PlanMarkdownPreview';
 import { KnowledgeStatusTag } from '../../components/StatusTag';
 
 function formatSize(size: number | null): string {
@@ -23,23 +26,86 @@ export function KnowledgePage() {
   const [list, setList] = useState<KnowledgeItemPublic[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewTitle, setPreviewTitle] = useState('');
+  const [previewContent, setPreviewContent] = useState('');
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+  const pollRef = useRef<number | null>(null);
 
-  const reload = useCallback(async () => {
-    setLoading(true);
-    try {
-      const items = await listKnowledge();
-      setList(items);
-    } catch (err) {
-      const msg = err instanceof ApiError ? err.message : '加载失败';
-      message.error(msg);
-    } finally {
-      setLoading(false);
-    }
-  }, [message]);
+  const reload = useCallback(
+    async (quiet = false) => {
+      if (!quiet) setLoading(true);
+      try {
+        const items = await listKnowledge();
+        setList(items);
+      } catch (err) {
+        if (!quiet) {
+          const msg = err instanceof ApiError ? err.message : '加载失败';
+          message.error(msg);
+        }
+      } finally {
+        if (!quiet) setLoading(false);
+      }
+    },
+    [message],
+  );
 
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  // processing 条目短轮询，直到无进行中任务
+  useEffect(() => {
+    const hasProcessing = list.some((it) => it.status === 'processing');
+    if (!hasProcessing) {
+      if (pollRef.current != null) {
+        window.clearInterval(pollRef.current);
+        pollRef.current = null;
+      }
+      return;
+    }
+    if (pollRef.current != null) return;
+    pollRef.current = window.setInterval(() => {
+      void reload(true);
+    }, 2500);
+    return () => {
+      if (pollRef.current != null) {
+        window.clearInterval(pollRef.current);
+        pollRef.current = null;
+      }
+    };
+  }, [list, reload]);
+
+  const openPreview = async (row: KnowledgeItemPublic) => {
+    setPreviewOpen(true);
+    setPreviewTitle(row.title);
+    setPreviewContent('');
+    setPreviewLoading(true);
+    try {
+      const data = await getKnowledgeContent(row.id);
+      setPreviewTitle(data.title);
+      setPreviewContent(data.content);
+    } catch (err) {
+      message.error(err instanceof ApiError ? err.message : '预览失败');
+      setPreviewOpen(false);
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const onRetry = async (row: KnowledgeItemPublic) => {
+    setRetryingId(row.id);
+    try {
+      await reparseKnowledge(row.id);
+      message.success('已重新排队解析');
+      await reload(true);
+    } catch (err) {
+      message.error(err instanceof ApiError ? err.message : '重试失败');
+    } finally {
+      setRetryingId(null);
+    }
+  };
 
   const columns = [
     {
@@ -57,41 +123,66 @@ export function KnowledgePage() {
       title: '关键词',
       dataIndex: 'keywords',
       ellipsis: true,
+      width: 140,
+      render: (kw: string | null | undefined) => kw || '—',
+    },
+    {
+      title: '摘要',
+      dataIndex: 'summary',
+      ellipsis: true,
       width: 180,
-      render: (kw: string | null) => kw || '—',
+      render: (s: string | null | undefined) => s || '—',
     },
     {
       title: '类型',
       dataIndex: 'file_ext',
-      width: 80,
-      render: (ext: string | null) => ext || '—',
+      width: 72,
+      render: (ext: string | null | undefined) => ext || '—',
     },
     {
       title: '大小',
       dataIndex: 'size',
-      width: 100,
+      width: 88,
       render: (size: number | null) => formatSize(size),
     },
     {
       title: '状态',
       dataIndex: 'status',
-      width: 100,
+      width: 96,
       render: (s: KnowledgeItemPublic['status']) => <KnowledgeStatusTag status={s} />,
     },
     {
       title: '上传时间',
       dataIndex: 'created_at',
-      width: 160,
+      width: 150,
       render: (t: string) => dayjs(t).format('YYYY-MM-DD HH:mm'),
     },
     {
       title: '操作',
-      width: 100,
-      render: (_: unknown, row: KnowledgeItemPublic) =>
-        row.scope === 'system' ? (
-          <span style={{ color: 'var(--color-text-quaternary)' }}>—</span>
-        ) : (
-          <Space>
+      width: 168,
+      render: (_: unknown, row: KnowledgeItemPublic) => (
+        <Space size={8} wrap>
+          <Button
+            type="link"
+            style={{ padding: 0 }}
+            disabled={row.status === 'processing'}
+            onClick={() => void openPreview(row)}
+          >
+            预览
+          </Button>
+          {row.scope === 'user' && (row.status === 'failed' || row.status === 'ready') ? (
+            <Button
+              type="link"
+              style={{ padding: 0 }}
+              loading={retryingId === row.id}
+              onClick={() => void onRetry(row)}
+            >
+              重试
+            </Button>
+          ) : null}
+          {row.scope === 'system' ? (
+            <span style={{ color: 'var(--color-text-quaternary)' }}>—</span>
+          ) : (
             <Button
               type="link"
               danger
@@ -110,8 +201,9 @@ export function KnowledgePage() {
             >
               删除
             </Button>
-          </Space>
-        ),
+          )}
+        </Space>
+      ),
     },
   ];
 
@@ -147,11 +239,11 @@ export function KnowledgePage() {
 
       <div className="card">
         <div style={{ marginBottom: 12, color: 'var(--color-text-tertiary)', fontSize: 13 }}>
-          支持 md/txt/pdf/docx，单文件 ≤100MB；PDF/Word 上传后自动解析正文
+          支持 md/txt/pdf/docx（不含 .doc，请另存为 docx），单文件 ≤100MB。就绪资料可在写标第①步或正文抽屉中多选引用；生成时优先注入摘录。
         </div>
         {list.length === 0 && !loading ? (
           <EmptyGuide
-            description="暂无资料"
+            description="暂无资料。可上传历史方案、产品说明、标准段落。"
             primaryText="上传资料"
             onPrimary={() => message.info('请点击右上角上传')}
           />
@@ -165,6 +257,20 @@ export function KnowledgePage() {
           />
         )}
       </div>
+
+      <Drawer
+        title={previewTitle || '预览'}
+        width={720}
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        destroyOnClose
+      >
+        {previewLoading ? (
+          <span style={{ color: 'var(--color-text-tertiary)' }}>加载中…</span>
+        ) : (
+          <PlanMarkdownPreview content={previewContent} />
+        )}
+      </Drawer>
     </div>
   );
 }

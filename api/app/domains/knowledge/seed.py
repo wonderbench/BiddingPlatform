@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 from pathlib import Path
 from uuid import uuid4
 
@@ -20,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 SYSTEM_REL_DIR = "knowledge/_system"
 _TEXT_GLOBS = ("*.md", "*.markdown", "*.txt")
+_H1_RE = re.compile(r"^#\s+(.+?)\s*$", re.MULTILINE)
 
 
 def system_knowledge_dir(files_root: Path | None = None) -> Path:
@@ -27,9 +29,36 @@ def system_knowledge_dir(files_root: Path | None = None) -> Path:
     return root / SYSTEM_REL_DIR
 
 
+def title_from_text_file(path: Path) -> str:
+    """优先取文内首个 ATX H1，否则文件名 stem。"""
+    stem = path.stem[:255] or path.name[:255]
+    try:
+        # utf-8-sig 兼容带 BOM 的语料，避免 H1 正则被 BOM 卡住
+        text = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return stem
+    match = _H1_RE.search(text)
+    if not match:
+        return stem
+    title = match.group(1).strip()
+    # 去掉常见尾部锚点标记
+    title = re.sub(r"\s*\{[^}]*\}\s*$", "", title).strip()
+    return (title[:255] if title else stem)
+
+
 def scan_and_register_system_knowledge(db: Session) -> dict[str, int]:
     """扫描系统知识目录并幂等注册；异常只记日志，不阻断启动。"""
-    stats = {"scanned": 0, "created": 0, "skipped": 0, "updated": 0, "errors": 0}
+    stats = {
+        "scanned": 0,
+        "created": 0,
+        "skipped": 0,
+        "updated": 0,
+        "pruned": 0,
+        "errors": 0,
+    }
     try:
         files_root = Path(get_settings().FILES_ROOT)
         system_dir = system_knowledge_dir(files_root)
@@ -42,20 +71,32 @@ def scan_and_register_system_knowledge(db: Session) -> dict[str, int]:
             paths.extend(system_dir.rglob(pattern))
         paths = sorted({p.resolve() for p in paths if p.is_file()})
 
+        seen_rels: set[str] = set()
         for path in paths:
             stats["scanned"] += 1
             try:
-                _register_one(db, repo, files_root, path, stats)
+                rel = _register_one(db, repo, files_root, path, stats)
+                if rel:
+                    seen_rels.add(rel)
             except Exception:
                 stats["errors"] += 1
                 logger.exception("注册系统知识失败: %s", path)
 
+        # 磁盘已删的系统条目：清 DB + FTS，避免残留
+        for row in repo.list_system_items():
+            if row.path in seen_rels:
+                continue
+            fts.delete_item(db, row.id)
+            repo.delete(row)
+            stats["pruned"] += 1
+
         logger.info(
-            "系统知识库扫描完成 scanned=%s created=%s updated=%s skipped=%s errors=%s",
+            "系统知识库扫描完成 scanned=%s created=%s updated=%s skipped=%s pruned=%s errors=%s",
             stats["scanned"],
             stats["created"],
             stats["updated"],
             stats["skipped"],
+            stats["pruned"],
             stats["errors"],
         )
     except Exception:
@@ -70,7 +111,7 @@ def _register_one(
     files_root: Path,
     path: Path,
     stats: dict[str, int],
-) -> None:
+) -> str:
     data = path.read_bytes()
     content_hash = hashlib.sha256(data).hexdigest()
     try:
@@ -78,13 +119,14 @@ def _register_one(
     except ValueError:
         rel = f"{SYSTEM_REL_DIR}/{path.name}"
 
+    title = title_from_text_file(path)
+
     existing = repo.get_by_content_hash(content_hash)
     if existing is not None and existing.scope == KnowledgeScope.SYSTEM.value:
         changed = False
         if existing.path != rel:
             existing.path = rel
             changed = True
-        title = path.stem[:255]
         if existing.title != title:
             existing.title = title
             changed = True
@@ -95,24 +137,24 @@ def _register_one(
             stats["updated"] += 1
         else:
             stats["skipped"] += 1
-        return
+        return rel
 
     by_path = repo.get_system_by_rel_path(rel)
     if by_path is not None:
         by_path.content_hash = content_hash
-        by_path.title = path.stem[:255]
+        by_path.title = title
         by_path.status = KnowledgeStatus.READY.value
         by_path.size = len(data)
         db.flush()
         body = resolve_item_body(files_root, by_path)
         fts.upsert_item(db, by_path.id, by_path.title, by_path.keywords, body)
         stats["updated"] += 1
-        return
+        return rel
 
     row = KnowledgeItem(
         id=str(uuid4()),
         user_id=None,
-        title=path.stem[:255],
+        title=title,
         path=rel,
         status=KnowledgeStatus.READY.value,
         scope=KnowledgeScope.SYSTEM.value,
@@ -123,3 +165,4 @@ def _register_one(
     body = resolve_item_body(files_root, row)
     fts.upsert_item(db, row.id, row.title, row.keywords, body)
     stats["created"] += 1
+    return rel

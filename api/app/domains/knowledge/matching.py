@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -39,6 +40,18 @@ _STOP_BIGRAMS = frozenset(
 )
 
 
+@dataclass
+class KnowledgeHit:
+    id: str
+    title: str
+
+
+@dataclass
+class KnowledgeMatchResult:
+    text: str
+    hits: list[KnowledgeHit] = field(default_factory=list)
+
+
 def _bigrams(text: str) -> set[str]:
     compact = re.sub(r"\s+", "", text.lower())
     return {compact[i : i + 2] for i in range(len(compact) - 1)}
@@ -63,7 +76,6 @@ def _extract_terms(text: str) -> list[str]:
     q = fts.build_fts_query(text)
     if not q:
         return []
-    # build_fts_query 产出 "t1" OR "t2"；去掉引号与 OR
     parts = [p.strip().strip('"').replace('""', '"') for p in q.split(" OR ")]
     return [p for p in parts if p]
 
@@ -123,7 +135,6 @@ def _split_atx_chunks(md: str) -> list[tuple[str, str]]:
         return [("", md.strip())] if md.strip() else []
 
     chunks: list[tuple[str, str]] = []
-    # 标题前的前言
     preface = md[: matches[0].start()].strip()
     if preface:
         chunks.append(("", preface))
@@ -158,7 +169,6 @@ def _best_chunks_for_item(
     scored.sort(key=lambda x: -x[0])
     picked = scored[:max_chunks]
     if not picked:
-        # 无分块命中：退回文首短摘录
         excerpt = text[:per_item_budget]
         if len(text) > per_item_budget:
             excerpt += "\n…（摘录已截断）"
@@ -187,8 +197,8 @@ def match_knowledge_excerpts(
     score_query_text: str | None = None,
     explicit_ids: list[str] | None = None,
     limit: int = MATCH_LIMIT,
-) -> str:
-    """FTS5 召回 + 标题分块打分，返回供 Prompt 使用的摘录文本。
+) -> KnowledgeMatchResult:
+    """FTS5 召回 + 标题分块打分，返回 Prompt 摘录与命中条目（仅 id/title）。
 
     explicit_ids 优先消耗预算（M13b 显式引用）；其余走 FTS 召回。
     """
@@ -198,6 +208,7 @@ def match_knowledge_excerpts(
     files_root = Path(get_settings().FILES_ROOT)
 
     blocks: list[str] = []
+    hit_refs: list[KnowledgeHit] = []
     used = 0
     used_ids: set[str] = set()
 
@@ -207,6 +218,7 @@ def match_knowledge_excerpts(
         if remain <= 80:
             return False
         per = min(EXCERPT_PER_ITEM, remain)
+        appended = False
         for block in _best_chunks_for_item(item, files_root, query, terms, per_item_budget=per):
             remain = EXCERPT_TOTAL_BUDGET - used
             if remain <= 80:
@@ -215,7 +227,10 @@ def match_knowledge_excerpts(
                 block = block[:remain] + "\n…（摘录已截断）"
             blocks.append(block)
             used += len(block)
-        used_ids.add(item.id)
+            appended = True
+        if appended and item.id not in used_ids:
+            hit_refs.append(KnowledgeHit(id=item.id, title=item.title))
+            used_ids.add(item.id)
         return True
 
     # 1) 显式引用优先占预算
@@ -226,7 +241,7 @@ def match_knowledge_excerpts(
             if not _append_item(item):
                 break
 
-    # 2) FTS5 召回 Top M，再按分块精排；显式引用不占用 FTS 的 limit 名额
+    # 2) FTS5 召回 Top M，再按分块精排
     if used < EXCERPT_TOTAL_BUDGET:
         fts.ensure_schema(db)
         hits = fts.search(db, query, limit=FTS_RECALL_LIMIT)
@@ -243,11 +258,14 @@ def match_knowledge_excerpts(
             fts_added += 1
 
     if blocks:
-        return "\n\n".join(blocks)
+        return KnowledgeMatchResult(text="\n\n".join(blocks), hits=hit_refs)
 
-    # 3) 无命中：标题列表回退（含系统知识）
+    # 3) 无命中：标题列表回退
     items = repo.list_ready_for_match(user_id, limit=FALLBACK_TITLE_LIMIT)
     if not items:
-        return "（暂无知识库资料）"
+        return KnowledgeMatchResult(text="（暂无知识库资料）", hits=[])
     titles = "\n".join(f"- {it.title}" for it in items[:FALLBACK_TITLE_LIMIT])
-    return f"（未匹配到与本章强相关的资料，可供参考的标题）\n{titles}"
+    return KnowledgeMatchResult(
+        text=f"（未匹配到与本章强相关的资料，可供参考的标题）\n{titles}",
+        hits=[],
+    )

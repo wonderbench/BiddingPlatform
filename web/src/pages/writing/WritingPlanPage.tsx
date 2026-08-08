@@ -18,6 +18,7 @@ import {
 import { CatalogConfigModal } from '../../components/CatalogConfigModal';
 import { PlanMarkdownPreview } from '../../components/PlanMarkdownPreview';
 import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
+import { PlanKnowledgeReadonly } from './plan/PlanKnowledgeReadonly';
 import { resolveCatalogChapters } from '../../utils/catalogChapters';
 import { extractPlanOutline } from '../../utils/planOutline';
 import { coerceScoreItems, type ScoreItem } from '../../utils/scoreItems';
@@ -70,6 +71,7 @@ export function WritingPlanPage() {
   const [empty, setEmpty] = useState(true);
   const [truncated, setTruncated] = useState(false);
   const [projectTitle, setProjectTitle] = useState('');
+  const [knowledgeIds, setKnowledgeIds] = useState<string[]>([]);
   const [ctxOpen, setCtxOpen] = useState<CtxKey | null>(null);
   const [overview, setOverview] = useState('');
   const [scoreItems, setScoreItems] = useState<ScoreItem[]>([]);
@@ -128,7 +130,10 @@ export function WritingPlanPage() {
         }),
         fetchProject(id).catch(() => null),
       ]);
-      if (project) setProjectTitle(project.title || '');
+      if (project) {
+        setProjectTitle(project.title || '');
+        setKnowledgeIds(project.knowledge_ids ?? []);
+      }
       if (plan) {
         applyPlan(plan);
       } else {
@@ -451,6 +456,10 @@ export function WritingPlanPage() {
           <aside className="wc-side-nav plan-context-nav">
             <div className="wc-side-title" title={projectTitle}>
               {projectTitle || '本方案'}
+            </div>
+            <div style={{ padding: '8px 12px 4px', fontSize: 12 }}>
+              <div style={{ color: 'var(--color-text-secondary)', marginBottom: 4 }}>引用知识库</div>
+              <PlanKnowledgeReadonly knowledgeIds={knowledgeIds} />
             </div>
             <button
               type="button"

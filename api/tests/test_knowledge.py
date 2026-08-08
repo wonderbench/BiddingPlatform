@@ -132,6 +132,39 @@ def test_knowledge_upload_list_delete(client: TestClient, tmp_path: Path) -> Non
     assert after.json()["data"] == []
 
 
+def test_reject_doc_extension(client: TestClient) -> None:
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    bad = client.post(
+        "/api/v1/knowledge",
+        headers=headers,
+        files={"file": ("旧稿.doc", b"OLE", "application/msword")},
+    )
+    assert bad.status_code == 400
+    assert ".doc" in bad.json()["message"]
+
+
+def test_knowledge_preview_and_reparse_text(client: TestClient) -> None:
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    content = "# 预览标题\n\n正文段落。".encode("utf-8")
+    uploaded = client.post(
+        "/api/v1/knowledge",
+        headers=headers,
+        files={"file": ("预览资料.md", content, "text/markdown")},
+    )
+    assert uploaded.status_code == 200
+    item_id = uploaded.json()["data"]["id"]
+
+    preview = client.get(f"/api/v1/knowledge/{item_id}/content", headers=headers)
+    assert preview.status_code == 200
+    body = preview.json()["data"]
+    assert "正文段落" in body["content"]
+    assert body["title"] == "预览资料"
+
+    reparsed = client.post(f"/api/v1/knowledge/{item_id}/reparse", headers=headers)
+    assert reparsed.status_code == 200
+    assert reparsed.json()["data"]["status"] == "ready"
+
+
 def test_patch_me_nickname(client: TestClient) -> None:
     headers = {"Authorization": f"Bearer {_token(client)}"}
     me = client.get("/api/v1/auth/me", headers=headers)

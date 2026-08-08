@@ -86,7 +86,7 @@ def test_match_knowledge_excerpts_injects_body(tmp_path: Path, monkeypatch: pyte
         files_root,
     )
 
-    text = match_knowledge_excerpts(db, user_id, "施工组织设计专篇")
+    text = match_knowledge_excerpts(db, user_id, "施工组织设计专篇").text
     assert "流水施工" in text
     assert "市政工程施工组织设计模板" in text
     assert "财务审计报告" not in text
@@ -156,7 +156,7 @@ def test_match_prefers_heading_chunk_not_file_head(
         user_id,
         chapter_title,
         score_query_text=score_query_text,
-    )
+    ).text
     assert must_contain in text
     assert must_not_contain not in text
     assert "验收标准与质量保证" in text
@@ -191,14 +191,16 @@ def test_explicit_ids_prefer_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPa
             files_root,
         )
 
-    text = match_knowledge_excerpts(
+    result = match_knowledge_excerpts(
         db,
         user_id,
         "施工组织设计",
         explicit_ids=["exp1"],
     )
+    text = result.text
     assert "专项安全管控细则" in text
     assert "无关标题甲" in text
+    assert any(h.id == "exp1" for h in result.hits)
 
     db.close()
     get_settings.cache_clear()

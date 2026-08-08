@@ -30,19 +30,15 @@ export function ParseStatusTag({
   return <Tag color={item.color}>{item.text}</Tag>;
 }
 
-export function KnowledgeStatusTag({
-  status,
-}: {
-  status: 'ready' | 'parsing' | 'processing' | 'failed' | 'uploading';
-}) {
-  const map = {
+export function KnowledgeStatusTag({ status }: { status: string }) {
+  const map: Record<string, { color: string; text: string }> = {
     ready: { color: 'success', text: '就绪' },
     parsing: { color: 'processing', text: '解析中' },
     processing: { color: 'processing', text: '解析中' },
     failed: { color: 'error', text: '失败' },
     uploading: { color: 'blue', text: '上传中' },
-  } as const;
-  const item = map[status];
+  };
+  const item = map[status] ?? { color: 'default', text: status || '未知' };
   return <Tag color={item.color}>{item.text}</Tag>;
 }
 

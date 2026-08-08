@@ -1103,19 +1103,31 @@ export async function downloadExportFile(exportId: string, filename?: string): P
 }
 
 // OpenAPI 将 status/scope 展平为 string；页面 Tag 仍要字面量联合
-export type KnowledgeItemPublic = Omit<KnowledgeItemPublicGenerated, 'status' | 'scope'> & {
-  status: 'ready' | 'failed' | 'processing';
-  scope: 'user' | 'system';
+export type KnowledgeItemPublic = KnowledgeItemPublicGenerated;
+
+export type KnowledgeContentPublic = {
+  id: string;
+  title: string;
+  content: string;
+  content_type: string;
 };
 
 export function listKnowledge(): Promise<KnowledgeItemPublic[]> {
   return apiRequest<KnowledgeItemPublic[]>('/knowledge');
 }
 
+export function getKnowledgeContent(id: string): Promise<KnowledgeContentPublic> {
+  return apiRequest<KnowledgeContentPublic>(`/knowledge/${id}/content`);
+}
+
 export function uploadKnowledge(file: File): Promise<KnowledgeItemPublic> {
   const form = new FormData();
   form.append('file', file);
   return apiMultipart<KnowledgeItemPublic>('/knowledge', form);
+}
+
+export function reparseKnowledge(id: string): Promise<KnowledgeItemPublic> {
+  return apiRequest<KnowledgeItemPublic>(`/knowledge/${id}/reparse`, { method: 'POST' });
 }
 
 export function deleteKnowledge(id: string): Promise<null> {

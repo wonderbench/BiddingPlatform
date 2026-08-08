@@ -11,3 +11,8 @@ class KnowledgeNotFoundError(AppError):
 class KnowledgeUploadError(AppError):
     def __init__(self, message: str = "知识库上传失败") -> None:
         super().__init__(message=message, code=40080, http_status=400)
+
+
+class KnowledgeReparseError(AppError):
+    def __init__(self, message: str = "知识库重解析失败") -> None:
+        super().__init__(message=message, code=40081, http_status=400)

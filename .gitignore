@@ -55,6 +55,11 @@ test/*.doc
 test/*.docx
 test/*.pdf
 
+# 系统预设知识库源料（部署复制到 FILES_ROOT/knowledge/_system/，不进 git）
+asset/MD知识库/
+# 本地图片库素材草稿（不进 git；正式素材走图片库上传）
+asset/图片库资产/
+
 # Logs / temp
 logs/
 *.log

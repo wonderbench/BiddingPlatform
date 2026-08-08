@@ -4,6 +4,8 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { KnowledgeScope } from './knowledgeScope';
+import type { KnowledgeStatus } from './knowledgeStatus';
 
 export interface KnowledgeItemPublic {
   created_at: string;
@@ -11,9 +13,9 @@ export interface KnowledgeItemPublic {
   file_ext?: string | null;
   id: string;
   keywords?: string | null;
-  scope?: string;
+  scope?: KnowledgeScope;
   size?: number | null;
-  status: string;
+  status: KnowledgeStatus;
   summary?: string | null;
   title: string;
 }

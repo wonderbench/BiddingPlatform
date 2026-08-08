@@ -40,6 +40,7 @@ import {
   type LotOption,
 } from '../../api/client';
 import { SectionBar, WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
+import { EntryKnowledgeSelect } from './extract/EntryKnowledgeSelect';
 import {
   coerceScoreItems,
   emptyScoreItem,
@@ -174,6 +175,7 @@ export function WritingEntryPage() {
   /** 开：解析/开关时用关键词启发式写方案类型；关：保留用户手选 */
   const [bizAutoRecognize, setBizAutoRecognize] = useState(true);
   const [title, setTitle] = useState('');
+  const [knowledgeIds, setKnowledgeIds] = useState<string[]>([]);
   const [fileName, setFileName] = useState('');
   const [sourceKind, setSourceKind] = useState<'original' | 'md' | null>(null);
   const [sourceFileId, setSourceFileId] = useState<string | null>(null);
@@ -232,6 +234,7 @@ export function WritingEntryPage() {
         if (cancelled) return;
         setTitle((t) => t || project.title);
         setBizKey((prev) => prev || ((project.biz_type as BizKey) || '其他'));
+        setKnowledgeIds(project.knowledge_ids ?? []);
 
         const primary =
           sources.find((s) => s.kind === 'original') ||
@@ -1284,6 +1287,15 @@ export function WritingEntryPage() {
                 <Button type="link" size="small" onClick={() => openLotModal(Boolean(selectedLotId))}>
                   {selectedLotId ? '更换标段' : '分包选择'}
                 </Button>
+              </div>
+            ) : null}
+            {projectId ? (
+              <div style={{ marginTop: 16 }}>
+                <EntryKnowledgeSelect
+                  projectId={projectId}
+                  value={knowledgeIds}
+                  onChange={setKnowledgeIds}
+                />
               </div>
             ) : null}
           </section>
