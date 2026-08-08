@@ -31,7 +31,7 @@ export const WriteVditorEditor = forwardRef<
 >(function WriteVditorEditor({ value, onChange, disabled, onSelectionChange }, ref) {
   const hostRef = useRef<HTMLDivElement>(null);
   const vdRef = useRef<Vditor | null>(null);
-  // Vditor after 回调前禁止 get/set/destroy，否则会白屏
+  // Vditor after 回调前禁止 get/set；未就绪时 cleanup 不得调用 destroy
   const readyRef = useRef(false);
   const onChangeRef = useRef(onChange);
   const valueRef = useRef(value);
@@ -48,22 +48,34 @@ export const WriteVditorEditor = forwardRef<
     () => ({
       getSelection() {
         if (!readyRef.current) return '';
-        return vdRef.current?.getSelection() ?? '';
+        try {
+          return vdRef.current?.getSelection() ?? '';
+        } catch {
+          return '';
+        }
       },
       replaceSelection(text: string) {
         const vd = vdRef.current;
         if (!vd || !readyRef.current) return;
-        const sel = vd.getSelection();
-        if (sel) {
-          vd.updateValue(text);
-        } else {
-          vd.insertValue(text);
+        try {
+          const sel = vd.getSelection();
+          if (sel) {
+            vd.updateValue(text);
+          } else {
+            vd.insertValue(text);
+          }
+          onChangeRef.current(vd.getValue());
+        } catch {
+          /* 实例已销毁时忽略 */
         }
-        onChangeRef.current(vd.getValue());
       },
       getValue() {
         if (!readyRef.current) return '';
-        return vdRef.current?.getValue() ?? '';
+        try {
+          return vdRef.current?.getValue() ?? '';
+        } catch {
+          return '';
+        }
       },
     }),
     [],
@@ -73,6 +85,7 @@ export const WriteVditorEditor = forwardRef<
     const host = hostRef.current;
     if (!host) return;
 
+    let cancelled = false;
     readyRef.current = false;
     const vd = new Vditor(host, {
       value: initialValueRef.current,
@@ -87,16 +100,28 @@ export const WriteVditorEditor = forwardRef<
         math: { engine: 'KaTeX', inlineDigit: false },
       },
       after: () => {
-        readyRef.current = true;
-        // after 前外部 value 可能已变，就绪后补一次同步
-        if (vd.getValue() !== valueRef.current) {
-          vd.setValue(valueRef.current, true);
+        // StrictMode / 快切：cleanup 已取消则只销毁、不写 ready
+        if (cancelled) {
+          try {
+            vd.destroy();
+          } catch {
+            /* ignore */
+          }
+          return;
         }
-        if (disabledRef.current) vd.disabled();
-        else vd.enable();
+        readyRef.current = true;
+        try {
+          if (vd.getValue() !== valueRef.current) {
+            vd.setValue(valueRef.current, true);
+          }
+          if (disabledRef.current) vd.disabled();
+          else vd.enable();
+        } catch {
+          /* ignore */
+        }
       },
       input: (text) => {
-        onChangeRef.current(text);
+        if (!cancelled) onChangeRef.current(text);
       },
     });
     vdRef.current = vd;
@@ -105,11 +130,17 @@ export const WriteVditorEditor = forwardRef<
       const cb = onSelectionChangeRef.current;
       if (!cb) return;
       const editor = vdRef.current;
-      if (!editor || !readyRef.current || disabledRef.current) {
+      if (!editor || !readyRef.current || disabledRef.current || cancelled) {
         cb(null);
         return;
       }
-      const text = editor.getSelection();
+      let text = '';
+      try {
+        text = editor.getSelection();
+      } catch {
+        cb(null);
+        return;
+      }
       if (!text || text.length < 8) {
         cb(null);
         return;
@@ -149,34 +180,44 @@ export const WriteVditorEditor = forwardRef<
     host.addEventListener('keyup', onKeyUp);
 
     return () => {
+      cancelled = true;
       host.removeEventListener('mouseup', onMouseUp);
       host.removeEventListener('keyup', onKeyUp);
-      // 未就绪时 destroy 会触发内部空引用
-      if (readyRef.current) {
+      const wasReady = readyRef.current;
+      readyRef.current = false;
+      vdRef.current = null;
+      // 仅就绪实例可安全 destroy；未就绪交由 after 分支销毁，避免空引用白屏
+      if (wasReady) {
         try {
           vd.destroy();
         } catch {
           /* ignore */
         }
       }
-      readyRef.current = false;
-      vdRef.current = null;
     };
   }, []);
 
   useEffect(() => {
     const vd = vdRef.current;
     if (!vd || !readyRef.current) return;
-    if (vd.getValue() !== value) {
-      vd.setValue(value, true);
+    try {
+      if (vd.getValue() !== value) {
+        vd.setValue(value, true);
+      }
+    } catch {
+      /* ignore */
     }
   }, [value]);
 
   useEffect(() => {
     const vd = vdRef.current;
     if (!vd || !readyRef.current) return;
-    if (disabled) vd.disabled();
-    else vd.enable();
+    try {
+      if (disabled) vd.disabled();
+      else vd.enable();
+    } catch {
+      /* ignore */
+    }
   }, [disabled]);
 
   return <div className={styles.vditorHost} ref={hostRef} />;

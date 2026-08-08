@@ -123,6 +123,7 @@ def _chapter_quality_flags(content: str, title: str, target_words: int) -> list[
     flags: list[str] = []
     text = content or ""
     actual = len("".join(text.split()))
+    # 软告警：仅计量超标，不截断正文、不阻断导出
     if target_words > 0 and actual > int(target_words * 1.2):
         flags.append("overshoot_gt_120")
 

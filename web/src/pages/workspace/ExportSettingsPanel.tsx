@@ -29,6 +29,7 @@ type Props = {
   exporting: boolean;
   savingPrefs: boolean;
   onApplyProfile: (next: ExportProfile) => void;
+  onRestoreFormalDefaults: () => void;
   onPatchOptions: (patch: Partial<ExportOptions>) => void;
   onSaveAsPrefsChange: (checked: boolean) => void;
   onStartExport: () => void;
@@ -94,6 +95,7 @@ export function ExportSettingsPanel({
   exporting,
   savingPrefs,
   onApplyProfile,
+  onRestoreFormalDefaults,
   onPatchOptions,
   onSaveAsPrefsChange,
   onStartExport,
@@ -512,6 +514,12 @@ export function ExportSettingsPanel({
           </Button>
           <Button loading={savingPrefs} onClick={onSavePrefsOnly}>
             仅保存偏好
+          </Button>
+          <Button
+            onClick={onRestoreFormalDefaults}
+            title="丢弃本项目旧偏好，恢复当前方案的正式默认版式"
+          >
+            恢复正式默认
           </Button>
         </div>
       </div>
