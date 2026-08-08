@@ -37,6 +37,11 @@ class ChapterWriteRequest(BaseModel):
     node_ids: list[str] | None = Field(default=None, description="不传则编写全部叶子章节")
     # True：覆盖已有正文（底栏「重新生成」）；默认仍跳过 draft/done
     force: bool = False
+    model_ref: str | None = Field(default=None, max_length=128)
+
+
+class ChapterRewriteRequest(BaseModel):
+    model_ref: str | None = Field(default=None, max_length=128)
 
 
 class ChapterJobResponse(BaseModel):

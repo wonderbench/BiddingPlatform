@@ -125,6 +125,20 @@ class ExportService:
             )
         )
         self._db.commit()
+        from app.domains.admin.logging import record_activity
+
+        record_activity(
+            self._db,
+            action="export.start",
+            summary="启动 DOCX 导出",
+            actor_user_id=user.id,
+            actor_username=user.username,
+            resource_type="export",
+            resource_id=export_id,
+            project_id=project_id,
+            detail={"job_id": job.id},
+        )
+        self._db.commit()
         return ExportStartResponse(job_id=job.id, export_id=export_id)
 
     def list_exports(self, user: User, project_id: str) -> ExportListPublic:

@@ -6,7 +6,7 @@ import json
 
 from sqlalchemy.orm import Session
 
-from app.domains.admin.logging import record_usage
+from app.domains.admin.logging import record_activity, record_usage
 from app.domains.auth.models import User
 from app.domains.chapters.enums import ChapterStatus
 from app.domains.chapters.errors import (
@@ -28,6 +28,7 @@ from app.domains.chapters.schemas import (
     ChapterListPublic,
     ChapterPatchRequest,
     ChapterPublic,
+    ChapterRewriteRequest,
     ChapterWriteRequest,
     ImageKeywordsRequest,
     ImageKeywordsResponse,
@@ -217,6 +218,8 @@ class ChapterService:
             job_payload["node_ids"] = payload.node_ids
         if payload.force:
             job_payload["force"] = True
+        if payload.model_ref:
+            job_payload["model_ref"] = payload.model_ref.strip()
         payload_json = json.dumps(job_payload, ensure_ascii=False)
 
         # 同 payload 未结束 Job 仍复用，避免双击误报 NODE_BUSY
@@ -242,13 +245,21 @@ class ChapterService:
         self._db.refresh(job)
         return ChapterJobResponse(job_id=job.id)
 
-    def start_rewrite(self, user: User, project_id: str, chapter_id: str) -> ChapterJobResponse:
+    def start_rewrite(
+        self,
+        user: User,
+        project_id: str,
+        chapter_id: str,
+        payload: ChapterRewriteRequest | None = None,
+    ) -> ChapterJobResponse:
         self._assert_write_gate(user, project_id)
         chapter = self._chapters.get_for_project(project_id, chapter_id)
         if chapter is None:
             raise ChapterNotFoundError()
 
-        job_payload = {"chapter_id": chapter_id}
+        job_payload: dict[str, object] = {"chapter_id": chapter_id}
+        if payload and payload.model_ref:
+            job_payload["model_ref"] = payload.model_ref.strip()
         payload_json = json.dumps(job_payload, ensure_ascii=False)
         existing = self._job_repo.find_active(
             job_type=JobType.REWRITE_CHAPTER.value,
@@ -275,6 +286,17 @@ class ChapterService:
         if not has_content:
             raise ChapterWriteError("请至少完成一个章节的正文后再进入导出")
         project.current_step = advance_project_step(project.current_step, ProjectStep.EXPORT)
+        self._db.commit()
+        record_activity(
+            self._db,
+            action="chapters.confirm_write",
+            summary="确认正文并进入导出",
+            actor_user_id=user.id,
+            actor_username=user.username,
+            resource_type="project",
+            resource_id=project_id,
+            project_id=project_id,
+        )
         self._db.commit()
         return self.list_chapters(user, project_id)
 
@@ -342,6 +364,7 @@ class ChapterService:
                 api_key=resolved.api_key,
                 max_tokens=max_tokens,
                 temperature=0.5,
+                timeout_sec=30.0,
             )
         except LlmError as exc:
             record_usage(
@@ -420,6 +443,7 @@ class ChapterService:
                 api_key=resolved.api_key,
                 max_tokens=max_tokens_for_action(payload.action),
                 temperature=0.5,
+                timeout_sec=30.0,
             )
         except LlmError as exc:
             record_usage(
@@ -502,6 +526,7 @@ class ChapterService:
                 api_key=resolved.api_key,
                 max_tokens=400,
                 temperature=0.3,
+                timeout_sec=30.0,
             )
         except LlmError as exc:
             record_usage(

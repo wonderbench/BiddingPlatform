@@ -198,6 +198,19 @@ class PlanService:
         row.confirmed = True
         project.current_step = advance_project_step(project.current_step, ProjectStep.OUTLINE)
         self._db.commit()
+        from app.domains.admin.logging import record_activity
+
+        record_activity(
+            self._db,
+            action="plan.confirm",
+            summary="确认规划并进入目录",
+            actor_user_id=user.id,
+            actor_username=user.username,
+            resource_type="writing_plan",
+            resource_id=project_id,
+            project_id=project_id,
+        )
+        self._db.commit()
         return self._to_public(row)
 
     @staticmethod

@@ -60,9 +60,10 @@ class ParseResultPatchRequest(BaseModel):
 
 
 class ParseConfirmRequest(BaseModel):
-    """确认解析并进入规划。评分为空时须 acknowledge_empty_scores=true。"""
+    """确认解析并进入规划。评分为空/低置信时须对应 acknowledge。"""
 
     acknowledge_empty_scores: bool = False
+    acknowledge_low_confidence: bool = False
 
 
 class FormatExistingTocRequest(BaseModel):

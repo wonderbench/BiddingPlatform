@@ -38,6 +38,7 @@ import {
   getOutline,
   getParseResult,
   getPlan,
+  listAiProviders,
   listOutlineDirections,
   saveOutline,
   type BoqItem,
@@ -45,8 +46,10 @@ import {
   type OutlineDirectionPublic,
   type OutlineNodePublic,
   type OutlineTreePublic,
+  type ProviderPublic,
 } from '../../api/client';
 import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
+import { ModelSelect } from '../../components/ModelSelect';
 import { confirmProjectRollback } from './confirmProjectRollback';
 import { JobProgressHint } from './JobProgressHint';
 import { clearJob, rememberJob } from './jobSession';
@@ -279,8 +282,16 @@ export function WritingOutlinePage() {
   const [projectTitle, setProjectTitle] = useState('');
   const [loading, setLoading] = useState(true);
   const [genPhase, setGenPhase] = useState<GenPhase>('idle');
+  const [modelRef, setModelRef] = useState<string | undefined>();
+  const [providers, setProviders] = useState<ProviderPublic[]>([]);
   const [saving, setSaving] = useState(false);
   const [empty, setEmpty] = useState(true);
+
+  useEffect(() => {
+    void listAiProviders()
+      .then(setProviders)
+      .catch(() => setProviders([]));
+  }, []);
   const [editId, setEditId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editDir, setEditDir] = useState<OutlineDirectionPublic | null>(null);
@@ -776,7 +787,7 @@ export function WritingOutlinePage() {
     if (!id || generating) return;
     setGenPhase('directions');
     try {
-      const { job_id: dirJobId } = await generateOutlineDirections(id);
+      const { job_id: dirJobId } = await generateOutlineDirections(id, modelRef ? { model_ref: modelRef } : undefined);
       activeJobIdRef.current = dirJobId;
       rememberJob('outline', id, dirJobId);
       await loadDirections();
@@ -800,7 +811,7 @@ export function WritingOutlinePage() {
       await loadDirections();
 
       setGenPhase('tree');
-      const { job_id: treeJobId } = await generateOutline(id);
+      const { job_id: treeJobId } = await generateOutline(id, modelRef ? { model_ref: modelRef } : undefined);
       activeJobIdRef.current = treeJobId;
       rememberJob('outline', id, treeJobId);
       const treeJob = await attachOutlineJob({
@@ -943,6 +954,14 @@ export function WritingOutlinePage() {
               />
             ) : (
               <Space>
+                <ModelSelect
+                  providers={providers}
+                  value={modelRef}
+                  onChange={(v) => setModelRef(v || undefined)}
+                  size="small"
+                  placeholder="默认模型"
+                  style={{ width: 200 }}
+                />
                 <Button icon={<ReloadOutlined />} onClick={() => void onGenerate()}>
                   {empty && !dirsFilled ? '生成目录' : '重新生成'}
                 </Button>

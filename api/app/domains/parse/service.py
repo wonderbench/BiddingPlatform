@@ -25,6 +25,8 @@ from app.domains.parse.enums import (
 )
 from app.domains.parse.errors import (
     EmptyScoresConfirmRequiredError,
+    LowConfidenceConfirmRequiredError,
+    OverviewIncompleteError,
     ParseResultNotFoundError,
     ParseStartError,
 )
@@ -315,6 +317,15 @@ class ParseService:
             raise ParseResultNotFoundError()
 
         ack = bool(payload and payload.acknowledge_empty_scores)
+        ack_low = bool(payload and payload.acknowledge_low_confidence)
+        overview = self._loads(row.overview_json, {})
+        if not isinstance(overview, dict):
+            overview = {}
+        title = str(overview.get("title") or "").strip()
+        summary = str(overview.get("summary") or "").strip()
+        if not title or not summary:
+            raise OverviewIncompleteError()
+
         scores = self._loads(row.scores_json, [])
         # 评分为空允许继续，但须二次确认并记审计（产品门禁）
         if not has_usable_scores(scores):
@@ -331,6 +342,48 @@ class ParseService:
                 project_id=project_id,
                 detail={"acknowledge_empty_scores": True},
             )
+
+        # 低置信评分项须二次确认（confidence 缺失则跳过该项）
+        low_ids: list[str] = []
+        for item in normalize_score_items(scores):
+            if not isinstance(item, dict):
+                continue
+            conf = item.get("confidence")
+            if conf is None:
+                continue
+            try:
+                conf_f = float(conf)
+            except (TypeError, ValueError):
+                continue
+            if conf_f < 0.5:
+                sid = str(item.get("id") or "").strip()
+                if sid:
+                    low_ids.append(sid)
+        if low_ids and not ack_low:
+            raise LowConfidenceConfirmRequiredError()
+        if low_ids and ack_low:
+            record_activity(
+                self._db,
+                action="parse.confirm_low_confidence",
+                summary="用户确认低置信评分项后继续",
+                actor_user_id=user.id,
+                actor_username=user.username,
+                resource_type="parse_result",
+                resource_id=project_id,
+                project_id=project_id,
+                detail={"low_confidence_ids": low_ids},
+            )
+
+        record_activity(
+            self._db,
+            action="parse.confirm",
+            summary="确认解析结果并进入规划",
+            actor_user_id=user.id,
+            actor_username=user.username,
+            resource_type="parse_result",
+            resource_id=project_id,
+            project_id=project_id,
+        )
 
         # 确认后推进到规划步骤（已到更后阶段则不回退）
         project.current_step = advance_project_step(project.current_step, ProjectStep.PLAN)
@@ -353,6 +406,18 @@ class ParseService:
         return files[0]
 
     def _write_manual_markdown(self, project_id: str, text: str) -> str:
+        # 覆盖前清理本项目旧手工 MD，避免 orphan 文件堆积
+        existing = self._parse.get(project_id)
+        if existing and existing.markdown_path:
+            old_rel = str(existing.markdown_path)
+            if "/parse_manual_" in old_rel and old_rel.startswith(f"projects/{project_id}/"):
+                old_abs = (self._files_root / old_rel).resolve()
+                root = self._files_root.resolve()
+                if str(old_abs).startswith(str(root)) and old_abs.is_file():
+                    try:
+                        old_abs.unlink()
+                    except OSError:
+                        pass
         rel = f"projects/{project_id}/parse_manual_{uuid4().hex[:8]}.md"
         path = self._files_root / rel
         path.parent.mkdir(parents=True, exist_ok=True)

@@ -22,3 +22,21 @@ class EmptyScoresConfirmRequiredError(AppError):
             code=40041,
             http_status=400,
         )
+
+
+class OverviewIncompleteError(AppError):
+    """概况缺少必填字段。"""
+
+    def __init__(self, message: str = "请先完善项目概况（名称与摘要）后再进入规划") -> None:
+        super().__init__(message=message, code=40042, http_status=400)
+
+
+class LowConfidenceConfirmRequiredError(AppError):
+    """存在低置信评分项时须二次确认。"""
+
+    def __init__(self) -> None:
+        super().__init__(
+            message="存在低置信评分项，请复核后勾选确认继续。",
+            code=40043,
+            http_status=400,
+        )

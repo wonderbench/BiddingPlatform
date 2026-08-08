@@ -7,6 +7,7 @@
 
 export interface ChapterWriteRequest {
   force?: boolean;
+  model_ref?: string | null;
   /** 不传则编写全部叶子章节 */
   node_ids?: string[] | null;
 }
