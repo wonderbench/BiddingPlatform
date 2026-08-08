@@ -32,3 +32,19 @@ def advance_project_step(current: str | None, target: ProjectStep | str) -> str:
     if tgt_rank > cur_rank:
         return target_value
     return current or target_value
+
+
+def regress_project_step(current: str | None, target: ProjectStep | str) -> str:
+    """仅允许步骤回退；非法或非严格回退目标返回 current。"""
+    target_value = target.value if isinstance(target, ProjectStep) else target
+    cur_rank = _STEP_RANK.get(current or "", -1)
+    tgt_rank = _STEP_RANK.get(target_value, -1)
+    if tgt_rank < 0 or cur_rank < 0:
+        return current or target_value
+    if tgt_rank < cur_rank:
+        return target_value
+    return current or target_value
+
+
+def step_rank(step: str | None) -> int:
+    return _STEP_RANK.get(step or "", -1)

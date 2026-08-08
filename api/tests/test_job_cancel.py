@@ -66,7 +66,7 @@ def _token(client: TestClient) -> str:
     return login_token(client, username, password)
 
 
-def test_cancel_pending_job_marks_failed(client: TestClient) -> None:
+def test_cancel_pending_job_marks_cancelled(client: TestClient) -> None:
     headers = {"Authorization": f"Bearer {_token(client)}"}
     factory = client.sync_session_factory  # type: ignore[attr-defined]
     session: Session = factory()
@@ -89,7 +89,7 @@ def test_cancel_pending_job_marks_failed(client: TestClient) -> None:
     resp = client.post(f"/api/v1/jobs/{job_id}/cancel", headers=headers)
     assert resp.status_code == 200
     data = resp.json()["data"]
-    assert data["status"] == JobStatus.FAILED.value
+    assert data["status"] == JobStatus.CANCELLED.value
     assert data["error"] == "用户取消"
 
     session = factory()
@@ -97,7 +97,7 @@ def test_cancel_pending_job_marks_failed(client: TestClient) -> None:
         row = session.get(Job, job_id)
         assert row is not None
         assert row.cancel_requested is True
-        assert row.status == JobStatus.FAILED.value
+        assert row.status == JobStatus.CANCELLED.value
     finally:
         session.close()
 
@@ -164,7 +164,7 @@ def test_mark_failed_or_retry_skips_retry_on_user_cancel() -> None:
         session.commit()
         JobRepository(session).mark_failed_or_retry(job, "用户取消", max_attempts=5)
         session.refresh(job)
-        assert job.status == JobStatus.FAILED.value
+        assert job.status == JobStatus.CANCELLED.value
         assert job.error == "用户取消"
     finally:
         session.close()

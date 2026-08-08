@@ -159,6 +159,8 @@ def process_one(db: Session, worker_id: str) -> bool:
         # 部分失败语义：仍 succeeded，但 result 带 errors / outcome
         if isinstance(result, dict) and result.get("errors") and result.get("written", 0) > 0:
             result = {**result, "outcome": "succeeded_with_errors"}
+        elif isinstance(result, dict) and "outcome" not in result:
+            result = {**result, "outcome": "succeeded"}
         repo.mark_succeeded(job, json.dumps(result, ensure_ascii=False))
         logger.info("job succeeded id=%s", job.id)
     except LeaseLostError as exc:

@@ -11,3 +11,8 @@ class PlanNotFoundError(AppError):
 class PlanGenerateError(AppError):
     def __init__(self, message: str = "无法启动规划生成") -> None:
         super().__init__(message=message, code=40050, http_status=400)
+
+
+class PlanVersionConflictError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="规划稿版本冲突，请刷新后重试", code=40941, http_status=409)

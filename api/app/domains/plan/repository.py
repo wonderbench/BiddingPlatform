@@ -22,5 +22,6 @@ class PlanRepository:
             existing.meta_json = row.meta_json
             existing.model_ref = row.model_ref
             existing.confirmed = row.confirmed
+            existing.revision = int(getattr(row, "revision", 1) or 1)
         self._db.flush()
         return existing or row

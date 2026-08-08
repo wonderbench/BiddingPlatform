@@ -66,7 +66,7 @@ class JobService:
     def request_cancel(self, user_id: str, job_id: str) -> JobPublic:
         """请求协作取消。
 
-        仅 pending/running 可取消；完成态用 FAILED + error「用户取消」（不新增 CANCELLED）。
+        仅 pending/running 可取消；pending 立即 cancelled；running 协作终止后 cancelled。
         **仅在叶子节点循环间隙生效，单次 LLM 调用不可中断。**
         """
         job = self._jobs.get_by_id_for_user(job_id, user_id)

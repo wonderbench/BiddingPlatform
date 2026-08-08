@@ -2951,6 +2951,11 @@
             "title": "Project Id",
             "type": "string"
           },
+          "revision": {
+            "default": 1,
+            "title": "Revision",
+            "type": "integer"
+          },
           "segment_word_count": {
             "anyOf": [
               {
@@ -3074,6 +3079,18 @@
             "maxLength": 500000,
             "title": "Content Md",
             "type": "string"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
           }
         },
         "title": "PlanSaveRequest",
@@ -3189,6 +3206,21 @@
           "updated_at"
         ],
         "title": "ProjectPublic",
+        "type": "object"
+      },
+      "ProjectRollbackRequest": {
+        "description": "回退到更早步骤；仅允许 extract / plan / outline。",
+        "properties": {
+          "to": {
+            "pattern": "^(extract|plan|outline)$",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to"
+        ],
+        "title": "ProjectRollbackRequest",
         "type": "object"
       },
       "ProjectUpdateRequest": {
@@ -6009,7 +6041,7 @@
     },
     "/api/v1/jobs/{job_id}/cancel": {
       "post": {
-        "description": "协作取消：仅任务属主、且状态为 pending/running 可调用。pending 立即置 failed（error「用户取消」）；running 置 cancel_requested，由 write_chapters 等处理器在**叶子节点循环间隙**检查后终止。**单次 LLM 调用不可中断。** 终端态保持 FAILED，不新增 CANCELLED。",
+        "description": "协作取消：仅任务属主、且状态为 pending/running 可调用。pending 立即置 cancelled（error「用户取消」）；running 置 cancel_requested，由 write_chapters 等处理器在**叶子节点循环间隙**检查后终止为 cancelled。**单次 LLM 调用不可中断。**",
         "operationId": "cancel_job_api_v1_jobs__job_id__cancel_post",
         "parameters": [
           {
@@ -7339,6 +7371,66 @@
         "summary": "List Project Exports",
         "tags": [
           "export"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/jobs": {
+      "get": {
+        "description": "列出项目 Job；默认仅进行中（pending/running），供刷新恢复。",
+        "operationId": "list_project_jobs_api_v1_projects__project_id__jobs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "active",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Active",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Project Jobs Api V1 Projects  Project Id  Jobs Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Project Jobs",
+        "tags": [
+          "projects"
         ]
       }
     },
@@ -8804,6 +8896,65 @@
         "summary": "Generate Plan",
         "tags": [
           "plan"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/rollback": {
+      "post": {
+        "operationId": "rollback_project_api_v1_projects__project_id__rollback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectRollbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Rollback Project Api V1 Projects  Project Id  Rollback Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Rollback Project",
+        "tags": [
+          "projects"
         ]
       }
     },

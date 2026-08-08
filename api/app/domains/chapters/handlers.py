@@ -431,6 +431,7 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
             # 已有正文则跳过；force=True（重新生成）或 rewrite 入口才覆盖
             continue
         prev_status_by_chapter[chapter.id] = chapter.status
+        expected_version = int(chapter.version or 1)
         chapter.status = ChapterStatus.GENERATING.value
         db.commit()
         try:
@@ -453,6 +454,15 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
             except LeaseLostError as exc:
                 _revert_generating_chapters()
                 raise ChapterJobError(exc.message) from exc
+            db.refresh(chapter)
+            # 人工编辑已推进 version 则拒绝静默覆盖
+            if int(chapter.version or 1) != expected_version:
+                chapter.status = prev_status_by_chapter.get(
+                    chapter.id, ChapterStatus.EMPTY.value
+                )
+                db.commit()
+                errors.append(f"「{node.title}」：正文版本已变更，已跳过覆盖")
+                continue
             chapter.content_md = content
             chapter.status = ChapterStatus.DRAFT.value
             chapter.version += 1
@@ -509,6 +519,7 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
     nodes_map = {n.id: n for n in flat}
     node_title = _node_title(nodes_map, chapter.outline_node_id)
 
+    expected_version = int(chapter.version or 1)
     chapter.status = ChapterStatus.GENERATING.value
     db.commit()
     kb_hits: list = []
@@ -530,15 +541,22 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
             assert_can_publish(db, job, claim_generation=int(job.claim_generation or 0))
         except LeaseLostError as exc:
             raise ChapterJobError(exc.message) from exc
+        db.refresh(chapter)
+        if int(chapter.version or 1) != expected_version:
+            chapter.status = ChapterStatus.DRAFT.value
+            db.commit()
+            raise ChapterJobError("正文版本已变更，已取消发布")
         chapter.content_md = content
         chapter.status = ChapterStatus.DRAFT.value
         chapter.version += 1
         db.commit()
     except LlmError as exc:
-        # 正式稿已在 _generate_chapter_content 内回滚
+        # 正式稿未在流式中改写
         chapter.status = ChapterStatus.FAILED.value
         db.commit()
         raise ChapterJobError(exc.message) from exc
+    except ChapterJobError:
+        raise
     except Exception as exc:
         chapter.status = ChapterStatus.FAILED.value
         db.commit()

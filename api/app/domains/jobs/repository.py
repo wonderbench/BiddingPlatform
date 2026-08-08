@@ -1,5 +1,6 @@
 """Job 仓储：创建、查询、租约认领。"""
 
+import json
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import or_, select, update
@@ -39,15 +40,16 @@ class JobRepository:
         return self._db.scalars(stmt).first()
 
     def request_cancel(self, job_id: str, user_id: str) -> Job | None:
-        """标记协作取消；pending 立即置 failed「用户取消」。返回 None 表示不可见。"""
+        """标记协作取消；pending 立即置 cancelled。返回 None 表示不可见。"""
         job = self.get_by_id_for_user(job_id, user_id)
         if job is None:
             return None
         now = _utc_now()
         job.cancel_requested = True
         if job.status == JobStatus.PENDING.value:
-            job.status = JobStatus.FAILED.value
+            job.status = JobStatus.CANCELLED.value
             job.error = "用户取消"
+            job.result_json = json.dumps({"outcome": "cancelled"}, ensure_ascii=False)
             job.lease_owner = None
             job.lease_until = None
         job.updated_at = now
@@ -228,6 +230,43 @@ class JobRepository:
         self._db.commit()
         return True
 
+    def mark_cancelled(self, job: Job, error: str = "用户取消") -> None:
+        """终端取消：不重试；result.outcome=cancelled。"""
+        now = _utc_now()
+        result_json = json.dumps({"outcome": "cancelled"}, ensure_ascii=False)
+        owner = job.lease_owner
+        if owner:
+            result = self._db.execute(
+                update(Job)
+                .where(
+                    Job.id == job.id,
+                    Job.lease_owner == owner,
+                    Job.status == JobStatus.RUNNING.value,
+                )
+                .values(
+                    status=JobStatus.CANCELLED.value,
+                    error=error,
+                    result_json=result_json,
+                    lease_owner=None,
+                    lease_until=None,
+                    updated_at=now,
+                ),
+                execution_options={"synchronize_session": False},
+            )
+            if result.rowcount != 1:
+                self._db.rollback()
+                return
+            self._db.commit()
+            self._db.refresh(job)
+            return
+        job.status = JobStatus.CANCELLED.value
+        job.error = error
+        job.result_json = result_json
+        job.lease_owner = None
+        job.lease_until = None
+        job.updated_at = now
+        self._db.commit()
+
     def mark_failed(self, job: Job, error: str) -> None:
         now = _utc_now()
         owner = job.lease_owner
@@ -264,10 +303,10 @@ class JobRepository:
     def mark_failed_or_retry(self, job: Job, error: str, max_attempts: int) -> None:
         """未达最大认领次数则回到 pending 等待重试，否则终端失败。
 
-        用户取消（cancel_requested / 错误文案含「用户取消」）不重试。
+        用户取消（cancel_requested / 错误文案含「用户取消」）置 cancelled，不重试。
         """
         if bool(getattr(job, "cancel_requested", False)) or "用户取消" in (error or ""):
-            self.mark_failed(job, error)
+            self.mark_cancelled(job, error)
             return
         now = _utc_now()
         next_status = (
