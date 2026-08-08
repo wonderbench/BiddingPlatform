@@ -20,6 +20,11 @@ class LlmUsage:
 class LlmResult:
     content: str
     usage: LlmUsage
+    # Gate D 指标：毫秒；缺省 None 表示未采集
+    ttft_ms: float | None = None
+    duration_ms: float | None = None
+    finish_reason: str | None = None
+    retries: int = 0
 
 
 class LlmError(Exception):

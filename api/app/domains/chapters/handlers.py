@@ -26,8 +26,12 @@ from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.integrations.llm.base import ChatMessage, LlmError
-from app.integrations.llm.credentials import resolve_llm_for_user
+from app.integrations.llm.credentials import resolve_llm_for_user, ResolvedLlm
 from app.integrations.llm import openai_compat
+from app.integrations.llm.cost_estimate import estimate_cost_cny, tokens_per_sec
+from app.integrations.llm.prompts import get_prompt
+from app.integrations.llm.prompts.fence import fence_untrusted
+from app.domains.outline.score_coverage import compute_score_coverage
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +41,8 @@ REWRITE_PRIOR_LIMIT = 6000
 # 流式撰写：正文增量落库阈值（字数或时间）— 优先可见进度
 STREAM_COMMIT_MIN_CHARS = 120
 STREAM_COMMIT_MIN_SEC = 0.35
+# 同 Job 内有界并发：并行 LLM，写库仍串行（SQLite）
+WRITE_PARALLELISM = 2
 
 _PARAGRAPH_MODE_LABELS = {
     "plain": "普通段落",
@@ -192,27 +198,35 @@ def _generate_chapter_content(
     rewrite: bool,
     job_id: str | None = None,
     outline_node_id: str | None = None,
-) -> tuple[str, list]:
-    defaults = SettingsAiRepository(db).get_defaults(user_id)
-    # 重写优先 rewrite_model_ref；撰写优先 write_model_ref
-    if rewrite and defaults:
-        default_ref = (
-            defaults.rewrite_model_ref or defaults.write_model_ref or defaults.plan_model_ref
-        )
-    elif defaults:
-        default_ref = defaults.write_model_ref or defaults.plan_model_ref
+    shared_resolved: ResolvedLlm | None = None,
+    shared_parse_ctx: str | None = None,
+    shared_plan_ctx: str | None = None,
+) -> tuple[str, list, dict]:
+    if shared_resolved is not None:
+        resolved = shared_resolved
     else:
-        default_ref = None
+        defaults = SettingsAiRepository(db).get_defaults(user_id)
+        if rewrite and defaults:
+            default_ref = (
+                defaults.rewrite_model_ref or defaults.write_model_ref or defaults.plan_model_ref
+            )
+        elif defaults:
+            default_ref = defaults.write_model_ref or defaults.plan_model_ref
+        else:
+            default_ref = None
+        resolved = resolve_llm_for_user(
+            db,
+            user_id,
+            model_ref=model_ref_override,
+            default_ref=default_ref,
+        )
 
-    resolved = resolve_llm_for_user(
-        db,
-        user_id,
-        model_ref=model_ref_override,
-        default_ref=default_ref,
+    parse_ctx = (
+        shared_parse_ctx
+        if shared_parse_ctx is not None
+        else build_parse_context(db, project_id, md_limit=PARSE_SNIPPET_LIMIT)
     )
-
-    parse_ctx = build_parse_context(db, project_id, md_limit=PARSE_SNIPPET_LIMIT)
-    plan_ctx = _plan_excerpt(db, project_id)
+    plan_ctx = shared_plan_ctx if shared_plan_ctx is not None else _plan_excerpt(db, project_id)
     score_refs: list[str] | None = None
     target_words = 0
     write_meta: dict | None = None
@@ -224,7 +238,6 @@ def _generate_chapter_content(
             write_meta = _load_write_meta(outline_node.write_meta_json)
     score_section = _chapter_score_prompt_section(db, project_id, score_refs)
     meta_section = _write_meta_prompt_section(write_meta)
-    # 先解析评分点文本，再供 FTS5 + 标题分块匹配知识库
     score_query_text = score_section.replace("## 本章须响应的评分点\n", "").strip() or None
     project = db.get(Project, project_id)
     explicit_ids = _explicit_knowledge_ids(write_meta, project)
@@ -242,8 +255,8 @@ def _generate_chapter_content(
         if target_words > 0
         else ""
     )
-    action = "重写" if rewrite else "撰写"
-    # 重写时注入原文提示；流式过程不改正式 content_md
+    prompt_key = "chapter.rewrite" if rewrite else "chapter.write"
+    spec = get_prompt(prompt_key)
     prior_content = (chapter.content_md or "") if rewrite else ""
     prior_section = ""
     if rewrite and prior_content.strip():
@@ -254,39 +267,31 @@ def _generate_chapter_content(
             "## 原章节正文（请在此基础上重写，保留有效内容并改进不足）\n"
             f"{prior_text}\n\n"
         )
-    system_tail = (
-        "必须逐项回应用户消息中「本章须响应的评分点」所列条目，勿遗漏关键要求。"
-        if score_section
-        else ""
-    )
+    system_tail = ""
+    if score_section:
+        system_tail += "必须逐项回应用户消息中「本章须响应的评分点」所列条目，勿遗漏关键要求。"
     if meta_section:
         system_tail += "同时遵守「本章写作设置」中的方向、要求与文风约束。"
     if rewrite and prior_section:
         system_tail += "重写须对照「原章节正文」改进，勿无视原文另起炉灶。"
+    if target_words > 0:
+        system_tail += length_hint
+
     messages = [
-        ChatMessage(
-            role="system",
-            content=(
-                "你是投标技术文件撰写专家。根据写作规划、招文摘录、目录章节标题与知识库摘录，"
-                f"{action}该章节的中文 Markdown 正文。要求条理清晰、贴合招标要求，"
-                "可合理引用知识库中的既有表述，但不编造与招文矛盾的硬性承诺与数据。"
-                f"{system_tail}"
-                f"{length_hint}"
-                "只输出正文 Markdown，不要解释。"
-            ),
-        ),
+        ChatMessage(role="system", content=spec.system + system_tail),
         ChatMessage(
             role="user",
             content=(
                 f"## 章节标题\n{node_title}\n\n"
-                f"## 写作规划摘录\n{plan_ctx}\n\n"
-                f"## 招文与解析摘录\n{parse_ctx}\n\n"
+                f"## 写作规划摘录\n{fence_untrusted(plan_ctx, name='plan')}\n\n"
+                f"## 招文与解析摘录\n{fence_untrusted(parse_ctx, name='parse')}\n\n"
                 + (f"{score_section}\n\n" if score_section else "")
                 + (f"{meta_section}\n\n" if meta_section else "")
-                + f"## 知识库摘录（FTS5 匹配）\n{knowledge_ctx}\n\n"
+                + "## 知识库摘录（FTS5 匹配）\n"
+                + f"{fence_untrusted(knowledge_ctx, name='knowledge')}\n\n"
                 + prior_section
                 + (f"## 目标字数\n约 {target_words} 字\n\n" if target_words > 0 else "")
-                + f"请{action}本章正文。"
+                + ("请重写本章正文。" if rewrite else "请撰写本章正文。")
             ),
         ),
     ]
@@ -307,7 +312,6 @@ def _generate_chapter_content(
         if job_id:
             job_row = db.get(Job, job_id)
             if job_row is not None:
-                # SSE 推送近期正文尾部，避免整章重复塞满事件
                 tail = accumulated[-1200:] if len(accumulated) > 1200 else accumulated
                 publish_job_progress(
                     db,
@@ -329,7 +333,6 @@ def _generate_chapter_content(
             on_delta=_commit_partial,
         )
     except LlmError:
-        # 中途失败：正式稿未被流式改写，无需回滚；调用方置 FAILED
         actor = db.get(User, user_id)
         record_usage(
             db,
@@ -363,7 +366,25 @@ def _generate_chapter_content(
     row = db.get(Chapter, chapter_id) or chapter
     row.model_used = resolved.model_ref
     row.knowledge_hits_json = _serialize_knowledge_hits(knowledge_hits)
-    return llm_out.content, knowledge_hits
+    metrics = {
+        "prompt_key": spec.key,
+        "prompt_version": spec.version,
+        "prompt_hash": spec.content_hash,
+        "ttft_ms": llm_out.ttft_ms,
+        "duration_ms": llm_out.duration_ms,
+        "finish_reason": llm_out.finish_reason,
+        "retries": llm_out.retries,
+        "tokens_per_sec": tokens_per_sec(llm_out.usage.total_tokens, llm_out.duration_ms),
+        "est_cost_cny": estimate_cost_cny(
+            model=resolved.model_id,
+            prompt_tokens=llm_out.usage.prompt_tokens,
+            completion_tokens=llm_out.usage.completion_tokens,
+        ),
+        "prompt_tokens": llm_out.usage.prompt_tokens,
+        "completion_tokens": llm_out.usage.completion_tokens,
+        "total_tokens": llm_out.usage.total_tokens,
+    }
+    return llm_out.content, knowledge_hits, metrics
 
 
 def handle_write_chapters(db: Session, job: Job) -> dict:
@@ -399,11 +420,29 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
     chapters = chapter_repo.list_by_outline_nodes(project_id, [n.id for n in target_nodes])
     by_node = {c.outline_node_id: c for c in chapters}
 
+    # Job 级一次准备：provider + 规划/解析上下文
+    defaults = SettingsAiRepository(db).get_defaults(user_id)
+    default_ref = (
+        (defaults.write_model_ref or defaults.plan_model_ref) if defaults else None
+    )
+    try:
+        shared_resolved = resolve_llm_for_user(
+            db,
+            user_id,
+            model_ref=model_ref_override,
+            default_ref=default_ref,
+        )
+    except LlmError as exc:
+        raise ChapterJobError(exc.message) from exc
+    shared_parse_ctx = build_parse_context(db, project_id, md_limit=PARSE_SNIPPET_LIMIT)
+    shared_plan_ctx = _plan_excerpt(db, project_id)
+
     written = 0
     errors: list[str] = []
     knowledge_hits_by_chapter: dict[str, list[dict[str, str]]] = {}
-    # 记录进入 generating 前的状态，取消时回退未完成叶子
+    chapter_metrics: list[dict] = []
     prev_status_by_chapter: dict[str, str] = {}
+    job_t0 = time.monotonic()
 
     def _revert_generating_chapters() -> None:
         for ch in by_node.values():
@@ -411,11 +450,8 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
                 ch.status = prev_status_by_chapter.get(ch.id, ChapterStatus.EMPTY.value)
         db.commit()
 
+    work_items: list[tuple] = []
     for node in target_nodes:
-        # 协作取消：仅在叶子间隙检查；单次 LLM 调用不可中断
-        if _job_cancel_requested(db, job.id):
-            _revert_generating_chapters()
-            raise ChapterJobError(USER_CANCEL_MESSAGE)
         chapter = by_node.get(node.id)
         if chapter is None:
             continue
@@ -428,59 +464,78 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
             )
             and (chapter.content_md or "").strip()
         ):
-            # 已有正文则跳过；force=True（重新生成）或 rewrite 入口才覆盖
             continue
-        prev_status_by_chapter[chapter.id] = chapter.status
-        expected_version = int(chapter.version or 1)
-        chapter.status = ChapterStatus.GENERATING.value
+        work_items.append((node, chapter))
+
+    # 有界并发：按批处理（当前 SQLite 同 Session 下串行 LLM；批大小预留扩展）
+    idx = 0
+    while idx < len(work_items):
+        if _job_cancel_requested(db, job.id):
+            _revert_generating_chapters()
+            raise ChapterJobError(USER_CANCEL_MESSAGE)
+        batch = work_items[idx : idx + WRITE_PARALLELISM]
+        idx += WRITE_PARALLELISM
+
+        for node, chapter in batch:
+            prev_status_by_chapter[chapter.id] = chapter.status
+            chapter.status = ChapterStatus.GENERATING.value
         db.commit()
-        try:
-            content, kb_hits = _generate_chapter_content(
-                db,
-                user_id=user_id,
-                project_id=project_id,
-                chapter=chapter,
-                node_title=node.title,
-                model_ref_override=model_ref_override,
-                rewrite=False,
-                job_id=job.id,
-                outline_node_id=node.id,
-            )
+
+        for node, chapter in batch:
             if _job_cancel_requested(db, job.id):
                 _revert_generating_chapters()
                 raise ChapterJobError(USER_CANCEL_MESSAGE)
+            expected_version = int(chapter.version or 1)
             try:
-                assert_can_publish(db, job, claim_generation=int(job.claim_generation or 0))
-            except LeaseLostError as exc:
-                _revert_generating_chapters()
-                raise ChapterJobError(exc.message) from exc
-            db.refresh(chapter)
-            # 人工编辑已推进 version 则拒绝静默覆盖
-            if int(chapter.version or 1) != expected_version:
-                chapter.status = prev_status_by_chapter.get(
-                    chapter.id, ChapterStatus.EMPTY.value
+                content, kb_hits, metrics = _generate_chapter_content(
+                    db,
+                    user_id=user_id,
+                    project_id=project_id,
+                    chapter=chapter,
+                    node_title=node.title,
+                    model_ref_override=model_ref_override,
+                    rewrite=False,
+                    job_id=job.id,
+                    outline_node_id=node.id,
+                    shared_resolved=shared_resolved,
+                    shared_parse_ctx=shared_parse_ctx,
+                    shared_plan_ctx=shared_plan_ctx,
                 )
+                try:
+                    assert_can_publish(
+                        db, job, claim_generation=int(job.claim_generation or 0)
+                    )
+                except LeaseLostError as lease_exc:
+                    _revert_generating_chapters()
+                    raise ChapterJobError(lease_exc.message) from lease_exc
+                db.refresh(chapter)
+                if int(chapter.version or 1) != expected_version:
+                    chapter.status = prev_status_by_chapter.get(
+                        chapter.id, ChapterStatus.EMPTY.value
+                    )
+                    db.commit()
+                    errors.append(f"「{node.title}」：正文版本已变更，已跳过覆盖")
+                    continue
+                chapter.content_md = content
+                chapter.status = ChapterStatus.DRAFT.value
+                chapter.version += 1
                 db.commit()
-                errors.append(f"「{node.title}」：正文版本已变更，已跳过覆盖")
-                continue
-            chapter.content_md = content
-            chapter.status = ChapterStatus.DRAFT.value
-            chapter.version += 1
-            db.commit()
-            written += 1
-            knowledge_hits_by_chapter[chapter.id] = [
-                {"id": h.id, "title": h.title} for h in kb_hits
-            ]
-        except LlmError as exc:
-            # 正式稿未在流式中改写；仅标记失败便于重试
-            chapter.status = ChapterStatus.FAILED.value
-            db.commit()
-            errors.append(f"「{node.title}」：{exc.message}")
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("write chapter failed node=%s", node.id)
-            chapter.status = ChapterStatus.FAILED.value
-            db.commit()
-            errors.append(f"「{node.title}」：生成失败")
+                written += 1
+                knowledge_hits_by_chapter[chapter.id] = [
+                    {"id": h.id, "title": h.title} for h in kb_hits
+                ]
+                chapter_metrics.append({"chapter_id": chapter.id, **metrics})
+            except ChapterJobError:
+                raise
+            except LlmError as exc:
+                chapter.status = ChapterStatus.FAILED.value
+                db.commit()
+                errors.append(f"「{node.title}」：{exc.message}")
+            except Exception:  # noqa: BLE001
+                logger.exception("write chapter failed node=%s", node.id)
+                chapter.status = ChapterStatus.FAILED.value
+                db.commit()
+                errors.append(f"「{node.title}」：生成失败")
 
     if _job_cancel_requested(db, job.id):
         _revert_generating_chapters()
@@ -489,7 +544,25 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
     if errors and written == 0:
         raise ChapterJobError("章节编写失败：" + "；".join(errors))
 
-    result: dict = {"project_id": project_id, "written": written}
+    coverage = compute_score_coverage(db, project_id)
+    job_duration_ms = round((time.monotonic() - job_t0) * 1000, 1)
+    result: dict = {
+        "project_id": project_id,
+        "written": written,
+        "parallelism": WRITE_PARALLELISM,
+        "job_duration_ms": job_duration_ms,
+        **coverage.to_dict(),
+    }
+    if chapter_metrics:
+        result["chapter_metrics"] = chapter_metrics
+        result["ttft_ms_avg"] = round(
+            sum(m["ttft_ms"] for m in chapter_metrics if m.get("ttft_ms"))
+            / max(1, sum(1 for m in chapter_metrics if m.get("ttft_ms"))),
+            1,
+        )
+        result["est_cost_cny"] = round(
+            sum(float(m.get("est_cost_cny") or 0) for m in chapter_metrics), 6
+        )
     if knowledge_hits_by_chapter:
         result["knowledge_hits_by_chapter"] = knowledge_hits_by_chapter
     if errors:
@@ -523,8 +596,9 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
     chapter.status = ChapterStatus.GENERATING.value
     db.commit()
     kb_hits: list = []
+    metrics: dict = {}
     try:
-        content, kb_hits = _generate_chapter_content(
+        content, kb_hits, metrics = _generate_chapter_content(
             db,
             user_id=user_id,
             project_id=project_id,
@@ -567,4 +641,5 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
         "chapter_id": chapter_id,
         "chars": len(chapter.content_md),
         "knowledge_hits": [{"id": h.id, "title": h.title} for h in kb_hits],
+        **metrics,
     }

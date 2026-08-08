@@ -283,19 +283,20 @@ def build_parse_context(
     boq_inject_limit = 0
     if purpose == "plan":
         md_limit = min(md_limit, 2000)
-        score_limit = min(score_limit, 18)
-        score_detail_limit = 120
+        # 全量评分骨架进 prompt；细则截断控长
+        score_limit = max(score_limit, 500)
+        score_detail_limit = 80
         summary_limit = 1600
     elif purpose == "directions":
         md_limit = min(md_limit, 1800)
-        score_limit = min(score_limit, 14)
-        score_detail_limit = 100
+        score_limit = max(score_limit, 500)
+        score_detail_limit = 80
         summary_limit = 1000
         boq_inject_limit = 1200
     elif purpose == "outline":
         md_limit = min(md_limit, 1800)
-        score_limit = min(score_limit, 18)
-        score_detail_limit = 120
+        score_limit = max(score_limit, 500)
+        score_detail_limit = 80
         summary_limit = 1200
 
     row = db.get(ParseResult, project_id)
@@ -418,7 +419,9 @@ def build_parse_context(
         parts.append("工程量清单摘录：\n" + inject)
 
     if md_excerpt:
-        parts.append("招文摘录：\n" + md_excerpt)
+        from app.integrations.llm.prompts.fence import fence_untrusted
+
+        parts.append("招文摘录：\n" + fence_untrusted(md_excerpt, name="tender_excerpt"))
 
     return "\n\n".join(parts) if parts else "（解析内容为空，请结合项目自行拟定。）"
 

@@ -923,15 +923,20 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
     repo.replace_all(project_id, nodes)
     db.commit()
 
+    from app.domains.outline.score_coverage import compute_score_coverage
+    from app.integrations.llm.prompts import get_prompt
+
+    coverage = compute_score_coverage(db, project_id)
+    spec = get_prompt("outline.generate")
     result: dict = {
         "project_id": project_id,
         "node_count": len(nodes),
         "model_ref": resolved.model_ref,
         "basis_mode": basis_mode,
+        "prompt_key": spec.key,
+        "prompt_version": spec.version,
+        **coverage.to_dict(),
     }
-    unmapped = _unmapped_score_ids(db, project_id, nodes, repo.loads_score_refs)
-    if unmapped:
-        result["unmapped_score_ids"] = unmapped
     return result
 
 
