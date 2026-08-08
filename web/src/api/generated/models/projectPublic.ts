@@ -7,6 +7,8 @@
 
 export interface ProjectPublic {
   appellation: string | null;
+  biz_detail?: string | null;
+  biz_subtype?: string | null;
   biz_type: string;
   created_at: string;
   current_step: string;

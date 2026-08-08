@@ -73,7 +73,7 @@ def test_upload_md_parse_markdown_creates_result(client: TestClient) -> None:
     created = client.post(
         "/api/v1/projects",
         headers=headers,
-        json={"title": "MD 解析样例", "biz_type": "工程", "current_step": "extract"},
+        json={"title": "MD 解析样例", "biz_type": "道路工程", "current_step": "extract"},
     )
     assert created.status_code == 200
     project_id = created.json()["data"]["id"]

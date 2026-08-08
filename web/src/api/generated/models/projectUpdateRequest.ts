@@ -4,13 +4,17 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { EngineeringIndustry } from './engineeringIndustry';
+import type { SupervisionTestingSubtype } from './supervisionTestingSubtype';
 
 /**
  * 通用 PATCH 不含 current_step / parse_status，防止客户端跳步。
  */
 export interface ProjectUpdateRequest {
   appellation?: string | null;
-  biz_type?: string | null;
+  biz_detail?: string | null;
+  biz_subtype?: SupervisionTestingSubtype | null;
+  biz_type?: EngineeringIndustry | null;
   knowledge_ids?: string[] | null;
   title?: string | null;
 }

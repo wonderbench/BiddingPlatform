@@ -127,7 +127,7 @@ def test_md_to_docx_smoke_chain(client: TestClient) -> None:
     created = client.post(
         "/api/v1/projects",
         headers=headers,
-        json={"title": "GateC MD 闭环", "biz_type": "工程"},
+        json={"title": "GateC MD 闭环", "biz_type": "道路工程"},
     )
     assert created.status_code == 200
     project_id = created.json()["data"]["id"]

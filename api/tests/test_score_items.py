@@ -83,7 +83,7 @@ def test_patch_text_blob_enters_parse_context(client: TestClient) -> None:
     created = client.post(
         "/api/v1/projects",
         headers=headers,
-        json={"title": "评分链路", "biz_type": "工程", "current_step": "extract"},
+        json={"title": "评分链路", "biz_type": "道路工程", "current_step": "extract"},
     )
     project_id = created.json()["data"]["id"]
 
@@ -184,7 +184,7 @@ def test_parse_markdown_llm_score_extract(client: TestClient, monkeypatch: pytes
     created = client.post(
         "/api/v1/projects",
         headers=headers,
-        json={"title": "LLM 评分抽取", "biz_type": "工程", "current_step": "extract"},
+        json={"title": "LLM 评分抽取", "biz_type": "道路工程", "current_step": "extract"},
     )
     project_id = created.json()["data"]["id"]
     md_body = "# 招标\n\n## 评分办法\n质量保证措施（6分）\n"
@@ -233,7 +233,7 @@ def test_confirm_empty_scores_requires_ack(client: TestClient) -> None:
     created = client.post(
         "/api/v1/projects",
         headers=headers,
-        json={"title": "空评分门禁", "biz_type": "工程", "current_step": "extract"},
+        json={"title": "空评分门禁", "biz_type": "道路工程", "current_step": "extract"},
     )
     project_id = created.json()["data"]["id"]
     client.patch(

@@ -394,6 +394,8 @@ export function listProjects(): Promise<ProjectPublic[]> {
 export function createProject(payload: {
   title: string;
   biz_type?: string;
+  biz_subtype?: string | null;
+  biz_detail?: string | null;
   appellation?: string;
   knowledge_ids?: string[];
 }): Promise<ProjectPublic> {
@@ -409,6 +411,8 @@ export function updateProject(
   payload: Partial<{
     title: string;
     biz_type: string;
+    biz_subtype: string | null;
+    biz_detail: string | null;
     appellation: string | null;
     knowledge_ids: string[];
   }>,

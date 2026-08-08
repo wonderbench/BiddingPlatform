@@ -71,7 +71,7 @@ def test_re_extract_structure_preserves_scores_and_fills_boq(client: TestClient)
     created = client.post(
         "/api/v1/projects",
         headers=headers,
-        json={"title": "重抽样例", "biz_type": "工程", "current_step": "extract"},
+        json={"title": "重抽样例", "biz_type": "道路工程", "current_step": "extract"},
     )
     project_id = created.json()["data"]["id"]
 
@@ -161,7 +161,7 @@ def test_light_re_extract_preserves_llm_overview(client: TestClient) -> None:
     created = client.post(
         "/api/v1/projects",
         headers=headers,
-        json={"title": "概况保留", "biz_type": "工程", "current_step": "extract"},
+        json={"title": "概况保留", "biz_type": "道路工程", "current_step": "extract"},
     )
     project_id = created.json()["data"]["id"]
     md_body = """# 第一章投标邀请函
@@ -211,7 +211,7 @@ def test_light_re_extract_preserves_llm_overview(client: TestClient) -> None:
                 "summary_source": "llm",
                 "toc": ["第一章投标邀请函", "第二章投标人须知"],
                 "sections": ["第一章投标邀请函", "第二章投标人须知"],
-                "biz_type": "工程",
+                "biz_type": "道路工程",
             }
         },
     )

@@ -42,20 +42,22 @@ _LABEL_PROJECT_NAME_RE = re.compile(
     r"(?:项目名称|采购内容|采购项目名称)\s*[：:]\s*[《「]?([^\n《」》]{4,80})"
 )
 _LABEL_BIZ_RE = re.compile(r"采购类别\s*[：:]\s*([^\n]{2,20})")
-# 工程类别启发式（细类优先于笼统「工程」）
+# 工程类别启发式（细类优先；裸「施工/工程」不足以判道路工程）
 _MAINTENANCE_HINT_RE = re.compile(r"养护")
 _BRIDGE_TUNNEL_HINT_RE = re.compile(r"桥梁|隧道")
 _MUNICIPAL_HINT_RE = re.compile(r"市政|管网|排水|环卫|绿化|给水|污水")
 _BUILDING_HINT_RE = re.compile(r"房建|建筑|装修|房屋|住宅|办公楼")
-_ROAD_HINT_RE = re.compile(r"公路|道路|路面|路基|施工|工程")
+_ROAD_HINT_RE = re.compile(r"公路|道路|路面|路基")
 _SUPERVISION_HINT_RE = re.compile(r"工程监理|监理服务|监理项目|招标代理监理")
+_TESTING_HINT_RE = re.compile(r"检测|试验检测")
+_MONITORING_HINT_RE = re.compile(r"监测")
 
 
 def extract_structure_from_markdown(text: str, source_name: str | None = None) -> dict[str, Any]:
     """从 Markdown 抽最小结构，供后续规划步骤使用。"""
     lines = [ln.rstrip() for ln in text.splitlines()]
     title = _project_title(text, lines, source_name)
-    biz_type = _guess_biz_type(text, title)
+    guessed = _guess_biz_type(text, title)
     toc, toc_source = _resolve_toc(lines)
     clauses = _extract_clauses(lines, toc)
     # 概况取前若干自然段，避免只剩文首碎片
@@ -76,7 +78,12 @@ def extract_structure_from_markdown(text: str, source_name: str | None = None) -
         "tech_dir": tech_dir,
         "tech_dir_source": tech_meta.get("tech_dir_source"),
         "clauses": clauses,
-        "biz_type": biz_type,
+        # 双写：detected_* 为主建议字段；biz_type 别名供过渡期前端兼容
+        "detected_biz_type": guessed["biz_type"],
+        "detected_biz_subtype": guessed["biz_subtype"],
+        "biz_confidence": guessed["confidence"],
+        "biz_evidence": guessed["evidence"],
+        "biz_type": guessed["biz_type"],
         "source_name": source_name,
         # 多标段：识别结果；selected_lot_id 由用户选择后写入（L1）
         "lots": lots,
@@ -147,36 +154,107 @@ def _project_title(text: str, lines: list[str], source_name: str | None) -> str:
     return "未命名招文"
 
 
-def _guess_biz_type(text: str, title: str) -> str:
-    """工程类别启发式：细类优先；裸「监理」不因排斥条款误判。"""
+def _guess_supervision_subtype(sample: str, title: str) -> str:
+    """监理检测子型轻量推断；组合优先于单子型。"""
+    hit_sup = "监理" in title or "监理" in sample[:2000]
+    hit_test = bool(_TESTING_HINT_RE.search(title) or _TESTING_HINT_RE.search(sample[:2000]))
+    hit_mon = bool(_MONITORING_HINT_RE.search(title) or _MONITORING_HINT_RE.search(sample[:2000]))
+    hits = sum(1 for x in (hit_sup, hit_test, hit_mon) if x)
+    if hits >= 2:
+        return "组合"
+    if hit_test and not hit_sup:
+        return "检测"
+    if hit_mon and not hit_sup:
+        return "监测"
+    return "监理"
+
+
+def _guess_biz_type(text: str, title: str) -> dict[str, Any]:
+    """工程类别启发式：细类优先；返回建议值 + 轻量置信度/证据。"""
     sample = f"{title}\n{text[:12000]}"
-    # 标题含监理 → 监理检测（强于养护/工程弱匹配）
+    # 标题含监理 → 监理检测（强于养护/工程弱匹配；排斥条款中的裸「监理」不走此分支）
     if "监理" in title:
-        return "监理检测"
+        subtype = _guess_supervision_subtype(sample, title)
+        return {
+            "biz_type": "监理检测",
+            "biz_subtype": subtype,
+            "confidence": 0.9,
+            "evidence": [f"项目名称含监理（子型建议：{subtype}）"],
+        }
     if _MAINTENANCE_HINT_RE.search(sample):
-        return "道路养护"
+        return {
+            "biz_type": "道路养护",
+            "biz_subtype": None,
+            "confidence": 0.86,
+            "evidence": ["正文或标题含养护"],
+        }
     if _BRIDGE_TUNNEL_HINT_RE.search(sample):
-        return "桥梁隧道"
+        return {
+            "biz_type": "桥梁隧道",
+            "biz_subtype": None,
+            "confidence": 0.84,
+            "evidence": ["正文或标题含桥梁/隧道"],
+        }
     if _MUNICIPAL_HINT_RE.search(sample):
-        return "市政工程"
+        return {
+            "biz_type": "市政工程",
+            "biz_subtype": None,
+            "confidence": 0.82,
+            "evidence": ["正文或标题含市政/管网等关键词"],
+        }
     if _BUILDING_HINT_RE.search(sample):
-        return "房建工程"
+        return {
+            "biz_type": "房建工程",
+            "biz_subtype": None,
+            "confidence": 0.82,
+            "evidence": ["正文或标题含房建/建筑等关键词"],
+        }
     if _SUPERVISION_HINT_RE.search(sample):
-        return "监理检测"
+        subtype = _guess_supervision_subtype(sample, title)
+        return {
+            "biz_type": "监理检测",
+            "biz_subtype": subtype,
+            "confidence": 0.8,
+            "evidence": [f"正文含监理服务类表述（子型建议：{subtype}）"],
+        }
     if _ROAD_HINT_RE.search(sample):
-        return "道路工程"
+        return {
+            "biz_type": "道路工程",
+            "biz_subtype": None,
+            "confidence": 0.78,
+            "evidence": ["正文或标题含公路/道路/路面/路基"],
+        }
     m = _LABEL_BIZ_RE.search(sample)
     if m:
         label = _clean_title(m.group(1))
         if "养护" in label:
-            return "道路养护"
+            return {
+                "biz_type": "道路养护",
+                "biz_subtype": None,
+                "confidence": 0.75,
+                "evidence": [f"采购类别标签：{label}"],
+            }
         if "市政" in label:
-            return "市政工程"
+            return {
+                "biz_type": "市政工程",
+                "biz_subtype": None,
+                "confidence": 0.75,
+                "evidence": [f"采购类别标签：{label}"],
+            }
         if "监理" in label:
-            return "监理检测"
-        if "工程" in label:
-            return "道路工程"
-    return "其他"
+            return {
+                "biz_type": "监理检测",
+                "biz_subtype": "监理",
+                "confidence": 0.75,
+                "evidence": [f"采购类别标签：{label}"],
+            }
+        # 裸「工程/服务」等泛词不足以判道路工程
+    return {
+        "biz_type": "其他",
+        "biz_subtype": None,
+        "confidence": 0.4,
+        "evidence": ["未匹配到明确工程细类关键词"],
+    }
 
 
 def _first_heading(lines: list[str]) -> str | None:

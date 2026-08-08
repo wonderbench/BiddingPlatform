@@ -36,7 +36,7 @@ def _seed_project(session: Session, project_id: str, user_id: str) -> Project:
         id=project_id,
         user_id=user_id,
         title="方向编辑",
-        biz_type="工程",
+        biz_type="道路工程",
         current_step="outline",
     )
     session.add(project)

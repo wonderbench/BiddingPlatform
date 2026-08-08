@@ -979,6 +979,20 @@
         "title": "ChapterWriteRequest",
         "type": "object"
       },
+      "EngineeringIndustry": {
+        "description": "工程类别（中文值写入 DB / OpenAPI，与前端展示一致）。",
+        "enum": [
+          "道路工程",
+          "道路养护",
+          "市政工程",
+          "桥梁隧道",
+          "房建工程",
+          "监理检测",
+          "其他"
+        ],
+        "title": "EngineeringIndustry",
+        "type": "string"
+      },
       "EnterpriseProfileUpdateRequest": {
         "properties": {
           "basic_json": {
@@ -3390,11 +3404,31 @@
             ],
             "title": "Appellation"
           },
+          "biz_detail": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Biz Detail"
+          },
+          "biz_subtype": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SupervisionTestingSubtype"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "biz_type": {
-            "default": "其他",
-            "maxLength": 32,
-            "title": "Biz Type",
-            "type": "string"
+            "$ref": "#/components/schemas/EngineeringIndustry",
+            "default": "其他"
           },
           "knowledge_ids": {
             "items": {
@@ -3428,6 +3462,30 @@
               }
             ],
             "title": "Appellation"
+          },
+          "biz_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Biz Detail"
+          },
+          "biz_subtype": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Biz Subtype"
           },
           "biz_type": {
             "title": "Biz Type",
@@ -3517,17 +3575,37 @@
             ],
             "title": "Appellation"
           },
-          "biz_type": {
+          "biz_detail": {
             "anyOf": [
               {
-                "maxLength": 32,
+                "maxLength": 80,
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Biz Type"
+            "title": "Biz Detail"
+          },
+          "biz_subtype": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SupervisionTestingSubtype"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "biz_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EngineeringIndustry"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "knowledge_ids": {
             "anyOf": [
@@ -3816,6 +3894,17 @@
         ],
         "title": "SourceFilePublic",
         "type": "object"
+      },
+      "SupervisionTestingSubtype": {
+        "description": "监理检测子型；仅 biz_type=监理检测 时使用。",
+        "enum": [
+          "监理",
+          "检测",
+          "监测",
+          "组合"
+        ],
+        "title": "SupervisionTestingSubtype",
+        "type": "string"
       },
       "TableStyleOptions": {
         "description": "Markdown 表导出样式。",

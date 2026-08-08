@@ -107,7 +107,7 @@ def _seed_outline(client: TestClient, headers: dict[str, str]) -> str:
     created = client.post(
         "/api/v1/projects",
         headers=headers,
-        json={"title": "篇幅测", "biz_type": "其他"},
+        json={"title": "篇幅测", "biz_type": "道路工程"},
     )
     assert created.status_code == 200
     pid = created.json()["data"]["id"]

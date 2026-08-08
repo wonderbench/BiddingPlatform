@@ -86,7 +86,7 @@ def _seed_outline_project(client: TestClient, headers: dict[str, str]) -> tuple[
     created = client.post(
         "/api/v1/projects",
         headers=headers,
-        json={"title": "AI 编辑样例", "biz_type": "工程"},
+        json={"title": "AI 编辑样例", "biz_type": "道路工程"},
     )
     project_id = created.json()["data"]["id"]
     root_id = str(uuid4())

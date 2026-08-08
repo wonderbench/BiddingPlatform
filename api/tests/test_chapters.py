@@ -75,7 +75,7 @@ def _seed_outline_leaves(client: TestClient, headers: dict[str, str]) -> tuple[s
     created = client.post(
         "/api/v1/projects",
         headers=headers,
-        json={"title": "M5 样例", "biz_type": "工程", "current_step": "extract"},
+        json={"title": "M5 样例", "biz_type": "道路工程", "current_step": "extract"},
     )
     project_id = created.json()["data"]["id"]
     client.patch(
