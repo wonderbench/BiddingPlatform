@@ -21,6 +21,7 @@ import { useMemo } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import logo from '../assets/logo.png';
 import { clearStoredToken } from '../api/client';
+import { AiTipBanner } from '../components/AiTipBanner';
 import { useUserAvatar } from '../hooks/useUserAvatar';
 import { useAuth } from '../contexts/AuthContext';
 import { AppSiderProvider, useAppSider } from '../contexts/AppSiderContext';
@@ -205,6 +206,7 @@ function AppShellInner() {
           </div>
         </Sider>
         <Content className="app-content">
+          <AiTipBanner />
           <Outlet />
         </Content>
       </Layout>

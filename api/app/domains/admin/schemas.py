@@ -1,6 +1,7 @@
 """管理端 API DTO。"""
 
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -12,6 +13,8 @@ class AdminUserItem(BaseModel):
     nickname: str | None
     is_active: bool = True
     must_change_password: bool = False
+    last_login_at: datetime | None = None
+    token_version: int = 0
 
 
 class AdminUserCreateRequest(BaseModel):
@@ -28,12 +31,18 @@ class AdminUserUpdateRequest(BaseModel):
     must_change_password: bool | None = None
 
 
+class AdminResetPasswordRequest(BaseModel):
+    password: str = Field(..., min_length=6, max_length=72)
+
+
 class UsageAggregateItem(BaseModel):
     user_id: str | None
     username: str | None
     job_count: int
     llm_calls: int
     total_tokens: int
+    est_cost_cny: float = 0.0
+    avg_ttft_ms: float | None = None
     last_active_at: datetime | None
 
 
@@ -55,6 +64,13 @@ class UsageLogItem(BaseModel):
     total_tokens: int
     status: str
     error_code: str | None
+    duration_ms: int | None = None
+    ttft_ms: int | None = None
+    est_cost_cny: float | None = None
+    prompt_key: str | None = None
+    prompt_version: str | None = None
+    retries: int = 0
+    fallback: str | None = None
     created_at: datetime
 
 
@@ -94,3 +110,30 @@ class JobSummaryItem(BaseModel):
 
 class JobSummaryResponse(BaseModel):
     items: list[JobSummaryItem]
+    worker_heartbeat: dict[str, Any] | None = None
+
+
+class AdminJobItem(BaseModel):
+    id: str
+    type: str
+    project_id: str | None
+    user_id: str | None
+    status: str
+    attempts: int
+    error: str | None
+    cancel_requested: bool = False
+    lease_owner: str | None = None
+    lease_until: datetime | None = None
+    claim_generation: int = 0
+    queue_age_sec: int | None = None
+    result: dict[str, Any] | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AdminJobListResponse(BaseModel):
+    items: list[AdminJobItem]
+    total: int
+    page: int
+    page_size: int
+    worker_heartbeat: dict[str, Any] | None = None

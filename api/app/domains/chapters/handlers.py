@@ -362,6 +362,16 @@ def _generate_chapter_content(
         completion_tokens=llm_out.usage.completion_tokens,
         total_tokens=llm_out.usage.total_tokens,
         status="succeeded",
+        duration_ms=llm_out.duration_ms,
+        ttft_ms=llm_out.ttft_ms,
+        est_cost_cny=estimate_cost_cny(
+            model=resolved.model_id,
+            prompt_tokens=llm_out.usage.prompt_tokens,
+            completion_tokens=llm_out.usage.completion_tokens,
+        ),
+        prompt_key=spec.key,
+        prompt_version=spec.version,
+        retries=llm_out.retries,
     )
     row = db.get(Chapter, chapter_id) or chapter
     row.model_used = resolved.model_ref

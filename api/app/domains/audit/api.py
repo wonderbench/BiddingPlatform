@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.response import success
 from app.domains.audit.schemas import (
+    AuditFindingUpdateRequest,
     AuditFrameworkConfirmRequest,
     AuditFrameworkUpdateRequest,
     AuditProjectCreateRequest,
@@ -150,6 +151,18 @@ def list_audit_findings(
 ) -> dict:
     items = AuditService(db).list_findings(user, project_id)
     return success(data=[item.model_dump(mode="json") for item in items])
+
+
+@router.patch("/projects/{project_id}/findings/{finding_id}")
+def update_audit_finding(
+    project_id: str,
+    finding_id: str,
+    payload: AuditFindingUpdateRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = AuditService(db).update_finding(user, project_id, finding_id, payload)
+    return success(data=data.model_dump(mode="json"))
 
 
 @router.get("/projects/{project_id}/report/docx")

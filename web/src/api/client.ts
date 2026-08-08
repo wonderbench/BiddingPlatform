@@ -119,8 +119,11 @@ export function login(payload: { username: string; password: string }): Promise<
 export function changePassword(payload: {
   old_password: string;
   new_password: string;
-}): Promise<null> {
-  return apiRequest<null>('/auth/me/password', { method: 'POST', body: payload });
+}): Promise<{ access_token: string; token_type: string }> {
+  return apiRequest<{ access_token: string; token_type: string }>('/auth/me/password', {
+    method: 'POST',
+    body: payload,
+  });
 }
 
 export function uploadAvatar(file: File): Promise<UserPublic> {
@@ -136,6 +139,8 @@ export type AdminUserItem = {
   nickname: string | null;
   is_active: boolean;
   must_change_password: boolean;
+  last_login_at?: string | null;
+  token_version?: number;
 };
 
 export type UsageAggregateItem = {
@@ -144,6 +149,8 @@ export type UsageAggregateItem = {
   job_count: number;
   llm_calls: number;
   total_tokens: number;
+  est_cost_cny?: number;
+  avg_ttft_ms?: number | null;
   last_active_at: string | null;
 };
 
@@ -180,6 +187,71 @@ export type JobSummaryItem = {
 
 export type JobSummaryResponse = {
   items: JobSummaryItem[];
+  worker_heartbeat?: {
+    worker_id?: string;
+    at?: string;
+  } | null;
+};
+
+export type AdminJobItem = {
+  id: string;
+  type: string;
+  project_id: string | null;
+  user_id: string | null;
+  status: string;
+  attempts: number;
+  error: string | null;
+  cancel_requested: boolean;
+  lease_owner: string | null;
+  lease_until: string | null;
+  claim_generation: number;
+  queue_age_sec: number | null;
+  result?: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdminJobListResponse = {
+  items: AdminJobItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  worker_heartbeat?: {
+    worker_id?: string;
+    at?: string;
+  } | null;
+};
+
+export type WorkSummaryResponse = {
+  recent_projects: Array<{
+    id: string;
+    title: string;
+    current_step: string;
+    updated_at: string;
+  }>;
+  active_jobs: Array<{
+    id: string;
+    type: string;
+    status: string;
+    project_id: string | null;
+    error: string | null;
+    updated_at: string;
+  }>;
+  failed_jobs: Array<{
+    id: string;
+    type: string;
+    status: string;
+    project_id: string | null;
+    error: string | null;
+    updated_at: string;
+  }>;
+  last_login_at: string | null;
+};
+
+export type StorageIntegrityReport = {
+  missing_count: number;
+  checked_at?: string;
+  items?: Array<Record<string, unknown>>;
 };
 
 export function listAdminUsers(): Promise<AdminUserItem[]> {
@@ -205,6 +277,22 @@ export function updateAdminUser(
   },
 ): Promise<AdminUserItem> {
   return apiRequest<AdminUserItem>(`/admin/users/${userId}`, { method: 'PATCH', body: payload });
+}
+
+export function resetAdminUserPassword(
+  userId: string,
+  password: string,
+): Promise<AdminUserItem> {
+  return apiRequest<AdminUserItem>(`/admin/users/${userId}/reset-password`, {
+    method: 'POST',
+    body: { password },
+  });
+}
+
+export function revokeAdminUserSessions(userId: string): Promise<AdminUserItem> {
+  return apiRequest<AdminUserItem>(`/admin/users/${userId}/revoke-sessions`, {
+    method: 'POST',
+  });
 }
 
 export function fetchAdminUsage(params?: {
@@ -243,6 +331,52 @@ export function fetchAdminActivities(params?: {
 
 export function fetchAdminJobsSummary(): Promise<JobSummaryResponse> {
   return apiRequest<JobSummaryResponse>('/admin/jobs/summary');
+}
+
+export function listAdminJobs(params?: {
+  status?: string;
+  type?: string;
+  project_id?: string;
+  user_id?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<AdminJobListResponse> {
+  const q = new URLSearchParams();
+  if (params?.status) q.set('status', params.status);
+  if (params?.type) q.set('type', params.type);
+  if (params?.project_id) q.set('project_id', params.project_id);
+  if (params?.user_id) q.set('user_id', params.user_id);
+  if (params?.page) q.set('page', String(params.page));
+  if (params?.page_size) q.set('page_size', String(params.page_size));
+  const suffix = q.toString() ? `?${q.toString()}` : '';
+  return apiRequest<AdminJobListResponse>(`/admin/jobs${suffix}`);
+}
+
+export function cancelAdminJob(jobId: string): Promise<AdminJobItem> {
+  return apiRequest<AdminJobItem>(`/admin/jobs/${jobId}/cancel`, { method: 'POST' });
+}
+
+export function retryAdminJob(jobId: string): Promise<AdminJobItem> {
+  return apiRequest<AdminJobItem>(`/admin/jobs/${jobId}/retry`, { method: 'POST' });
+}
+
+export function fetchStorageIntegrity(): Promise<StorageIntegrityReport> {
+  return apiRequest<StorageIntegrityReport>('/admin/storage-integrity');
+}
+
+export function fetchWorkSummary(): Promise<WorkSummaryResponse> {
+  return apiRequest<WorkSummaryResponse>('/auth/me/work-summary');
+}
+
+export function updateAuditFinding(
+  projectId: string,
+  findingId: string,
+  payload: { status: 'open' | 'resolved' | 'ignored'; review_note?: string | null },
+): Promise<AuditFindingPublic> {
+  return apiRequest<AuditFindingPublic>(
+    `/audit/projects/${projectId}/findings/${findingId}`,
+    { method: 'PATCH', body: payload },
+  );
 }
 
 export function fetchMe(): Promise<UserPublic> {

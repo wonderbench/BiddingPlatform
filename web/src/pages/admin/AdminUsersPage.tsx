@@ -1,13 +1,14 @@
-import { Button, Form, Input, Modal, Select, Switch, Table, Tag, message } from 'antd';
+import { Button, Form, Input, Modal, Select, Space, Switch, Table, Tag, message } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ApiError,
   createAdminUser,
   listAdminUsers,
+  resetAdminUserPassword,
+  revokeAdminUserSessions,
   updateAdminUser,
   type AdminUserItem,
 } from '../../api/client';
-import { userRoleLabel } from '../../contexts/AuthContext';
 
 const ROLE_OPTIONS = [
   { value: 'worker', label: '工作端' },
@@ -21,12 +22,15 @@ export function AdminUsersPanel() {
   const [rows, setRows] = useState<AdminUserItem[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [resetTarget, setResetTarget] = useState<AdminUserItem | null>(null);
+  const [resetting, setResetting] = useState(false);
   const [form] = Form.useForm<{
     username: string;
     password: string;
     role: string;
     nickname?: string;
   }>();
+  const [resetForm] = Form.useForm<{ password: string }>();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -57,6 +61,19 @@ export function AdminUsersPanel() {
     [load],
   );
 
+  const changeRole = useCallback(
+    async (row: AdminUserItem, role: string) => {
+      try {
+        await updateAdminUser(row.id, { role });
+        message.success('角色已更新');
+        await load();
+      } catch (err) {
+        message.error(err instanceof ApiError ? err.message : '角色更新失败');
+      }
+    },
+    [load],
+  );
+
   return (
     <>
       <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'flex-end' }}>
@@ -79,7 +96,16 @@ export function AdminUsersPanel() {
           {
             title: '角色',
             dataIndex: 'role',
-            render: (r: string) => userRoleLabel(r),
+            width: 140,
+            render: (r: string, row) => (
+              <Select
+                size="small"
+                value={r}
+                options={ROLE_OPTIONS}
+                style={{ width: 110 }}
+                onChange={(role) => void changeRole(row, role)}
+              />
+            ),
           },
           {
             title: '状态',
@@ -96,14 +122,35 @@ export function AdminUsersPanel() {
           },
           {
             title: '操作',
-            width: 120,
+            width: 280,
             render: (_v, row) => (
-              <Switch
-                checked={row.is_active}
-                checkedChildren="启用"
-                unCheckedChildren="禁用"
-                onChange={(checked) => void toggleActive(row, checked)}
-              />
+              <Space size="small" wrap>
+                <Switch
+                  checked={row.is_active}
+                  checkedChildren="启用"
+                  unCheckedChildren="禁用"
+                  onChange={(checked) => void toggleActive(row, checked)}
+                />
+                <Button size="small" onClick={() => setResetTarget(row)}>
+                  重置口令
+                </Button>
+                <Button
+                  size="small"
+                  onClick={() => {
+                    void (async () => {
+                      try {
+                        await revokeAdminUserSessions(row.id);
+                        message.success('已撤销该用户全部会话');
+                        await load();
+                      } catch (err) {
+                        message.error(err instanceof ApiError ? err.message : '撤销失败');
+                      }
+                    })();
+                  }}
+                >
+                  撤销会话
+                </Button>
+              </Space>
             ),
           },
         ]}
@@ -162,6 +209,46 @@ export function AdminUsersPanel() {
           </Form.Item>
           <Form.Item name="nickname" label="昵称">
             <Input maxLength={64} />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title={resetTarget ? `重置口令 · ${resetTarget.username}` : '重置口令'}
+        open={Boolean(resetTarget)}
+        confirmLoading={resetting}
+        onCancel={() => {
+          setResetTarget(null);
+          resetForm.resetFields();
+        }}
+        onOk={() => {
+          void resetForm.validateFields().then(async (values) => {
+            if (!resetTarget) return;
+            setResetting(true);
+            try {
+              await resetAdminUserPassword(resetTarget.id, values.password);
+              message.success('口令已重置，用户须重新登录并改密');
+              setResetTarget(null);
+              resetForm.resetFields();
+              await load();
+            } catch (err) {
+              message.error(err instanceof ApiError ? err.message : '重置失败');
+            } finally {
+              setResetting(false);
+            }
+          });
+        }}
+      >
+        <Form form={resetForm} layout="vertical">
+          <Form.Item
+            name="password"
+            label="新临时密码"
+            rules={[
+              { required: true, message: '请输入密码' },
+              { min: 6, message: '至少 6 位' },
+            ]}
+          >
+            <Input.Password />
           </Form.Item>
         </Form>
       </Modal>

@@ -9,6 +9,7 @@ export interface UserPublic {
   avatar_url: string | null;
   created_at: string;
   id: string;
+  last_login_at?: string | null;
   must_change_password?: boolean;
   nickname: string | null;
   role: string;
