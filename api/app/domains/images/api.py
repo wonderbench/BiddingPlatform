@@ -67,10 +67,12 @@ def delete_gallery(
 @router.get("/galleries/{gallery_id}/images")
 def list_gallery_images(
     gallery_id: str,
+    q: str | None = Query(default=None, description="按图片名称子串检索"),
+    category: str | None = Query(default=None, description="按分类精确筛选，如 沥青/水泥"),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    items = ImageGalleryService(db).list_images(user, gallery_id)
+    items = ImageGalleryService(db).list_images(user, gallery_id, q=q, category=category)
     return success(data=[item.model_dump(mode="json") for item in items])
 
 

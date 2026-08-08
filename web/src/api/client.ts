@@ -1273,6 +1273,7 @@ export async function downloadAuditReportDocx(
 export type GalleryPublic = {
   id: string;
   name: string;
+  scope: 'user' | 'system';
   owner_nickname: string | null;
   created_at: string;
   updated_at: string;
@@ -1285,6 +1286,7 @@ export type GalleryImagePublic = {
   url: string;
   size: number;
   status: 'ready' | 'failed';
+  category: string | null;
   created_at: string;
 };
 
@@ -1315,8 +1317,15 @@ export function deleteGallery(id: string): Promise<null> {
   return apiRequest<null>(`/images/galleries/${id}`, { method: 'DELETE' });
 }
 
-export function listGalleryImages(galleryId: string): Promise<GalleryImagePublic[]> {
-  return apiRequest<GalleryImagePublic[]>(`/images/galleries/${galleryId}/images`);
+export function listGalleryImages(
+  galleryId: string,
+  params?: { q?: string; category?: string },
+): Promise<GalleryImagePublic[]> {
+  const query = new URLSearchParams();
+  if (params?.q?.trim()) query.set('q', params.q.trim());
+  if (params?.category?.trim()) query.set('category', params.category.trim());
+  const suffix = query.size > 0 ? `?${query.toString()}` : '';
+  return apiRequest<GalleryImagePublic[]>(`/images/galleries/${galleryId}/images${suffix}`);
 }
 
 export function uploadGalleryImage(galleryId: string, file: File): Promise<GalleryImagePublic> {

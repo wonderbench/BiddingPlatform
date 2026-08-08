@@ -13,6 +13,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.config import get_settings
 from app.core.db import get_db
+from app.domains.images.seed import scan_and_register_system_gallery
 from app.main import app
 from app.models import Base
 from app.domains.auth.enums import UserRole
@@ -44,6 +45,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[TestCli
     app.dependency_overrides[get_db] = _override_db
     with TestClient(app) as test_client:
         test_client.sync_session_factory = TestingSession  # type: ignore[attr-defined]
+        test_client.files_root = files_root  # type: ignore[attr-defined]
         yield test_client
     app.dependency_overrides.clear()
     get_settings.cache_clear()
@@ -77,6 +79,7 @@ def test_gallery_crud_and_image_upload(client: TestClient) -> None:
     gallery = created.json()["data"]
     gallery_id = gallery["id"]
     assert gallery["name"] == "测试图库"
+    assert gallery["scope"] == "user"
     assert gallery["owner_nickname"] == "素材用户"
 
     renamed = client.patch(
@@ -97,6 +100,8 @@ def test_gallery_crud_and_image_upload(client: TestClient) -> None:
     image = uploaded.json()["data"]
     assert image["gallery_id"] == gallery_id
     assert image["status"] == "ready"
+    assert image["category"] is None
+    assert image["name"] == "demo"
     assert image["url"].startswith("/api/v1/images/images/")
     assert image["url"].endswith("/file")
     image_id = image["id"]
@@ -109,7 +114,7 @@ def test_gallery_crud_and_image_upload(client: TestClient) -> None:
     assert anon.status_code == 401
 
     # 公开静态路径已拆除
-    static = client.get(f"/files/galleries/should-not-exist.png")
+    static = client.get("/files/galleries/should-not-exist.png")
     assert static.status_code == 404
 
     listed = client.get(f"/api/v1/images/galleries/{gallery_id}/images", headers=headers)
@@ -124,6 +129,79 @@ def test_gallery_crud_and_image_upload(client: TestClient) -> None:
 
     after = client.get("/api/v1/images/galleries", headers=headers)
     assert after.json()["data"] == []
+
+
+def test_system_gallery_seed_search_and_readonly(client: TestClient) -> None:
+    files_root: Path = client.files_root  # type: ignore[attr-defined]
+    asphalt = files_root / "galleries" / "_system" / "沥青"
+    cement = files_root / "galleries" / "_system" / "水泥"
+    asphalt.mkdir(parents=True)
+    cement.mkdir(parents=True)
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    (asphalt / "针入度仪.png").write_bytes(png)
+    (asphalt / "延度仪.png").write_bytes(png)
+    (cement / "维卡仪.png").write_bytes(png)
+
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session = factory()
+    try:
+        stats1 = scan_and_register_system_gallery(session)
+        session.commit()
+        assert stats1["created"] == 3
+        stats2 = scan_and_register_system_gallery(session)
+        session.commit()
+        assert stats2["skipped"] == 3
+        assert stats2["created"] == 0
+    finally:
+        session.close()
+
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    galleries = client.get("/api/v1/images/galleries", headers=headers)
+    assert galleries.status_code == 200
+    rows = galleries.json()["data"]
+    assert len(rows) == 1
+    assert rows[0]["scope"] == "system"
+    assert rows[0]["name"] == "系统图库"
+    gallery_id = rows[0]["id"]
+
+    # 名称检索
+    hit = client.get(
+        f"/api/v1/images/galleries/{gallery_id}/images",
+        headers=headers,
+        params={"q": "针入度"},
+    )
+    assert hit.status_code == 200
+    hit_data = hit.json()["data"]
+    assert len(hit_data) == 1
+    assert hit_data[0]["name"] == "针入度仪"
+    assert hit_data[0]["category"] == "沥青"
+
+    # 分类筛选
+    cat = client.get(
+        f"/api/v1/images/galleries/{gallery_id}/images",
+        headers=headers,
+        params={"category": "水泥"},
+    )
+    assert cat.status_code == 200
+    cat_data = cat.json()["data"]
+    assert len(cat_data) == 1
+    assert cat_data[0]["name"] == "维卡仪"
+
+    # 系统图库只读
+    forbidden = client.post(
+        f"/api/v1/images/galleries/{gallery_id}/images",
+        headers=headers,
+        files={"file": ("x.png", png, "image/png")},
+    )
+    assert forbidden.status_code == 403
+    assert forbidden.json()["code"] == 40385
+
+    rename_forbidden = client.patch(
+        f"/api/v1/images/galleries/{gallery_id}",
+        headers=headers,
+        json={"name": "改名"},
+    )
+    assert rename_forbidden.status_code == 403
 
 
 def test_enterprise_profile_get_put(client: TestClient) -> None:

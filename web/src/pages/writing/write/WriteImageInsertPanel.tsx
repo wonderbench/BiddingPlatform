@@ -35,6 +35,7 @@ export function WriteImageInsertPanel({
     void (async () => {
       setLoading(true);
       try {
+        // 跨可访问图库（含系统预置）检索；与 /images/search 对齐
         const imgs = await searchGalleryImages(activeKw ?? undefined);
         if (!cancelled) setImages(imgs.filter((i) => i.status === 'ready'));
       } catch (e) {
@@ -90,7 +91,7 @@ export function WriteImageInsertPanel({
           </div>
         </div>
         <div className={styles.imageGalleryHead}>
-          <span>个人图库{activeKw ? ` · ${activeKw}` : ''}</span>
+          <span>图库（系统 + 个人）{activeKw ? ` · ${activeKw}` : ''}</span>
           <Link to="/assets/images">管理</Link>
         </div>
         <div className={styles.imageGalleryBody}>
@@ -103,7 +104,8 @@ export function WriteImageInsertPanel({
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               description={
                 <span>
-                  暂无匹配图片，请先到 <Link to="/assets/images">图片库</Link> 上传，或换个关键词
+                  {activeKw ? `未找到与「${activeKw}」匹配的图片，` : '暂无图片，'}
+                  请先到 <Link to="/assets/images">图片库</Link> 查看，或换个关键词
                 </span>
               }
             />
@@ -114,7 +116,7 @@ export function WriteImageInsertPanel({
                   key={img.id}
                   type="button"
                   className={styles.imageThumb}
-                  title={img.name}
+                  title={img.category ? `${img.name}（${img.category}）` : img.name}
                   onClick={() => onInsert(img)}
                 >
                   <AuthImage src={img.url} alt={img.name} />

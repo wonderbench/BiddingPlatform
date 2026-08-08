@@ -5,7 +5,12 @@ from sqlalchemy.orm import Session
 from app.domains.auth.enums import UserRole
 from app.domains.auth.errors import ViewerWriteForbiddenError
 from app.domains.auth.models import User
-from app.domains.images.errors import GalleryNotFoundError, GalleryImageNotFoundError
+from app.domains.images.enums import GalleryScope
+from app.domains.images.errors import (
+    GalleryImageNotFoundError,
+    GalleryNotFoundError,
+    GallerySystemReadOnlyError,
+)
 from app.domains.images.models import GalleryImage, ImageGallery
 from app.domains.images.repository import ImageGalleryRepository
 
@@ -21,6 +26,13 @@ def assert_gallery_access(
     gallery = repo.get_gallery_by_id(gallery_id)
     if gallery is None:
         raise GalleryNotFoundError()
+
+    is_system = gallery.scope == GalleryScope.SYSTEM.value
+    if is_system:
+        # 系统图库对已登录用户可读；任何角色均不可经 API 写入
+        if write:
+            raise GallerySystemReadOnlyError()
+        return gallery
 
     role = user.role
 

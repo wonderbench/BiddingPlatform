@@ -924,6 +924,109 @@
         "title": "GalleryCreateRequest",
         "type": "object"
       },
+      "GalleryImagePublic": {
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "gallery_id": {
+            "title": "Gallery Id",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "gallery_id",
+          "name",
+          "url",
+          "size",
+          "status",
+          "category",
+          "created_at"
+        ],
+        "title": "GalleryImagePublic",
+        "type": "object"
+      },
+      "GalleryPublic": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner_nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Nickname"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "scope",
+          "owner_nickname",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "GalleryPublic",
+        "type": "object"
+      },
       "GalleryUpdateRequest": {
         "properties": {
           "name": {
@@ -5140,6 +5243,42 @@
             "schema": {
               "title": "Gallery Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "按图片名称子串检索",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "按图片名称子串检索",
+              "title": "Q"
+            }
+          },
+          {
+            "description": "按分类精确筛选，如 沥青/水泥",
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "按分类精确筛选，如 沥青/水泥",
+              "title": "Category"
             }
           }
         ],

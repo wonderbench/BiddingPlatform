@@ -6,3 +6,10 @@ from enum import StrEnum
 class GalleryImageStatus(StrEnum):
     READY = "ready"
     FAILED = "failed"
+
+
+class GalleryScope(StrEnum):
+    """图库作用域：系统预置只读；用户图库可读写。"""
+
+    USER = "user"
+    SYSTEM = "system"
