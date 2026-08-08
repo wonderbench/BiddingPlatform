@@ -6,6 +6,7 @@ import json
 
 from sqlalchemy.orm import Session
 
+from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.domains.chapters.enums import ChapterStatus
 from app.domains.chapters.errors import (
@@ -14,6 +15,7 @@ from app.domains.chapters.errors import (
     ChapterNotFoundError,
     ChapterWriteError,
 )
+from app.domains.chapters.handlers import _chapter_score_prompt_section, _plan_excerpt
 from app.domains.chapters.models import Chapter
 from app.domains.chapters.repository import ChapterRepository, leaf_outline_nodes
 from app.domains.chapters.schemas import (
@@ -22,14 +24,22 @@ from app.domains.chapters.schemas import (
     ChapterPatchRequest,
     ChapterPublic,
     ChapterWriteRequest,
+    WriteAssistRequest,
+    WriteAssistResponse,
 )
+from app.domains.chapters.write_assist import build_write_assist_messages, cap_assist_text
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.repository import JobRepository
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
+from app.domains.outline.models import OutlineNode
 from app.domains.outline.repository import OutlineRepository
 from app.domains.projects.access import assert_project_access
 from app.domains.projects.enums import ProjectStep, advance_project_step
+from app.domains.settings_ai.repository import SettingsAiRepository
+from app.integrations.llm import openai_compat
+from app.integrations.llm.base import LlmError
+from app.integrations.llm.credentials import resolve_llm_for_user
 
 
 class ChapterService:
@@ -225,3 +235,102 @@ class ChapterService:
         project.current_step = advance_project_step(project.current_step, ProjectStep.EXPORT)
         self._db.commit()
         return self.list_chapters(user, project_id)
+
+    @staticmethod
+    def _node_path_titles(node: OutlineNode, by_id: dict[str, OutlineNode]) -> str:
+        parts: list[str] = []
+        cur: OutlineNode | None = node
+        guard = 0
+        while cur is not None and guard < 16:
+            parts.append(cur.title)
+            cur = by_id.get(cur.parent_id) if cur.parent_id else None
+            guard += 1
+        parts.reverse()
+        return " / ".join(parts)
+
+    def write_assist(
+        self,
+        user: User,
+        project_id: str,
+        payload: WriteAssistRequest,
+    ) -> WriteAssistResponse:
+        """同步 AI 帮写：填段落设置中的方向/要求，非 Job。"""
+        self._assert_write_gate(user, project_id)
+        flat = self._outline.list_flat(project_id)
+        by_id = {n.id: n for n in flat}
+        node = by_id.get(payload.outline_node_id)
+        if node is None:
+            raise ChapterWriteError("目录节点不存在")
+
+        score_refs = OutlineRepository.loads_score_refs(node.score_refs_json)
+        score_section = _chapter_score_prompt_section(self._db, project_id, score_refs)
+        # 帮写只需轻量评分摘录，去掉章节提示标题
+        score_snippet = score_section.replace("## 本章须响应的评分点\n", "").strip()
+        if len(score_snippet) > 600:
+            score_snippet = score_snippet[:600] + "…"
+
+        defaults = SettingsAiRepository(self._db).get_defaults(user.id)
+        default_ref = None
+        if defaults:
+            default_ref = defaults.write_model_ref or defaults.plan_model_ref
+        try:
+            resolved = resolve_llm_for_user(
+                self._db,
+                user.id,
+                model_ref=None,
+                default_ref=default_ref,
+            )
+        except LlmError as exc:
+            raise ChapterWriteError(exc.message) from exc
+
+        messages = build_write_assist_messages(
+            field=payload.field,
+            node_title=node.title or "未命名",
+            path_titles=self._node_path_titles(node, by_id),
+            plan_excerpt=_plan_excerpt(self._db, project_id),
+            score_snippet=score_snippet,
+            hint=payload.hint,
+        )
+        max_tokens = 400 if payload.field == "direction" else 600
+        try:
+            llm_out = openai_compat.chat(
+                messages=messages,
+                model=resolved.model_id,
+                base_url=resolved.base_url,
+                api_key=resolved.api_key,
+                max_tokens=max_tokens,
+                temperature=0.5,
+            )
+        except LlmError as exc:
+            record_usage(
+                self._db,
+                user_id=user.id,
+                username=user.username,
+                project_id=project_id,
+                provider=resolved.model_ref,
+                model=resolved.model_id,
+                operation=f"write_assist_{payload.field}",
+                status="failed",
+                error_code="llm_error",
+            )
+            self._db.commit()
+            raise ChapterWriteError(exc.message) from exc
+
+        record_usage(
+            self._db,
+            user_id=user.id,
+            username=user.username,
+            project_id=project_id,
+            provider=resolved.model_ref,
+            model=resolved.model_id,
+            operation=f"write_assist_{payload.field}",
+            prompt_tokens=llm_out.usage.prompt_tokens,
+            completion_tokens=llm_out.usage.completion_tokens,
+            total_tokens=llm_out.usage.total_tokens,
+            status="succeeded",
+        )
+        self._db.commit()
+        text = cap_assist_text(payload.field, llm_out.content)
+        if not text:
+            raise ChapterWriteError("模型未返回可用文本，请重试或手动填写")
+        return WriteAssistResponse(text=text)

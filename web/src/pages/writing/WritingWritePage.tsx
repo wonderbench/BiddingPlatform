@@ -598,6 +598,7 @@ export function WritingWritePage() {
 
       <WriteParagraphSettingsModal
         open={Boolean(settingsNode)}
+        projectId={id}
         node={settingsNode}
         isLeaf={settingsIsLeaf}
         initialMeta={settingsInitialMeta}

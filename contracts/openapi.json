@@ -3084,6 +3084,55 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "WriteAssistRequest": {
+        "properties": {
+          "field": {
+            "enum": [
+              "direction",
+              "require"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "outline_node_id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Outline Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outline_node_id",
+          "field"
+        ],
+        "title": "WriteAssistRequest",
+        "type": "object"
+      },
+      "WriteAssistResponse": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "WriteAssistResponse",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -5738,6 +5787,65 @@
           }
         ],
         "summary": "Write Chapters",
+        "tags": [
+          "chapters"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/chapters/write-assist": {
+      "post": {
+        "operationId": "write_assist_api_v1_projects__project_id__chapters_write_assist_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WriteAssistRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Write Assist Api V1 Projects  Project Id  Chapters Write Assist Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Write Assist",
         "tags": [
           "chapters"
         ]

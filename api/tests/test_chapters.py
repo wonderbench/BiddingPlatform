@@ -381,3 +381,41 @@ def test_start_write_node_busy_when_generating(client: TestClient) -> None:
     body = busy.json()
     assert body["code"] == 40963
     assert "生成中" in body["message"]
+
+
+def test_write_assist_direction_mocked_llm(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[object] = []
+
+    def fake_chat(**kwargs: object) -> LlmResult:
+        captured.append(kwargs.get("messages"))
+        return LlmResult(
+            content="围绕质量保障展开，突出过程控制与验收闭环。",
+            usage=LlmUsage(prompt_tokens=3, completion_tokens=8, total_tokens=11),
+        )
+
+    monkeypatch.setattr(openai_compat, "chat", fake_chat)
+    monkeypatch.setattr(
+        "app.domains.chapters.service.resolve_llm_for_user",
+        lambda *args, **kwargs: ResolvedLlm(
+            model_ref="p:m",
+            model_id="deepseek-v4-flash",
+            base_url="https://api.deepseek.com",
+            api_key="sk-test",
+            protocol="openai",
+        ),
+    )
+
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id, _parent_id, leaf_id = _seed_outline_leaves(client, headers)
+    resp = client.post(
+        f"/api/v1/projects/{project_id}/chapters/write-assist",
+        headers=headers,
+        json={"outline_node_id": leaf_id, "field": "direction"},
+    )
+    assert resp.status_code == 200
+    text = resp.json()["data"]["text"]
+    assert "质量保障" in text
+    assert captured

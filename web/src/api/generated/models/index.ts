@@ -199,4 +199,8 @@ export * from './usageForUserApiV1AdminUsageUsersUserIdGetParams';
 export * from './userPublic';
 export * from './userUpdateRequest';
 export * from './validationError';
+export * from './writeAssistApiV1ProjectsProjectIdChaptersWriteAssistPost200';
+export * from './writeAssistRequest';
+export * from './writeAssistRequestField';
+export * from './writeAssistResponse';
 export * from './writeChaptersApiV1ProjectsProjectIdChaptersWritePost200';

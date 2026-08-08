@@ -1,6 +1,7 @@
 """章节 DTO。"""
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -35,3 +36,13 @@ class ChapterWriteRequest(BaseModel):
 
 class ChapterJobResponse(BaseModel):
     job_id: str
+
+
+class WriteAssistRequest(BaseModel):
+    outline_node_id: str = Field(..., min_length=1, max_length=36)
+    field: Literal["direction", "require"]
+    hint: str | None = Field(default=None, max_length=500)
+
+
+class WriteAssistResponse(BaseModel):
+    text: str

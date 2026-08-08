@@ -983,6 +983,18 @@ export function confirmWrite(projectId: string): Promise<ChapterListPublic> {
   });
 }
 
+export type WriteAssistField = 'direction' | 'require';
+
+export function writeAssist(
+  projectId: string,
+  payload: { outline_node_id: string; field: WriteAssistField; hint?: string },
+): Promise<{ text: string }> {
+  return apiRequest<{ text: string }>(`/projects/${projectId}/chapters/write-assist`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
 export type ExportPublic = ExportPublicGenerated;
 
 export type ExportStartResult = {
