@@ -39,20 +39,40 @@ class JobRepository:
         stmt = select(Job).where(Job.id == job_id, Job.user_id == user_id)
         return self._db.scalars(stmt).first()
 
+    def apply_pending_cancel(
+        self,
+        job: Job,
+        *,
+        error: str,
+        result: dict | None = None,
+    ) -> None:
+        """pending → cancelled 并执行域 finalizer；调用方负责 flush/commit。"""
+        from app.domains.jobs.cancel_finalize import finalize_cancelled_job
+
+        now = _utc_now()
+        job.cancel_requested = True
+        job.status = JobStatus.CANCELLED.value
+        job.error = error
+        job.result_json = json.dumps(
+            result if result is not None else {"outcome": "cancelled"},
+            ensure_ascii=False,
+        )
+        job.lease_owner = None
+        job.lease_until = None
+        job.updated_at = now
+        # 业务域 busy 须与 cancelled 同事务清理（Worker 不会再认领）
+        finalize_cancelled_job(self._db, job)
+
     def request_cancel(self, job_id: str, user_id: str) -> Job | None:
         """标记协作取消；pending 立即置 cancelled。返回 None 表示不可见。"""
         job = self.get_by_id_for_user(job_id, user_id)
         if job is None:
             return None
-        now = _utc_now()
-        job.cancel_requested = True
         if job.status == JobStatus.PENDING.value:
-            job.status = JobStatus.CANCELLED.value
-            job.error = "用户取消"
-            job.result_json = json.dumps({"outcome": "cancelled"}, ensure_ascii=False)
-            job.lease_owner = None
-            job.lease_until = None
-        job.updated_at = now
+            self.apply_pending_cancel(job, error="用户取消")
+        else:
+            job.cancel_requested = True
+            job.updated_at = _utc_now()
         self._db.flush()
         return job
 

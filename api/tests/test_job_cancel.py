@@ -168,3 +168,130 @@ def test_mark_failed_or_retry_skips_retry_on_user_cancel() -> None:
         assert job.error == "用户取消"
     finally:
         session.close()
+
+
+def test_cancel_pending_gen_plan_clears_generating(client: TestClient) -> None:
+    """pending 取消须清 plan.meta.generating（Worker 不会再跑 handler）。"""
+    import json
+    from uuid import uuid4
+
+    from app.domains.auth.models import User
+    from app.domains.plan.models import WritingPlan
+    from app.domains.projects.models import Project
+
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session: Session = factory()
+    try:
+        user = session.query(User).filter(User.username == "worker_job_cancel").one()
+        project_id = str(uuid4())
+        session.add(
+            Project(
+                id=project_id,
+                user_id=user.id,
+                title="cancel-plan",
+                biz_type="工程",
+                current_step="plan",
+            )
+        )
+        session.add(
+            WritingPlan(
+                project_id=project_id,
+                content_md="正式稿",
+                meta_json=json.dumps(
+                    {
+                        "generating": True,
+                        "draft_md": "草稿",
+                        "prior_content_md": "恢复稿",
+                    },
+                    ensure_ascii=False,
+                ),
+            )
+        )
+        job = JobService(session).create_job(
+            JobCreateInput(
+                type="gen_plan",
+                project_id=project_id,
+                user_id=user.id,
+                payload={},
+            )
+        )
+        job_id = job.id
+        session.commit()
+    finally:
+        session.close()
+
+    resp = client.post(f"/api/v1/jobs/{job_id}/cancel", headers=headers)
+    assert resp.status_code == 200
+    assert resp.json()["data"]["status"] == JobStatus.CANCELLED.value
+
+    session = factory()
+    try:
+        plan = session.get(WritingPlan, project_id)
+        assert plan is not None
+        assert plan.content_md == "恢复稿"
+        meta = json.loads(plan.meta_json or "{}")
+        assert meta.get("generating") is False
+        assert meta.get("failed") is True
+        assert "prior_content_md" not in meta
+        assert "draft_md" not in meta
+    finally:
+        session.close()
+
+
+def test_cancel_pending_export_marks_export_failed(client: TestClient) -> None:
+    import json
+    from uuid import uuid4
+
+    from app.domains.auth.models import User
+    from app.domains.export.enums import ExportStatus
+    from app.domains.export.models import Export
+    from app.domains.projects.models import Project
+
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session: Session = factory()
+    try:
+        user = session.query(User).filter(User.username == "worker_job_cancel").one()
+        project_id = str(uuid4())
+        export_id = str(uuid4())
+        session.add(
+            Project(
+                id=project_id,
+                user_id=user.id,
+                title="cancel-export",
+                biz_type="工程",
+                current_step="export",
+            )
+        )
+        session.add(
+            Export(
+                id=export_id,
+                project_id=project_id,
+                status=ExportStatus.PENDING.value,
+            )
+        )
+        job = JobService(session).create_job(
+            JobCreateInput(
+                type="export_docx",
+                project_id=project_id,
+                user_id=user.id,
+                payload={"export_id": export_id},
+            )
+        )
+        job_id = job.id
+        session.commit()
+    finally:
+        session.close()
+
+    resp = client.post(f"/api/v1/jobs/{job_id}/cancel", headers=headers)
+    assert resp.status_code == 200
+
+    session = factory()
+    try:
+        row = session.get(Export, export_id)
+        assert row is not None
+        assert row.status == ExportStatus.FAILED.value
+        assert row.error == "用户取消"
+    finally:
+        session.close()

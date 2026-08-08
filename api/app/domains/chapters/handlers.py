@@ -768,10 +768,22 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
     node_path = _node_path_titles(outline_node, nodes_map) if outline_node else None
 
     expected_version = int(chapter.version or 1)
+    prev_status = chapter.status
+    if prev_status == ChapterStatus.GENERATING.value:
+        prev_status = (
+            ChapterStatus.DRAFT.value
+            if (chapter.content_md or "").strip()
+            else ChapterStatus.EMPTY.value
+        )
     chapter.status = ChapterStatus.GENERATING.value
     db.commit()
     kb_hits: list = []
     metrics: dict = {}
+
+    def _revert_rewrite_generating() -> None:
+        chapter.status = prev_status
+        db.commit()
+
     try:
         content, kb_hits, metrics = _generate_chapter_content(
             db,
@@ -786,10 +798,12 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
             node_path=node_path,
         )
         if _job_cancel_requested(db, job.id):
+            _revert_rewrite_generating()
             raise ChapterJobError(USER_CANCEL_MESSAGE)
         try:
             assert_can_publish(db, job, claim_generation=int(job.claim_generation or 0))
         except LeaseLostError as exc:
+            _revert_rewrite_generating()
             raise ChapterJobError(exc.message) from exc
         db.refresh(chapter)
         if int(chapter.version or 1) != expected_version:
