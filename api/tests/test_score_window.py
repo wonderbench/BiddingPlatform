@@ -151,9 +151,13 @@ def test_quality_multi_chunk_calls_chat_per_piece(monkeypatch) -> None:
             usage=LlmUsage(prompt_tokens=2, completion_tokens=3, total_tokens=5),
         )
 
-    monkeypatch.setattr("app.domains.parse.score_extract.openai_compat.chat", fake_chat)
+    monkeypatch.setattr("app.domains.parse.llm_call.openai_compat.chat", fake_chat)
     monkeypatch.setattr(
         "app.domains.parse.score_extract.record_usage",
+        lambda *_a, **_k: None,
+    )
+    monkeypatch.setattr(
+        "app.domains.parse.score_extract.record_parse_usage",
         lambda *_a, **_k: None,
     )
     monkeypatch.setattr(

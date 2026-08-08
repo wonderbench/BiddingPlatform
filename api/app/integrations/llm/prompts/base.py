@@ -46,6 +46,14 @@ MAX_TOKENS_BY_POLICY: dict[str, int] = {
     "plan_default_6000": 6000,
     "outline_default_8000": 8000,
     "chapter_default_4800": 4800,
+    # 解析域 §5.5
+    "parse_overview_extract_2200": 2200,
+    "parse_overview_chunk_1200": 1200,
+    "parse_overview_merge_2200": 2200,
+    "parse_score_extract_4000": 4000,
+    "parse_tech_dir_1500": 1500,
+    "parse_toc_format_2000": 2000,
+    "common_json_repair_2200": 2200,
 }
 
 

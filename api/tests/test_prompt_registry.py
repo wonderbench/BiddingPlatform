@@ -46,6 +46,8 @@ def test_current_keys_resolve() -> None:
     assert CURRENT["outline.generate"] == "v1"
     assert CURRENT["chapter.write"] == "v4"
     assert CURRENT["chapter.rewrite"] == "v3"
+    assert CURRENT["parse.overview.extract"] == "v2"
+    assert CURRENT["parse.score.extract"] == "v2"
     for key in list_prompt_keys():
         spec = get_prompt(key)
         assert spec.key == key
