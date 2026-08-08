@@ -1,0 +1,143 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  max-height: min(70vh, 640px);
+  overflow: auto;
+  padding-right: var(--space-4);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.label {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
+}
+
+.fieldHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.fieldHeadActions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.contentRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-16);
+}
+
+.contentItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 120px;
+}
+
+.contentHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+}
+
+.vipTag {
+  font-size: 11px;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-quaternary);
+  background: var(--color-bg-muted);
+  border: 1px solid var(--color-border-soft);
+}
+
+.cardRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-8);
+}
+
+.cardRowStyle {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-8);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  width: 100%;
+  padding: var(--space-12);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.card:hover {
+  border-color: var(--color-brand-soft);
+}
+
+.cardActive {
+  border-color: var(--color-brand-primary);
+  box-shadow: inset 0 0 0 1px var(--color-brand-primary);
+  color: var(--color-brand-deep);
+}
+
+.cardTitle {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.3;
+}
+
+.cardDesc {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
+  color: var(--color-text-tertiary);
+  line-height: 1.4;
+}
+
+.batchHint {
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-panel-soft);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.charCount {
+  align-self: flex-end;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-quaternary);
+}
+
+.collapseTrigger {
+  padding: 0;
+  height: auto;
+  font-size: var(--font-size-sm);
+  color: var(--color-brand-link);
+}
+
+@media (max-width: 720px) {
+  .cardRow,
+  .cardRowStyle {
+    grid-template-columns: 1fr;
+  }
+}
