@@ -67,6 +67,7 @@ export function WriteChapterDrawer({
   onSaved,
   onRewrite,
   onKnowledgeChange,
+  openImagesToken = 0,
 }: {
   open: boolean;
   projectId: string;
@@ -79,6 +80,8 @@ export function WriteChapterDrawer({
   onSaved: (chapter: ChapterPublic) => void;
   onRewrite: () => void;
   onKnowledgeChange: (ids: string[]) => void;
+  /** 递增时打开插图面板（补充插图入口） */
+  openImagesToken?: number;
 }) {
   const [content, setContent] = useState('');
   const [saving, setSaving] = useState(false);
@@ -121,6 +124,12 @@ export function WriteChapterDrawer({
       setSelectionBubble(null);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (open && openImagesToken > 0) {
+      setActivePanel('images');
+    }
+  }, [open, openImagesToken]);
 
   const hits = useMemo(
     () => scanChapterScoreResponses(content, scoreItems),

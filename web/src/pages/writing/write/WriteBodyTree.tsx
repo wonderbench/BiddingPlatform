@@ -19,8 +19,50 @@ export type WriteTreeHandlers = {
   onOpenSettings: (nodeId: string) => void;
   onGenerateLeaf: (nodeId: string) => void;
   onBatchBranch: (nodeId: string) => void;
+  onAddSibling: (nodeId: string) => void;
+  onAddChild: (nodeId: string) => void;
+  onMoveUp: (nodeId: string) => void;
+  onMoveDown: (nodeId: string) => void;
+  onDeleteNode: (nodeId: string) => void;
   writing: boolean;
 };
+
+function structureMenuItems(handlers: WriteTreeHandlers, nodeId: string) {
+  return [
+    { type: 'divider' as const },
+    {
+      key: 'addSibling',
+      label: '新增同级',
+      disabled: handlers.writing,
+      onClick: () => handlers.onAddSibling(nodeId),
+    },
+    {
+      key: 'addChild',
+      label: '新增子级',
+      disabled: handlers.writing,
+      onClick: () => handlers.onAddChild(nodeId),
+    },
+    {
+      key: 'moveUp',
+      label: '上移',
+      disabled: handlers.writing,
+      onClick: () => handlers.onMoveUp(nodeId),
+    },
+    {
+      key: 'moveDown',
+      label: '下移',
+      disabled: handlers.writing,
+      onClick: () => handlers.onMoveDown(nodeId),
+    },
+    {
+      key: 'delete',
+      label: '删除',
+      disabled: handlers.writing,
+      danger: true,
+      onClick: () => handlers.onDeleteNode(nodeId),
+    },
+  ];
+}
 
 function uiStatus(status: ChapterPublic['status'] | undefined) {
   const map = {
@@ -106,6 +148,7 @@ function mapWriteTree(
                         disabled: handlers.writing,
                         onClick: () => handlers.onGenerateLeaf(node.id),
                       },
+                      ...structureMenuItems(handlers, node.id),
                     ]
                   : [
                       {
@@ -114,6 +157,7 @@ function mapWriteTree(
                         disabled: handlers.writing,
                         onClick: () => handlers.onBatchBranch(node.id),
                       },
+                      ...structureMenuItems(handlers, node.id),
                     ],
               }}
             >
