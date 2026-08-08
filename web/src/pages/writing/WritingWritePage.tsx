@@ -460,14 +460,19 @@ export function WritingWritePage() {
     const node = findOutlineNode(tree, nodeId);
     if (!node) return;
     const isLeaf = !node.children?.length;
-    const hasBody = isLeaf && countContentChars(chapterByNode.get(nodeId)?.content_md) > 0;
+    const leafHits = isLeaf ? [node] : collectLeafNodes(node.children ?? []);
+    const hasBody = leafHits.some(
+      (n) => countContentChars(chapterByNode.get(n.id)?.content_md) > 0,
+    );
     const hasKids = nodeHasDescendants(tree, nodeId);
 
     const run = () => {
       const next = removeNode(tree, nodeId);
       void applyPersistedTree(next)
         .then(() => {
-          if (drawerNodeId === nodeId) setDrawerNodeId(null);
+          if (drawerNodeId === nodeId || leafHits.some((n) => n.id === drawerNodeId)) {
+            setDrawerNodeId(null);
+          }
           message.success('已删除');
         })
         .catch((e) => message.error(e instanceof ApiError ? e.message : '删除失败'));
@@ -476,7 +481,9 @@ export function WritingWritePage() {
     if (hasBody) {
       Modal.confirm({
         title: '删除节点',
-        content: '该节点已有正文，删除后正文可能丢失，是否继续？',
+        content: isLeaf
+          ? '该节点已有正文，删除后正文可能丢失，是否继续？'
+          : '子节点中已有正文，删除后正文可能丢失，是否继续？',
         okText: '删除',
         okButtonProps: { danger: true },
         onOk: run,
