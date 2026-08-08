@@ -6,5 +6,6 @@
  */
 
 export interface BodyUploadKnowledgeApiV1KnowledgePost {
+  category?: string | null;
   file: Blob;
 }

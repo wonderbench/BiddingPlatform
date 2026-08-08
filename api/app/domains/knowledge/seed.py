@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.domains.knowledge import fts
+from app.domains.knowledge.categorize import infer_category, load_category_map
 from app.domains.knowledge.enums import KnowledgeScope, KnowledgeStatus
 from app.domains.knowledge.matching import resolve_item_body
 from app.domains.knowledge.models import KnowledgeItem
@@ -65,17 +66,25 @@ def scan_and_register_system_knowledge(db: Session) -> dict[str, int]:
         system_dir.mkdir(parents=True, exist_ok=True)
         fts.ensure_schema(db)
         repo = KnowledgeRepository(db)
+        category_map = load_category_map(system_dir)
 
         paths: list[Path] = []
         for pattern in _TEXT_GLOBS:
             paths.extend(system_dir.rglob(pattern))
-        paths = sorted({p.resolve() for p in paths if p.is_file()})
+        # 跳过映射旁路文件
+        paths = sorted(
+            {
+                p.resolve()
+                for p in paths
+                if p.is_file() and p.name != "_categories.json"
+            }
+        )
 
         seen_rels: set[str] = set()
         for path in paths:
             stats["scanned"] += 1
             try:
-                rel = _register_one(db, repo, files_root, path, stats)
+                rel = _register_one(db, repo, files_root, path, stats, category_map)
                 if rel:
                     seen_rels.add(rel)
             except Exception:
@@ -111,6 +120,7 @@ def _register_one(
     files_root: Path,
     path: Path,
     stats: dict[str, int],
+    category_map: dict[str, str],
 ) -> str:
     data = path.read_bytes()
     content_hash = hashlib.sha256(data).hexdigest()
@@ -120,6 +130,12 @@ def _register_one(
         rel = f"{SYSTEM_REL_DIR}/{path.name}"
 
     title = title_from_text_file(path)
+    category = infer_category(
+        rel=rel,
+        filename=path.name,
+        title=title,
+        mapping=category_map,
+    )
 
     existing = repo.get_by_content_hash(content_hash)
     if existing is not None and existing.scope == KnowledgeScope.SYSTEM.value:
@@ -129,6 +145,9 @@ def _register_one(
             changed = True
         if existing.title != title:
             existing.title = title
+            changed = True
+        if existing.category != category:
+            existing.category = category
             changed = True
         if changed:
             db.flush()
@@ -143,6 +162,7 @@ def _register_one(
     if by_path is not None:
         by_path.content_hash = content_hash
         by_path.title = title
+        by_path.category = category
         by_path.status = KnowledgeStatus.READY.value
         by_path.size = len(data)
         db.flush()
@@ -158,6 +178,7 @@ def _register_one(
         path=rel,
         status=KnowledgeStatus.READY.value,
         scope=KnowledgeScope.SYSTEM.value,
+        category=category,
         content_hash=content_hash,
         size=len(data),
     )

@@ -30,6 +30,7 @@ import {
 import { WriteEditorToolbar, type EditorToolPanel } from './WriteEditorToolbar';
 import { WriteImageInsertPanel } from './WriteImageInsertPanel';
 import { WriteKnowledgeHitsPanel } from './WriteKnowledgeHitsPanel';
+import { buildKnowledgeSelectOptionGroups } from '../../knowledge/knowledgeLabels';
 import { WriteSelectionBubble, type WriteSelectionBubbleAction } from './WriteSelectionBubble';
 import { WriteVditorEditor, type WriteVditorEditorHandle } from './WriteVditorEditor';
 import {
@@ -136,6 +137,11 @@ export function WriteChapterDrawer({
     [content, scoreItems],
   );
   const summary = useMemo(() => summarizeChapterResponses(hits), [hits]);
+
+  const knowledgeSelectOptions = useMemo(
+    () => buildKnowledgeSelectOptionGroups(knowledgeOptions),
+    [knowledgeOptions],
+  );
 
   const loadKeywords = async (force = false) => {
     if (!projectId || !chapter) return;
@@ -376,10 +382,7 @@ export function WriteChapterDrawer({
                 placeholder="写作时优先引用的资料"
                 value={knowledgeIds}
                 loading={savingKb}
-                options={knowledgeOptions.map((it) => ({
-                  value: it.id,
-                  label: it.scope === 'system' ? `${it.title}（内置）` : it.title,
-                }))}
+                options={knowledgeSelectOptions}
                 onChange={(ids: string[]) => {
                   onKnowledgeChange(ids);
                   void (async () => {

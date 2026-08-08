@@ -12,6 +12,7 @@ class KnowledgeItemPublic(BaseModel):
     title: str
     status: KnowledgeStatus
     scope: KnowledgeScope = KnowledgeScope.USER
+    category: str | None = None
     keywords: str | None = None
     summary: str | None = None
     size: int | None = None
@@ -31,3 +32,13 @@ class KnowledgeHitRef(BaseModel):
 
     id: str
     title: str
+
+
+class KnowledgeFacetCount(BaseModel):
+    key: str
+    count: int
+
+
+class KnowledgeFacetsPublic(BaseModel):
+    scopes: list[KnowledgeFacetCount]
+    categories: list[KnowledgeFacetCount]

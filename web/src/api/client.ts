@@ -1158,7 +1158,7 @@ export async function downloadExportFile(exportId: string, filename?: string): P
   URL.revokeObjectURL(url);
 }
 
-// OpenAPI 将 status/scope 展平为 string；页面 Tag 仍要字面量联合
+// OpenAPI 已含 category / status / scope enum
 export type KnowledgeItemPublic = KnowledgeItemPublicGenerated;
 
 export type KnowledgeContentPublic = {
@@ -1168,17 +1168,45 @@ export type KnowledgeContentPublic = {
   content_type: string;
 };
 
-export function listKnowledge(): Promise<KnowledgeItemPublic[]> {
-  return apiRequest<KnowledgeItemPublic[]>('/knowledge');
+export type KnowledgeFacetCount = { key: string; count: number };
+
+export type KnowledgeFacetsPublic = {
+  scopes: KnowledgeFacetCount[];
+  categories: KnowledgeFacetCount[];
+};
+
+export type ListKnowledgeParams = {
+  scope?: 'system' | 'user';
+  category?: string;
+  status?: KnowledgeItemPublic['status'];
+  q?: string;
+};
+
+export function listKnowledge(params?: ListKnowledgeParams): Promise<KnowledgeItemPublic[]> {
+  const query = new URLSearchParams();
+  if (params?.scope) query.set('scope', params.scope);
+  if (params?.category) query.set('category', params.category);
+  if (params?.status) query.set('status', params.status);
+  if (params?.q?.trim()) query.set('q', params.q.trim());
+  const qs = query.toString();
+  return apiRequest<KnowledgeItemPublic[]>(`/knowledge${qs ? `?${qs}` : ''}`);
+}
+
+export function getKnowledgeFacets(): Promise<KnowledgeFacetsPublic> {
+  return apiRequest<KnowledgeFacetsPublic>('/knowledge/facets');
 }
 
 export function getKnowledgeContent(id: string): Promise<KnowledgeContentPublic> {
   return apiRequest<KnowledgeContentPublic>(`/knowledge/${id}/content`);
 }
 
-export function uploadKnowledge(file: File): Promise<KnowledgeItemPublic> {
+export function uploadKnowledge(
+  file: File,
+  category?: string | null,
+): Promise<KnowledgeItemPublic> {
   const form = new FormData();
   form.append('file', file);
+  if (category) form.append('category', category);
   return apiMultipart<KnowledgeItemPublic>('/knowledge', form);
 }
 

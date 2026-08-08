@@ -1,64 +1,150 @@
-import { App, Button, Drawer, Space, Table, Tag, Upload } from 'antd';
-import dayjs from 'dayjs';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { App, Button, Drawer, Select, Upload } from 'antd';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   ApiError,
   deleteKnowledge,
   getKnowledgeContent,
+  getKnowledgeFacets,
   listKnowledge,
   reparseKnowledge,
   uploadKnowledge,
+  type KnowledgeFacetsPublic,
   type KnowledgeItemPublic,
 } from '../../api/client';
 import { EmptyGuide } from '../../components/EmptyGuide';
 import { PlanMarkdownPreview } from '../../components/PlanMarkdownPreview';
-import { KnowledgeStatusTag } from '../../components/StatusTag';
+import {
+  UPLOAD_CATEGORY_OPTIONS,
+  type KnowledgeScopeFilter,
+} from './knowledgeLabels';
+import styles from './KnowledgePage.module.css';
+import { KnowledgeSider } from './KnowledgeSider';
+import { KnowledgeTable } from './KnowledgeTable';
+import { KnowledgeToolbar } from './KnowledgeToolbar';
 
-function formatSize(size: number | null): string {
-  if (size == null) return '—';
-  if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(0)} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+function parseScope(raw: string | null): KnowledgeScopeFilter {
+  if (raw === 'system' || raw === 'user' || raw === 'all') return raw;
+  return 'system';
 }
 
 export function KnowledgePage() {
   const { message } = App.useApp();
   const [searchParams, setSearchParams] = useSearchParams();
+
+  const [scope, setScope] = useState<KnowledgeScopeFilter>(() =>
+    parseScope(searchParams.get('scope')),
+  );
+  const [category, setCategory] = useState<string | undefined>(
+    () => searchParams.get('category') || undefined,
+  );
+  const [query, setQuery] = useState(() => searchParams.get('q') || '');
+  const [searchInput, setSearchInput] = useState(() => searchParams.get('q') || '');
+  const [status, setStatus] = useState<KnowledgeItemPublic['status'] | undefined>(undefined);
+
   const [list, setList] = useState<KnowledgeItemPublic[]>([]);
+  const [facets, setFacets] = useState<KnowledgeFacetsPublic | null>(null);
   const [loading, setLoading] = useState(true);
+  const [facetsLoading, setFacetsLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [uploadCategory, setUploadCategory] = useState<string | undefined>(undefined);
+
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewTitle, setPreviewTitle] = useState('');
   const [previewContent, setPreviewContent] = useState('');
   const [previewLoading, setPreviewLoading] = useState(false);
   const [retryingId, setRetryingId] = useState<string | null>(null);
+
   const pollRef = useRef<number | null>(null);
   const previewFromQueryRef = useRef<string | null>(null);
+  const scopeDefaultedRef = useRef(false);
+  const searchDebounceRef = useRef<number | null>(null);
+
+  const listParams = useMemo(() => {
+    const p: Parameters<typeof listKnowledge>[0] = {};
+    if (scope !== 'all') p.scope = scope;
+    if (category) p.category = category;
+    if (status) p.status = status;
+    if (query.trim()) p.q = query.trim();
+    return p;
+  }, [scope, category, status, query]);
+
+  const loadFacets = useCallback(async () => {
+    setFacetsLoading(true);
+    try {
+      const data = await getKnowledgeFacets();
+      setFacets(data);
+      if (!scopeDefaultedRef.current && !searchParams.get('scope')) {
+        const systemCount = data.scopes.find((s) => s.key === 'system')?.count ?? 0;
+        if (systemCount === 0) {
+          setScope('user');
+        }
+        scopeDefaultedRef.current = true;
+      }
+    } catch (err) {
+      message.error(err instanceof ApiError ? err.message : '加载分类统计失败');
+    } finally {
+      setFacetsLoading(false);
+    }
+  }, [message, searchParams]);
 
   const reload = useCallback(
     async (quiet = false) => {
       if (!quiet) setLoading(true);
       try {
-        const items = await listKnowledge();
+        const items = await listKnowledge(listParams);
         setList(items);
       } catch (err) {
         if (!quiet) {
-          const msg = err instanceof ApiError ? err.message : '加载失败';
-          message.error(msg);
+          message.error(err instanceof ApiError ? err.message : '加载失败');
         }
       } finally {
         if (!quiet) setLoading(false);
       }
     },
-    [message],
+    [listParams, message],
   );
+
+  useEffect(() => {
+    void loadFacets();
+  }, [loadFacets]);
 
   useEffect(() => {
     void reload();
   }, [reload]);
 
-  // processing 条目短轮询，直到无进行中任务
+  // URL 同步 scope / category / q（保留 preview 等其它参数）
+  useEffect(() => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (scope === 'system') next.delete('scope');
+        else next.set('scope', scope);
+        if (category) next.set('category', category);
+        else next.delete('category');
+        if (query.trim()) next.set('q', query.trim());
+        else next.delete('q');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [scope, category, query, setSearchParams]);
+
+  // 检索防抖 300ms
+  useEffect(() => {
+    if (searchDebounceRef.current != null) {
+      window.clearTimeout(searchDebounceRef.current);
+    }
+    searchDebounceRef.current = window.setTimeout(() => {
+      setQuery(searchInput);
+    }, 300);
+    return () => {
+      if (searchDebounceRef.current != null) {
+        window.clearTimeout(searchDebounceRef.current);
+      }
+    };
+  }, [searchInput]);
+
   useEffect(() => {
     const hasProcessing = list.some((it) => it.status === 'processing');
     if (!hasProcessing) {
@@ -71,6 +157,7 @@ export function KnowledgePage() {
     if (pollRef.current != null) return;
     pollRef.current = window.setInterval(() => {
       void reload(true);
+      void loadFacets();
     }, 2500);
     return () => {
       if (pollRef.current != null) {
@@ -78,7 +165,7 @@ export function KnowledgePage() {
         pollRef.current = null;
       }
     };
-  }, [list, reload]);
+  }, [list, reload, loadFacets]);
 
   const openPreview = useCallback(
     async (row: KnowledgeItemPublic) => {
@@ -100,14 +187,13 @@ export function KnowledgePage() {
     [message],
   );
 
-  // 写标侧栏「跳转正文」：?preview=<id> 自动打开预览
   useEffect(() => {
     const previewId = searchParams.get('preview');
     if (!previewId || loading) return;
     if (previewFromQueryRef.current === previewId) return;
     const row = list.find((it) => it.id === previewId);
     if (!row) {
-      if (list.length > 0) {
+      if (list.length > 0 || query || category || status) {
         message.warning('未找到对应知识条目');
         previewFromQueryRef.current = previewId;
         const next = new URLSearchParams(searchParams);
@@ -118,7 +204,7 @@ export function KnowledgePage() {
     }
     previewFromQueryRef.current = previewId;
     void openPreview(row);
-  }, [searchParams, list, loading, message, setSearchParams, openPreview]);
+  }, [searchParams, list, loading, message, setSearchParams, openPreview, query, category, status]);
 
   const closePreview = () => {
     setPreviewOpen(false);
@@ -135,6 +221,7 @@ export function KnowledgePage() {
       await reparseKnowledge(row.id);
       message.success('已重新排队解析');
       await reload(true);
+      await loadFacets();
     } catch (err) {
       message.error(err instanceof ApiError ? err.message : '重试失败');
     } finally {
@@ -142,156 +229,123 @@ export function KnowledgePage() {
     }
   };
 
-  const columns = [
-    {
-      title: '名称',
-      dataIndex: 'title',
-      ellipsis: true,
-      render: (title: string, row: KnowledgeItemPublic) => (
-        <Space size={6}>
-          <span>{title}</span>
-          {row.scope === 'system' ? <Tag>内置</Tag> : null}
-        </Space>
-      ),
-    },
-    {
-      title: '关键词',
-      dataIndex: 'keywords',
-      ellipsis: true,
-      width: 140,
-      render: (kw: string | null | undefined) => kw || '—',
-    },
-    {
-      title: '摘要',
-      dataIndex: 'summary',
-      ellipsis: true,
-      width: 180,
-      render: (s: string | null | undefined) => s || '—',
-    },
-    {
-      title: '类型',
-      dataIndex: 'file_ext',
-      width: 72,
-      render: (ext: string | null | undefined) => ext || '—',
-    },
-    {
-      title: '大小',
-      dataIndex: 'size',
-      width: 88,
-      render: (size: number | null) => formatSize(size),
-    },
-    {
-      title: '状态',
-      dataIndex: 'status',
-      width: 96,
-      render: (s: KnowledgeItemPublic['status']) => <KnowledgeStatusTag status={s} />,
-    },
-    {
-      title: '上传时间',
-      dataIndex: 'created_at',
-      width: 150,
-      render: (t: string) => dayjs(t).format('YYYY-MM-DD HH:mm'),
-    },
-    {
-      title: '操作',
-      width: 168,
-      render: (_: unknown, row: KnowledgeItemPublic) => (
-        <Space size={8} wrap>
-          <Button
-            type="link"
-            style={{ padding: 0 }}
-            disabled={row.status === 'processing'}
-            onClick={() => void openPreview(row)}
-          >
-            预览
-          </Button>
-          {row.scope === 'user' && (row.status === 'failed' || row.status === 'ready') ? (
-            <Button
-              type="link"
-              style={{ padding: 0 }}
-              loading={retryingId === row.id}
-              onClick={() => void onRetry(row)}
-            >
-              重试
-            </Button>
-          ) : null}
-          {row.scope === 'system' ? (
-            <span style={{ color: 'var(--color-text-quaternary)' }}>—</span>
-          ) : (
-            <Button
-              type="link"
-              danger
-              style={{ padding: 0 }}
-              onClick={() => {
-                void (async () => {
-                  try {
-                    await deleteKnowledge(row.id);
-                    message.success('已删除');
-                    await reload();
-                  } catch (err) {
-                    message.error(err instanceof ApiError ? err.message : '删除失败');
-                  }
-                })();
-              }}
-            >
-              删除
-            </Button>
-          )}
-        </Space>
-      ),
-    },
-  ];
+  const onDelete = async (row: KnowledgeItemPublic) => {
+    try {
+      await deleteKnowledge(row.id);
+      message.success('已删除');
+      await reload();
+      await loadFacets();
+    } catch (err) {
+      message.error(err instanceof ApiError ? err.message : '删除失败');
+    }
+  };
+
+  const handleScopeChange = (next: KnowledgeScopeFilter) => {
+    setScope(next);
+    if (next === 'user') {
+      setCategory(undefined);
+    }
+  };
+
+  const clearFilters = () => {
+    setSearchInput('');
+    setQuery('');
+    setStatus(undefined);
+    setCategory(undefined);
+  };
+
+  const hasActiveFilters = Boolean(query.trim() || status || category);
+  const showToolbarCategory = scope === 'user';
 
   return (
-    <div className="page">
-      <div className="page-toolbar">
-        <h1 className="page-title">知识库</h1>
-        <Upload
-          beforeUpload={(file) => {
-            void (async () => {
-              setUploading(true);
-              try {
-                await uploadKnowledge(file);
-                message.success('上传成功');
-                await reload();
-              } catch (err) {
-                message.error(err instanceof ApiError ? err.message : '上传失败');
-              } finally {
-                setUploading(false);
-              }
-            })();
-            return false;
-          }}
-          showUploadList={false}
-          accept=".md,.txt,.pdf,.markdown,.docx"
-          disabled={uploading}
-        >
-          <Button type="primary" loading={uploading}>
-            上传资料
-          </Button>
-        </Upload>
-      </div>
+    <div className={styles.shell}>
+      <KnowledgeSider
+        loading={facetsLoading}
+        facets={facets}
+        scope={scope}
+        category={category}
+        onScopeChange={handleScopeChange}
+        onCategoryChange={setCategory}
+      />
 
-      <div className="card">
-        <div style={{ marginBottom: 12, color: 'var(--color-text-tertiary)', fontSize: 13 }}>
-          支持 md/txt/pdf/docx（不含 .doc，请另存为 docx），单文件 ≤100MB。就绪资料可在写标第①步或正文抽屉中多选引用；生成时优先注入摘录。
+      <main className={styles.main}>
+        <div className={styles.head}>
+          <h1 className={styles.title}>知识库</h1>
+          <div className={styles.uploadRow}>
+            <Select
+              allowClear
+              placeholder="分类"
+              className={styles.uploadCategory}
+              value={uploadCategory}
+              options={UPLOAD_CATEGORY_OPTIONS}
+              onChange={(v) => setUploadCategory(v)}
+            />
+            <Upload
+              beforeUpload={(file) => {
+                void (async () => {
+                  setUploading(true);
+                  try {
+                    await uploadKnowledge(file, uploadCategory ?? null);
+                    message.success('上传成功');
+                    await reload();
+                    await loadFacets();
+                  } catch (err) {
+                    message.error(err instanceof ApiError ? err.message : '上传失败');
+                  } finally {
+                    setUploading(false);
+                  }
+                })();
+                return false;
+              }}
+              showUploadList={false}
+              accept=".md,.txt,.pdf,.markdown,.docx"
+              disabled={uploading}
+            >
+              <Button type="primary" loading={uploading}>
+                上传资料
+              </Button>
+            </Upload>
+          </div>
         </div>
-        {list.length === 0 && !loading ? (
-          <EmptyGuide
-            description="暂无资料。可上传历史方案、产品说明、标准段落。"
-            primaryText="上传资料"
-            onPrimary={() => message.info('请点击右上角上传')}
+
+        <div className={styles.content}>
+          <p className={styles.hint}>支持 md/txt/pdf/docx，单文件 ≤100MB。</p>
+
+          <KnowledgeToolbar
+            searchInput={searchInput}
+            onSearchInputChange={setSearchInput}
+            onSearch={(v) => {
+              setSearchInput(v);
+              setQuery(v);
+            }}
+            status={status}
+            onStatusChange={setStatus}
+            category={category}
+            onCategoryChange={setCategory}
+            showCategorySelect={showToolbarCategory}
           />
-        ) : (
-          <Table
-            rowKey="id"
-            columns={columns}
-            dataSource={list}
-            loading={loading}
-            pagination={{ pageSize: 10 }}
-          />
-        )}
-      </div>
+
+          {list.length === 0 && !loading ? (
+            <EmptyGuide
+              description={hasActiveFilters ? '无匹配资料' : '暂无资料'}
+              primaryText={hasActiveFilters ? '清除筛选' : '上传资料'}
+              onPrimary={() => {
+                if (hasActiveFilters) clearFilters();
+                else message.info('请使用右上角上传');
+              }}
+            />
+          ) : (
+            <KnowledgeTable
+              list={list}
+              loading={loading}
+              retryingId={retryingId}
+              onPreview={(row) => void openPreview(row)}
+              onRetry={(row) => void onRetry(row)}
+              onDelete={(row) => void onDelete(row)}
+            />
+          )}
+        </div>
+      </main>
 
       <Drawer
         title={previewTitle || '预览'}

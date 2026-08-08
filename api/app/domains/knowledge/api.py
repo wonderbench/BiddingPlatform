@@ -1,6 +1,6 @@
 """知识库 HTTP。"""
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
@@ -17,11 +17,33 @@ _writer = require_roles(UserRole.ADMIN.value, UserRole.WORKER.value)
 
 @router.get("")
 def list_knowledge(
+    scope: str | None = Query(default=None, description="system|user；空=全部可见"),
+    category: str | None = Query(
+        default=None,
+        description="类目枚举或 uncategorized",
+    ),
+    status: str | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=128, description="FTS5 检索"),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    items = KnowledgeService(db).list_items(user.id)
+    items = KnowledgeService(db).list_items(
+        user.id,
+        scope=scope,
+        category=category,
+        status=status,
+        q=q,
+    )
     return success(data=[item.model_dump(mode="json") for item in items])
+
+
+@router.get("/facets")
+def knowledge_facets(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = KnowledgeService(db).facets(user.id)
+    return success(data=data.model_dump(mode="json"))
 
 
 @router.get("/{item_id}/content")
@@ -37,6 +59,7 @@ def get_knowledge_content(
 @router.post("")
 async def upload_knowledge(
     file: UploadFile = File(...),
+    category: str | None = Form(default=None),
     user: User = Depends(_writer),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -45,6 +68,7 @@ async def upload_knowledge(
         user.id,
         filename=file.filename or "upload.bin",
         content=content,
+        category=category,
     )
     return success(data=data.model_dump(mode="json"))
 

@@ -1,0 +1,15 @@
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+  align-items: center;
+  margin-bottom: var(--space-16);
+}
+
+.search {
+  width: min(280px, 100%);
+}
+
+.select {
+  width: 140px;
+}

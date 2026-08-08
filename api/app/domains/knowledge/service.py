@@ -13,7 +13,7 @@ from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
 from app.domains.knowledge import fts
-from app.domains.knowledge.enums import KnowledgeScope, KnowledgeStatus
+from app.domains.knowledge.enums import CATEGORY_DIR_NAMES, KnowledgeScope, KnowledgeStatus
 from app.domains.knowledge.errors import (
     KnowledgeNotFoundError,
     KnowledgeReparseError,
@@ -22,12 +22,18 @@ from app.domains.knowledge.errors import (
 from app.domains.knowledge.matching import resolve_item_body
 from app.domains.knowledge.models import KnowledgeItem
 from app.domains.knowledge.repository import KnowledgeRepository
-from app.domains.knowledge.schemas import KnowledgeContentPublic, KnowledgeItemPublic
+from app.domains.knowledge.schemas import (
+    KnowledgeContentPublic,
+    KnowledgeFacetCount,
+    KnowledgeFacetsPublic,
+    KnowledgeItemPublic,
+)
 
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 ALLOWED_EXT = {".md", ".markdown", ".txt", ".pdf", ".docx"}
 _PARSE_EXT = {".pdf", ".docx"}
 _TEXT_EXT = {".md", ".markdown", ".txt"}
+_FTS_LIST_LIMIT = 80
 
 
 class KnowledgeService:
@@ -37,8 +43,40 @@ class KnowledgeService:
         self._jobs = JobService(db)
         self._files_root = Path(get_settings().FILES_ROOT)
 
-    def list_items(self, user_id: str) -> list[KnowledgeItemPublic]:
-        return [self._to_public(row) for row in self._repo.list_for_user(user_id)]
+    def list_items(
+        self,
+        user_id: str,
+        *,
+        scope: str | None = None,
+        category: str | None = None,
+        status: str | None = None,
+        q: str | None = None,
+    ) -> list[KnowledgeItemPublic]:
+        ids: list[str] | None = None
+        keyword = (q or "").strip()
+        if keyword:
+            fts.ensure_schema(self._db)
+            hits = fts.search(self._db, keyword, limit=_FTS_LIST_LIMIT)
+            ids = [item_id for item_id, _rank in hits]
+            if not ids:
+                return []
+        rows = self._repo.list_for_user(
+            user_id,
+            scope=scope,
+            category=category,
+            status=status,
+            ids=ids,
+        )
+        return [self._to_public(row) for row in rows]
+
+    def facets(self, user_id: str) -> KnowledgeFacetsPublic:
+        scopes, categories = self._repo.facet_counts(user_id)
+        return KnowledgeFacetsPublic(
+            scopes=[KnowledgeFacetCount(key=k, count=v) for k, v in sorted(scopes.items())],
+            categories=[
+                KnowledgeFacetCount(key=k, count=v) for k, v in sorted(categories.items())
+            ],
+        )
 
     def get_content(self, user_id: str, item_id: str) -> KnowledgeContentPublic:
         row = self._repo.get_visible_for_user(item_id, user_id)
@@ -56,7 +94,14 @@ class KnowledgeService:
             content_type=content_type,
         )
 
-    def upload(self, user_id: str, filename: str, content: bytes) -> KnowledgeItemPublic:
+    def upload(
+        self,
+        user_id: str,
+        filename: str,
+        content: bytes,
+        *,
+        category: str | None = None,
+    ) -> KnowledgeItemPublic:
         if not content:
             raise KnowledgeUploadError("文件内容为空")
         if len(content) > MAX_UPLOAD_BYTES:
@@ -67,6 +112,10 @@ class KnowledgeService:
             raise KnowledgeUploadError("P0 不支持 .doc（OLE 二进制），请另存为 .docx 后上传")
         if ext not in ALLOWED_EXT:
             raise KnowledgeUploadError("仅支持 .md / .txt / .pdf / .docx")
+
+        cat = (category or "").strip() or None
+        if cat is not None and cat not in CATEGORY_DIR_NAMES:
+            raise KnowledgeUploadError("类目无效")
 
         item_id = str(uuid4())
         safe_name = self._safe_filename(filename)
@@ -98,12 +147,12 @@ class KnowledgeService:
             path=formal_rel,
             status=status,
             scope=KnowledgeScope.USER.value,
+            category=cat,
             size=len(content),
         )
         try:
             self._repo.add(row)
             if not needs_parse:
-                # 文本类直接就绪并入 FTS，再排队关键词摘要
                 fts.ensure_schema(self._db)
                 body = resolve_item_body(self._files_root, row)
                 fts.upsert_item(self._db, row.id, row.title, row.keywords, body)
@@ -117,7 +166,6 @@ class KnowledgeService:
                     commit=False,
                 )
             else:
-                # PDF/DOCX：先 processing，解析成功后再 FTS + enrich
                 self._jobs.create_job(
                     JobCreateInput(
                         type=JobType.PARSE_KNOWLEDGE.value,
@@ -212,6 +260,7 @@ class KnowledgeService:
             title=row.title,
             status=KnowledgeStatus(row.status),
             scope=KnowledgeScope(row.scope),
+            category=row.category,
             keywords=row.keywords,
             summary=row.summary,
             size=row.size,

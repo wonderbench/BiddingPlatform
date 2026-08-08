@@ -23,6 +23,8 @@ class KnowledgeItem(Base):
     path: Mapped[str] = mapped_column(String(1024), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="ready")
     scope: Mapped[str] = mapped_column(String(16), nullable=False, default="user")
+    # 分栏类目：与 _system/{category}/ 或用户自选对齐
+    category: Mapped[str | None] = mapped_column(String(32), nullable=True)
     keywords: Mapped[str | None] = mapped_column(String(512), nullable=True)
     summary: Mapped[str | None] = mapped_column(String(512), nullable=True)
     parsed_md_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)

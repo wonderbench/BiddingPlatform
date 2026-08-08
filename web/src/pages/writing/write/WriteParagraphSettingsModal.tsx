@@ -15,6 +15,7 @@ import {
   type ParagraphMode,
   type WritingStyle,
 } from './writeMeta';
+import { buildKnowledgeSelectOptionGroups } from '../../knowledge/knowledgeLabels';
 import styles from './WriteParagraphSettingsModal.module.css';
 
 const PARAGRAPH_MODE_OPTS: {
@@ -143,11 +144,7 @@ export function WriteParagraphSettingsModal({
   }, [open, node, isLeaf, initialMeta]);
 
   const kbOptions = useMemo(
-    () =>
-      knowledgeOptions.map((k) => ({
-        value: k.id,
-        label: k.title,
-      })),
+    () => buildKnowledgeSelectOptionGroups(knowledgeOptions),
     [knowledgeOptions],
   );
 

@@ -6,6 +6,7 @@ import {
   updateProject,
   type KnowledgeItemPublic,
 } from '../../../api/client';
+import { buildKnowledgeSelectOptionGroups } from '../../knowledge/knowledgeLabels';
 
 /** 写标第①步：项目级知识库多选（仅 ready）。 */
 export function EntryKnowledgeSelect({
@@ -49,10 +50,7 @@ export function EntryKnowledgeSelect({
         placeholder="写作时优先引用的资料（内置规范可选）"
         value={value}
         loading={loading || saving}
-        options={options.map((it) => ({
-          value: it.id,
-          label: it.scope === 'system' ? `${it.title}（内置）` : it.title,
-        }))}
+        options={buildKnowledgeSelectOptionGroups(options)}
         onChange={(ids: string[]) => {
           onChange(ids);
           if (!projectId) return;

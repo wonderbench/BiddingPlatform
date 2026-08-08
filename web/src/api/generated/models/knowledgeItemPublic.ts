@@ -8,6 +8,7 @@ import type { KnowledgeScope } from './knowledgeScope';
 import type { KnowledgeStatus } from './knowledgeStatus';
 
 export interface KnowledgeItemPublic {
+  category?: string | null;
   created_at: string;
   /** 扩展名，如 md/txt/pdf */
   file_ext?: string | null;
