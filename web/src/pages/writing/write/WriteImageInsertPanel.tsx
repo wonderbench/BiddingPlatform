@@ -1,4 +1,4 @@
-import { Button, Empty, Spin, Tag, message } from 'antd';
+import { App, Button, Empty, Spin, Tag } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -22,6 +22,7 @@ export function WriteImageInsertPanel({
   onInsert: (image: GalleryImagePublic) => void;
   onClose: () => void;
 }) {
+  const { message } = App.useApp();
   const [loading, setLoading] = useState(false);
   const [images, setImages] = useState<GalleryImagePublic[]>([]);
   const [activeKw, setActiveKw] = useState<string | null>(keywords[0] ?? null);

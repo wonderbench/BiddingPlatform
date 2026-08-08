@@ -1,4 +1,4 @@
-import { InputNumber, Modal, Select, Tag, message } from 'antd';
+import { App, InputNumber, Modal, Select, Tag } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ApiError,
@@ -85,6 +85,7 @@ export function WriteChapterDrawer({
   /** 递增时打开插图面板（补充插图入口） */
   openImagesToken?: number;
 }) {
+  const { message, modal } = App.useApp();
   const [content, setContent] = useState('');
   const [saving, setSaving] = useState(false);
   const [savingKb, setSavingKb] = useState(false);
@@ -291,7 +292,7 @@ export function WriteChapterDrawer({
   };
 
   const clearMedia = () => {
-    Modal.confirm({
+    modal.confirm({
       title: '清除本段图表？',
       content: '将移除 Markdown 图片与表格，正文文字保留。',
       okText: '清除',
