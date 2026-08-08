@@ -25,7 +25,12 @@ from app.domains.chapters.schemas import (
     TextTransformResponse,
     WriteAssistResponse,
 )
-from app.domains.export.schemas import ExportPublic
+from app.domains.export.schemas import (
+    ExportListPublic,
+    ExportPrefsPublic,
+    ExportPreflightPublic,
+    ExportPublic,
+)
 from app.domains.images.schemas import GalleryImagePublic, GalleryPublic
 from app.domains.jobs.schemas import JobPublic
 from app.domains.knowledge.schemas import KnowledgeItemPublic
@@ -58,6 +63,9 @@ PUBLIC_DTO_MODELS: tuple[type[BaseModel], ...] = (
     AuditFindingPublic,
     AuditReportPublic,
     ExportPublic,
+    ExportListPublic,
+    ExportPrefsPublic,
+    ExportPreflightPublic,
     SourceFilePublic,
 )
 

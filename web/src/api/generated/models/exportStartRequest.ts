@@ -4,7 +4,13 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { ExportOptions } from './exportOptions';
 
+/**
+ * 启动导出。options 优先；blind_mode 保留兼容旧前端。
+ */
 export interface ExportStartRequest {
   blind_mode?: boolean;
+  options?: ExportOptions | null;
+  save_as_prefs?: boolean;
 }

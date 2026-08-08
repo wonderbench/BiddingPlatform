@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from uuid import uuid4
 
@@ -13,13 +14,29 @@ from app.domains.chapters.repository import ChapterRepository
 from app.domains.export.enums import ExportStatus
 from app.domains.export.errors import ExportBlockedError, ExportNotFoundError, ExportNotReadyError
 from app.domains.export.models import Export
+from app.domains.export.options import (
+    options_to_payload,
+    resolve_export_options,
+    scan_blind_risks,
+)
 from app.domains.export.repository import ExportRepository
-from app.domains.export.schemas import ExportPublic, ExportStartRequest, ExportStartResponse
+from app.domains.export.schemas import (
+    ExportCheckItem,
+    ExportListPublic,
+    ExportOptions,
+    ExportPrefsPublic,
+    ExportPrefsUpdateRequest,
+    ExportPreflightPublic,
+    ExportPublic,
+    ExportStartRequest,
+    ExportStartResponse,
+)
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
 from app.domains.outline.repository import OutlineRepository
 from app.domains.projects.access import assert_project_access
+from app.domains.projects.models import Project
 from app.domains.projects.repository import ProjectRepository
 
 
@@ -32,12 +49,21 @@ class ExportService:
         self._exports = ExportRepository(db)
         self._jobs = JobService(db)
 
+    def _parse_options_json(self, raw: str | None) -> ExportOptions | None:
+        if not raw:
+            return None
+        try:
+            return ExportOptions.model_validate(json.loads(raw))
+        except (json.JSONDecodeError, ValueError):
+            return None
+
     def _to_public(self, row: Export) -> ExportPublic:
         ready = (
             row.status == ExportStatus.SUCCEEDED.value
             and row.path is not None
             and Path(row.path).is_file()
         )
+        options = self._parse_options_json(row.options_json)
         return ExportPublic(
             id=row.id,
             project_id=row.project_id,
@@ -46,16 +72,24 @@ class ExportService:
             error=row.error,
             created_at=row.created_at,
             download_ready=ready,
+            profile=options.profile.value if options else None,
+            blind_mode=bool(options.blind_mode) if options else False,
+            options=options,
+        )
+
+    def _save_project_prefs(self, project: Project, options: ExportOptions) -> None:
+        project.export_prefs_json = json.dumps(
+            options.model_dump(mode="json"), ensure_ascii=False
         )
 
     def start_export(
         self,
         user: User,
         project_id: str,
-        *,
-        blind_mode: bool = False,
+        body: ExportStartRequest | None = None,
     ) -> ExportStartResponse:
-        assert_project_access(self._db, user, project_id, write=True)
+        project = assert_project_access(self._db, user, project_id, write=True)
+        options = resolve_export_options(body)
 
         flat = self._outline.list_flat(project_id)
         if not flat:
@@ -71,19 +105,95 @@ class ExportService:
             id=export_id,
             project_id=project_id,
             status=ExportStatus.PENDING.value,
+            options_json=json.dumps(options.model_dump(mode="json"), ensure_ascii=False),
         )
         self._exports.add(export_row)
+
+        if body and body.save_as_prefs:
+            self._save_project_prefs(project, options)
 
         job = self._jobs.create_job(
             JobCreateInput(
                 type=JobType.EXPORT_DOCX.value,
                 project_id=project_id,
                 user_id=user.id,
-                payload={"export_id": export_id, "blind_mode": blind_mode},
+                payload={
+                    "export_id": export_id,
+                    "blind_mode": options.blind_mode,
+                    "options": options_to_payload(options),
+                },
             )
         )
         self._db.commit()
         return ExportStartResponse(job_id=job.id, export_id=export_id)
+
+    def list_exports(self, user: User, project_id: str) -> ExportListPublic:
+        assert_project_access(self._db, user, project_id, write=False)
+        rows = self._exports.list_by_project(project_id)
+        return ExportListPublic(items=[self._to_public(r) for r in rows])
+
+    def get_prefs(self, user: User, project_id: str) -> ExportPrefsPublic:
+        project = assert_project_access(self._db, user, project_id, write=False)
+        options = self._parse_options_json(project.export_prefs_json) or ExportOptions()
+        return ExportPrefsPublic(options=options)
+
+    def update_prefs(
+        self, user: User, project_id: str, body: ExportPrefsUpdateRequest
+    ) -> ExportPrefsPublic:
+        project = assert_project_access(self._db, user, project_id, write=True)
+        options = resolve_export_options(
+            ExportStartRequest(options=body.options, blind_mode=body.options.blind_mode)
+        )
+        self._save_project_prefs(project, options)
+        self._db.commit()
+        return ExportPrefsPublic(options=options)
+
+    def preflight(self, user: User, project_id: str) -> ExportPreflightPublic:
+        assert_project_access(self._db, user, project_id, write=False)
+        flat = self._outline.list_flat(project_id)
+        chapters = self._chapters.list_for_project(project_id)
+        contents = [(c.content_md or "") for c in chapters]
+        has_content = any(t.strip() for t in contents)
+        heading_ok = bool(flat)
+        image_count = sum(t.count("![") for t in contents)
+        table_count = sum(
+            1
+            for t in contents
+            for line in t.splitlines()
+            if line.strip().startswith("|") and line.strip().endswith("|")
+        )
+
+        checks = [
+            ExportCheckItem(
+                id="outline",
+                ok=heading_ok,
+                message="目录已保存，标题将映射为 Word 大纲" if heading_ok else "尚未保存目录",
+            ),
+            ExportCheckItem(
+                id="content",
+                ok=has_content,
+                message="已有可导出正文" if has_content else "请至少完成一个章节正文",
+            ),
+            ExportCheckItem(
+                id="images",
+                ok=True,
+                message=f"正文含 Markdown 图片标记 {image_count} 处（缺文件将占位）",
+            ),
+            ExportCheckItem(
+                id="tables",
+                ok=True,
+                message=f"正文含表格行约 {table_count} 行（将尝试转为可编辑表）",
+            ),
+        ]
+        blind_hits = scan_blind_risks(
+            [*(n.title for n in flat), *contents],
+        )
+        can_export = heading_ok and has_content
+        return ExportPreflightPublic(
+            checks=checks,
+            blind_hits=blind_hits,
+            can_export=can_export,
+        )
 
     def get_export(self, user: User, export_id: str) -> ExportPublic:
         row = self._exports.get_by_id(export_id)

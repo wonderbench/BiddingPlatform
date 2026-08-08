@@ -141,3 +141,60 @@ def test_docx_missing_image_falls_back_to_placeholder() -> None:
         xml = zf.read("word/document.xml").decode("utf-8")
     assert not any(n.startswith("word/media/") for n in names)
     assert "图片：缺失图" in xml
+
+
+def test_docx_static_toc_and_markdown_table() -> None:
+    from app.integrations.docx_export import DocxExportOptions
+
+    body = "| 列A | 列B |\n| --- | --- |\n| 1 | **加粗** |"
+    doc = build_project_docx(
+        "测试项目",
+        [(1, "第一章", body, "n1"), (2, "第二节", "正文", "n2")],
+        options=DocxExportOptions(
+            include_static_toc=True,
+            page_numbers=True,
+            font_cn="黑体",
+            margin_mm=20,
+            emphasize_tables=True,
+        ),
+    )
+    buf = BytesIO()
+    doc.save(buf)
+    with zipfile.ZipFile(buf) as zf:
+        xml = zf.read("word/document.xml").decode("utf-8")
+        # 页脚在 header/footer 部件
+        footer_files = [n for n in zf.namelist() if n.startswith("word/footer")]
+        assert footer_files
+        footer_xml = zf.read(footer_files[0]).decode("utf-8")
+
+    assert "目录" in xml
+    assert "第一章" in xml
+    assert "列A" in xml
+    assert "加粗" in xml
+    assert "tbl" in xml
+    assert "PAGE" in footer_xml
+
+
+def test_docx_blind_strips_org_and_skips_header() -> None:
+    from app.integrations.docx_export import DocxExportOptions
+
+    doc = build_project_docx(
+        "某某有限公司项目",
+        [(1, "某某有限公司方案", "正文由某某有限公司提供", "n1")],
+        options=DocxExportOptions(
+            blind_mode=True,
+            header_text="应被清除的页眉",
+            include_static_toc=False,
+        ),
+    )
+    buf = BytesIO()
+    doc.save(buf)
+    with zipfile.ZipFile(buf) as zf:
+        xml = zf.read("word/document.xml").decode("utf-8")
+        header_files = [n for n in zf.namelist() if n.startswith("word/header")]
+        header_xml = zf.read(header_files[0]).decode("utf-8") if header_files else ""
+
+    assert "投标文件" in xml
+    assert "【已隐去】" in xml
+    assert "某某有限公司" not in xml
+    assert "应被清除的页眉" not in header_xml

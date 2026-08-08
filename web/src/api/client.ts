@@ -6,6 +6,8 @@ import type {
   AuditReportPublic as AuditReportPublicGenerated,
   ChapterListPublic as ChapterListPublicGenerated,
   ChapterPublic as ChapterPublicGenerated,
+  ExportOptions as ExportOptionsGenerated,
+  ExportPreflightPublic as ExportPreflightPublicGenerated,
   ExportPublic as ExportPublicGenerated,
   JobPublic as JobPublicGenerated,
   KnowledgeItemPublic as KnowledgeItemPublicGenerated,
@@ -18,6 +20,8 @@ import type {
   TokenData as TokenDataGenerated,
   UserPublic as UserPublicGenerated,
 } from './generated/models';
+import type { ExportProfile } from './generated/models/exportProfile';
+import type { ExportStartRequest } from './generated/models/exportStartRequest';
 
 const TOKEN_KEY = 'bp_auth';
 
@@ -1023,6 +1027,9 @@ export function fetchImageKeywords(
 }
 
 export type ExportPublic = ExportPublicGenerated;
+export type ExportOptions = ExportOptionsGenerated;
+export type ExportPreflightPublic = ExportPreflightPublicGenerated;
+export type { ExportProfile };
 
 export type ExportStartResult = {
   job_id: string;
@@ -1031,11 +1038,33 @@ export type ExportStartResult = {
 
 export function startProjectExport(
   projectId: string,
-  options?: { blind_mode?: boolean },
+  body?: ExportStartRequest,
 ): Promise<ExportStartResult> {
   return apiRequest<ExportStartResult>(`/projects/${projectId}/export`, {
     method: 'POST',
-    body: { blind_mode: options?.blind_mode ?? false },
+    body: body ?? {},
+  });
+}
+
+export function listProjectExports(projectId: string): Promise<{ items: ExportPublic[] }> {
+  return apiRequest<{ items: ExportPublic[] }>(`/projects/${projectId}/exports`);
+}
+
+export function getExportPreflight(projectId: string): Promise<ExportPreflightPublic> {
+  return apiRequest<ExportPreflightPublic>(`/projects/${projectId}/export/preflight`);
+}
+
+export function getExportPrefs(projectId: string): Promise<{ options: ExportOptions }> {
+  return apiRequest<{ options: ExportOptions }>(`/projects/${projectId}/export/prefs`);
+}
+
+export function updateExportPrefs(
+  projectId: string,
+  options: ExportOptions,
+): Promise<{ options: ExportOptions }> {
+  return apiRequest<{ options: ExportOptions }>(`/projects/${projectId}/export/prefs`, {
+    method: 'PUT',
+    body: { options },
   });
 }
 

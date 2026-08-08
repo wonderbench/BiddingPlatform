@@ -4,14 +4,18 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { ExportOptions } from './exportOptions';
 
 export interface ExportPublic {
+  blind_mode?: boolean;
   created_at: string;
   /** status=succeeded 且文件已落盘时为 true */
   download_ready: boolean;
   error?: string | null;
   id: string;
+  options?: ExportOptions | null;
   path?: string | null;
+  profile?: string | null;
   project_id: string;
   status: string;
 }

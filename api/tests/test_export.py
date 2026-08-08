@@ -100,3 +100,74 @@ def test_export_docx_handler_writes_nonempty_docx(client: TestClient) -> None:
         download.headers.get("content-type", "")
         == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     )
+
+
+def test_export_options_prefs_list_and_preflight(client: TestClient) -> None:
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id, _parent_id, _leaf_id = _seed_outline_leaves(client, headers)
+
+    listed = client.get(f"/api/v1/projects/{project_id}/chapters", headers=headers)
+    chapter_id = listed.json()["data"]["chapters"][0]["id"]
+    client.patch(
+        f"/api/v1/projects/{project_id}/chapters/{chapter_id}",
+        headers=headers,
+        json={"content_md": "路润科技有限公司\n\n| A | B |\n| --- | --- |\n| 1 | 2 |"},
+    )
+
+    pre = client.get(f"/api/v1/projects/{project_id}/export/preflight", headers=headers)
+    assert pre.status_code == 200
+    pre_data = pre.json()["data"]
+    assert pre_data["can_export"] is True
+    assert any(c["id"] == "content" and c["ok"] for c in pre_data["checks"])
+    assert any("有限公司" in h for h in pre_data["blind_hits"])
+
+    prefs = client.put(
+        f"/api/v1/projects/{project_id}/export/prefs",
+        headers=headers,
+        json={
+            "options": {
+                "profile": "table",
+                "font_cn": "仿宋",
+                "body_font_size_pt": 10.5,
+                "include_static_toc": True,
+            }
+        },
+    )
+    assert prefs.status_code == 200
+    assert prefs.json()["data"]["options"]["profile"] == "table"
+
+    got = client.get(f"/api/v1/projects/{project_id}/export/prefs", headers=headers)
+    assert got.json()["data"]["options"]["font_cn"] == "仿宋"
+
+    started = client.post(
+        f"/api/v1/projects/{project_id}/export",
+        headers=headers,
+        json={
+            "options": {
+                "profile": "table",
+                "font_cn": "仿宋",
+                "margin_mm": 22,
+                "include_static_toc": True,
+            },
+            "save_as_prefs": True,
+        },
+    )
+    assert started.status_code == 200
+    export_id = started.json()["data"]["export_id"]
+    job_id = started.json()["data"]["job_id"]
+
+    session = _db_session()
+    try:
+        job = session.get(Job, job_id)
+        assert job is not None
+        handle_export_docx(session, job)
+    finally:
+        session.close()
+
+    history = client.get(f"/api/v1/projects/{project_id}/exports", headers=headers)
+    assert history.status_code == 200
+    items = history.json()["data"]["items"]
+    assert len(items) >= 1
+    assert items[0]["id"] == export_id
+    assert items[0]["profile"] == "table"
+    assert items[0]["download_ready"] is True
