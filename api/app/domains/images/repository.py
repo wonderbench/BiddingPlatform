@@ -3,6 +3,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.domains.images.enums import GalleryImageStatus
 from app.domains.images.models import GalleryImage, ImageGallery
 
 
@@ -40,6 +41,30 @@ class ImageGalleryRepository:
             select(GalleryImage)
             .where(GalleryImage.gallery_id == gallery_id)
             .order_by(GalleryImage.created_at.desc())
+        )
+        return list(self._db.scalars(stmt).all())
+
+    def search_ready_images(
+        self,
+        gallery_ids: list[str],
+        query: str | None,
+        *,
+        limit: int = 24,
+    ) -> list[GalleryImage]:
+        if not gallery_ids:
+            return []
+        filters = [
+            GalleryImage.gallery_id.in_(gallery_ids),
+            GalleryImage.status == GalleryImageStatus.READY.value,
+        ]
+        q = (query or "").strip()
+        if q:
+            filters.append(GalleryImage.name.contains(q))
+        stmt = (
+            select(GalleryImage)
+            .where(*filters)
+            .order_by(GalleryImage.created_at.desc())
+            .limit(limit)
         )
         return list(self._db.scalars(stmt).all())
 

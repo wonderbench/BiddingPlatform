@@ -3,8 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ApiError,
-  listGalleries,
-  listGalleryImages,
+  searchGalleryImages,
   type GalleryImagePublic,
 } from '../../../api/client';
 import { AuthImage } from '../../../components/AuthImage';
@@ -12,10 +11,14 @@ import styles from './WritePage.module.css';
 
 export function WriteImageInsertPanel({
   keywords,
+  keywordsLoading,
+  onRefreshKeywords,
   onInsert,
   onClose,
 }: {
   keywords: string[];
+  keywordsLoading?: boolean;
+  onRefreshKeywords?: () => void;
   onInsert: (image: GalleryImagePublic) => void;
   onClose: () => void;
 }) {
@@ -32,13 +35,7 @@ export function WriteImageInsertPanel({
     void (async () => {
       setLoading(true);
       try {
-        const galleries = await listGalleries();
-        const first = galleries[0];
-        if (!first) {
-          if (!cancelled) setImages([]);
-          return;
-        }
-        const imgs = await listGalleryImages(first.id);
+        const imgs = await searchGalleryImages(activeKw ?? undefined);
         if (!cancelled) setImages(imgs.filter((i) => i.status === 'ready'));
       } catch (e) {
         if (!cancelled) {
@@ -52,21 +49,32 @@ export function WriteImageInsertPanel({
     return () => {
       cancelled = true;
     };
-  }, []);
-
-  const filtered = activeKw
-    ? images.filter((img) => img.name.includes(activeKw) || activeKw.includes(img.name.slice(0, 4)))
-    : images;
-  const showList = filtered.length > 0 ? filtered : images;
+  }, [activeKw]);
 
   return (
     <div className={styles.imageFloat} aria-label="插入图片">
       <div className={styles.imageFloatInner}>
         <div className={styles.imageKwBlock}>
-          <div className={styles.imageKwLabel}>关键词：</div>
+          <div className={styles.imageKwHead}>
+            <span className={styles.imageKwLabel}>关键词</span>
+            {onRefreshKeywords ? (
+              <Button
+                type="link"
+                size="small"
+                loading={keywordsLoading}
+                onClick={onRefreshKeywords}
+              >
+                AI 推荐
+              </Button>
+            ) : null}
+          </div>
           <div className={styles.imageKwList}>
-            {keywords.length === 0 ? (
-              <span className={styles.scoreEmpty}>暂无关键词，可先完善本段正文</span>
+            {keywordsLoading && keywords.length === 0 ? (
+              <span className={styles.scoreEmpty}>
+                <Spin size="small" /> 生成关键词…
+              </span>
+            ) : keywords.length === 0 ? (
+              <span className={styles.scoreEmpty}>暂无关键词，可点「AI 推荐」或先完善正文</span>
             ) : (
               keywords.map((kw) => (
                 <Tag
@@ -82,7 +90,7 @@ export function WriteImageInsertPanel({
           </div>
         </div>
         <div className={styles.imageGalleryHead}>
-          <span>个人图库</span>
+          <span>个人图库{activeKw ? ` · ${activeKw}` : ''}</span>
           <Link to="/assets/images">管理</Link>
         </div>
         <div className={styles.imageGalleryBody}>
@@ -90,18 +98,18 @@ export function WriteImageInsertPanel({
             <div className={styles.hint}>
               <Spin size="small" /> 图片加载中
             </div>
-          ) : showList.length === 0 ? (
+          ) : images.length === 0 ? (
             <Empty
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               description={
                 <span>
-                  暂无图片，请先到 <Link to="/assets/images">图片库</Link> 上传
+                  暂无匹配图片，请先到 <Link to="/assets/images">图片库</Link> 上传，或换个关键词
                 </span>
               }
             />
           ) : (
             <div className={styles.imageGrid}>
-              {showList.slice(0, 24).map((img) => (
+              {images.slice(0, 24).map((img) => (
                 <button
                   key={img.id}
                   type="button"

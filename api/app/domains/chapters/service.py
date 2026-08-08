@@ -18,12 +18,18 @@ from app.domains.chapters.errors import (
 from app.domains.chapters.handlers import _chapter_score_prompt_section, _plan_excerpt
 from app.domains.chapters.models import Chapter
 from app.domains.chapters.repository import ChapterRepository, leaf_outline_nodes
+from app.domains.chapters.image_keywords import (
+    build_image_keywords_messages,
+    parse_image_keywords,
+)
 from app.domains.chapters.schemas import (
     ChapterJobResponse,
     ChapterListPublic,
     ChapterPatchRequest,
     ChapterPublic,
     ChapterWriteRequest,
+    ImageKeywordsRequest,
+    ImageKeywordsResponse,
     WriteAssistRequest,
     WriteAssistResponse,
 )
@@ -356,3 +362,89 @@ class ChapterService:
         if not text:
             raise ChapterWriteError("模型未返回可用文本，请重试或手动填写")
         return WriteAssistResponse(text=text)
+
+    def image_keywords(
+        self,
+        user: User,
+        project_id: str,
+        payload: ImageKeywordsRequest,
+    ) -> ImageKeywordsResponse:
+        """同步生成插图检索关键词（非 Job），供 Step4 图库面板使用。"""
+        self._assert_write_gate(user, project_id)
+        flat = self._outline.list_flat(project_id)
+        by_id = {n.id: n for n in flat}
+        node = by_id.get(payload.outline_node_id)
+        if node is None:
+            raise ChapterWriteError("目录节点不存在")
+
+        excerpt = (payload.content_excerpt or "").strip()
+        if not excerpt:
+            chapter = self._chapters.get_by_outline_node(project_id, node.id)
+            if chapter and (chapter.content_md or "").strip():
+                excerpt = chapter.content_md.strip()
+
+        defaults = SettingsAiRepository(self._db).get_defaults(user.id)
+        default_ref = None
+        if defaults:
+            default_ref = defaults.write_model_ref or defaults.plan_model_ref
+        try:
+            resolved = resolve_llm_for_user(
+                self._db,
+                user.id,
+                model_ref=None,
+                default_ref=default_ref,
+            )
+        except LlmError as exc:
+            raise ChapterWriteError(exc.message) from exc
+
+        messages = build_image_keywords_messages(
+            node_title=node.title or "未命名",
+            path_titles=self._node_path_titles(node, by_id),
+            content_excerpt=excerpt,
+        )
+        try:
+            llm_out = openai_compat.chat(
+                messages=messages,
+                model=resolved.model_id,
+                base_url=resolved.base_url,
+                api_key=resolved.api_key,
+                max_tokens=400,
+                temperature=0.3,
+            )
+        except LlmError as exc:
+            record_usage(
+                self._db,
+                user_id=user.id,
+                username=user.username,
+                project_id=project_id,
+                provider=resolved.model_ref,
+                model=resolved.model_id,
+                operation="image_keywords",
+                status="failed",
+                error_code="llm_error",
+            )
+            self._db.commit()
+            raise ChapterWriteError(exc.message) from exc
+
+        record_usage(
+            self._db,
+            user_id=user.id,
+            username=user.username,
+            project_id=project_id,
+            provider=resolved.model_ref,
+            model=resolved.model_id,
+            operation="image_keywords",
+            prompt_tokens=llm_out.usage.prompt_tokens,
+            completion_tokens=llm_out.usage.completion_tokens,
+            total_tokens=llm_out.usage.total_tokens,
+            status="succeeded",
+        )
+        self._db.commit()
+
+        try:
+            keywords = parse_image_keywords(llm_out.content)
+        except LlmError as exc:
+            raise ChapterWriteError(exc.message) from exc
+        if not keywords:
+            raise ChapterWriteError("模型未返回可用关键词，请重试")
+        return ImageKeywordsResponse(keywords=keywords)

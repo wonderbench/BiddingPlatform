@@ -375,6 +375,50 @@
   resize: vertical;
 }
 
+.vditorHost {
+  flex: 0 0 auto;
+  width: 100%;
+  min-height: 280px;
+  max-height: 48vh;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--color-bg-surface);
+}
+
+.vditorHost :global(.vditor) {
+  border: none;
+  border-radius: 0;
+}
+
+.vditorHost :global(.vditor-toolbar),
+.vditorHost :global(.vditor-toolbar--hide) {
+  display: none;
+}
+
+.vditorHost :global(.vditor-ir),
+.vditorHost :global(.vditor-reset) {
+  font-size: var(--font-size-sm);
+  line-height: 1.7;
+  min-height: 240px;
+  max-height: calc(48vh - 8px);
+  overflow: auto;
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+}
+
+.imageKwHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  margin-bottom: var(--space-4);
+}
+
+.imageKwHead .imageKwLabel {
+  margin-bottom: 0;
+}
+
 .drawerTips {
   display: flex;
   flex-wrap: wrap;

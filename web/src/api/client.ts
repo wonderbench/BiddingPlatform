@@ -995,6 +995,16 @@ export function writeAssist(
   });
 }
 
+export function fetchImageKeywords(
+  projectId: string,
+  payload: { outline_node_id: string; content_excerpt?: string },
+): Promise<{ keywords: string[] }> {
+  return apiRequest<{ keywords: string[] }>(`/projects/${projectId}/chapters/image-keywords`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
 export type ExportPublic = ExportPublicGenerated;
 
 export type ExportStartResult = {
@@ -1263,6 +1273,14 @@ export type GalleryImagePublic = {
 
 export function listGalleries(): Promise<GalleryPublic[]> {
   return apiRequest<GalleryPublic[]>('/images/galleries');
+}
+
+export function searchGalleryImages(query?: string, limit = 24): Promise<GalleryImagePublic[]> {
+  const params = new URLSearchParams();
+  if (query?.trim()) params.set('q', query.trim());
+  params.set('limit', String(limit));
+  const qs = params.toString();
+  return apiRequest<GalleryImagePublic[]>(`/images/search?${qs}`);
 }
 
 export function createGallery(payload: { name: string }): Promise<GalleryPublic> {

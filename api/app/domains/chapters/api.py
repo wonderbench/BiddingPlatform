@@ -10,6 +10,7 @@ from app.domains.auth.models import User
 from app.domains.chapters.schemas import (
     ChapterPatchRequest,
     ChapterWriteRequest,
+    ImageKeywordsRequest,
     WriteAssistRequest,
 )
 from app.domains.chapters.service import ChapterService
@@ -60,6 +61,16 @@ def write_assist(
     data = ChapterService(db).write_assist(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
 
+
+@router.post("/{project_id}/chapters/image-keywords")
+def image_keywords(
+    project_id: str,
+    payload: ImageKeywordsRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ChapterService(db).image_keywords(user, project_id, payload)
+    return success(data=data.model_dump(mode="json"))
 
 @router.post("/{project_id}/chapters/{chapter_id}/rewrite")
 def rewrite_chapter(
