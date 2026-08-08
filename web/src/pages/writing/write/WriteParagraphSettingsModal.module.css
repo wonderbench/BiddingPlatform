@@ -26,6 +26,12 @@
   gap: var(--space-8);
 }
 
+.fieldHeadActions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
 .contentRow {
   display: flex;
   flex-wrap: wrap;

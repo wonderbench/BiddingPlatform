@@ -72,11 +72,9 @@ function mapWriteTree(
               <span className={wordCountClass(chapter?.status)}>
                 {actual} / {target}
               </span>
-              {basis ? (
-                <Tooltip title={basis}>
-                  <InfoCircleOutlined style={{ color: 'var(--color-text-secondary)' }} />
-                </Tooltip>
-              ) : null}
+              <Tooltip title={basis || '目标字数由篇幅设置或智能分配决定'}>
+                <InfoCircleOutlined style={{ color: 'var(--color-text-secondary)' }} />
+              </Tooltip>
             </>
           ) : null}
           <div className={styles.rowActions}>
@@ -128,7 +126,7 @@ function mapWriteTree(
                 disabled={handlers.writing || chapter?.status === 'generating'}
                 onClick={() => handlers.onGenerateLeaf(node.id)}
               >
-                {actual > 0 ? '重写本段' : '生成本段'}
+                生成本段
               </Button>
             ) : (
               <Button

@@ -16,9 +16,21 @@ const PARAGRAPH_MODE_OPTS: {
   title: string;
   desc: string;
 }[] = [
-  { value: 'plain', title: '常规分段', desc: '按自然段落组织正文内容' },
-  { value: 'titled', title: '标题分段', desc: '以小标题划分内容层次' },
-  { value: 'composite', title: '复合分段', desc: '标题与段落组合编排' },
+  {
+    value: 'plain',
+    title: '常规分段',
+    desc: '仅包含正文段落，展示连续内容，不包含标题或列表结构。',
+  },
+  {
+    value: 'titled',
+    title: '标题分段',
+    desc: '包含正文段落和段落小标题，搭建基础内容层级',
+  },
+  {
+    value: 'composite',
+    title: '复合分段',
+    desc: '包含正文 + 多层级别小标题 + 无序列表，适配复杂结构化内容',
+  },
 ];
 
 const STYLE_OPTS: {
@@ -26,10 +38,10 @@ const STYLE_OPTS: {
   title: string;
   desc: string;
 }[] = [
-  { value: 'general', title: '通用型', desc: '规范均衡' },
-  { value: 'data', title: '数据型', desc: '量化论证' },
-  { value: 'concise', title: '简约型', desc: '精简表达' },
-  { value: 'practical', title: '实用型', desc: '落地可操作' },
+  { value: 'general', title: '通用型', desc: '客观规范表达突出方案逻辑' },
+  { value: 'data', title: '数据型', desc: '以数据支撑强化方案可信度' },
+  { value: 'concise', title: '简约型', desc: '语言精炼直达要点易理解' },
+  { value: 'practical', title: '实用型', desc: '贴合项目实际贴近日常场景' },
 ];
 
 const BOOL_OPTS = [
@@ -147,7 +159,7 @@ export function WriteParagraphSettingsModal({
 
   return (
     <Modal
-      title={isLeaf ? '段落设置' : '枝节点设置'}
+      title="设置"
       open={open}
       width={720}
       destroyOnHidden
@@ -174,7 +186,10 @@ export function WriteParagraphSettingsModal({
               <span className={styles.label}>单段字数</span>
               <Select
                 value={targetWords}
-                options={SEGMENT_WORD_OPTIONS.map((n) => ({ value: n, label: String(n) }))}
+                options={SEGMENT_WORD_OPTIONS.map((n) => ({
+                  value: n,
+                  label: `${n}字`,
+                }))}
                 onChange={setTargetWords}
                 style={{ width: 160 }}
               />
@@ -211,7 +226,7 @@ export function WriteParagraphSettingsModal({
               <Select
                 mode="multiple"
                 allowClear
-                placeholder="可选知识条目"
+                placeholder="从知识库中选择"
                 value={knowledgeIds}
                 options={kbOptions}
                 onChange={setKnowledgeIds}
@@ -222,27 +237,37 @@ export function WriteParagraphSettingsModal({
             <div className={styles.field}>
               <div className={styles.fieldHead}>
                 <span className={styles.label}>正文编写方向</span>
-                <Button
-                  type="link"
-                  className={styles.collapseTrigger}
-                  onClick={() => setDirectionOpen((v) => !v)}
-                >
-                  {directionOpen ? '收起' : '展开'}
-                </Button>
+                <span className={styles.fieldHeadActions}>
+                  <Button
+                    type="link"
+                    className={styles.collapseTrigger}
+                    onClick={() => setDirectionOpen((v) => !v)}
+                  >
+                    {directionOpen ? '收起' : '展开'}
+                  </Button>
+                  <Button type="link" className={styles.collapseTrigger} disabled title="AI帮写待后端接入">
+                    AI帮写
+                  </Button>
+                </span>
               </div>
               {directionOpen ? (
                 <Input.TextArea
                   value={direction}
                   rows={3}
                   maxLength={2000}
-                  placeholder="可选，补充本章/本段编写方向"
+                  placeholder="你可以输入编写方向，或稍后由 AI 帮写"
                   onChange={(e) => setDirection(e.target.value)}
                 />
               ) : null}
             </div>
 
             <div className={styles.field}>
-              <span className={styles.label}>正文编写要求</span>
+              <div className={styles.fieldHead}>
+                <span className={styles.label}>正文编写要求</span>
+                <Button type="link" className={styles.collapseTrigger} disabled title="AI帮写待后端接入">
+                  AI帮写
+                </Button>
+              </div>
               <Input.TextArea
                 value={require}
                 rows={3}
@@ -291,7 +316,10 @@ export function WriteParagraphSettingsModal({
               <span className={styles.label}>单段字数</span>
               <Select
                 value={targetWords}
-                options={SEGMENT_WORD_OPTIONS.map((n) => ({ value: n, label: String(n) }))}
+                options={SEGMENT_WORD_OPTIONS.map((n) => ({
+                  value: n,
+                  label: `${n}字`,
+                }))}
                 onChange={setTargetWords}
                 style={{ width: 160 }}
               />
@@ -328,7 +356,7 @@ export function WriteParagraphSettingsModal({
               <Select
                 mode="multiple"
                 allowClear
-                placeholder="可选知识条目"
+                placeholder="从知识库中选择"
                 value={knowledgeIds}
                 options={kbOptions}
                 onChange={setKnowledgeIds}
