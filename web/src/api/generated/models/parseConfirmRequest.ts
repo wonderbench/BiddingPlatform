@@ -6,7 +6,7 @@
  */
 
 /**
- * 确认解析并进入规划。评分为空/低置信时须对应 acknowledge。
+ * 确认解析并进入规划。评分为空/低置信否决项时须对应 acknowledge。
  */
 export interface ParseConfirmRequest {
   acknowledge_empty_scores?: boolean;

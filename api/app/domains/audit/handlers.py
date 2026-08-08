@@ -18,6 +18,7 @@ from app.domains.audit.repository import AuditRepository
 from app.domains.audit.service import AuditService
 from app.domains.audit.text_extract import read_stored_text, truncate_for_llm
 from app.domains.auth.models import User
+from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
 from app.domains.jobs.models import Job
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.integrations.llm import openai_compat
@@ -32,6 +33,13 @@ class AuditJobError(Exception):
     def __init__(self, message: str) -> None:
         self.message = message
         super().__init__(message)
+
+
+def _assert_publish(db: Session, job: Job) -> None:
+    try:
+        assert_can_publish(db, job, claim_generation=int(job.claim_generation or 0))
+    except LeaseLostError as exc:
+        raise AuditJobError(exc.message) from exc
 
 
 def _default_model_ref(db: Session, user_id: str) -> str | None:
@@ -193,6 +201,7 @@ def handle_audit_extract_framework(db: Session, job: Job) -> dict:
         framework = AuditService.build_heuristic_framework(tender_name)
         framework_source = "heuristic"
 
+    _assert_publish(db, job)
     row.framework_json = json.dumps(framework, ensure_ascii=False)
     row.framework_source = framework_source
     row.framework_confirmed_at = None
@@ -335,8 +344,9 @@ def handle_audit_content_qc(db: Session, job: Job) -> dict:
                 "签章质检通道尚未接入多模态识别，本项为占位提示。",
                 "逐页核对投标函、授权书、报价表等关键页公章与法人章。",
             )
-        )
+            )
 
+    _assert_publish(db, job)
     repo = AuditRepository(db)
     repo.replace_findings(project_id, findings)
 

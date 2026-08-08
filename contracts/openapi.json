@@ -1653,6 +1653,17 @@
         "title": "ImageKeywordsResponse",
         "type": "object"
       },
+      "JobOutcome": {
+        "description": "业务结果语义（写入 result.outcome；部分成功不等于 status 分裂）。",
+        "enum": [
+          "succeeded",
+          "succeeded_with_errors",
+          "failed",
+          "cancelled"
+        ],
+        "title": "JobOutcome",
+        "type": "string"
+      },
       "JobPublic": {
         "properties": {
           "attempts": {
@@ -1679,6 +1690,17 @@
             "title": "Id",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "project_id": {
             "anyOf": [
               {
@@ -1704,8 +1726,7 @@
             "title": "Result"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/JobStatus"
           },
           "type": {
             "title": "Type",
@@ -1741,6 +1762,17 @@
         ],
         "title": "JobPublic",
         "type": "object"
+      },
+      "JobStatus": {
+        "enum": [
+          "pending",
+          "running",
+          "succeeded",
+          "failed",
+          "cancelled"
+        ],
+        "title": "JobStatus",
+        "type": "string"
       },
       "KnowledgeHitRef": {
         "description": "撰写命中的知识条目（仅 ID + 标题，不落全文）。",
@@ -2659,7 +2691,7 @@
         "type": "object"
       },
       "ParseConfirmRequest": {
-        "description": "确认解析并进入规划。评分为空/低置信时须对应 acknowledge。",
+        "description": "确认解析并进入规划。评分为空/低置信否决项时须对应 acknowledge。",
         "properties": {
           "acknowledge_empty_scores": {
             "default": false,

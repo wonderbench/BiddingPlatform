@@ -32,11 +32,22 @@ class OverviewIncompleteError(AppError):
 
 
 class LowConfidenceConfirmRequiredError(AppError):
-    """存在低置信评分项时须二次确认。"""
+    """存在低置信废标/否决项时须二次确认。"""
 
     def __init__(self) -> None:
         super().__init__(
-            message="存在低置信评分项，请复核后勾选确认继续。",
+            message="存在低置信废标/否决项，请复核后勾选确认继续。",
             code=40043,
+            http_status=400,
+        )
+
+
+class MarkdownOverwriteRejectedError(AppError):
+    """非手工来源禁止用概况补录覆盖完整招文 Markdown。"""
+
+    def __init__(self) -> None:
+        super().__init__(
+            message="当前招文来自自动解析，保存补录仅更新概况/评分等结构字段，不可覆盖完整 Markdown。",
+            code=40044,
             http_status=400,
         )

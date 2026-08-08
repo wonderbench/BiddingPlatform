@@ -4,16 +4,19 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { JobOutcome } from './jobOutcome';
 import type { JobPublicResult } from './jobPublicResult';
+import type { JobStatus } from './jobStatus';
 
 export interface JobPublic {
   attempts: number;
   created_at: string;
   error: string | null;
   id: string;
+  outcome?: JobOutcome | null;
   project_id: string | null;
   result?: JobPublicResult;
-  status: string;
+  status: JobStatus;
   type: string;
   updated_at: string;
   user_id: string | null;

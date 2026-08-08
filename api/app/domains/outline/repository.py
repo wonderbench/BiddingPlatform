@@ -117,7 +117,17 @@ class OutlineRepository:
         self._db.flush()
         return True
 
-    def delete_descendants_of(self, project_id: str, root_id: str) -> None:
+    def delete_descendants_of(
+        self,
+        project_id: str,
+        root_id: str,
+        *,
+        allow_delete_with_chapters: bool = False,
+    ) -> None:
+        """硬删 root 下全部后代。默认若挂有非空正文则 409，与 upsert_tree 同口径。"""
+        from app.domains.chapters.models import Chapter
+        from app.domains.outline.errors import OutlineNodeDeleteBlockedError
+
         flat = self.list_flat(project_id)
         children_map: dict[str, list[str]] = {}
         for node in flat:
@@ -129,8 +139,23 @@ class OutlineRepository:
             nid = stack.pop()
             to_delete.append(nid)
             stack.extend(children_map.get(nid, []))
-        if to_delete:
-            self._db.execute(delete(OutlineNode).where(OutlineNode.id.in_(to_delete)))
+        if not to_delete:
+            return
+        chapters = list(
+            self._db.scalars(
+                select(Chapter).where(
+                    Chapter.project_id == project_id,
+                    Chapter.outline_node_id.in_(to_delete),
+                )
+            ).all()
+        )
+        blocked = [c.outline_node_id for c in chapters if (c.content_md or "").strip()]
+        if blocked and not allow_delete_with_chapters:
+            raise OutlineNodeDeleteBlockedError(
+                f"以下目录节点仍有正文，禁止删除：{', '.join(blocked[:5])}"
+                + ("…" if len(blocked) > 5 else "")
+            )
+        self._db.execute(delete(OutlineNode).where(OutlineNode.id.in_(to_delete)))
 
     def add_nodes(self, nodes: list[OutlineNode]) -> None:
         for node in nodes:

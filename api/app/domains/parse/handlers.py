@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.crypto import decrypt_secret
+from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
 from app.domains.jobs.models import Job
 from app.domains.parse.enums import ParseStatus
 from app.domains.parse.models import ParseResult
@@ -193,6 +194,13 @@ class ParseJobError(Exception):
         super().__init__(message)
 
 
+def _assert_publish(db: Session, job: Job) -> None:
+    try:
+        assert_can_publish(db, job, claim_generation=int(job.claim_generation or 0))
+    except LeaseLostError as exc:
+        raise ParseJobError(exc.message) from exc
+
+
 def handle_parse_markdown(db: Session, job: Job) -> dict:
     project_id = job.project_id
     if not project_id:
@@ -231,6 +239,7 @@ def handle_parse_markdown(db: Session, job: Job) -> dict:
         structure["quality"] = quality
 
     # MD 路径直接复用已上传文件作为 markdown_path
+    _assert_publish(db, job)
     upsert_parse_result(
         db,
         project_id,
@@ -291,6 +300,7 @@ def handle_extract_structure(db: Session, job: Job) -> dict:
         quality.update({k: v for k, v in resolve_meta.items() if v})
         structure["quality"] = quality
 
+    _assert_publish(db, job)
     upsert_parse_result(
         db,
         project_id,
@@ -412,6 +422,7 @@ def handle_parse_mineru(db: Session, job: Job) -> dict:
         quality = dict(structure.get("quality") or {})
         quality.update({k: v for k, v in resolve_meta.items() if v})
         structure["quality"] = quality
+    _assert_publish(db, job)
     upsert_parse_result(
         db,
         project_id,

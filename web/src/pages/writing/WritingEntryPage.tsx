@@ -956,13 +956,15 @@ export function WritingEntryPage() {
         overview: buildOverviewPayload(),
         scores: scoresPayload,
         boq: boq.trim() || null,
-        // 显式手工补录正文；source 由服务端在写入 markdown 时设置
-        markdown_text: overview.trim(),
+        // 已成功解析的非手工 MD 不随补录覆盖；后端亦会拒绝
+        ...(jobStatus !== 'succeeded' ? { markdown_text: overview.trim() } : {}),
       });
       setExtracted(true);
       setParseError(null);
-      setJobStatus('manual');
-      message.success('已保存手动补录');
+      if (jobStatus !== 'succeeded') {
+        setJobStatus('manual');
+      }
+      message.success(jobStatus === 'succeeded' ? '已保存结构补录' : '已保存手动补录');
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '保存失败';
       message.error(msg);

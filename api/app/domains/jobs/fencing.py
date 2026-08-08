@@ -42,7 +42,7 @@ def is_lease_lost(job_id: str) -> bool:
 
 
 def assert_can_publish(db: Session, job: Job, *, claim_generation: int | None = None) -> None:
-    """正式发布前核验：未标记丢失；已认领任务须仍为 running 且代数一致。
+    """正式发布前核验：未标记丢失；已认领任务须仍为 running、未取消且代数一致。
 
     测试直调 handler（未 claim、claim_generation=0 且无 lease_owner）跳过租约检查。
     """
@@ -55,6 +55,8 @@ def assert_can_publish(db: Session, job: Job, *, claim_generation: int | None = 
     claimed = bool(row.lease_owner) or int(row.claim_generation or 0) > 0
     if not claimed:
         return
+    if row.cancel_requested:
+        raise LeaseLostError("任务已请求取消，放弃写回")
     if row.status != JobStatus.RUNNING.value:
         raise LeaseLostError(f"任务状态为 {row.status}，放弃写回")
     if claim_generation is not None and int(row.claim_generation or 0) != int(claim_generation):

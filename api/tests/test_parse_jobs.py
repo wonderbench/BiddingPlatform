@@ -136,10 +136,22 @@ def test_upload_md_parse_markdown_creates_result(client: TestClient) -> None:
     assert data["overview"]["title"]
     assert "工程概况" in data["overview"]["summary"] or data["overview"]["title"]
 
+    # 非手工来源禁止用 markdown_text 覆盖完整招文
+    blocked = client.patch(
+        f"/api/v1/projects/{project_id}/parse-result",
+        headers=headers,
+        json={
+            "overview": {"title": "补录标题", "summary": "手动补录概况"},
+            "markdown_text": "# 补录\n",
+        },
+    )
+    assert blocked.status_code == 400
+    assert blocked.json()["code"] == 40044
+
     patch = client.patch(
         f"/api/v1/projects/{project_id}/parse-result",
         headers=headers,
-        json={"overview": {"title": "补录标题", "summary": "手动补录概况"}, "markdown_text": "# 补录\n"},
+        json={"overview": {"title": "补录标题", "summary": "手动补录概况"}},
     )
     assert patch.status_code == 200
     assert patch.json()["data"]["overview"]["title"] == "补录标题"

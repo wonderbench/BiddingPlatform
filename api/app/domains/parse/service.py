@@ -26,6 +26,7 @@ from app.domains.parse.enums import (
 from app.domains.parse.errors import (
     EmptyScoresConfirmRequiredError,
     LowConfidenceConfirmRequiredError,
+    MarkdownOverwriteRejectedError,
     OverviewIncompleteError,
     ParseResultNotFoundError,
     ParseStartError,
@@ -287,14 +288,18 @@ class ParseService:
 
         wrote_manual_md = False
         if "markdown_text" in data and data["markdown_text"] is not None:
+            # 非手工来源已有完整 MD 时拒绝覆盖（概况摘要不得写成招文正文）
+            quality_pre = self._loads(row.quality_json, {})
+            if not isinstance(quality_pre, dict):
+                quality_pre = {}
+            src = str(quality_pre.get("source") or "").strip().lower()
+            if row.markdown_path and src and src != "manual":
+                raise MarkdownOverwriteRejectedError()
             md_rel = self._write_manual_markdown(project_id, data["markdown_text"])
             row.markdown_path = md_rel
             wrote_manual_md = True
-            quality = self._loads(row.quality_json, {})
-            if not isinstance(quality, dict):
-                quality = {}
-            quality["source"] = "manual"
-            row.quality_json = json.dumps(quality, ensure_ascii=False)
+            quality_pre["source"] = "manual"
+            row.quality_json = json.dumps(quality_pre, ensure_ascii=False)
 
         self._parse.upsert(row)
         # 仅手工补录 Markdown 时改 parse_status；普通概况/评分 PATCH 不覆盖 MinerU/MD 来源
@@ -343,9 +348,10 @@ class ParseService:
                 detail={"acknowledge_empty_scores": True},
             )
 
-        # 低置信评分项须二次确认（confidence 缺失则跳过该项）
+        # 低置信废标/否决项须二次确认（查 veto_json；confidence 缺失则跳过该项）
+        veto = self._loads(row.veto_json, [])
         low_ids: list[str] = []
-        for item in normalize_score_items(scores):
+        for item in normalize_score_items(veto):
             if not isinstance(item, dict):
                 continue
             conf = item.get("confidence")
@@ -365,13 +371,13 @@ class ParseService:
             record_activity(
                 self._db,
                 action="parse.confirm_low_confidence",
-                summary="用户确认低置信评分项后继续",
+                summary="用户确认低置信废标/否决项后继续",
                 actor_user_id=user.id,
                 actor_username=user.username,
                 resource_type="parse_result",
                 resource_id=project_id,
                 project_id=project_id,
-                detail={"low_confidence_ids": low_ids},
+                detail={"low_confidence_veto_ids": low_ids},
             )
 
         record_activity(

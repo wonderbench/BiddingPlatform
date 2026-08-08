@@ -18,16 +18,16 @@ type Props = {
 };
 
 export function DeadlineTop5({ items, loading }: Props) {
-  const showMock = items.some((it) => it.demo);
-
   return (
     <div className={styles.panel}>
       <div className={styles.panelHead}>
         <span className={styles.panelTitle}>倒计时工作</span>
-        <span className={styles.panelMeta}>{showMock ? 'Mock · 前五项' : '前五项'}</span>
+        <span className={styles.panelMeta}>前五项</span>
       </div>
       {loading ? (
         <div className={styles.emptyHint}>加载中…</div>
+      ) : items.length === 0 ? (
+        <div className={styles.emptyHint}>暂无截标日程（待接入真实截标字段）</div>
       ) : (
         <ul className={styles.deadlineList}>
           {items.map((it, idx) => (
