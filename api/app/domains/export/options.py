@@ -47,12 +47,15 @@ def options_to_payload(options: ExportOptions) -> dict[str, Any]:
 
 
 def options_from_payload(payload: dict[str, Any]) -> ExportOptions:
+    """从 Job payload 还原选项；始终再走 resolve，避免 profile/blind_mode 不一致。"""
     raw = payload.get("options")
-    if isinstance(raw, dict):
-        return ExportOptions.model_validate(raw)
-    # 兼容仅 blind_mode 的旧 Job
+    nested = ExportOptions.model_validate(raw) if isinstance(raw, dict) else None
+    # 顶层 blind_mode 与 options 内字段一并交给 resolve（旧 Job 可能只有顶层）
     return resolve_export_options(
-        ExportStartRequest(blind_mode=bool(payload.get("blind_mode")))
+        ExportStartRequest(
+            blind_mode=bool(payload.get("blind_mode")),
+            options=nested,
+        )
     )
 
 
