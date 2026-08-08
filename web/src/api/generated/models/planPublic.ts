@@ -16,6 +16,7 @@ export interface PlanPublic {
   generating?: boolean;
   model_ref: string | null;
   project_id: string;
+  revision?: number;
   segment_word_count?: number | null;
   truncated?: boolean;
   updated_at: string | null;

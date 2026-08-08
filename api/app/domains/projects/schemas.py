@@ -33,3 +33,19 @@ class ProjectPublic(BaseModel):
     knowledge_ids: list[str] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
+
+
+class ProjectRollbackRequest(BaseModel):
+    """回退到更早步骤；仅允许 extract / plan / outline。"""
+
+    to: str = Field(..., pattern="^(extract|plan|outline)$")
+
+
+class ProjectRollbackResponse(BaseModel):
+    project_id: str
+    from_step: str
+    to_step: str
+    cancelled_jobs: int
+    cleared_chapters: int
+    cleared_outline: bool
+    cleared_plan: bool

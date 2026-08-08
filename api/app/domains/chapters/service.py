@@ -174,7 +174,11 @@ class ChapterService:
             raise ChapterNotFoundError()
         if payload.expected_version is not None and chapter.version != payload.expected_version:
             raise ChapterVersionConflictError()
+        # 生成中禁止人工覆盖，避免与 AI 发布竞态
+        if chapter.status == ChapterStatus.GENERATING.value:
+            raise ChapterBusyError()
         if payload.content_md is not None:
+            self._assert_nodes_idle(project_id, {chapter.outline_node_id})
             chapter.content_md = payload.content_md
             chapter.version += 1
             if payload.status is None and chapter.status in (

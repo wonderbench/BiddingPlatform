@@ -30,9 +30,9 @@ def get_job(
     summary="请求取消任务",
     description=(
         "协作取消：仅任务属主、且状态为 pending/running 可调用。"
-        "pending 立即置 failed（error「用户取消」）；running 置 cancel_requested，"
-        "由 write_chapters 等处理器在**叶子节点循环间隙**检查后终止。"
-        "**单次 LLM 调用不可中断。** 终端态保持 FAILED，不新增 CANCELLED。"
+        "pending 立即置 cancelled（error「用户取消」）；running 置 cancel_requested，"
+        "由 write_chapters 等处理器在**叶子节点循环间隙**检查后终止为 cancelled。"
+        "**单次 LLM 调用不可中断。**"
     ),
 )
 def cancel_job(

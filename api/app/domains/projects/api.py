@@ -9,6 +9,12 @@ from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
 from app.domains.projects.schemas import ProjectCreateRequest, ProjectUpdateRequest
 from app.domains.projects.service import ProjectService
+from app.domains.projects.rollback import ProjectRollbackService
+from app.domains.projects.schemas import ProjectRollbackRequest
+from app.domains.jobs.enums import JobType
+from app.domains.jobs.repository import JobRepository
+from app.domains.jobs.service import JobService
+from app.domains.projects.access import assert_project_access
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -61,3 +67,42 @@ def delete_project(
 ) -> dict:
     ProjectService(db).delete_project(user, project_id)
     return success(data=None)
+
+
+@router.post("/{project_id}/rollback")
+def rollback_project(
+    project_id: str,
+    payload: ProjectRollbackRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ProjectRollbackService(db).rollback(user, project_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.get("/{project_id}/jobs")
+def list_project_jobs(
+    project_id: str,
+    active: bool = True,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """列出项目 Job；默认仅进行中（pending/running），供刷新恢复。"""
+    assert_project_access(db, user, project_id, write=False)
+    types = [
+        JobType.GEN_PLAN.value,
+        JobType.GEN_OUTLINE.value,
+        JobType.GEN_OUTLINE_DIRECTIONS.value,
+        JobType.GEN_OUTLINE_DIRECTION_ONE.value,
+        JobType.GEN_OUTLINE_CHAPTER_PREVIEW.value,
+        JobType.OUTLINE_AI_EXPAND.value,
+        JobType.OUTLINE_AI_OPTIMIZE.value,
+        JobType.OUTLINE_AI_DIFF.value,
+        JobType.ALLOC_WORD_LENGTH.value,
+        JobType.WRITE_CHAPTERS.value,
+        JobType.REWRITE_CHAPTER.value,
+    ]
+    rows = JobRepository(db).list_active_for_project(project_id, types) if active else []
+    # 属主或同项目只读：过滤非本人 Job 仍可见状态（viewer/admin 可看）
+    items = [JobService.to_public(j).model_dump(mode="json") for j in rows]
+    return success(data={"items": items})

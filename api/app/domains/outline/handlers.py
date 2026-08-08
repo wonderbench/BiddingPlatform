@@ -195,6 +195,7 @@ def _llm_direction_content(
     last_commit_at = 0.0
 
     def _on_delta(accumulated: str) -> None:
+        """流式只推 SSE；正式 content_md 由调用方在成功后写入。"""
         nonlocal last_commit_len, last_commit_at
         if not stream_commit or not direction_id:
             return
@@ -210,11 +211,6 @@ def _llm_direction_content(
             and (now - last_commit_at) < _DIR_STREAM_MIN_SEC
         ):
             return
-        row = db.get(OutlineDirection, direction_id)
-        if row is None or row.project_id != project_id:
-            return
-        row.content_md = body
-        db.commit()
         last_commit_len = len(body)
         last_commit_at = now
         publish_job_progress(
@@ -831,6 +827,7 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
     last_commit_at = 0.0
 
     def _on_outline_delta(accumulated: str) -> None:
+        """流式只推进度；正式目录仅在成功 + fencing 后一次性 replace_all。"""
         nonlocal last_node_n, last_commit_at
         items = peek_preview_items(accumulated)
         if not items:
@@ -842,10 +839,9 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
             return
         if len(nodes) <= last_node_n and (now - last_commit_at) < 0.4:
             return
-        repo.replace_all(project_id, nodes)
-        db.commit()
         last_node_n = len(nodes)
         last_commit_at = now
+        titles = [n.title for n in nodes[:12]]
         publish_job_progress(
             db,
             job,
@@ -853,6 +849,7 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
                 "stream": "outline_tree",
                 "node_count": last_node_n,
                 "partial": True,
+                "preview_titles": titles,
             },
         )
 

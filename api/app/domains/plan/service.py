@@ -139,6 +139,14 @@ class PlanService:
                 confirmed=False,
             )
 
+        if (
+            payload.expected_revision is not None
+            and int(getattr(row, "revision", 1) or 1) != payload.expected_revision
+        ):
+            from app.domains.plan.errors import PlanVersionConflictError
+
+            raise PlanVersionConflictError()
+
         content, truncated = truncate_plan_markdown(payload.content_md)
         meta = _loads_meta(row.meta_json)
         meta["truncated"] = truncated
@@ -159,10 +167,13 @@ class PlanService:
                 meta["catalog_chapters"] = chapters
             else:
                 meta.pop("catalog_chapters", None)
+        content_changed = (row.content_md or "") != content
         row.content_md = content
         row.meta_json = json.dumps(meta, ensure_ascii=False)
         if payload.confirmed is not None:
             row.confirmed = payload.confirmed
+        if content_changed:
+            row.revision = int(getattr(row, "revision", 1) or 1) + 1
 
         self._plans.upsert(row)
         if project.current_step in (ProjectStep.DRAFT.value, ProjectStep.EXTRACT.value):
@@ -220,6 +231,7 @@ class PlanService:
             content_md=preview,
             model_ref=row.model_ref,
             confirmed=row.confirmed,
+            revision=int(getattr(row, "revision", 1) or 1),
             updated_at=row.updated_at,
             generating=generating,
             truncated=truncated,

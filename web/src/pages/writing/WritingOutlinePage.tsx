@@ -29,6 +29,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Key, type React
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ApiError,
+  cancelJob,
   confirmOutline,
   fetchProject,
   flattenOutlineNodes,
@@ -39,7 +40,6 @@ import {
   getPlan,
   listOutlineDirections,
   saveOutline,
-  waitJobTerminal,
   type BoqItem,
   type OutlineAiPreviewNode,
   type OutlineDirectionPublic,
@@ -47,6 +47,14 @@ import {
   type OutlineTreePublic,
 } from '../../api/client';
 import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
+import { confirmProjectRollback } from './confirmProjectRollback';
+import { JobProgressHint } from './JobProgressHint';
+import { clearJob, rememberJob } from './jobSession';
+import {
+  attachOutlineJob,
+  resolveOutlineActiveJob,
+  type OutlineGenPhase,
+} from './outlineJobAttach';
 import {
   addChildNode,
   appendChildren,
@@ -65,7 +73,7 @@ import {
 } from '../../utils/outlineTreeOps';
 import { coerceScoreItems, type ScoreItem } from '../../utils/scoreItems';
 
-type GenPhase = 'idle' | 'directions' | 'tree';
+type GenPhase = OutlineGenPhase;
 
 function toTreeData(nodes: OutlineNodePublic[]): DataNode[] {
   return nodes.map((n) => ({
@@ -292,6 +300,8 @@ export function WritingOutlinePage() {
   const [boqText, setBoqText] = useState('');
   /** 预览树展开键（层级操作） */
   const [expandedKeys, setExpandedKeys] = useState<Key[]>([]);
+  const activeJobIdRef = useRef<string | null>(null);
+  const recoveringRef = useRef(false);
 
   const generating = genPhase !== 'idle';
 
@@ -402,8 +412,52 @@ export function WritingOutlinePage() {
       } catch {
         /* 规划可能尚未创建 */
       }
+      // 刷新恢复：session 或服务端活跃 Job
+      if (recoveringRef.current) return;
+      const active = await resolveOutlineActiveJob(id);
+      if (!active) return;
+      recoveringRef.current = true;
+      setGenPhase(active.phase);
+      activeJobIdRef.current = active.job.id;
+      try {
+        const job = await attachOutlineJob({
+          projectId: id,
+          jobId: active.job.id,
+          onTick:
+            active.phase === 'directions'
+              ? () => {
+                  void loadDirections();
+                }
+              : active.phase === 'tree'
+                ? () => {
+                    void loadOutline();
+                  }
+                : undefined,
+        });
+        if (job.status === 'cancelled') {
+          message.info('已取消生成');
+        } else if (job.status !== 'succeeded') {
+          message.error(job.error || '任务失败');
+        } else if (active.phase === 'directions') {
+          await loadDirections();
+          message.success('编写方向已生成');
+        } else if (active.phase === 'tree') {
+          await loadOutline();
+          message.success('目录已生成');
+        } else if (active.phase === 'alloc') {
+          message.success('篇幅已分配');
+          navigate(`/bids/${id}/write`);
+        }
+      } catch (err) {
+        message.error(err instanceof ApiError ? err.message : '恢复任务失败');
+      } finally {
+        activeJobIdRef.current = null;
+        setGenPhase('idle');
+        recoveringRef.current = false;
+        await Promise.all([loadOutline(), loadDirections()]);
+      }
     })();
-  }, [id, loadOutline, loadDirections, loadParseContext]);
+  }, [id, loadOutline, loadDirections, loadParseContext, navigate]);
 
   const plainTitleById = useMemo(() => {
     const m = new Map<string, string>();
@@ -703,22 +757,40 @@ export function WritingOutlinePage() {
       ? '编写方向生成中，请勿离开…'
       : genPhase === 'tree'
         ? '预览目录生成中，请勿离开…'
-        : null;
+        : genPhase === 'alloc'
+          ? '智能分配篇幅中…'
+          : null;
+
+  const onCancelGenerate = () => {
+    const jobId = activeJobIdRef.current;
+    if (!jobId) {
+      message.info('正在请求取消…');
+      return;
+    }
+    void cancelJob(jobId)
+      .then(() => message.success('已请求取消'))
+      .catch((e) => message.error(e instanceof ApiError ? e.message : '取消失败'));
+  };
 
   const onGenerate = async () => {
-    if (!id) return;
+    if (!id || generating) return;
     setGenPhase('directions');
     try {
       const { job_id: dirJobId } = await generateOutlineDirections(id);
+      activeJobIdRef.current = dirJobId;
+      rememberJob('outline', id, dirJobId);
       await loadDirections();
-      const dirPoll = window.setInterval(() => {
-        void loadDirections();
-      }, 300);
-      let dirJob;
-      try {
-        dirJob = await waitJobTerminal(dirJobId);
-      } finally {
-        window.clearInterval(dirPoll);
+      const dirJob = await attachOutlineJob({
+        projectId: id,
+        jobId: dirJobId,
+        onTick: () => {
+          void loadDirections();
+        },
+      });
+      if (dirJob.status === 'cancelled') {
+        message.info('已取消生成');
+        await loadDirections();
+        return;
       }
       if (dirJob.status !== 'succeeded') {
         message.error(dirJob.error || '编写方向生成失败');
@@ -729,14 +801,18 @@ export function WritingOutlinePage() {
 
       setGenPhase('tree');
       const { job_id: treeJobId } = await generateOutline(id);
-      const treePoll = window.setInterval(() => {
-        void loadOutline();
-      }, 300);
-      let treeJob;
-      try {
-        treeJob = await waitJobTerminal(treeJobId);
-      } finally {
-        window.clearInterval(treePoll);
+      activeJobIdRef.current = treeJobId;
+      rememberJob('outline', id, treeJobId);
+      const treeJob = await attachOutlineJob({
+        projectId: id,
+        jobId: treeJobId,
+        onTick: () => {
+          void loadOutline();
+        },
+      });
+      if (treeJob.status === 'cancelled') {
+        message.info('已取消生成');
+        return;
       }
       if (treeJob.status !== 'succeeded') {
         message.error(treeJob.error || '目录树生成失败，可手动编辑后保存');
@@ -748,6 +824,8 @@ export function WritingOutlinePage() {
       const msg = err instanceof ApiError ? err.message : '生成失败';
       message.error(msg);
     } finally {
+      activeJobIdRef.current = null;
+      if (id) clearJob('outline', id);
       setGenPhase('idle');
     }
   };
@@ -788,7 +866,20 @@ export function WritingOutlinePage() {
       });
       // 智能分配：等 Job 落叶字数并推进 WRITE 后再进正文
       if (confirmed.job_id) {
-        const job = await waitJobTerminal(confirmed.job_id);
+        setGenPhase('alloc');
+        activeJobIdRef.current = confirmed.job_id;
+        rememberJob('outline', id, confirmed.job_id);
+        let job;
+        try {
+          job = await attachOutlineJob({ projectId: id, jobId: confirmed.job_id });
+        } finally {
+          activeJobIdRef.current = null;
+          setGenPhase('idle');
+        }
+        if (job.status === 'cancelled') {
+          message.info('已取消篇幅分配');
+          return;
+        }
         if (job.status !== 'succeeded') {
           message.error(job.error || '智能分配篇幅失败，请重试');
           return;
@@ -827,17 +918,29 @@ export function WritingOutlinePage() {
                   {
                     key: 'plan',
                     label: '生成项目规划',
-                    onClick: () => navigate(`/bids/${id}/plan`),
+                    onClick: () => {
+                      if (!id) return;
+                      confirmProjectRollback({
+                        projectId: id,
+                        to: 'plan',
+                        onDone: () => navigate(`/bids/${id}/plan`),
+                      });
+                    },
                   },
                 ],
               }}
             >
-              <Button icon={<DownOutlined />}>回退</Button>
+              <Button icon={<DownOutlined />} disabled={generating}>
+                回退
+              </Button>
             </Dropdown>
           }
           center={
             generating ? (
-              <span className="meta">{statusHint}</span>
+              <JobProgressHint
+                text={statusHint || '目录生成中…'}
+                onCancel={onCancelGenerate}
+              />
             ) : (
               <Space>
                 <Button icon={<ReloadOutlined />} onClick={() => void onGenerate()}>

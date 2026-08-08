@@ -38,3 +38,27 @@ class Project(Base):
         onupdate=func.now(),
         nullable=False,
     )
+
+
+class ProjectStepEvent(Base):
+    """步骤前进/回退事件（追加写）。"""
+
+    __tablename__ = "project_step_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    from_step: Mapped[str] = mapped_column(String(32), nullable=False)
+    to_step: Mapped[str] = mapped_column(String(32), nullable=False)
+    reason: Mapped[str] = mapped_column(String(32), nullable=False)
+    actor_user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    summary_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )

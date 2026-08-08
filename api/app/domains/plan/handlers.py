@@ -235,6 +235,7 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
     final.content_md = content
     final.model_ref = resolved.model_ref
     final.confirmed = False
+    final.revision = int(getattr(final, "revision", 1) or 1) + 1
     final.meta_json = _merge_meta(
         final.meta_json,
         generating=False,
