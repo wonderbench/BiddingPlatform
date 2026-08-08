@@ -30,8 +30,15 @@ from app.domains.chapters.schemas import (
     ChapterWriteRequest,
     ImageKeywordsRequest,
     ImageKeywordsResponse,
+    TextTransformRequest,
+    TextTransformResponse,
     WriteAssistRequest,
     WriteAssistResponse,
+)
+from app.domains.chapters.text_transform import (
+    build_text_transform_messages,
+    cap_transform_text,
+    max_tokens_for_action,
 )
 from app.domains.chapters.write_assist import build_write_assist_messages, cap_assist_text
 from app.domains.jobs.enums import JobType
@@ -362,6 +369,84 @@ class ChapterService:
         if not text:
             raise ChapterWriteError("模型未返回可用文本，请重试或手动填写")
         return WriteAssistResponse(text=text)
+
+    def text_transform(
+        self,
+        user: User,
+        project_id: str,
+        payload: TextTransformRequest,
+    ) -> TextTransformResponse:
+        """同步选区变换：扩写/缩写/改写/总结表，非 Job。"""
+        self._assert_write_gate(user, project_id)
+        flat = self._outline.list_flat(project_id)
+        by_id = {n.id: n for n in flat}
+        node = by_id.get(payload.outline_node_id)
+        if node is None:
+            raise ChapterWriteError("目录节点不存在")
+
+        defaults = SettingsAiRepository(self._db).get_defaults(user.id)
+        default_ref = None
+        if defaults:
+            default_ref = defaults.write_model_ref or defaults.plan_model_ref
+        try:
+            resolved = resolve_llm_for_user(
+                self._db,
+                user.id,
+                model_ref=None,
+                default_ref=default_ref,
+            )
+        except LlmError as exc:
+            raise ChapterWriteError(exc.message) from exc
+
+        messages = build_text_transform_messages(
+            action=payload.action,
+            node_title=node.title or "未命名",
+            plan_excerpt=_plan_excerpt(self._db, project_id),
+            selected_text=payload.selected_text,
+            hint=payload.hint,
+        )
+        try:
+            llm_out = openai_compat.chat(
+                messages=messages,
+                model=resolved.model_id,
+                base_url=resolved.base_url,
+                api_key=resolved.api_key,
+                max_tokens=max_tokens_for_action(payload.action),
+                temperature=0.5,
+            )
+        except LlmError as exc:
+            record_usage(
+                self._db,
+                user_id=user.id,
+                username=user.username,
+                project_id=project_id,
+                provider=resolved.model_ref,
+                model=resolved.model_id,
+                operation=f"text_transform_{payload.action}",
+                status="failed",
+                error_code="llm_error",
+            )
+            self._db.commit()
+            raise ChapterWriteError(exc.message) from exc
+
+        record_usage(
+            self._db,
+            user_id=user.id,
+            username=user.username,
+            project_id=project_id,
+            provider=resolved.model_ref,
+            model=resolved.model_id,
+            operation=f"text_transform_{payload.action}",
+            prompt_tokens=llm_out.usage.prompt_tokens,
+            completion_tokens=llm_out.usage.completion_tokens,
+            total_tokens=llm_out.usage.total_tokens,
+            status="succeeded",
+        )
+        self._db.commit()
+        text = cap_transform_text(payload.action, llm_out.content)
+        if not text:
+            raise ChapterWriteError("模型未返回可用文本，请重试或手动编辑")
+        return TextTransformResponse(text=text)
 
     def image_keywords(
         self,

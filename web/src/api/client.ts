@@ -995,6 +995,23 @@ export function writeAssist(
   });
 }
 
+export type TextTransformAction = 'expand' | 'shrink' | 'rewrite' | 'summarize_table';
+
+export function fetchTextTransform(
+  projectId: string,
+  payload: {
+    outline_node_id: string;
+    action: TextTransformAction;
+    selected_text: string;
+    hint?: string;
+  },
+): Promise<{ text: string }> {
+  return apiRequest<{ text: string }>(`/projects/${projectId}/chapters/text-transform`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
 export function fetchImageKeywords(
   projectId: string,
   payload: { outline_node_id: string; content_excerpt?: string },

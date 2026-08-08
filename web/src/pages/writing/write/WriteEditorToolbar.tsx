@@ -60,7 +60,7 @@ export function WriteEditorToolbar({
         <span className={styles.editorStatus}>生成中</span>
       ) : (
         <Button size="small" className={styles.rewriteBtn} disabled={writing} onClick={onRewrite}>
-          {hasContent ? '重写本段' : '生成本段'}
+          {hasContent ? '重编本段' : '生成本段'}
         </Button>
       )}
       <div className={styles.editorHeaderActions}>

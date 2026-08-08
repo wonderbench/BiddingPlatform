@@ -2,6 +2,7 @@ import {
   CopyOutlined,
   DeleteOutlined,
   DownOutlined,
+  PictureOutlined,
   ThunderboltOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
@@ -36,6 +37,10 @@ import {
   countLeaves,
   findOutlineNode,
   formatOutlineText,
+  addChildNode,
+  addSiblingAfter,
+  removeNode,
+  nodeHasDescendants,
 } from '../../utils/outlineTreeOps';
 import {
   resolveScoresByRefs,
@@ -56,6 +61,7 @@ import {
   type NodeWriteMeta,
 } from './write/writeMeta';
 import { saveWriteSettingsAndMaybeRewrite } from './write/saveWriteSettingsAndMaybeRewrite';
+import { moveOutlineSibling, persistOutlineTree } from './write/writeOutlineStructure';
 
 function isChapterDone(c: ChapterPublic | undefined): boolean {
   if (!c) return false;
@@ -89,6 +95,7 @@ export function WritingWritePage() {
   const [settingsMode, setSettingsMode] = useState<'edit' | 'rewrite'>('edit');
   const [writeMeta, setWriteMeta] = useState<Map<string, NodeWriteMeta>>(() => new Map());
   const [settingsSaving, setSettingsSaving] = useState(false);
+  const [openImagesToken, setOpenImagesToken] = useState(0);
   const activeIdRef = useRef<string | null>(null);
   const waitAbortRef = useRef<AbortController | null>(null);
   const currentJobIdRef = useRef<string | null>(null);
@@ -411,6 +418,105 @@ export function WritingWritePage() {
     }
   };
 
+  const applyPersistedTree = async (nextTree: OutlineNodePublic[]) => {
+    if (!id) return;
+    const { nodes, chapters } = await persistOutlineTree(id, nextTree);
+    setTree(nodes);
+    setChapters(chapters);
+    setWriteMeta(seedWriteMetaFromTree(nodes, loadWriteMetaMap(id)));
+  };
+
+  const onAddSibling = (nodeId: string) => {
+    if (!id) return;
+    const next = addSiblingAfter(tree, nodeId);
+    void applyPersistedTree(next).catch((e) =>
+      message.error(e instanceof ApiError ? e.message : '保存目录失败'),
+    );
+  };
+
+  const onAddChild = (nodeId: string) => {
+    if (!id) return;
+    const next = addChildNode(tree, nodeId);
+    setExpandedKeys((prev) => (prev.includes(nodeId) ? prev : [...prev, nodeId]));
+    void applyPersistedTree(next).catch((e) =>
+      message.error(e instanceof ApiError ? e.message : '保存目录失败'),
+    );
+  };
+
+  const onMoveSibling = (nodeId: string, dir: 'up' | 'down') => {
+    if (!id) return;
+    const next = moveOutlineSibling(tree, nodeId, dir);
+    if (next === tree) {
+      message.warning(dir === 'up' ? '已在最前' : '已在最后');
+      return;
+    }
+    void applyPersistedTree(next).catch((e) =>
+      message.error(e instanceof ApiError ? e.message : '保存目录失败'),
+    );
+  };
+
+  const onDeleteNode = (nodeId: string) => {
+    if (!id) return;
+    const node = findOutlineNode(tree, nodeId);
+    if (!node) return;
+    const isLeaf = !node.children?.length;
+    const leafHits = isLeaf ? [node] : collectLeafNodes(node.children ?? []);
+    const hasBody = leafHits.some(
+      (n) => countContentChars(chapterByNode.get(n.id)?.content_md) > 0,
+    );
+    const hasKids = nodeHasDescendants(tree, nodeId);
+
+    const run = () => {
+      const next = removeNode(tree, nodeId);
+      void applyPersistedTree(next)
+        .then(() => {
+          if (drawerNodeId === nodeId || leafHits.some((n) => n.id === drawerNodeId)) {
+            setDrawerNodeId(null);
+          }
+          message.success('已删除');
+        })
+        .catch((e) => message.error(e instanceof ApiError ? e.message : '删除失败'));
+    };
+
+    if (hasBody) {
+      Modal.confirm({
+        title: '删除节点',
+        content: isLeaf
+          ? '该节点已有正文，删除后正文可能丢失，是否继续？'
+          : '子节点中已有正文，删除后正文可能丢失，是否继续？',
+        okText: '删除',
+        okButtonProps: { danger: true },
+        onOk: run,
+      });
+      return;
+    }
+    if (hasKids) {
+      Modal.confirm({
+        title: '删除节点',
+        content: '将同时删除其下所有子节点，是否继续？',
+        okText: '删除',
+        okButtonProps: { danger: true },
+        onOk: run,
+      });
+      return;
+    }
+    run();
+  };
+
+  const onSupplementImages = () => {
+    if (leaves.length === 0) {
+      message.warning('暂无正文节点');
+      return;
+    }
+    if (!drawerNodeId) {
+      const withContent = leaves.find(
+        (l) => countContentChars(chapterByNode.get(l.id)?.content_md) > 0,
+      );
+      setDrawerNodeId(withContent?.id ?? leaves[0].id);
+    }
+    setOpenImagesToken((t) => t + 1);
+  };
+
   if (loading && !tree.length && !chapters.length) {
     return (
       <WritingShell step="write" bidId={id} reached="write">
@@ -522,6 +628,9 @@ export function WritingWritePage() {
               >
                 删除目录
               </Button>
+              <Button size="small" icon={<PictureOutlined />} onClick={onSupplementImages}>
+                补充插图
+              </Button>
             </div>
           </div>
           <WriteStatsBar stats={stats} />
@@ -544,6 +653,11 @@ export function WritingWritePage() {
                   },
                   onGenerateLeaf: (nodeId) => void generateLeaf(nodeId),
                   onBatchBranch: startBatchBranch,
+                  onAddSibling,
+                  onAddChild,
+                  onMoveUp: (nodeId) => onMoveSibling(nodeId, 'up'),
+                  onMoveDown: (nodeId) => onMoveSibling(nodeId, 'down'),
+                  onDeleteNode,
                   writing,
                 }}
               />
@@ -563,6 +677,7 @@ export function WritingWritePage() {
             }}
             onRewrite={rewriteDrawer}
             onKnowledgeChange={setKnowledgeIds}
+            openImagesToken={openImagesToken}
           />
         </div>
       </div>
