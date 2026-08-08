@@ -159,6 +159,38 @@ def test_docx_missing_image_falls_back_to_placeholder() -> None:
     assert "图片：缺失图" in xml
 
 
+def test_docx_front_matter_titles_are_not_heading1() -> None:
+    """「目录」「评分响应索引表」不用 Heading 1，避免 TOC 域收录自身。"""
+    from app.integrations.docx_export import DocxExportOptions
+
+    doc = build_project_docx(
+        "测试项目",
+        [(1, "第一章", "正文", "n1")],
+        score_index_rows=[
+            {
+                "name": "技术方案",
+                "points": "30",
+                "chapters": "第一章",
+                "bookmark": "outline_n1",
+            },
+        ],
+        options=DocxExportOptions(
+            cover_enabled=False,
+            include_static_toc=True,
+            chapter_section_break=False,
+        ),
+    )
+    buf = BytesIO()
+    doc.save(buf)
+    with zipfile.ZipFile(buf) as zf:
+        xml = zf.read("word/document.xml").decode("utf-8")
+
+    assert "目录" in xml
+    assert "评分响应索引表" in xml
+    # 正文一级章仍用 Heading1；前置换页标题不应带该样式
+    assert xml.count('w:val="Heading1"') == 1
+
+
 def test_docx_static_toc_and_markdown_table() -> None:
     from app.integrations.docx_export import DocxExportOptions
 

@@ -23,9 +23,8 @@ _BLIND_HINT_RE = re.compile(
 )
 
 
-def _default_heading_styles(body_pt: float, font_cn: str) -> HeadingStylesOptions:
+def _default_heading_styles() -> HeadingStylesOptions:
     # 正式标书：章黑体4号居中；节/条黑体小4；缺省字体用黑体而非正文宋体
-    _ = body_pt, font_cn
     return HeadingStylesOptions(
         h1=HeadingStyleOptions(font_cn="黑体", size_pt=14, align="center"),
         h2=HeadingStyleOptions(font_cn="黑体", size_pt=12, align="left"),
@@ -34,7 +33,7 @@ def _default_heading_styles(body_pt: float, font_cn: str) -> HeadingStylesOption
 
 
 def _fill_heading_defaults(options: ExportOptions) -> None:
-    base = _default_heading_styles(options.body_font_size_pt, options.font_cn)
+    base = _default_heading_styles()
     for key in ("h1", "h2", "h3"):
         cur = getattr(options.heading_styles, key)
         fallback = getattr(base, key)

@@ -219,7 +219,8 @@ def _apply_body_paragraph_format(para, options: DocxExportOptions) -> None:
     pf.first_line_indent = Pt(options.body_font_size_pt * 2)
 
 
-def _apply_list_paragraph_format(para, options: DocxExportOptions) -> None:
+def _apply_indented_block_format(para, options: DocxExportOptions) -> None:
+    """列表项与四级以下小标题共用：左缩进、无首行缩进、正文行距。"""
     pf = para.paragraph_format
     pf.line_spacing_rule = WD_LINE_SPACING.MULTIPLE
     pf.line_spacing = options.line_height
@@ -414,7 +415,7 @@ def _add_md_heading(doc: Document, title: str, level: int, *, options: DocxExpor
     run = para.add_run(title)
     run.bold = True
     _set_run_fonts(run, "黑体", options.font_en, options.body_font_size_pt)
-    _apply_list_paragraph_format(para, options)
+    _apply_indented_block_format(para, options)
     _ensure_heading_keep(para)
 
 
@@ -469,7 +470,7 @@ def _add_body_block(
         ul = _UL_RE.match(stripped)
         if ul:
             para = doc.add_paragraph()
-            _apply_list_paragraph_format(para, options)
+            _apply_indented_block_format(para, options)
             _add_inline_runs(
                 para,
                 f"• {ul.group(1).strip()}",
@@ -484,7 +485,7 @@ def _add_body_block(
         if ol:
             # 保留 Markdown 源编号，避免全文共用 List Number 累加
             para = doc.add_paragraph()
-            _apply_list_paragraph_format(para, options)
+            _apply_indented_block_format(para, options)
             _add_inline_runs(
                 para,
                 f"{ol.group(1)}. {ol.group(2).strip()}",
@@ -685,10 +686,26 @@ def _apply_document_styles(doc: Document, options: DocxExportOptions) -> None:
     _write_footer_page_number(section, options, link_previous=False)
 
 
+def _add_front_matter_title(doc: Document, text: str, *, options: DocxExportOptions):
+    """前置换页标题：视觉对齐 H1，但不设大纲级别，避免 TOC 域收录自身。"""
+    para = doc.add_paragraph()
+    run = para.add_run(text)
+    run.bold = True
+    font_cn, size_pt, align = options.heading_h1
+    _set_run_fonts(run, font_cn, options.font_en, size_pt)
+    pf = para.paragraph_format
+    pf.alignment = _ALIGN_MAP.get(align, WD_ALIGN_PARAGRAPH.CENTER)
+    pf.line_spacing_rule = WD_LINE_SPACING.SINGLE
+    half = Pt(size_pt * 0.5)
+    pf.space_before = half
+    pf.space_after = half
+    _ensure_heading_keep(para)
+    return para
+
+
 def _add_toc_field(doc: Document, *, options: DocxExportOptions) -> None:
     """插入可更新 TOC 域；Word 打开后需「更新域」生成页码。"""
-    title = doc.add_heading("目录", level=1)
-    _ensure_heading_keep(title)
+    _add_front_matter_title(doc, "目录", options=options)
     para = doc.add_paragraph()
     # \\o 大纲级别；\\h 超链接；\\z 隐藏页码于 web；\\u 使用大纲级别
     _add_field(
@@ -706,8 +723,7 @@ def _add_score_index_table(
     *,
     options: DocxExportOptions,
 ) -> None:
-    heading = doc.add_heading("评分响应索引表", level=1)
-    _ensure_heading_keep(heading)
+    _add_front_matter_title(doc, "评分响应索引表", options=options)
     table = doc.add_table(rows=1 + len(rows), cols=4)
     table.style = "Table Grid"
     headers = ("评分项", "分值", "响应章节", "页码")
