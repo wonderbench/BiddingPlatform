@@ -8,9 +8,6 @@ export function RequireRole({ allowed }: { allowed: readonly UserRole[] }) {
 
   const role = user?.role as UserRole | undefined;
   if (!role || !allowed.includes(role)) {
-    if (role === 'viewer') {
-      return <Navigate to="/observe" replace />;
-    }
     return <Navigate to="/home" replace />;
   }
 

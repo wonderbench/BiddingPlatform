@@ -2,7 +2,6 @@ import {
   AuditOutlined,
   BookOutlined,
   ClusterOutlined,
-  DashboardOutlined,
   FileTextOutlined,
   FormOutlined,
   HomeOutlined,
@@ -40,9 +39,13 @@ function AppShellInner() {
   const { isDark, toggleMode } = useThemeMode();
 
   const role = user?.role;
+  const isViewer = role === 'viewer';
   const displayName = user?.nickname?.trim() || user?.username || '用户';
 
   const mainMenuItems = useMemo(() => {
+    // 观察端无侧栏，菜单不组装
+    if (role === 'viewer') return [] as MenuItem[];
+
     const items: MenuItem[] = [
       { key: '/home', icon: <HomeOutlined />, label: '首页' },
     ];
@@ -50,7 +53,6 @@ function AppShellInner() {
       items.push({ key: '/bids/new', icon: <FormOutlined />, label: '写标中心' });
     }
     items.push({ key: '/bids', icon: <FileTextOutlined />, label: '我的标书' });
-    // viewer：侧栏仅保留只读观察相关入口；P1 壳页对观察端隐藏（后端写门禁仍兜底）
     if (role === 'admin' || role === 'worker') {
       items.push(
         { key: '/assets/knowledge', icon: <BookOutlined />, label: '知识库' },
@@ -60,18 +62,16 @@ function AppShellInner() {
         { key: '/audit', icon: <AuditOutlined />, label: '标书审核' },
       );
     }
-    // 观察面板仅观察端；管理员侧栏不展示
-    if (role === 'viewer') {
-      items.push({ key: '/observe', icon: <DashboardOutlined />, label: '观察面板' });
-    }
     return items;
   }, [role]);
 
   const bottomMenuItems = useMemo(() => {
+    if (role === 'viewer') return [] as MenuItem[];
+
     const items: MenuItem[] = [];
 
     // 分割线下方、系统设置上方：团队协作（页内横向栏切换子功能）
-    if (role === 'admin' || role === 'viewer') {
+    if (role === 'admin') {
       items.push({
         key: '/admin/team',
         icon: <ClusterOutlined />,
@@ -169,44 +169,46 @@ function AppShellInner() {
         </div>
       </Header>
       <Layout className="app-body">
-        <Sider
-          width={220}
-          collapsedWidth={64}
-          collapsed={collapsed}
-          className="app-sider"
-          theme={isDark ? 'dark' : 'light'}
-        >
-          <Menu
-            mode="inline"
+        {isViewer ? null : (
+          <Sider
+            width={220}
+            collapsedWidth={64}
+            collapsed={collapsed}
+            className="app-sider"
             theme={isDark ? 'dark' : 'light'}
-            selectedKeys={[selected]}
-            items={mainMenuItems}
-            onClick={({ key }) => navigate(key)}
-            className="app-sider-main-menu"
-          />
-          <div className="app-sider-bottom">
+          >
             <Menu
               mode="inline"
               theme={isDark ? 'dark' : 'light'}
               selectedKeys={[selected]}
-              items={bottomMenuItems}
+              items={mainMenuItems}
               onClick={({ key }) => navigate(key)}
+              className="app-sider-main-menu"
             />
-            <div className="sider-collapse-block">
-              <button
-                type="button"
-                className="sider-toggle"
-                onClick={() => setCollapsed((v) => !v)}
-                aria-label={collapsed ? '展开侧栏' : '折叠侧栏'}
-              >
-                {collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-                {!collapsed ? <span>收起菜单</span> : null}
-              </button>
+            <div className="app-sider-bottom">
+              <Menu
+                mode="inline"
+                theme={isDark ? 'dark' : 'light'}
+                selectedKeys={[selected]}
+                items={bottomMenuItems}
+                onClick={({ key }) => navigate(key)}
+              />
+              <div className="sider-collapse-block">
+                <button
+                  type="button"
+                  className="sider-toggle"
+                  onClick={() => setCollapsed((v) => !v)}
+                  aria-label={collapsed ? '展开侧栏' : '折叠侧栏'}
+                >
+                  {collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+                  {!collapsed ? <span>收起菜单</span> : null}
+                </button>
+              </div>
             </div>
-          </div>
-        </Sider>
+          </Sider>
+        )}
         <Content className="app-content">
-          <AiTipBanner />
+          {isViewer ? null : <AiTipBanner />}
           <Outlet />
         </Content>
       </Layout>

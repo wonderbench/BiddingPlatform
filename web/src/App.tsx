@@ -3,8 +3,9 @@ import { AppShell } from './layouts/AppShell';
 import { RequireAuth } from './components/RequireAuth';
 import { RequirePasswordChanged } from './components/RequirePasswordChanged';
 import { RequireRole } from './components/RequireRole';
+import { ViewerHomeScope } from './components/ViewerHomeScope';
 import { LoginPage } from './pages/auth/LoginPage';
-import { HomePage } from './pages/home/HomePage';
+import { HomeEntry } from './pages/home/HomeEntry';
 import { BidsPage } from './pages/bids/BidsPage';
 import { WritingEntryPage } from './pages/writing/WritingEntryPage';
 import { WritingPlanPage } from './pages/writing/WritingPlanPage';
@@ -19,7 +20,6 @@ import { EnterpriseInfoPage } from './pages/enterprise/EnterpriseInfoPage';
 import { ImageLibraryPage } from './pages/images/ImageLibraryPage';
 import { BidAuditPage } from './pages/audit/BidAuditPage';
 import { TeamCollaborationPage } from './pages/admin/TeamCollaborationPage';
-import { ObservePage } from './pages/observe/ObservePage';
 
 export default function App() {
   return (
@@ -29,37 +29,38 @@ export default function App() {
         <Route path="/register" element={<Navigate to="/login" replace />} />
         <Route element={<RequireAuth />}>
           <Route element={<AppShell />}>
-            <Route path="/account" element={<AccountPage />} />
-            <Route element={<RequirePasswordChanged />}>
-              <Route path="/" element={<Navigate to="/home" replace />} />
-              <Route path="/home" element={<HomePage />} />
-              <Route path="/bids" element={<BidsPage />} />
-              <Route element={<RequireRole allowed={['viewer']} />}>
-                <Route path="/observe" element={<ObservePage />} />
-              </Route>
-              <Route element={<RequireRole allowed={['admin', 'viewer']} />}>
-                <Route path="/admin/team" element={<TeamCollaborationPage />} />
-                <Route path="/admin/usage" element={<Navigate to="/admin/team" replace />} />
-                <Route path="/admin/activities" element={<Navigate to="/admin/team" replace />} />
-                <Route path="/admin/users" element={<Navigate to="/admin/team" replace />} />
-              </Route>
-              <Route element={<RequireRole allowed={['admin', 'worker']} />}>
-                <Route path="/bids/new" element={<WritingEntryPage />} />
-                <Route path="/bids/:id/extract" element={<WritingEntryPage />} />
-                <Route path="/bids/:id/plan" element={<WritingPlanPage />} />
-                <Route path="/bids/:id/outline" element={<WritingOutlinePage />} />
-                <Route path="/bids/:id/write" element={<WritingWritePage />} />
-                <Route path="/bids/:id/export" element={<ExportPage />} />
-              </Route>
-              <Route path="/assets/knowledge" element={<KnowledgePage />} />
-              <Route path="/assets/images" element={<ImageLibraryPage />} />
-              <Route path="/assets/tenders" element={<PlaceholderPage title="招标讯息" />} />
-              <Route path="/assets/qualifications" element={<EnterpriseInfoPage />} />
-              <Route element={<RequireRole allowed={['admin', 'worker']} />}>
-                <Route path="/audit" element={<BidAuditPage />} />
-              </Route>
-              <Route element={<RequireRole allowed={['admin', 'worker']} />}>
-                <Route path="/settings/ai" element={<AiSettingsPage />} />
+            <Route element={<ViewerHomeScope />}>
+              <Route path="/account" element={<AccountPage />} />
+              <Route element={<RequirePasswordChanged />}>
+                <Route path="/" element={<Navigate to="/home" replace />} />
+                <Route path="/home" element={<HomeEntry />} />
+                {/* 旧观察面板入口收敛到首页仪表盘 */}
+                <Route path="/observe" element={<Navigate to="/home" replace />} />
+                <Route path="/bids" element={<BidsPage />} />
+                <Route element={<RequireRole allowed={['admin']} />}>
+                  <Route path="/admin/team" element={<TeamCollaborationPage />} />
+                  <Route path="/admin/usage" element={<Navigate to="/admin/team" replace />} />
+                  <Route path="/admin/activities" element={<Navigate to="/admin/team" replace />} />
+                  <Route path="/admin/users" element={<Navigate to="/admin/team" replace />} />
+                </Route>
+                <Route element={<RequireRole allowed={['admin', 'worker']} />}>
+                  <Route path="/bids/new" element={<WritingEntryPage />} />
+                  <Route path="/bids/:id/extract" element={<WritingEntryPage />} />
+                  <Route path="/bids/:id/plan" element={<WritingPlanPage />} />
+                  <Route path="/bids/:id/outline" element={<WritingOutlinePage />} />
+                  <Route path="/bids/:id/write" element={<WritingWritePage />} />
+                  <Route path="/bids/:id/export" element={<ExportPage />} />
+                </Route>
+                <Route path="/assets/knowledge" element={<KnowledgePage />} />
+                <Route path="/assets/images" element={<ImageLibraryPage />} />
+                <Route path="/assets/tenders" element={<PlaceholderPage title="招标讯息" />} />
+                <Route path="/assets/qualifications" element={<EnterpriseInfoPage />} />
+                <Route element={<RequireRole allowed={['admin', 'worker']} />}>
+                  <Route path="/audit" element={<BidAuditPage />} />
+                </Route>
+                <Route element={<RequireRole allowed={['admin', 'worker']} />}>
+                  <Route path="/settings/ai" element={<AiSettingsPage />} />
+                </Route>
               </Route>
             </Route>
           </Route>

@@ -31,7 +31,7 @@ export function LoginPage() {
         return;
       }
       if (me.role === 'viewer') {
-        navigate('/observe');
+        navigate('/home');
         return;
       }
       const redirect = params.get('redirect');
