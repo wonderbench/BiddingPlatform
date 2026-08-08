@@ -243,6 +243,7 @@ def main() -> None:
         assert_no_demo_seed_users,
         assert_runtime_secrets,
         assert_schema_at_head,
+        ensure_demo_seed_users,
     )
 
     cred_key = (settings.CREDENTIAL_ENCRYPTION_KEY or "").strip()
@@ -255,6 +256,11 @@ def main() -> None:
     )
     assert_schema_at_head(engine, enabled=settings.SCHEMA_REVISION_CHECK)
     assert_no_demo_seed_users(
+        engine,
+        app_env=settings.APP_ENV,
+        allow_demo_seeds=settings.ALLOW_DEMO_SEED_USERS,
+    )
+    ensure_demo_seed_users(
         engine,
         app_env=settings.APP_ENV,
         allow_demo_seeds=settings.ALLOW_DEMO_SEED_USERS,

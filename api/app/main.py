@@ -22,6 +22,7 @@ from app.core.schema_revision import (
     assert_no_demo_seed_users,
     assert_runtime_secrets,
     assert_schema_at_head,
+    ensure_demo_seed_users,
 )
 
 logger = logging.getLogger(__name__)
@@ -71,6 +72,11 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     )
     assert_schema_at_head(engine, enabled=settings.SCHEMA_REVISION_CHECK)
     assert_no_demo_seed_users(
+        engine,
+        app_env=settings.APP_ENV,
+        allow_demo_seeds=settings.ALLOW_DEMO_SEED_USERS,
+    )
+    ensure_demo_seed_users(
         engine,
         app_env=settings.APP_ENV,
         allow_demo_seeds=settings.ALLOW_DEMO_SEED_USERS,
