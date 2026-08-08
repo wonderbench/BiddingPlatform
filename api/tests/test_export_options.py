@@ -56,3 +56,20 @@ def test_resolve_table_profile_sets_header_fill() -> None:
     assert opts.table_style.header_fill == "D9E2F3"
     assert opts.table_style.outer_border_pt == 0.75
     assert opts.body_font_size_pt == 10.5
+
+
+def test_resolve_keeps_asymmetric_margins() -> None:
+    opts = resolve_export_options(
+        ExportStartRequest(
+            options=ExportOptions(
+                margin_top_mm=20,
+                margin_bottom_mm=30,
+                margin_left_mm=25,
+                margin_right_mm=25,
+                margin_mm=None,
+            )
+        )
+    )
+    assert opts.margin_top_mm == 20
+    assert opts.margin_bottom_mm == 30
+    assert opts.margin_mm is None
