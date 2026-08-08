@@ -56,8 +56,11 @@ test/*.docx
 test/*.pdf
 
 # 系统预设知识库源料（部署复制到 FILES_ROOT/knowledge/_system/，不进 git）
+# 无尾斜杠：同时覆盖真实目录与工作树软链（带 / 的规则不匹配 symlink）
+asset/MD知识库
 asset/MD知识库/
-# 本地图片库素材草稿（不进 git；正式素材走图片库上传）
+# 本地图片库素材草稿（部署复制到 FILES_ROOT/galleries/_system/，不进 git）
+asset/图片库资产
 asset/图片库资产/
 
 # Logs / temp
