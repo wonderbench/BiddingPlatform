@@ -1,17 +1,11 @@
+import type { EngineeringIndustry } from '../api/generated/models/engineeringIndustry';
+
 export type BidStage = 'extract' | 'plan' | 'outline' | 'write' | 'export';
-export type BizType =
-  | '道路工程'
-  | '道路养护'
-  | '市政工程'
-  | '桥梁隧道'
-  | '房建工程'
-  | '监理检测'
-  | '其他';
 
 export interface BidProject {
   id: string;
   title: string;
-  bizType: BizType;
+  bizType: EngineeringIndustry | string;
   stage: BidStage;
   updatedAt: string;
 }

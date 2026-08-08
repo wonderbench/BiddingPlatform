@@ -59,7 +59,7 @@ def test_create_ignores_client_current_step(client: TestClient, db_session: Sess
         headers={"Authorization": f"Bearer {token}"},
         json={
             "title": "跳步探测",
-            "biz_type": "工程",
+            "biz_type": "道路工程",
             "current_step": "export",
             "parse_status": "succeeded",
         },
@@ -76,7 +76,7 @@ def test_patch_cannot_set_workflow_fields(client: TestClient, db_session: Sessio
     created = client.post(
         "/api/v1/projects",
         headers={"Authorization": f"Bearer {token}"},
-        json={"title": "门禁", "biz_type": "工程"},
+        json={"title": "门禁", "biz_type": "道路工程"},
     )
     project_id = created.json()["data"]["id"]
     patched = client.patch(

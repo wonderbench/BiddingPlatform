@@ -28,6 +28,7 @@ from app.domains.parse.errors import (
     LowConfidenceConfirmRequiredError,
     MarkdownOverwriteRejectedError,
     OverviewIncompleteError,
+    ParseIndustryIncompleteError,
     ParseResultNotFoundError,
     ParseStartError,
 )
@@ -44,7 +45,13 @@ from app.domains.parse.schemas import (
 )
 from app.domains.parse.score_items import has_usable_scores, normalize_score_items
 from app.domains.projects.access import assert_project_access
-from app.domains.projects.enums import ProjectStep, advance_project_step
+from app.domains.projects.enums import (
+    EngineeringIndustry,
+    ProjectStep,
+    SupervisionTestingSubtype,
+    advance_project_step,
+    industry_needs_confirmation,
+)
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.sources.enums import SourceKind
 from app.domains.sources.errors import SourceNotFoundError
@@ -330,6 +337,7 @@ class ParseService:
         summary = str(overview.get("summary") or "").strip()
         if not title or not summary:
             raise OverviewIncompleteError()
+        self._assert_industry_ready(project)
 
         scores = self._loads(row.scores_json, [])
         # 评分为空允许继续，但须二次确认并记审计（产品门禁）
@@ -397,6 +405,28 @@ class ParseService:
             project.parse_status = ParseStatus.SUCCEEDED.value
         self._db.commit()
         return self._to_public(row)
+
+    @staticmethod
+    def _assert_industry_ready(project) -> None:
+        """确认前校验用户确认的工程类别完备（非 overview 建议值）。"""
+        biz = (project.biz_type or "").strip()
+        if industry_needs_confirmation(biz):
+            raise ParseIndustryIncompleteError(
+                "工程类别待确认（含历史「工程」等泛词），请先选择合法类别"
+            )
+        if biz == EngineeringIndustry.OTHER.value:
+            if not (project.biz_detail or "").strip():
+                raise ParseIndustryIncompleteError(
+                    "选择「其他」时须填写具体工程/服务类别后再进入规划"
+                )
+            return
+        if biz == EngineeringIndustry.SUPERVISION_TESTING.value:
+            subtype = (project.biz_subtype or "").strip()
+            if not subtype:
+                raise ParseIndustryIncompleteError("选择「监理检测」时须确认子型后再进入规划")
+            legal = {s.value for s in SupervisionTestingSubtype}
+            if subtype not in legal:
+                raise ParseIndustryIncompleteError("监理检测子型无效，请重新选择")
 
     def _resolve_source(self, project_id: str, payload: ParseStartRequest):
         if payload.source_file_id:

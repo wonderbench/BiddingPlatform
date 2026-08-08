@@ -51,3 +51,10 @@ class MarkdownOverwriteRejectedError(AppError):
             code=40044,
             http_status=400,
         )
+
+
+class ParseIndustryIncompleteError(AppError):
+    """解析确认前工程类别未确认完备（含历史「工程」、其他缺详情、监理检测缺子型）。"""
+
+    def __init__(self, message: str = "请先确认工程类别及相关详情后再进入规划") -> None:
+        super().__init__(message=message, code=40045, http_status=400)

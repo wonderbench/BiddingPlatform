@@ -190,7 +190,7 @@ def test_cancel_pending_gen_plan_clears_generating(client: TestClient) -> None:
                 id=project_id,
                 user_id=user.id,
                 title="cancel-plan",
-                biz_type="工程",
+                biz_type="道路工程",
                 current_step="plan",
             )
         )
@@ -260,7 +260,7 @@ def test_cancel_pending_export_marks_export_failed(client: TestClient) -> None:
                 id=project_id,
                 user_id=user.id,
                 title="cancel-export",
-                biz_type="工程",
+                biz_type="道路工程",
                 current_step="export",
             )
         )

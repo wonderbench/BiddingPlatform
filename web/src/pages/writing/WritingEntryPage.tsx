@@ -39,6 +39,14 @@ import {
   type BoqItem,
   type LotOption,
 } from '../../api/client';
+import {
+  EngineeringIndustry,
+  type EngineeringIndustry as EngineeringIndustryType,
+} from '../../api/generated/models/engineeringIndustry';
+import {
+  SupervisionTestingSubtype,
+  type SupervisionTestingSubtype as SupervisionTestingSubtypeType,
+} from '../../api/generated/models/supervisionTestingSubtype';
 import { SectionBar, WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 import { EntryKnowledgeSelect } from './extract/EntryKnowledgeSelect';
 import { WritingCreatePipeline } from './WritingCreatePipeline';
@@ -97,25 +105,14 @@ const modelOptions: {
   },
 ];
 
-/** 工程类别（路润投标场景）；旧招采分类已废弃 */
-type BizKey =
-  | '道路工程'
-  | '道路养护'
-  | '市政工程'
-  | '桥梁隧道'
-  | '房建工程'
-  | '监理检测'
-  | '其他';
+/** 工程类别：与 OpenAPI EngineeringIndustry 对齐 */
+const bizOptions: { key: EngineeringIndustryType; label: string }[] = (
+  Object.values(EngineeringIndustry) as EngineeringIndustryType[]
+).map((key) => ({ key, label: key }));
 
-const bizOptions: { key: BizKey; label: string }[] = [
-  { key: '道路工程', label: '道路工程' },
-  { key: '道路养护', label: '道路养护' },
-  { key: '市政工程', label: '市政工程' },
-  { key: '桥梁隧道', label: '桥梁隧道' },
-  { key: '房建工程', label: '房建工程' },
-  { key: '监理检测', label: '监理检测' },
-  { key: '其他', label: '其他' },
-];
+const subtypeOptions: { key: SupervisionTestingSubtypeType; label: string }[] = (
+  Object.values(SupervisionTestingSubtype) as SupervisionTestingSubtypeType[]
+).map((key) => ({ key, label: key }));
 
 const basisModes = [
   '按技术评分项',
@@ -124,32 +121,37 @@ const basisModes = [
   '按分部分项',
 ] as const;
 
-function guessBiz(hint: string): BizKey {
+function guessBiz(hint: string): EngineeringIndustryType {
   const n = hint;
   // 细类优先：监理/养护/桥隧/市政/房建，再落到道路工程
-  if (/监理/.test(n)) return '监理检测';
-  if (/养护/.test(n)) return '道路养护';
-  if (/桥梁|隧道/.test(n)) return '桥梁隧道';
-  if (/市政|管网|排水|环卫|绿化|给水|污水/.test(n)) return '市政工程';
-  if (/房建|建筑|装修|房屋|住宅|办公楼/.test(n)) return '房建工程';
-  if (/公路|道路|路面|路基|施工|工程/.test(n)) return '道路工程';
-  return '其他';
+  if (/监理/.test(n)) return EngineeringIndustry.监理检测;
+  if (/养护/.test(n)) return EngineeringIndustry.道路养护;
+  if (/桥梁|隧道/.test(n)) return EngineeringIndustry.桥梁隧道;
+  if (/市政|管网|排水|环卫|绿化|给水|污水/.test(n)) return EngineeringIndustry.市政工程;
+  if (/房建|建筑|装修|房屋|住宅|办公楼/.test(n)) return EngineeringIndustry.房建工程;
+  if (/公路|道路|路面|路基/.test(n)) return EngineeringIndustry.道路工程;
+  return EngineeringIndustry.其他;
 }
 
-function coerceBizKey(raw: unknown): BizKey | null {
+function coerceBizKey(raw: unknown): EngineeringIndustryType | null {
   if (typeof raw !== 'string') return null;
-  const allowed: BizKey[] = bizOptions.map((b) => b.key);
-  if (allowed.includes(raw as BizKey)) return raw as BizKey;
-  // 兼容历史招采分类
-  const legacy: Record<string, BizKey> = {
-    工程: '道路工程',
-    服务: '其他',
-    货物: '其他',
-    监理: '监理检测',
-    IT信息: '其他',
-    信息化: '其他',
+  const allowed = Object.values(EngineeringIndustry) as string[];
+  if (allowed.includes(raw)) return raw as EngineeringIndustryType;
+  // 最小历史兼容：不把「工程」静默迁为道路工程
+  const legacy: Record<string, EngineeringIndustryType> = {
+    服务: EngineeringIndustry.其他,
+    货物: EngineeringIndustry.其他,
+    监理: EngineeringIndustry.监理检测,
+    IT信息: EngineeringIndustry.其他,
+    信息化: EngineeringIndustry.其他,
   };
   return legacy[raw] ?? null;
+}
+
+function coerceSubtype(raw: unknown): SupervisionTestingSubtypeType | null {
+  if (typeof raw !== 'string') return null;
+  const allowed = Object.values(SupervisionTestingSubtype) as string[];
+  return allowed.includes(raw) ? (raw as SupervisionTestingSubtypeType) : null;
 }
 
 const techDirEmptyHint =
@@ -194,7 +196,14 @@ export function WritingEntryPage() {
   const [model, setModel] = useState<'standard' | 'flagship' | 'expert'>('standard');
   /** 服务配置默认收起，减少首屏噪音 */
   const [svcConfigOpen, setSvcConfigOpen] = useState(false);
-  const [bizKey, setBizKey] = useState<BizKey | ''>('');
+  const [bizKey, setBizKey] = useState<EngineeringIndustryType | ''>('');
+  const [bizSubtype, setBizSubtype] = useState<SupervisionTestingSubtypeType | ''>('');
+  const [bizDetail, setBizDetail] = useState('');
+  /** 系统建议（detected_*），仅展示，不静默覆盖手选 */
+  const [detectedBiz, setDetectedBiz] = useState<EngineeringIndustryType | null>(null);
+  const [detectedSubtype, setDetectedSubtype] = useState<SupervisionTestingSubtypeType | null>(
+    null,
+  );
   /** 开：解析/开关时用关键词启发式写方案类型；关：保留用户手选 */
   const [bizAutoRecognize, setBizAutoRecognize] = useState(true);
   const [title, setTitle] = useState('');
@@ -219,16 +228,34 @@ export function WritingEntryPage() {
 
   const onCreateProject = async () => {
     if (createLockRef.current || routeId) return;
+    if (!bizKey) {
+      message.error('请选择工程类别');
+      return;
+    }
+    if (bizKey === EngineeringIndustry.其他 && !bizDetail.trim()) {
+      message.error('选择「其他」时须填写具体类别');
+      return;
+    }
+    if (bizKey === EngineeringIndustry.监理检测 && !bizSubtype) {
+      message.error('选择「监理检测」时须确认子型');
+      return;
+    }
     createLockRef.current = true;
     setCreating(true);
     try {
       const project = await createProject({
         title: title.trim() || '未命名方案',
-        biz_type: bizKey || '其他',
+        biz_type: bizKey,
+        biz_subtype:
+          bizKey === EngineeringIndustry.监理检测 ? bizSubtype || null : null,
+        biz_detail:
+          bizKey === EngineeringIndustry.其他 ? bizDetail.trim() || null : null,
       });
       setProjectId(project.id);
       setTitle(project.title);
-      setBizKey((project.biz_type as BizKey) || '其他');
+      setBizKey((coerceBizKey(project.biz_type) || EngineeringIndustry.其他) as EngineeringIndustryType);
+      setBizSubtype(coerceSubtype(project.biz_subtype) || '');
+      setBizDetail(project.biz_detail || '');
       setCreateReady(true);
       navigate(`/bids/${project.id}/extract`, { replace: true });
     } catch (err) {
@@ -254,7 +281,9 @@ export function WritingEntryPage() {
         ]);
         if (cancelled) return;
         setTitle((t) => t || project.title);
-        setBizKey((prev) => prev || ((project.biz_type as BizKey) || '其他'));
+        setBizKey((prev) => prev || coerceBizKey(project.biz_type) || '');
+        setBizSubtype((prev) => prev || coerceSubtype(project.biz_subtype) || '');
+        setBizDetail((prev) => prev || project.biz_detail || '');
         setKnowledgeIds(project.knowledge_ids ?? []);
 
         const primary =
@@ -270,9 +299,10 @@ export function WritingEntryPage() {
         try {
           const result = await getParseResult(id);
           if (cancelled) return;
+          const existingBiz = coerceBizKey(project.biz_type) || undefined;
           applyParseResult(result, primary?.original_name || project.title, {
-            preferExistingBiz: Boolean(project.biz_type && project.biz_type !== '其他'),
-            existingBiz: (project.biz_type as BizKey) || undefined,
+            preferExistingBiz: Boolean(existingBiz && existingBiz !== EngineeringIndustry.其他),
+            existingBiz,
             silent: true,
           });
           if (project.parse_status === 'succeeded' || project.parse_status === 'manual') {
@@ -454,7 +484,11 @@ export function WritingEntryPage() {
   const applyParseResult = (
     result: ParseResultPublic,
     name: string,
-    opts?: { preferExistingBiz?: boolean; existingBiz?: BizKey; silent?: boolean },
+    opts?: {
+      preferExistingBiz?: boolean;
+      existingBiz?: EngineeringIndustryType;
+      silent?: boolean;
+    },
   ) => {
     const ov = result.overview;
     let summary = '';
@@ -462,14 +496,19 @@ export function WritingEntryPage() {
     let tocTitles: string[] = [];
     let techDirTitles: string[] = [];
     let existingTitles: string[] = [];
-    let apiBiz: BizKey | null = null;
+    let apiBiz: EngineeringIndustryType | null = null;
+    let apiSubtype: SupervisionTestingSubtypeType | null = null;
     if (typeof ov === 'string') {
       summary = ov;
     } else if (ov && typeof ov === 'object') {
       const obj = ov as Record<string, unknown>;
       resultTitle = typeof obj.title === 'string' ? obj.title : '';
       if (typeof obj.summary === 'string') summary = obj.summary;
-      apiBiz = coerceBizKey(obj.biz_type);
+      // 优先 detected_*；biz_type 为过渡期别名
+      apiBiz =
+        coerceBizKey(obj.detected_biz_type) || coerceBizKey(obj.biz_type);
+      apiSubtype =
+        coerceSubtype(obj.detected_biz_subtype) || coerceSubtype(obj.biz_subtype);
       const tocRaw = Array.isArray(obj.toc)
         ? obj.toc
         : Array.isArray(obj.sections)
@@ -535,14 +574,19 @@ export function WritingEntryPage() {
     }
     const fromApi = coerceScoreItems(result.scores);
     const guessed = apiBiz || guessBiz(`${name}\n${summary}\n${resultTitle}`);
+    setDetectedBiz(guessed);
+    setDetectedSubtype(apiSubtype);
 
     if (opts?.preferExistingBiz && opts.existingBiz) {
       setBizKey(opts.existingBiz);
     } else if (bizAutoRecognize) {
       setBizKey(guessed);
+      if (guessed === EngineeringIndustry.监理检测 && apiSubtype) {
+        setBizSubtype(apiSubtype);
+      }
     } else {
       // 关闭智能识别时：仅在空/「其他」时回填，不覆盖手选
-      setBizKey((prev) => (!prev || prev === '其他' ? guessed : prev));
+      setBizKey((prev) => (!prev || prev === EngineeringIndustry.其他 ? guessed : prev));
     }
     setTitle((t) => {
       if (t.trim() && t.trim() !== '未命名方案') return t;
@@ -721,7 +765,11 @@ export function WritingEntryPage() {
         setSourceKind(kind);
         setFileName(uploaded.original_name);
         // 上传仅落盘，不自动解析；可用文件名先猜类型
-        setBizKey((prev) => (!prev || prev === '其他' ? guessBiz(uploaded.original_name) : prev));
+        setBizKey((prev) =>
+          !prev || prev === EngineeringIndustry.其他
+            ? guessBiz(uploaded.original_name)
+            : prev,
+        );
         message.success('文件已上传，请点击「开始解析」');
       } catch (err) {
         const msg = err instanceof ApiError ? err.message : '上传失败';
@@ -739,18 +787,25 @@ export function WritingEntryPage() {
       return;
     }
     const guessed = guessBiz(`${fileName}\n${overview}\n${title}`);
+    setDetectedBiz(guessed);
     setBizKey(guessed);
     const id = projectId || routeId;
     if (id) {
-      void updateProject(id, { biz_type: guessed }).catch(() => {
+      void updateProject(id, {
+        biz_type: guessed,
+        biz_subtype: guessed === EngineeringIndustry.监理检测 ? bizSubtype || null : null,
+        biz_detail: guessed === EngineeringIndustry.其他 ? bizDetail.trim() || null : null,
+      }).catch(() => {
         /* 非阻断：本地已切换 */
       });
     }
-    message.success(`已识别为「${guessed}」`);
+    message.success(`已识别为「${guessed}」（系统建议，可改选）`);
   };
 
-  const selectBiz = (key: BizKey) => {
+  const selectBiz = (key: EngineeringIndustryType) => {
     setBizKey(key);
+    if (key !== EngineeringIndustry.监理检测) setBizSubtype('');
+    if (key !== EngineeringIndustry.其他) setBizDetail('');
   };
 
   const extractField = (field: string) => {
@@ -978,6 +1033,14 @@ export function WritingEntryPage() {
       message.error('请选择方案类型');
       return;
     }
+    if (bizKey === EngineeringIndustry.其他 && !bizDetail.trim()) {
+      message.error('选择「其他」时须填写具体类别');
+      return;
+    }
+    if (bizKey === EngineeringIndustry.监理检测 && !bizSubtype) {
+      message.error('选择「监理检测」时须确认子型');
+      return;
+    }
     if (!title.trim()) {
       message.error('请填写方案名称');
       return;
@@ -1009,6 +1072,10 @@ export function WritingEntryPage() {
       await updateProject(id, {
         title: title.trim(),
         biz_type: bizKey,
+        biz_subtype:
+          bizKey === EngineeringIndustry.监理检测 ? bizSubtype || null : null,
+        biz_detail:
+          bizKey === EngineeringIndustry.其他 ? bizDetail.trim() || null : null,
       });
       // 进入下一步前落盘概况/评分/清单；不改 markdown/source（由服务端维护）
       await patchParseResult(id, {
@@ -1069,12 +1136,29 @@ export function WritingEntryPage() {
                   onChange={(e) => setTitle(e.target.value)}
                 />
                 <Radio.Group
-                  value={bizKey}
-                  onChange={(e) => setBizKey(e.target.value)}
+                  value={bizKey || undefined}
+                  onChange={(e) => selectBiz(e.target.value)}
                   optionType="button"
                   options={bizOptions.map((b) => ({ label: b.label, value: b.key }))}
                   className={createStyles.bizGroup}
                 />
+                {bizKey === EngineeringIndustry.监理检测 ? (
+                  <Radio.Group
+                    value={bizSubtype || undefined}
+                    onChange={(e) => setBizSubtype(e.target.value)}
+                    optionType="button"
+                    options={subtypeOptions.map((s) => ({ label: s.label, value: s.key }))}
+                  />
+                ) : null}
+                {bizKey === EngineeringIndustry.其他 ? (
+                  <Input
+                    value={bizDetail}
+                    placeholder="请填写具体工程/服务类别"
+                    maxLength={80}
+                    showCount
+                    onChange={(e) => setBizDetail(e.target.value)}
+                  />
+                ) : null}
                 <Button type="primary" size="large" loading={creating} onClick={() => void onCreateProject()}>
                   创建并开始
                 </Button>
@@ -1323,6 +1407,40 @@ export function WritingEntryPage() {
                 );
               })}
             </div>
+            {detectedBiz ? (
+              <div
+                style={{
+                  marginTop: 8,
+                  fontSize: 13,
+                  color: 'var(--color-text-secondary)',
+                }}
+              >
+                系统建议：{detectedBiz}
+                {detectedSubtype ? ` / ${detectedSubtype}` : ''}
+                {bizKey && detectedBiz !== bizKey ? '（与当前选择不同，以手选为准）' : ''}
+              </div>
+            ) : null}
+            {bizKey === EngineeringIndustry.监理检测 ? (
+              <div style={{ marginTop: 12 }}>
+                <Radio.Group
+                  value={bizSubtype || undefined}
+                  onChange={(e) => setBizSubtype(e.target.value)}
+                  optionType="button"
+                  options={subtypeOptions.map((s) => ({ label: s.label, value: s.key }))}
+                />
+              </div>
+            ) : null}
+            {bizKey === EngineeringIndustry.其他 ? (
+              <div style={{ marginTop: 12 }}>
+                <Input
+                  value={bizDetail}
+                  placeholder="请填写具体工程/服务类别（1–80 字）"
+                  maxLength={80}
+                  showCount
+                  onChange={(e) => setBizDetail(e.target.value)}
+                />
+              </div>
+            ) : null}
           </section>
 
           <section className="wc-block">

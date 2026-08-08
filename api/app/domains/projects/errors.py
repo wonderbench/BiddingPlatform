@@ -16,3 +16,13 @@ class ProjectDeleteForbiddenError(AppError):
 class ProjectRollbackError(AppError):
     def __init__(self, message: str = "无法回退到目标步骤") -> None:
         super().__init__(message=message, code=40920, http_status=409)
+
+
+class ProjectIndustryLockedError(AppError):
+    """规划及之后禁止经通用 PATCH 改行业；须先回退到解析步骤。"""
+
+    def __init__(
+        self,
+        message: str = "规划生成后不可直接修改工程类别，请先回退到解析步骤再确认",
+    ) -> None:
+        super().__init__(message=message, code=40921, http_status=409)

@@ -69,7 +69,7 @@ def test_login_username_and_project_roles(client: TestClient, db_session: Sessio
         headers={"Authorization": f"Bearer {token_a}"},
         json={
             "title": "道路养护标书",
-            "biz_type": "工程",
+            "biz_type": "道路工程",
             "knowledge_ids": ["kb-a", "kb-b"],
         },
     )
@@ -137,7 +137,7 @@ def test_login_username_and_project_roles(client: TestClient, db_session: Sessio
     viewer_create = client.post(
         "/api/v1/projects",
         headers={"Authorization": f"Bearer {token_viewer}"},
-        json={"title": "观察员项目", "biz_type": "工程"},
+        json={"title": "观察员项目", "biz_type": "道路工程"},
     )
     assert viewer_create.status_code == 403
     assert viewer_create.json()["code"] == 40313

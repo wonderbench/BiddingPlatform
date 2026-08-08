@@ -41,6 +41,10 @@ def test_biz_engineering_before_service_label() -> None:
 """
     ov = extract_structure_from_markdown(md)["overview"]
     assert ov["biz_type"] == "道路养护"
+    assert ov["detected_biz_type"] == "道路养护"
+    assert ov["detected_biz_subtype"] is None
+    assert isinstance(ov["biz_confidence"], float)
+    assert ov["biz_evidence"]
 
 
 def test_biz_ignores_bare_supervision_in_exclusion_clause() -> None:
@@ -52,6 +56,7 @@ def test_biz_ignores_bare_supervision_in_exclusion_clause() -> None:
 """
     ov = extract_structure_from_markdown(md)["overview"]
     assert ov["biz_type"] == "道路养护"
+    assert ov["detected_biz_type"] == "道路养护"
 
 
 def test_biz_supervision_from_title() -> None:
@@ -62,6 +67,20 @@ def test_biz_supervision_from_title() -> None:
 """
     ov = extract_structure_from_markdown(md)["overview"]
     assert ov["biz_type"] == "监理检测"
+    assert ov["detected_biz_type"] == "监理检测"
+    assert ov["detected_biz_subtype"] in {"监理", "检测", "监测", "组合"}
+    assert ov["biz_confidence"] >= 0.8
+
+
+def test_biz_generic_engineering_label_not_auto_road() -> None:
+    md = """# 招标文件
+
+项目名称：某某采购项目
+采购类别：工程
+"""
+    ov = extract_structure_from_markdown(md)["overview"]
+    assert ov["detected_biz_type"] == "其他"
+    assert ov["biz_type"] == "其他"
 
 
 def test_chapter_only_falls_back_to_source_name() -> None:

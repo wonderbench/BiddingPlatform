@@ -38,7 +38,7 @@ def _seed_project(db: Session) -> tuple[str, str]:
             id=pid,
             user_id=uid,
             title="t",
-            biz_type="工程",
+            biz_type="道路工程",
             current_step="write",
         )
     )
