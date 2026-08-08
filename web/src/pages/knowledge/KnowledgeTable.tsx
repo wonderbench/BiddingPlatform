@@ -33,9 +33,11 @@ export function KnowledgeTable({
       title: '名称',
       dataIndex: 'title',
       ellipsis: true,
+      // 窄屏优先保住名称可读宽度，其余列压缩或横向滚动
+      width: 312,
       render: (title: string, row: KnowledgeItemPublic) => (
         <Space size={6}>
-          <span>{title}</span>
+          <span title={title}>{title}</span>
           {row.scope === 'system' ? <Tag>内置</Tag> : null}
         </Space>
       ),
@@ -43,39 +45,44 @@ export function KnowledgeTable({
     {
       title: '分类',
       dataIndex: 'category',
-      width: 96,
+      width: 88,
+      ellipsis: true,
       render: (cat: string | null | undefined) => categoryLabel(cat),
     },
     {
       title: '关键词',
       dataIndex: 'keywords',
       ellipsis: true,
-      width: 120,
+      width: 96,
       render: (kw: string | null | undefined) => kw || '—',
     },
     {
       title: '状态',
       dataIndex: 'status',
-      width: 96,
+      width: 72,
       render: (s: KnowledgeItemPublic['status']) => <KnowledgeStatusTag status={s} />,
     },
     {
       title: '大小',
       dataIndex: 'size',
-      width: 88,
+      width: 72,
       render: (size: number | null) => formatSize(size),
     },
     {
       title: '上传时间',
       dataIndex: 'created_at',
-      width: 150,
-      render: (t: string) => dayjs(t).format('YYYY-MM-DD HH:mm'),
+      width: 110,
+      render: (t: string) => (
+        <span title={dayjs(t).format('YYYY-MM-DD HH:mm')}>
+          {dayjs(t).format('MM-DD HH:mm')}
+        </span>
+      ),
     },
     {
       title: '操作',
-      width: 168,
+      width: 60,
       render: (_: unknown, row: KnowledgeItemPublic) => (
-        <Space size={8} wrap>
+        <Space size={4}>
           <Button
             type="link"
             style={{ padding: 0 }}
@@ -94,13 +101,11 @@ export function KnowledgeTable({
               重试
             </Button>
           ) : null}
-          {row.scope === 'system' ? (
-            <span style={{ color: 'var(--color-text-quaternary)' }}>—</span>
-          ) : (
+          {row.scope === 'user' ? (
             <Button type="link" danger style={{ padding: 0 }} onClick={() => onDelete(row)}>
               删除
             </Button>
-          )}
+          ) : null}
         </Space>
       ),
     },
@@ -114,6 +119,8 @@ export function KnowledgeTable({
       loading={loading}
       pagination={{ pageSize: 10 }}
       size="middle"
+      scroll={{ x: 860 }}
+      tableLayout="fixed"
     />
   );
 }

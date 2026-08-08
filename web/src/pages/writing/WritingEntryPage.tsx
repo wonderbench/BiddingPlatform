@@ -41,6 +41,8 @@ import {
 } from '../../api/client';
 import { SectionBar, WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 import { EntryKnowledgeSelect } from './extract/EntryKnowledgeSelect';
+import { WritingCreatePipeline } from './WritingCreatePipeline';
+import createStyles from './WritingEntryCreate.module.css';
 import {
   coerceScoreItems,
   emptyScoreItem,
@@ -95,14 +97,23 @@ const modelOptions: {
   },
 ];
 
-type BizKey = '服务' | '工程' | '货物' | '监理' | 'IT信息' | '其他';
+/** 工程类别（路润投标场景）；旧招采分类已废弃 */
+type BizKey =
+  | '道路工程'
+  | '道路养护'
+  | '市政工程'
+  | '桥梁隧道'
+  | '房建工程'
+  | '监理检测'
+  | '其他';
 
 const bizOptions: { key: BizKey; label: string }[] = [
-  { key: '服务', label: '服务' },
-  { key: '工程', label: '工程' },
-  { key: '货物', label: '货物' },
-  { key: '监理', label: '监理' },
-  { key: 'IT信息', label: 'IT信息' },
+  { key: '道路工程', label: '道路工程' },
+  { key: '道路养护', label: '道路养护' },
+  { key: '市政工程', label: '市政工程' },
+  { key: '桥梁隧道', label: '桥梁隧道' },
+  { key: '房建工程', label: '房建工程' },
+  { key: '监理检测', label: '监理检测' },
   { key: '其他', label: '其他' },
 ];
 
@@ -114,22 +125,31 @@ const basisModes = [
 ] as const;
 
 function guessBiz(hint: string): BizKey {
-  const n = hint.toLowerCase();
-  // 工程关键词优先于「服务类」标签，避免「道路养护服务」误判为服务
-  if (/监理/.test(n)) return '监理';
-  if (/公路|道路|养护|桥梁|隧道|市政|管网|排水|环卫|建筑|房建|装修|施工|工程/.test(n)) {
-    return '工程';
-  }
-  if (/信息系统|软件开发|信息化|智能化|软件|系统|it/.test(n)) return 'IT信息';
-  if (/货物|设备采购|物资/.test(n)) return '货物';
-  if (/服务|运维|咨询/.test(n)) return '服务';
-  return '工程';
+  const n = hint;
+  // 细类优先：监理/养护/桥隧/市政/房建，再落到道路工程
+  if (/监理/.test(n)) return '监理检测';
+  if (/养护/.test(n)) return '道路养护';
+  if (/桥梁|隧道/.test(n)) return '桥梁隧道';
+  if (/市政|管网|排水|环卫|绿化|给水|污水/.test(n)) return '市政工程';
+  if (/房建|建筑|装修|房屋|住宅|办公楼/.test(n)) return '房建工程';
+  if (/公路|道路|路面|路基|施工|工程/.test(n)) return '道路工程';
+  return '其他';
 }
 
 function coerceBizKey(raw: unknown): BizKey | null {
   if (typeof raw !== 'string') return null;
-  const allowed: BizKey[] = ['工程', '服务', '货物', '监理', 'IT信息', '其他'];
-  return allowed.includes(raw as BizKey) ? (raw as BizKey) : null;
+  const allowed: BizKey[] = bizOptions.map((b) => b.key);
+  if (allowed.includes(raw as BizKey)) return raw as BizKey;
+  // 兼容历史招采分类
+  const legacy: Record<string, BizKey> = {
+    工程: '道路工程',
+    服务: '其他',
+    货物: '其他',
+    监理: '监理检测',
+    IT信息: '其他',
+    信息化: '其他',
+  };
+  return legacy[raw] ?? null;
 }
 
 const techDirEmptyHint =
@@ -1030,29 +1050,33 @@ export function WritingEntryPage() {
   // /bids/new：最小创建表单，用户确认后再建项目
   if (!routeId && !createReady) {
     return (
-      <WritingShell step="extract" bidId="new" reached="extract">
-        <div className="writing-page writing-entry" style={{ maxWidth: 560, margin: '48px auto' }}>
-          <section className="wc-block">
-            <h2 style={{ marginTop: 0 }}>创建标书方案</h2>
-            <p style={{ color: 'var(--color-text-secondary)' }}>填写名称与类型后开始解析，不会因进入页面自动建空项目。</p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <Input
-                value={title}
-                placeholder="方案名称"
-                maxLength={200}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-              <Radio.Group
-                value={bizKey}
-                onChange={(e) => setBizKey(e.target.value)}
-                optionType="button"
-                options={bizOptions.map((b) => ({ label: b.label, value: b.key }))}
-              />
-              <Button type="primary" size="large" loading={creating} onClick={() => void onCreateProject()}>
-                创建并开始
-              </Button>
-            </div>
-          </section>
+      <WritingShell step="extract" bidId="new" reached="extract" hideHeader>
+        <div className={`writing-page writing-entry ${createStyles.page}`}>
+          <div className={createStyles.cardWrap}>
+            <section className={`wc-block ${createStyles.createCard}`}>
+              <h2 className={createStyles.title}>创建标书方案</h2>
+              <div className={createStyles.body}>
+                <Input
+                  value={title}
+                  placeholder="方案名称"
+                  maxLength={200}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+                <Radio.Group
+                  value={bizKey}
+                  onChange={(e) => setBizKey(e.target.value)}
+                  optionType="button"
+                  options={bizOptions.map((b) => ({ label: b.label, value: b.key }))}
+                  className={createStyles.bizGroup}
+                />
+                <Button type="primary" size="large" loading={creating} onClick={() => void onCreateProject()}>
+                  创建并开始
+                </Button>
+              </div>
+            </section>
+          </div>
+          <p className={createStyles.pipelineHint}>四步完成标书撰写</p>
+          <WritingCreatePipeline />
         </div>
       </WritingShell>
     );

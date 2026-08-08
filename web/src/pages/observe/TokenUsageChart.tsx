@@ -22,18 +22,29 @@ export function TokenUsageChart({ mode, onModeChange, points, sum, loading }: Pr
   const option = useMemo(() => {
     const names = points.map((p) => p.name);
     const values = points.map((p) => p.value);
+    const isWeekly = mode === 'total';
     return {
       color: ['#3E7BFA'],
-      grid: { left: 48, right: 16, top: 28, bottom: 32, containLabel: true },
+      grid: { left: 48, right: 16, top: 28, bottom: isWeekly ? 28 : 36, containLabel: true },
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'shadow' },
-        valueFormatter: (v: number) => `${v.toLocaleString()} tokens`,
+        formatter: (params: Array<{ name: string; value: number }>) => {
+          const row = params[0];
+          if (!row) return '';
+          const title = isWeekly ? `${row.name} 周` : row.name;
+          return `${title}<br/>${Number(row.value).toLocaleString()} tokens`;
+        },
       },
       xAxis: {
         type: 'category',
         data: names,
-        axisLabel: { color: '#555770', fontSize: 12, interval: 30 },
+        axisLabel: {
+          color: '#555770',
+          fontSize: 12,
+          interval: 0,
+          rotate: isWeekly ? 0 : 30,
+        },
         axisLine: { lineStyle: { color: '#DADCE1' } },
       },
       yAxis: {
@@ -49,7 +60,7 @@ export function TokenUsageChart({ mode, onModeChange, points, sum, loading }: Pr
         {
           type: 'bar',
           data: values,
-          barMaxWidth: mode === 'total' ? 72 : 36,
+          barMaxWidth: isWeekly ? 40 : 36,
           itemStyle: { borderRadius: [4, 4, 0, 0] },
         },
       ],
@@ -61,7 +72,9 @@ export function TokenUsageChart({ mode, onModeChange, points, sum, loading }: Pr
       <div className={styles.panelHead}>
         <div className={styles.panelHeadLeft}>
           <span className={styles.panelTitle}>Token 用量</span>
-          <span className={styles.panelMeta}>合计 {formatToken(sum)}</span>
+          <span className={styles.panelMeta}>
+            {mode === 'total' ? '近 8 周' : '合计'} {formatToken(sum)}
+          </span>
         </div>
         <Segmented
           size="small"

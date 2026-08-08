@@ -4,6 +4,12 @@
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
   background: var(--color-bg-page);
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.shellCollapsed {
+  grid-template-columns: 48px minmax(0, 1fr);
 }
 
 .main {
@@ -12,6 +18,7 @@
   display: flex;
   flex-direction: column;
   padding: var(--space-16) var(--space-20);
+  overflow: hidden;
 }
 
 .head {
@@ -20,6 +27,7 @@
   justify-content: space-between;
   gap: var(--space-12);
   margin-bottom: var(--space-16);
+  flex-shrink: 0;
 }
 
 .title {
@@ -43,6 +51,7 @@
 .content {
   flex: 1;
   min-height: 0;
+  overflow: auto;
   background: var(--color-bg-surface);
   border: 1px solid var(--color-border-soft);
   border-radius: var(--radius-md);
@@ -56,7 +65,17 @@
 }
 
 @media (max-width: 900px) {
-  .shell {
+  .shell,
+  .shellCollapsed {
     grid-template-columns: 1fr;
+    overflow: visible;
+  }
+
+  .main {
+    overflow: visible;
+  }
+
+  .content {
+    overflow: visible;
   }
 }

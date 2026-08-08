@@ -228,7 +228,7 @@ export function ExportPage() {
 
   return (
     <div className="workspace-page">
-      <WorkspaceHeader bidId={id} current="export" reached="export" />
+      <WorkspaceHeader bidId={id} />
 
       <div className="workspace-body">
         <div className={styles.layoutGrid}>
@@ -249,9 +249,6 @@ export function ExportPage() {
             onRetryPreflight={() => void reloadMeta()}
           />
           <ExportResultPanel
-            projectTitle={projectTitle}
-            options={options}
-            profile={profile}
             history={history}
             preflight={preflight}
             onDownload={(row) => void onDownload(row)}

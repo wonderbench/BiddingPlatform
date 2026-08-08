@@ -424,7 +424,7 @@ export function ImageLibraryPage() {
                       <div key={img.id} className="img-lib-item">
                         <div className="img-lib-thumb">
                           {img.url ? (
-                            <AuthImage src={img.url} alt={img.name} />
+                            <AuthImage src={img.url} alt={img.name} preview />
                           ) : (
                             <div className="img-lib-thumb-placeholder">
                               <PictureOutlined />

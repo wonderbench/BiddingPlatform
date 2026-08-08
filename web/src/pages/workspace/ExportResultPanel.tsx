@@ -1,80 +1,17 @@
-import { Alert, Button, Table, Typography } from 'antd';
-import type { ExportOptions, ExportPreflightPublic, ExportProfile, ExportPublic } from '../../api/client';
-import { profileLabel, tocLeaderLabel } from './exportPresets';
+import { Alert, Button, Table } from 'antd';
+import type { ExportPreflightPublic, ExportPublic } from '../../api/client';
+import { profileLabel } from './exportPresets';
 import styles from './ExportPage.module.css';
 
 type Props = {
-  projectTitle: string;
-  options: ExportOptions;
-  profile: ExportProfile;
   history: ExportPublic[];
   preflight: ExportPreflightPublic | null;
   onDownload: (row: ExportPublic) => void;
 };
 
-function marginSummary(options: ExportOptions): string {
-  const t = options.margin_top_mm ?? options.margin_mm ?? 25;
-  const b = options.margin_bottom_mm ?? options.margin_mm ?? 25;
-  const l = options.margin_left_mm ?? options.margin_mm ?? 25;
-  const r = options.margin_right_mm ?? options.margin_mm ?? 25;
-  if (t === b && b === l && l === r) return `${t}mm`;
-  return `上${t}/下${b}/左${l}/右${r}mm`;
-}
-
-function pageNumberSummary(options: ExportOptions): string {
-  if (options.page_numbers === false) return '无页码';
-  const align =
-    options.page_number_align === 'left'
-      ? '左'
-      : options.page_number_align === 'right'
-        ? '右'
-        : '中';
-  const fmt = options.page_number_format === 'cn_page' ? '第N页' : '1,2,3';
-  return `${fmt}·${align}`;
-}
-
-export function ExportResultPanel({
-  projectTitle,
-  options,
-  profile,
-  history,
-  preflight,
-  onDownload,
-}: Props) {
-  const coverTitle = profile === 'blind' ? '投标文件' : projectTitle || '项目标题';
-  const tocPart =
-    options.include_static_toc === false
-      ? '无目录'
-      : `目录 L${options.toc_max_level ?? 3}·${tocLeaderLabel(options.toc_leader)}`;
-
+export function ExportResultPanel({ history, preflight, onDownload }: Props) {
   return (
     <div className={`card panel ${styles.resultPanel}`}>
-      <div className="section-title" style={{ marginBottom: 12 }}>
-        出稿摘要
-      </div>
-
-      <div className={styles.summaryStrip}>
-        <span>
-          <Typography.Text type="secondary">封面</Typography.Text> {coverTitle}
-        </span>
-        <span>
-          <Typography.Text type="secondary">预设</Typography.Text> {profileLabel(profile)}
-        </span>
-        <span>
-          <Typography.Text type="secondary">正文</Typography.Text>{' '}
-          {options.font_cn ?? '宋体'}/{options.body_font_size_pt ?? 12}pt
-        </span>
-        <span>
-          <Typography.Text type="secondary">目录</Typography.Text> {tocPart}
-        </span>
-        <span>
-          <Typography.Text type="secondary">边距</Typography.Text> {marginSummary(options)}
-        </span>
-        <span>
-          <Typography.Text type="secondary">页码</Typography.Text> {pageNumberSummary(options)}
-        </span>
-      </div>
-
       {preflight && !preflight.can_export ? (
         <Alert
           style={{ marginBottom: 12 }}

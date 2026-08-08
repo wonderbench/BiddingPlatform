@@ -147,6 +147,7 @@ function AppShellInner() {
           <Link to="/home" className="app-logo">
             <img src={logo} alt="路润集团智慧投标管理系统" className="app-logo-img" />
             <span className="app-logo-title">路润集团智慧投标管理系统</span>
+            {isViewer ? <span className="app-logo-board">总体数据看板</span> : null}
           </Link>
         </div>
         <div className="app-header-right">

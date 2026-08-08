@@ -19,6 +19,8 @@ interface WritingShellProps {
   reached?: WritingStep;
   /** 无 bid 时（入口页）步骤全部未完成样式 */
   entryMode?: boolean;
+  /** 创建方案等场景隐藏顶部步骤条 */
+  hideHeader?: boolean;
   footer?: ReactNode;
   children: ReactNode;
 }
@@ -28,6 +30,7 @@ export function WritingShell({
   bidId,
   reached = step,
   entryMode = false,
+  hideHeader = false,
   footer,
   children,
 }: WritingShellProps) {
@@ -37,34 +40,36 @@ export function WritingShell({
 
   return (
     <div className="writing-shell">
-      <header className="writing-header">
-        <div className="writing-steps">
-          <Steps
-            size="small"
-            current={entryMode ? -1 : current}
-            items={STEPS.map((s, i) => ({
-              title: s.title,
-              status: entryMode
-                ? 'wait'
-                : i < current
-                  ? 'finish'
-                  : i === current
-                    ? 'process'
-                    : 'wait',
-              disabled: entryMode || i > reachedIdx,
-              onClick: () => {
-                if (!entryMode && bidId && i <= reachedIdx) {
-                  navigate(`/bids/${bidId}/${s.key}`);
-                }
-              },
-              style:
-                !entryMode && bidId && i <= reachedIdx
-                  ? { cursor: 'pointer' }
-                  : undefined,
-            }))}
-          />
-        </div>
-      </header>
+      {hideHeader ? null : (
+        <header className="writing-header">
+          <div className="writing-steps">
+            <Steps
+              size="small"
+              current={entryMode ? -1 : current}
+              items={STEPS.map((s, i) => ({
+                title: s.title,
+                status: entryMode
+                  ? 'wait'
+                  : i < current
+                    ? 'finish'
+                    : i === current
+                      ? 'process'
+                      : 'wait',
+                disabled: entryMode || i > reachedIdx,
+                onClick: () => {
+                  if (!entryMode && bidId && i <= reachedIdx) {
+                    navigate(`/bids/${bidId}/${s.key}`);
+                  }
+                },
+                style:
+                  !entryMode && bidId && i <= reachedIdx
+                    ? { cursor: 'pointer' }
+                    : undefined,
+              }))}
+            />
+          </div>
+        </header>
+      )}
 
       <main className="writing-main">{children}</main>
 

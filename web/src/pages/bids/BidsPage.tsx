@@ -34,11 +34,22 @@ function mapStep(step: string): BidStage {
   return 'extract';
 }
 
+const BIZ_TYPES: BizType[] = [
+  '道路工程',
+  '道路养护',
+  '市政工程',
+  '桥梁隧道',
+  '房建工程',
+  '监理检测',
+  '其他',
+];
+
 function mapBizType(biz: string): BizType {
-  if (biz === '工程' || biz === '货物' || biz === '服务' || biz === '信息化' || biz === '其他') {
-    return biz;
-  }
-  if (biz === 'IT信息') return '信息化';
+  if ((BIZ_TYPES as string[]).includes(biz)) return biz as BizType;
+  // 兼容历史招采分类
+  if (biz === '工程') return '道路工程';
+  if (biz === '监理') return '监理检测';
+  if (biz === '货物' || biz === '服务' || biz === '信息化' || biz === 'IT信息') return '其他';
   return '其他';
 }
 
@@ -96,7 +107,7 @@ export function BidsPage() {
 
   const columns = [
     { title: '名称', dataIndex: 'title', ellipsis: true },
-    { title: '类型', dataIndex: 'bizType', width: 90 },
+    { title: '类型', dataIndex: 'bizType', width: 110 },
     {
       title: '阶段',
       dataIndex: 'stage',
@@ -179,10 +190,10 @@ export function BidsPage() {
             onChange={(e) => !e.target.value && setKeyword('')}
           />
           <Select
-            style={{ width: 140 }}
+            style={{ width: 160 }}
             value={bizType}
             onChange={setBizType}
-            options={['全部', '工程', '货物', '服务', '信息化', '其他'].map((v) => ({
+            options={(['全部', ...BIZ_TYPES] as const).map((v) => ({
               value: v,
               label: v === '全部' ? '全部类型' : v,
             }))}

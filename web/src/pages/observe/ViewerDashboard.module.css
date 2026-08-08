@@ -1,23 +1,24 @@
-/* 观察端仪表盘：1920×1080 填满视口，避免大块留白 */
+/* 观察端仪表盘布局：大屏填满；低宽/低高可滚动，禁止模块被压扁 */
 
 .root {
-  height: 100%;
-  min-height: 0;
+  box-sizing: border-box;
   padding: var(--space-16) var(--space-24) var(--space-20);
   display: flex;
   flex-direction: column;
   gap: var(--space-16);
-  box-sizing: border-box;
-  overflow: hidden;
+  /* 默认：内容驱动高度，由 app-content 滚动 */
+  height: auto;
+  min-height: 100%;
+  overflow: visible;
 }
 
 .grid {
-  flex: 1;
-  min-height: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  grid-template-rows: auto minmax(280px, 0.9fr) minmax(320px, 1.2fr);
+  grid-template-rows: auto minmax(300px, auto) minmax(320px, auto);
   gap: var(--space-16);
+  flex: none;
+  min-height: 0;
 }
 
 .kpiRow {
@@ -73,7 +74,7 @@
   padding: var(--space-16);
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  min-height: 300px;
   overflow: hidden;
   box-shadow: var(--shadow-card, 0 1px 2px rgba(28, 28, 40, 0.04));
 }
@@ -89,7 +90,7 @@
 
 .panelHeadLeft {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-12);
   min-width: 0;
 }
@@ -107,6 +108,35 @@
   white-space: nowrap;
 }
 
+/* 热力色阶滑条：标题右侧，可拖选活跃区间 */
+.heatLegendControl {
+  width: 120px;
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+.heatLegendSlider {
+  margin: 0 !important; /* 覆盖 antd Slider 默认上下外边距，对齐标题行 */
+}
+
+.heatLegendSlider :global(.ant-slider-rail) {
+  background: linear-gradient(
+    90deg,
+    #f5f7fa 0%,
+    #bfd2ff 35%,
+    #3e7bfa 70%,
+    #1d51bc 100%
+  );
+}
+
+.heatLegendSlider :global(.ant-slider-track) {
+  background: transparent;
+}
+
+.heatLegendSlider :global(.ant-slider-handle::after) {
+  box-shadow: 0 0 0 2px var(--color-brand-primary);
+}
+
 .emptyHint {
   flex: 1;
   display: flex;
@@ -114,6 +144,7 @@
   justify-content: center;
   color: var(--color-text-quaternary);
   font-size: var(--font-size-sm);
+  min-height: 120px;
 }
 
 .deadlineList {
@@ -122,26 +153,29 @@
   padding: 0;
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
+  justify-content: space-between;
+  gap: var(--space-4);
 }
 
 .deadlineItem {
   display: grid;
-  grid-template-columns: 28px 1fr auto;
-  gap: var(--space-12);
+  grid-template-columns: 22px minmax(0, 1fr) auto auto auto;
+  gap: var(--space-8);
   align-items: center;
-  padding: var(--space-8) var(--space-12);
+  padding: 6px var(--space-12);
   border-radius: var(--radius-sm);
   background: var(--color-bg-panel-soft);
-  min-height: 52px;
+  min-height: 0;
+  flex: 1 1 0;
+  max-height: 40px;
 }
 
 .deadlineRank {
-  width: 24px;
-  height: 24px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   background: var(--color-brand-soft-faint);
   color: var(--color-brand-deep);
@@ -150,10 +184,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-}
-
-.deadlineBody {
-  min-width: 0;
+  flex-shrink: 0;
 }
 
 .deadlineTitle {
@@ -162,19 +193,21 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  margin-bottom: 2px;
+  min-width: 0;
 }
 
-.deadlineMeta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
+.deadlineStage {
   font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
+  color: var(--color-brand-link);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .deadlineDate {
+  font-size: var(--font-size-xs);
   color: var(--color-text-quaternary);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .deadlineCountdown {
@@ -182,6 +215,9 @@
   color: var(--color-text-secondary);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  text-align: right;
+  min-width: 5.5em;
 }
 
 .countdownUrgent {
@@ -190,56 +226,150 @@
 }
 
 .calendarWrap {
-  flex: 1;
-  min-height: 0;
+  /* 固定日历区总高：表头 + 6 行均分，不再靠 flex 拉伸 */
+  --cal-head-h: 24px;
+  --cal-row-h: 40px;
+  --cal-body-h: calc(var(--cal-head-h) + var(--cal-row-h) * 6);
+  flex: none;
+  height: var(--cal-body-h);
   overflow: hidden;
-  display: flex;
-  flex-direction: column;
+}
+
+.calControls {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-shrink: 0;
+}
+
+.calSelect {
+  min-width: 72px;
 }
 
 .calendarWrap :global(.ant-picker-calendar) {
-  flex: 1;
+  height: 100%;
   background: transparent;
 }
 
 .calendarWrap :global(.ant-picker-panel) {
+  height: 100%;
   background: transparent;
+  border-top: none;
+}
+
+.calendarWrap :global(.ant-picker-date-panel) {
+  width: 100%;
+  height: 100%;
 }
 
 .calendarWrap :global(.ant-picker-calendar-header) {
-  padding-inline: 0;
-  padding-block: 0 8px;
+  display: none;
 }
 
 .calendarWrap :global(.ant-picker-body) {
+  height: 100%;
   padding: 0;
+}
+
+.calendarWrap :global(.ant-picker-content) {
+  width: 100%;
+  /* 覆盖 antd miniContentHeight，改用本面板固定总高 */
+  height: var(--cal-body-h) !important;
+  table-layout: fixed;
 }
 
 .calendarWrap :global(.ant-picker-content th) {
   font-size: var(--font-size-xs);
   color: var(--color-text-secondary);
+  padding: 0;
+  height: var(--cal-head-h);
+  line-height: var(--cal-head-h);
 }
 
-.calCell {
-  height: 100%;
-  min-height: 36px;
+/* 六行日期等高均分 */
+.calendarWrap :global(.ant-picker-content tbody tr) {
+  height: var(--cal-row-h);
+}
+
+.calendarWrap :global(.ant-picker-cell) {
+  vertical-align: middle;
+  padding: 0;
+  height: var(--cal-row-h);
+}
+
+/* 取消小日历方块选中伪元素，改用圆形本体 */
+.calendarWrap :global(.ant-picker-cell::before) {
+  display: none !important;
+}
+
+.calendarWrap :global(.ant-picker-calendar-date) {
+  position: relative;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  margin: 0 auto;
+  padding: 0 !important;
+  border: 1px solid transparent;
+  border-radius: 50%;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  padding: 2px 0;
+  background: transparent;
 }
 
-.calDay {
-  font-size: var(--font-size-sm);
+.calendarWrap :global(.ant-picker-calendar-date-value) {
+  position: relative;
+  z-index: 1;
   line-height: 1;
-  color: var(--color-text-primary);
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 今日：圆形描边 */
+.calendarWrap :global(.ant-picker-calendar-date-today) {
+  border-color: var(--color-brand-primary);
+}
+
+/* 选中：实心圆 + 白字 */
+.calendarWrap :global(.ant-picker-cell-selected .ant-picker-calendar-date),
+.calendarWrap :global(.ant-picker-cell-selected .ant-picker-calendar-date-today) {
+  background: var(--color-brand-primary);
+  border-color: var(--color-brand-primary);
+}
+
+.calendarWrap :global(.ant-picker-cell-selected .ant-picker-calendar-date-value) {
+  color: var(--color-text-inverse);
+}
+
+/* 红点叠在圆下方，不撑高单元格 */
+.calendarWrap :global(.ant-picker-calendar-date-content) {
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  transform: translateX(-50%);
+  width: 6px;
+  height: 6px;
+  min-height: 0 !important;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  overflow: visible;
+  pointer-events: none;
 }
 
 .calDot {
-  width: 6px;
-  height: 6px;
+  display: block;
+  width: 5px;
+  height: 5px;
+  margin: 0;
   border-radius: 50%;
   background: var(--color-danger);
   flex-shrink: 0;
@@ -247,28 +377,66 @@
 
 .chartBody {
   flex: 1;
-  min-height: 0;
+  min-height: 240px;
   width: 100%;
 }
 
-.errorBanner {
-  flex-shrink: 0;
-  color: var(--color-danger);
-  font-size: var(--font-size-sm);
-}
-
-@media (max-width: 1280px) {
+/* 窄屏：单列堆叠，模块保持可读高度 */
+@media (max-width: 1100px) {
   .grid {
     grid-template-columns: 1fr;
-    grid-template-rows: auto auto auto auto auto;
-    overflow: auto;
-  }
-
-  .root {
-    overflow: auto;
+    grid-template-rows: none;
   }
 
   .kpiRow {
     grid-template-columns: repeat(2, 1fr);
+  }
+
+  .panel {
+    min-height: 320px;
+  }
+
+  .chartBody {
+    min-height: 260px;
+  }
+}
+
+@media (max-width: 640px) {
+  .kpiRow {
+    grid-template-columns: 1fr;
+  }
+
+  .root {
+    padding: var(--space-12) var(--space-16) var(--space-16);
+  }
+}
+
+/*
+ * 大屏且足够高：填满视口，减少留白（1920×1080 主目标）
+ * 高度不足时不启用，避免 fr 行把模块压扁
+ */
+@media (min-width: 1400px) and (min-height: 900px) {
+  .root {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .grid {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: auto minmax(280px, 0.9fr) minmax(320px, 1.2fr);
+  }
+
+  .panel {
+    min-height: 0;
+  }
+
+  .deadlineList {
+    min-height: 0;
+  }
+
+  .chartBody {
+    min-height: 0;
   }
 }

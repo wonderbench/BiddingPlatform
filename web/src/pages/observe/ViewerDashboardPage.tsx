@@ -5,8 +5,10 @@ import {
   ApiError,
   fetchAdminActivities,
   fetchAdminUsage,
+  listAdminUsers,
   listProjects,
   type ActivityLogItem,
+  type AdminUserItem,
   type ProjectPublic,
   type UsageAggregateItem,
 } from '../../api/client';
@@ -21,42 +23,82 @@ import {
   buildDeadlineDotMap,
   buildDeadlineItems,
   buildKpis,
+  buildRecentWeekRanges,
   buildTokenBars,
+  sumTokensExcludingViewers,
   type TokenBarMode,
+  type TokenBarPoint,
 } from './viewerDashboardData';
 
 /** 观察端唯一首页：KPI + 倒计时 + 日历 + Token 柱图 + 活跃热力 */
 export function ViewerDashboardPage() {
   const { message } = App.useApp();
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectPublic[]>([]);
+  const [users, setUsers] = useState<AdminUserItem[]>([]);
   const [usage, setUsage] = useState<UsageAggregateItem[]>([]);
+  const [weeklyUsage, setWeeklyUsage] = useState<TokenBarPoint[]>([]);
   const [activities, setActivities] = useState<ActivityLogItem[]>([]);
-  const [tokenMode, setTokenMode] = useState<TokenBarMode>('personal');
+  const [tokenMode, setTokenMode] = useState<TokenBarMode>('total');
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       setLoading(true);
       try {
-        const from = dayjs().subtract(14, 'day').startOf('day').toISOString();
-        const [projectList, usageRes, activityRes] = await Promise.all([
+        // 分接口拉取：单接口失败只 toast，不阻断其它模块；page_size ≤ 100
+        const from = dayjs().subtract(14, 'day').startOf('day').format('YYYY-MM-DDTHH:mm:ss');
+        const weekRanges = buildRecentWeekRanges(8);
+        const [projectRes, usersRes, usageRes, activityRes, ...weekRes] = await Promise.allSettled([
           listProjects(),
+          listAdminUsers(),
           fetchAdminUsage(),
-          fetchAdminActivities({ from, page: 1, page_size: 200 }),
+          fetchAdminActivities({ from, page: 1, page_size: 100 }),
+          ...weekRanges.map((w) => fetchAdminUsage({ from: w.from, to: w.to })),
         ]);
         if (cancelled) return;
-        setProjects(projectList);
-        setUsage(usageRes.items);
-        setActivities(activityRes.items);
-        setLoadError(null);
-      } catch (err) {
-        if (!cancelled) {
-          const msg = err instanceof ApiError ? err.message : '加载失败';
-          setLoadError(msg);
-          message.error(msg);
+
+        if (projectRes.status === 'fulfilled') {
+          setProjects(projectRes.value);
+        } else {
+          message.error(
+            projectRes.reason instanceof ApiError ? projectRes.reason.message : '项目加载失败',
+          );
         }
+        if (usersRes.status === 'fulfilled') {
+          setUsers(usersRes.value);
+        } else {
+          message.error(
+            usersRes.reason instanceof ApiError ? usersRes.reason.message : '成员加载失败',
+          );
+        }
+        const memberList = usersRes.status === 'fulfilled' ? usersRes.value : [];
+        if (usageRes.status === 'fulfilled') {
+          setUsage(usageRes.value.items);
+        } else {
+          message.error(
+            usageRes.reason instanceof ApiError ? usageRes.reason.message : '用量加载失败',
+          );
+        }
+        if (activityRes.status === 'fulfilled') {
+          setActivities(activityRes.value.items);
+        } else {
+          message.error(
+            activityRes.reason instanceof ApiError
+              ? activityRes.reason.message
+              : '活跃日志加载失败',
+          );
+        }
+        setWeeklyUsage(
+          weekRanges.map((w, i) => {
+            const res = weekRes[i];
+            const value =
+              res?.status === 'fulfilled'
+                ? sumTokensExcludingViewers(res.value.items, memberList)
+                : 0;
+            return { name: w.label, value };
+          }),
+        );
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -66,15 +108,20 @@ export function ViewerDashboardPage() {
     };
   }, [message]);
 
-  const kpi = useMemo(() => buildKpis(projects, usage), [projects, usage]);
+  const kpi = useMemo(() => buildKpis(projects, usage, users), [projects, usage, users]);
   const deadlines = useMemo(() => buildDeadlineItems(projects), [projects]);
   const dots = useMemo(() => buildDeadlineDotMap(deadlines), [deadlines]);
-  const tokenBars = useMemo(() => buildTokenBars(usage, tokenMode), [usage, tokenMode]);
-  const heatmap = useMemo(() => buildActivityHeatmap(usage, activities), [usage, activities]);
+  const tokenBars = useMemo(
+    () => buildTokenBars(usage, tokenMode, users, weeklyUsage),
+    [usage, tokenMode, users, weeklyUsage],
+  );
+  const heatmap = useMemo(
+    () => buildActivityHeatmap(usage, activities, users),
+    [usage, activities, users],
+  );
 
   return (
     <div className={styles.root}>
-      {loadError ? <div className={styles.errorBanner}>{loadError}</div> : null}
       <div className={styles.grid}>
         <KpiStrip kpi={kpi} loading={loading} />
         <DeadlineTop5 items={deadlines} loading={loading} />

@@ -1,5 +1,12 @@
 export type BidStage = 'extract' | 'plan' | 'outline' | 'write' | 'export';
-export type BizType = '工程' | '货物' | '服务' | '信息化' | '其他';
+export type BizType =
+  | '道路工程'
+  | '道路养护'
+  | '市政工程'
+  | '桥梁隧道'
+  | '房建工程'
+  | '监理检测'
+  | '其他';
 
 export interface BidProject {
   id: string;

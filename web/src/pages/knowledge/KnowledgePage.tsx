@@ -1,4 +1,4 @@
-import { App, Button, Drawer, Select, Upload } from 'antd';
+import { App, Button, Select, Upload } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -13,12 +13,12 @@ import {
   type KnowledgeItemPublic,
 } from '../../api/client';
 import { EmptyGuide } from '../../components/EmptyGuide';
-import { PlanMarkdownPreview } from '../../components/PlanMarkdownPreview';
 import {
   UPLOAD_CATEGORY_OPTIONS,
   type KnowledgeScopeFilter,
 } from './knowledgeLabels';
 import styles from './KnowledgePage.module.css';
+import { KnowledgePreviewDrawer } from './KnowledgePreviewDrawer';
 import { KnowledgeSider } from './KnowledgeSider';
 import { KnowledgeTable } from './KnowledgeTable';
 import { KnowledgeToolbar } from './KnowledgeToolbar';
@@ -54,6 +54,7 @@ export function KnowledgePage() {
   const [previewContent, setPreviewContent] = useState('');
   const [previewLoading, setPreviewLoading] = useState(false);
   const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [siderCollapsed, setSiderCollapsed] = useState(false);
 
   const pollRef = useRef<number | null>(null);
   const previewFromQueryRef = useRef<string | null>(null);
@@ -258,12 +259,14 @@ export function KnowledgePage() {
   const showToolbarCategory = scope === 'user';
 
   return (
-    <div className={styles.shell}>
+    <div className={`${styles.shell} ${siderCollapsed ? styles.shellCollapsed : ''}`}>
       <KnowledgeSider
         loading={facetsLoading}
         facets={facets}
         scope={scope}
         category={category}
+        collapsed={siderCollapsed}
+        onCollapsedChange={setSiderCollapsed}
         onScopeChange={handleScopeChange}
         onCategoryChange={setCategory}
       />
@@ -347,19 +350,13 @@ export function KnowledgePage() {
         </div>
       </main>
 
-      <Drawer
-        title={previewTitle || '预览'}
-        width={720}
+      <KnowledgePreviewDrawer
         open={previewOpen}
+        title={previewTitle}
+        content={previewContent}
+        loading={previewLoading}
         onClose={closePreview}
-        destroyOnClose
-      >
-        {previewLoading ? (
-          <span style={{ color: 'var(--color-text-tertiary)' }}>加载中…</span>
-        ) : (
-          <PlanMarkdownPreview content={previewContent} />
-        )}
-      </Drawer>
+      />
     </div>
   );
 }

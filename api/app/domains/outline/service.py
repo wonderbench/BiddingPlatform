@@ -597,6 +597,21 @@ class OutlineService:
         else:
             total = apply_smart_weight_gears(leaves, score_points=score_points)
             result_source = "heuristic_fallback"
+            if user_id and job_row is not None:
+                from app.domains.admin.logging import record_usage
+                from app.domains.auth.models import User
+
+                actor = self._db.get(User, user_id)
+                record_usage(
+                    self._db,
+                    user_id=user_id,
+                    username=actor.username if actor else None,
+                    project_id=project_id,
+                    job_id=job_id,
+                    operation="alloc_word_length",
+                    status="succeeded",
+                    fallback="heuristic_fallback",
+                )
 
         if project.current_step not in (ProjectStep.WRITE.value, ProjectStep.EXPORT.value):
             project.current_step = advance_project_step(project.current_step, ProjectStep.WRITE)

@@ -1,4 +1,5 @@
 import {
+  Alert,
   Button,
   Checkbox,
   Collapse,
@@ -57,7 +58,6 @@ function HeadingRow({
       <Typography.Text className={styles.headingLabel}>{label}</Typography.Text>
       <Select
         size="small"
-        style={{ width: 96 }}
         disabled={blind}
         value={value?.font_cn ?? ''}
         options={HEADING_FONT_OPTIONS}
@@ -67,13 +67,12 @@ function HeadingRow({
         size="small"
         min={9}
         max={42}
-        style={{ width: 72 }}
+        style={{ width: '100%' }}
         value={value?.size_pt ?? undefined}
         onChange={(v) => onChange({ ...value, size_pt: Number(v) || null })}
       />
       <Select
         size="small"
-        style={{ width: 72 }}
         value={value?.align ?? 'left'}
         options={[
           { value: 'left', label: '左' },
@@ -111,6 +110,7 @@ export function ExportSettingsPanel({
     !preflight.can_export;
   const hs = options.heading_styles;
   const ts = options.table_style;
+  const blindHits = preflight?.blind_hits ?? [];
 
   const patchHeading = (key: 'h1' | 'h2' | 'h3', next: HeadingStyleOptions) => {
     onPatchOptions({ heading_styles: { [key]: next } });
@@ -125,233 +125,224 @@ export function ExportSettingsPanel({
 
   return (
     <div className={`card panel ${styles.configPanel}`}>
-      <div className="section-title" style={{ marginBottom: 12 }}>
-        导出配置
-      </div>
+      <div className={`section-title ${styles.configHeader}`}>导出配置</div>
 
-      <div className={styles.presetGrid}>
-        {(Object.keys(PROFILE_META) as ExportProfile[]).map((key) => {
-          const meta = PROFILE_META[key];
-          const active = profile === key;
-          return (
-            <button
-              key={key}
-              type="button"
-              className={`${styles.presetCard} ${active ? styles.presetCardActive : ''}`}
-              onClick={() => onApplyProfile(key)}
-            >
-              <div className={styles.presetTitle}>{meta.title}</div>
-              <div className={styles.presetDesc}>{meta.desc}</div>
-            </button>
-          );
-        })}
-      </div>
+      <div className={styles.configScroll}>
+        <div className={styles.presetGrid}>
+          {(Object.keys(PROFILE_META) as ExportProfile[]).map((key) => {
+            const meta = PROFILE_META[key];
+            const active = profile === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                className={`${styles.presetCard} ${active ? styles.presetCardActive : ''}`}
+                onClick={() => onApplyProfile(key)}
+              >
+                <div className={styles.presetTitle}>{meta.title}</div>
+                <div className={styles.presetDesc}>{meta.desc}</div>
+              </button>
+            );
+          })}
+        </div>
 
-      {preflightLoading ? (
-        <div className={styles.checkList}>
-          <Typography.Text type="secondary">正在加载导出预检…</Typography.Text>
-        </div>
-      ) : preflightFailed ? (
-        <div className={styles.checkList}>
-          <Typography.Text type="danger">导出预检加载失败</Typography.Text>
-          <Button size="small" style={{ marginTop: 8 }} onClick={onRetryPreflight}>
-            重试预检
-          </Button>
-        </div>
-      ) : preflight ? (
-        <div className={styles.checkList}>
-          <Typography.Text strong>预检</Typography.Text>
-          <ul className={styles.checkListUl}>
-            {preflight.checks.map((c) => (
-              <li key={c.id}>
-                <Typography.Text type={c.ok ? undefined : 'danger'}>
-                  {c.ok ? '✓' : '✗'} {c.message}
-                </Typography.Text>
-              </li>
-            ))}
-          </ul>
-          {blind && (preflight.blind_hits?.length ?? 0) > 0 ? (
-            <div className={styles.blindHits}>
-              暗标提示：正文/目录仍可能含「{(preflight.blind_hits ?? []).slice(0, 5).join('、')}」
-              {(preflight.blind_hits?.length ?? 0) > 5 ? '…' : ''}，导出会尝试隐去企业称谓。
-            </div>
+        {preflightFailed ? (
+          <Alert
+            className={styles.gateAlert}
+            type="error"
+            showIcon
+            message="导出预检加载失败"
+            action={
+              <Button size="small" onClick={onRetryPreflight}>
+                重试
+              </Button>
+            }
+          />
+        ) : null}
+
+        {blind && blindHits.length > 0 ? (
+          <Alert
+            className={styles.gateAlert}
+            type="warning"
+            showIcon
+            message={`暗标提示：正文/目录仍可能含「${blindHits.slice(0, 5).join('、')}${blindHits.length > 5 ? '…' : ''}」，导出会尝试隐去企业称谓。`}
+          />
+        ) : null}
+
+        <Segmented<SegmentKey>
+          block
+          size="small"
+          className={styles.segmented}
+          value={segment}
+          onChange={setSegment}
+          options={[
+            { label: '正文', value: 'body' },
+            { label: '目录', value: 'toc' },
+            { label: '页面', value: 'page' },
+            { label: '表格', value: 'table' },
+          ]}
+        />
+
+        <Form layout="vertical" size="small" className={styles.segmentForm}>
+          {segment === 'body' ? (
+            <>
+              <div className={styles.fieldGrid}>
+                <Form.Item label="中文字体">
+                  <Select
+                    value={options.font_cn ?? '宋体'}
+                    disabled={blind}
+                    options={FONT_OPTIONS}
+                    onChange={(font_cn) => onPatchOptions({ font_cn })}
+                  />
+                </Form.Item>
+                <Form.Item label="正文字号(pt)">
+                  <Select
+                    value={options.body_font_size_pt ?? 12}
+                    disabled={blind}
+                    options={[10.5, 12, 14, 16].map((v) => ({ value: v, label: String(v) }))}
+                    onChange={(body_font_size_pt) => onPatchOptions({ body_font_size_pt })}
+                  />
+                </Form.Item>
+                <Form.Item label="行距">
+                  <Select
+                    value={options.line_height ?? 1.5}
+                    options={[
+                      { value: 1.5, label: '1.5 倍' },
+                      { value: 1.0, label: '单倍' },
+                      { value: 2.0, label: '2 倍' },
+                    ]}
+                    onChange={(line_height) => onPatchOptions({ line_height })}
+                  />
+                </Form.Item>
+              </div>
+              <Typography.Text type="secondary" className={styles.subLabel}>
+                标题 H1–H3（字号 pt · 对齐；字体默认同正文）
+              </Typography.Text>
+              <div className={styles.headingBlock}>
+                <HeadingRow label="H1" value={hs?.h1} blind={blind} onChange={(n) => patchHeading('h1', n)} />
+                <HeadingRow label="H2" value={hs?.h2} blind={blind} onChange={(n) => patchHeading('h2', n)} />
+                <HeadingRow label="H3" value={hs?.h3} blind={blind} onChange={(n) => patchHeading('h3', n)} />
+              </div>
+            </>
           ) : null}
-        </div>
-      ) : null}
 
-      <Segmented<SegmentKey>
-        block
-        size="small"
-        value={segment}
-        onChange={setSegment}
-        options={[
-          { label: '正文', value: 'body' },
-          { label: '目录', value: 'toc' },
-          { label: '页面', value: 'page' },
-          { label: '表格', value: 'table' },
-        ]}
-        style={{ marginBottom: 12 }}
-      />
-
-      <Form layout="vertical" size="small" className={styles.segmentForm}>
-        {segment === 'body' ? (
-          <>
-            <div className="form-grid-2">
-              <Form.Item label="中文字体">
-                <Select
-                  value={options.font_cn ?? '宋体'}
-                  disabled={blind}
-                  options={FONT_OPTIONS}
-                  onChange={(font_cn) => onPatchOptions({ font_cn })}
-                />
-              </Form.Item>
-              <Form.Item label="正文字号(pt)">
-                <Select
-                  value={options.body_font_size_pt ?? 12}
-                  disabled={blind}
-                  options={[10.5, 12, 14, 16].map((v) => ({ value: v, label: String(v) }))}
-                  onChange={(body_font_size_pt) => onPatchOptions({ body_font_size_pt })}
-                />
-              </Form.Item>
-              <Form.Item label="行距">
-                <Select
-                  value={options.line_height ?? 1.5}
-                  options={[
-                    { value: 1.5, label: '1.5 倍' },
-                    { value: 1.0, label: '单倍' },
-                    { value: 2.0, label: '2 倍' },
-                  ]}
-                  onChange={(line_height) => onPatchOptions({ line_height })}
-                />
-              </Form.Item>
-            </div>
-            <Typography.Text type="secondary" className={styles.subLabel}>
-              标题 H1–H3（字号 pt · 对齐；字体默认同正文）
-            </Typography.Text>
-            <HeadingRow label="H1" value={hs?.h1} blind={blind} onChange={(n) => patchHeading('h1', n)} />
-            <HeadingRow label="H2" value={hs?.h2} blind={blind} onChange={(n) => patchHeading('h2', n)} />
-            <HeadingRow label="H3" value={hs?.h3} blind={blind} onChange={(n) => patchHeading('h3', n)} />
-          </>
-        ) : null}
-
-        {segment === 'toc' ? (
-          <>
-            <Form.Item label="静态目录页">
-              <Switch
-                checked={options.include_static_toc !== false}
-                onChange={(include_static_toc) => onPatchOptions({ include_static_toc })}
-              />
-            </Form.Item>
-            <div className="form-grid-2">
-              <Form.Item label="显示级别">
-                <Select
-                  disabled={options.include_static_toc === false}
-                  value={options.toc_max_level ?? 3}
-                  options={[1, 2, 3].map((v) => ({ value: v, label: `到第 ${v} 级` }))}
-                  onChange={(toc_max_level) => onPatchOptions({ toc_max_level })}
-                />
-              </Form.Item>
-              <Form.Item label="前导符">
-                <Select
-                  disabled={options.include_static_toc === false}
-                  value={options.toc_leader ?? 'dots'}
-                  options={[
-                    { value: 'dots', label: '……' },
-                    { value: 'none', label: '无' },
-                    { value: 'dash', label: '----' },
-                  ]}
-                  onChange={(toc_leader) => onPatchOptions({ toc_leader })}
-                />
-              </Form.Item>
-            </div>
-          </>
-        ) : null}
-
-        {segment === 'page' ? (
-          <>
-            <div className="form-grid-2">
-              <Form.Item label="上边距(mm)">
-                <InputNumber
-                  min={10}
-                  max={40}
-                  style={{ width: '100%' }}
-                  value={options.margin_top_mm ?? options.margin_mm ?? 25}
-                  onChange={(v) => patchMarginSide('margin_top_mm', Number(v) || 25)}
-                />
-              </Form.Item>
-              <Form.Item label="下边距(mm)">
-                <InputNumber
-                  min={10}
-                  max={40}
-                  style={{ width: '100%' }}
-                  value={options.margin_bottom_mm ?? options.margin_mm ?? 25}
-                  onChange={(v) => patchMarginSide('margin_bottom_mm', Number(v) || 25)}
-                />
-              </Form.Item>
-              <Form.Item label="左边距(mm)">
-                <InputNumber
-                  min={10}
-                  max={40}
-                  style={{ width: '100%' }}
-                  value={options.margin_left_mm ?? options.margin_mm ?? 25}
-                  onChange={(v) => patchMarginSide('margin_left_mm', Number(v) || 25)}
-                />
-              </Form.Item>
-              <Form.Item label="右边距(mm)">
-                <InputNumber
-                  min={10}
-                  max={40}
-                  style={{ width: '100%' }}
-                  value={options.margin_right_mm ?? options.margin_mm ?? 25}
-                  onChange={(v) => patchMarginSide('margin_right_mm', Number(v) || 25)}
-                />
-              </Form.Item>
-            </div>
-            <Form.Item label="页眉文案">
-              <Input
-                placeholder={blind ? '暗标模式已禁用页眉' : '可选'}
-                disabled={blind}
-                value={options.header_text ?? ''}
-                onChange={(e) => onPatchOptions({ header_text: e.target.value || null })}
-              />
-            </Form.Item>
-            <div className="form-grid-2">
-              <Form.Item label="页码">
+          {segment === 'toc' ? (
+            <>
+              <Form.Item label="静态目录页">
                 <Switch
-                  checked={options.page_numbers !== false}
-                  onChange={(page_numbers) => onPatchOptions({ page_numbers })}
+                  checked={options.include_static_toc !== false}
+                  onChange={(include_static_toc) => onPatchOptions({ include_static_toc })}
                 />
               </Form.Item>
-              <Form.Item label="页码对齐">
-                <Select
-                  disabled={options.page_numbers === false}
-                  value={options.page_number_align ?? 'center'}
-                  options={[
-                    { value: 'left', label: '左' },
-                    { value: 'center', label: '中' },
-                    { value: 'right', label: '右' },
-                  ]}
-                  onChange={(page_number_align) => onPatchOptions({ page_number_align })}
-                />
-              </Form.Item>
-              <Form.Item label="页码格式">
-                <Select
-                  disabled={options.page_numbers === false}
-                  value={options.page_number_format ?? 'numeric'}
-                  options={[
-                    { value: 'numeric', label: '1, 2, 3' },
-                    { value: 'cn_page', label: '第1页' },
-                  ]}
-                  onChange={(page_number_format) => onPatchOptions({ page_number_format })}
-                />
-              </Form.Item>
-            </div>
-          </>
-        ) : null}
+              <div className={styles.fieldGrid}>
+                <Form.Item label="显示级别">
+                  <Select
+                    disabled={options.include_static_toc === false}
+                    value={options.toc_max_level ?? 3}
+                    options={[1, 2, 3].map((v) => ({ value: v, label: `到第 ${v} 级` }))}
+                    onChange={(toc_max_level) => onPatchOptions({ toc_max_level })}
+                  />
+                </Form.Item>
+                <Form.Item label="前导符">
+                  <Select
+                    disabled={options.include_static_toc === false}
+                    value={options.toc_leader ?? 'dots'}
+                    options={[
+                      { value: 'dots', label: '……' },
+                      { value: 'none', label: '无' },
+                      { value: 'dash', label: '----' },
+                    ]}
+                    onChange={(toc_leader) => onPatchOptions({ toc_leader })}
+                  />
+                </Form.Item>
+              </div>
+            </>
+          ) : null}
 
-        {segment === 'table' ? (
-          <>
-            <div className="form-grid-2">
+          {segment === 'page' ? (
+            <>
+              <div className={styles.fieldGrid}>
+                <Form.Item label="上边距(mm)">
+                  <InputNumber
+                    min={10}
+                    max={40}
+                    style={{ width: '100%' }}
+                    value={options.margin_top_mm ?? options.margin_mm ?? 25}
+                    onChange={(v) => patchMarginSide('margin_top_mm', Number(v) || 25)}
+                  />
+                </Form.Item>
+                <Form.Item label="下边距(mm)">
+                  <InputNumber
+                    min={10}
+                    max={40}
+                    style={{ width: '100%' }}
+                    value={options.margin_bottom_mm ?? options.margin_mm ?? 25}
+                    onChange={(v) => patchMarginSide('margin_bottom_mm', Number(v) || 25)}
+                  />
+                </Form.Item>
+                <Form.Item label="左边距(mm)">
+                  <InputNumber
+                    min={10}
+                    max={40}
+                    style={{ width: '100%' }}
+                    value={options.margin_left_mm ?? options.margin_mm ?? 25}
+                    onChange={(v) => patchMarginSide('margin_left_mm', Number(v) || 25)}
+                  />
+                </Form.Item>
+                <Form.Item label="右边距(mm)">
+                  <InputNumber
+                    min={10}
+                    max={40}
+                    style={{ width: '100%' }}
+                    value={options.margin_right_mm ?? options.margin_mm ?? 25}
+                    onChange={(v) => patchMarginSide('margin_right_mm', Number(v) || 25)}
+                  />
+                </Form.Item>
+              </div>
+              <Form.Item label="页眉文案">
+                <Input
+                  placeholder={blind ? '暗标模式已禁用页眉' : '可选'}
+                  disabled={blind}
+                  value={options.header_text ?? ''}
+                  onChange={(e) => onPatchOptions({ header_text: e.target.value || null })}
+                />
+              </Form.Item>
+              <div className={styles.fieldGrid}>
+                <Form.Item label="页码">
+                  <Switch
+                    checked={options.page_numbers !== false}
+                    onChange={(page_numbers) => onPatchOptions({ page_numbers })}
+                  />
+                </Form.Item>
+                <Form.Item label="页码对齐">
+                  <Select
+                    disabled={options.page_numbers === false}
+                    value={options.page_number_align ?? 'center'}
+                    options={[
+                      { value: 'left', label: '左' },
+                      { value: 'center', label: '中' },
+                      { value: 'right', label: '右' },
+                    ]}
+                    onChange={(page_number_align) => onPatchOptions({ page_number_align })}
+                  />
+                </Form.Item>
+                <Form.Item label="页码格式">
+                  <Select
+                    disabled={options.page_numbers === false}
+                    value={options.page_number_format ?? 'numeric'}
+                    options={[
+                      { value: 'numeric', label: '1, 2, 3' },
+                      { value: 'cn_page', label: '第1页' },
+                    ]}
+                    onChange={(page_number_format) => onPatchOptions({ page_number_format })}
+                  />
+                </Form.Item>
+              </div>
+            </>
+          ) : null}
+
+          {segment === 'table' ? (
+            <div className={styles.fieldGrid}>
               <Form.Item label="外框线宽(pt)">
                 <InputNumber
                   min={0.25}
@@ -413,57 +404,58 @@ export function ExportSettingsPanel({
                 />
               </Form.Item>
             </div>
-          </>
-        ) : null}
-      </Form>
+          ) : null}
+        </Form>
 
-      <Collapse
-        size="small"
-        className={styles.moreCollapse}
-        items={[
-          {
-            key: 'more',
-            label: '更多版式（后续）',
-            children: (
-              <ul className={styles.comingList}>
-                <li>
-                  <Switch disabled checked={false} /> 封面墙 <Typography.Text type="secondary">即将完善</Typography.Text>
-                </li>
-                <li>
-                  <Switch disabled checked={false} /> 页眉背景图{' '}
-                  <Typography.Text type="secondary">即将完善</Typography.Text>
-                </li>
-                <li>
-                  <Switch disabled checked={false} /> 图片画框{' '}
-                  <Typography.Text type="secondary">即将完善</Typography.Text>
-                </li>
-                <li>
-                  <Switch disabled checked={false} /> 布局框架 / 模板市场{' '}
-                  <Typography.Text type="secondary">即将完善</Typography.Text>
-                </li>
-              </ul>
-            ),
-          },
-        ]}
-      />
+        <Collapse
+          size="small"
+          className={styles.moreCollapse}
+          items={[
+            {
+              key: 'more',
+              label: '更多版式（后续）',
+              children: (
+                <ul className={styles.comingList}>
+                  <li>
+                    <Switch disabled checked={false} /> 封面墙{' '}
+                    <Typography.Text type="secondary">即将完善</Typography.Text>
+                  </li>
+                  <li>
+                    <Switch disabled checked={false} /> 页眉背景图{' '}
+                    <Typography.Text type="secondary">即将完善</Typography.Text>
+                  </li>
+                  <li>
+                    <Switch disabled checked={false} /> 图片画框{' '}
+                    <Typography.Text type="secondary">即将完善</Typography.Text>
+                  </li>
+                  <li>
+                    <Switch disabled checked={false} /> 布局框架 / 模板市场{' '}
+                    <Typography.Text type="secondary">即将完善</Typography.Text>
+                  </li>
+                </ul>
+              ),
+            },
+          ]}
+        />
+      </div>
 
       <div className={styles.configActions}>
         <Checkbox checked={saveAsPrefs} onChange={(e) => onSaveAsPrefsChange(e.target.checked)}>
           导出时保存为项目偏好
         </Checkbox>
-        <Button
-          type="primary"
-          block
-          style={{ marginTop: 12 }}
-          loading={exporting || preflightLoading}
-          disabled={exportDisabled}
-          onClick={onStartExport}
-        >
-          开始导出
-        </Button>
-        <Button block style={{ marginTop: 8 }} loading={savingPrefs} onClick={onSavePrefsOnly}>
-          仅保存偏好
-        </Button>
+        <div className={styles.actionButtons}>
+          <Button
+            type="primary"
+            loading={exporting || preflightLoading}
+            disabled={exportDisabled}
+            onClick={onStartExport}
+          >
+            开始导出
+          </Button>
+          <Button loading={savingPrefs} onClick={onSavePrefsOnly}>
+            仅保存偏好
+          </Button>
+        </div>
       </div>
     </div>
   );

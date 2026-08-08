@@ -40,7 +40,7 @@ def test_biz_engineering_before_service_label() -> None:
 本项目为道路养护工程，含路面维修与桥梁养护。
 """
     ov = extract_structure_from_markdown(md)["overview"]
-    assert ov["biz_type"] == "工程"
+    assert ov["biz_type"] == "道路养护"
 
 
 def test_biz_ignores_bare_supervision_in_exclusion_clause() -> None:
@@ -51,7 +51,7 @@ def test_biz_ignores_bare_supervision_in_exclusion_clause() -> None:
 3、为本采购项目提供整体设计、规范编制或者项目管理、监理、检测等服务的投标人，不得再参加本采购项目的其他采购活动。
 """
     ov = extract_structure_from_markdown(md)["overview"]
-    assert ov["biz_type"] == "工程"
+    assert ov["biz_type"] == "道路养护"
 
 
 def test_biz_supervision_from_title() -> None:
@@ -61,7 +61,7 @@ def test_biz_supervision_from_title() -> None:
 采购类别：服务类
 """
     ov = extract_structure_from_markdown(md)["overview"]
-    assert ov["biz_type"] == "监理"
+    assert ov["biz_type"] == "监理检测"
 
 
 def test_chapter_only_falls_back_to_source_name() -> None:

@@ -42,12 +42,13 @@ _LABEL_PROJECT_NAME_RE = re.compile(
     r"(?:项目名称|采购内容|采购项目名称)\s*[：:]\s*[《「]?([^\n《」》]{4,80})"
 )
 _LABEL_BIZ_RE = re.compile(r"采购类别\s*[：:]\s*([^\n]{2,20})")
-_ENGINEERING_HINT_RE = re.compile(
-    r"公路|道路|养护|桥梁|隧道|市政|管网|排水|环卫|建筑|房建|装修|施工|工程"
-)
+# 工程类别启发式（细类优先于笼统「工程」）
+_MAINTENANCE_HINT_RE = re.compile(r"养护")
+_BRIDGE_TUNNEL_HINT_RE = re.compile(r"桥梁|隧道")
+_MUNICIPAL_HINT_RE = re.compile(r"市政|管网|排水|环卫|绿化|给水|污水")
+_BUILDING_HINT_RE = re.compile(r"房建|建筑|装修|房屋|住宅|办公楼")
+_ROAD_HINT_RE = re.compile(r"公路|道路|路面|路基|施工|工程")
 _SUPERVISION_HINT_RE = re.compile(r"工程监理|监理服务|监理项目|招标代理监理")
-_GOODS_HINT_RE = re.compile(r"货物|设备采购|物资")
-_IT_HINT_RE = re.compile(r"信息系统|软件开发|信息化|智能化")
 
 
 def extract_structure_from_markdown(text: str, source_name: str | None = None) -> dict[str, Any]:
@@ -147,33 +148,35 @@ def _project_title(text: str, lines: list[str], source_name: str | None) -> str:
 
 
 def _guess_biz_type(text: str, title: str) -> str:
-    """方案类型启发式：工程关键词优先；裸「监理」不因排斥条款误判。"""
+    """工程类别启发式：细类优先；裸「监理」不因排斥条款误判。"""
     sample = f"{title}\n{text[:12000]}"
-    # 标题含监理 → 监理类（强于工程弱匹配）
+    # 标题含监理 → 监理检测（强于养护/工程弱匹配）
     if "监理" in title:
-        return "监理"
-    if _ENGINEERING_HINT_RE.search(sample):
-        return "工程"
+        return "监理检测"
+    if _MAINTENANCE_HINT_RE.search(sample):
+        return "道路养护"
+    if _BRIDGE_TUNNEL_HINT_RE.search(sample):
+        return "桥梁隧道"
+    if _MUNICIPAL_HINT_RE.search(sample):
+        return "市政工程"
+    if _BUILDING_HINT_RE.search(sample):
+        return "房建工程"
     if _SUPERVISION_HINT_RE.search(sample):
-        return "监理"
-    if _IT_HINT_RE.search(sample):
-        return "IT信息"
-    if _GOODS_HINT_RE.search(sample):
-        return "货物"
+        return "监理检测"
+    if _ROAD_HINT_RE.search(sample):
+        return "道路工程"
     m = _LABEL_BIZ_RE.search(sample)
     if m:
         label = _clean_title(m.group(1))
-        if "工程" in label:
-            return "工程"
-        if "货物" in label:
-            return "货物"
-        if "服务" in label:
-            return "服务"
+        if "养护" in label:
+            return "道路养护"
+        if "市政" in label:
+            return "市政工程"
         if "监理" in label:
-            return "监理"
-    if re.search(r"服务|运维|咨询", sample):
-        return "服务"
-    return "工程"
+            return "监理检测"
+        if "工程" in label:
+            return "道路工程"
+    return "其他"
 
 
 def _first_heading(lines: list[str]) -> str | None:

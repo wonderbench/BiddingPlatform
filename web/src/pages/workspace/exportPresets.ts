@@ -89,12 +89,6 @@ export function profileLabel(profile?: string | null, blind?: boolean): string {
   return '普通明标';
 }
 
-export function tocLeaderLabel(leader?: string | null): string {
-  if (leader === 'none') return '无';
-  if (leader === 'dash') return '----';
-  return '……';
-}
-
 /** 四边距变更时同步兼容字段 margin_mm（四边相等时写入，否则置空） */
 export function patchMargins(
   prev: ExportOptions,

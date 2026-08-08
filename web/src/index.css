@@ -136,6 +136,22 @@ button {
   display: block;
 }
 
+/* 观察端顶栏看板标识 */
+.app-logo-board {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 var(--space-12);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-md);
+  line-height: 1;
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+  background: var(--color-bg-surface);
+}
+
 .app-logo-title {
   font-size: 18px;
   line-height: 24px;
@@ -607,7 +623,10 @@ button {
 .workspace-header {
   background: var(--color-bg-surface);
   border-bottom: 1px solid var(--color-border-soft);
-  padding: 12px 24px 0;
+  padding: 0 24px;
+  min-height: var(--layout-step-h);
+  display: flex;
+  align-items: center;
   position: sticky;
   top: 0;
   z-index: 20;
@@ -617,18 +636,14 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 8px;
-}
-
-.workspace-steps {
-  height: var(--layout-step-h);
-  display: flex;
-  align-items: center;
-}
-
-.workspace-steps .ant-steps {
   width: 100%;
-  max-width: 720px;
+  min-height: var(--layout-step-h);
+  margin-bottom: 0;
+}
+
+.workspace-header-top .ant-typography {
+  margin-bottom: 0;
+  line-height: 1.4;
 }
 
 .workspace-body {
@@ -3233,11 +3248,17 @@ button {
   border: 1px solid var(--color-border-soft);
 }
 
-.img-lib-thumb img {
+.img-lib-thumb img,
+.img-lib-thumb .ant-image,
+.img-lib-thumb .ant-image-img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
+}
+
+.img-lib-thumb .ant-image {
+  height: 100%;
 }
 
 .img-lib-thumb-placeholder {
@@ -3254,6 +3275,7 @@ button {
   position: absolute;
   top: 6px;
   right: 6px;
+  z-index: 2;
   width: 28px;
   height: 28px;
   border: none;

@@ -1,5 +1,6 @@
+import { Slider } from 'antd';
 import ReactECharts from 'echarts-for-react';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { HeatmapMatrix } from './viewerDashboardData';
 import styles from './ViewerDashboard.module.css';
 
@@ -9,6 +10,13 @@ type Props = {
 };
 
 export function ActivityHeatmap({ matrix, loading }: Props) {
+  const max = Math.max(matrix.max, 1);
+  const [range, setRange] = useState<[number, number]>([0, max]);
+
+  useEffect(() => {
+    setRange([0, max]);
+  }, [max]);
+
   const option = useMemo(() => {
     const dateLabels = matrix.dates.map((d) => d.slice(5));
     return {
@@ -21,7 +29,7 @@ export function ActivityHeatmap({ matrix, loading }: Props) {
           return `${matrix.users[ui]} · ${matrix.dates[di]}<br/>活跃 ${v}`;
         },
       },
-      grid: { left: 72, right: 16, top: 16, bottom: 48, containLabel: false },
+      grid: { left: 72, right: 16, top: 8, bottom: 28, containLabel: false },
       xAxis: {
         type: 'category',
         data: dateLabels,
@@ -38,19 +46,14 @@ export function ActivityHeatmap({ matrix, loading }: Props) {
         axisLine: { show: false },
         axisTick: { show: false },
       },
+      // 色阶控件在标题旁 Slider；此处仅驱动着色
       visualMap: {
-        min: 0,
-        max: Math.max(matrix.max, 1),
-        calculable: false,
-        orient: 'horizontal',
-        left: 'center',
-        bottom: 4,
-        itemWidth: 12,
-        itemHeight: 80,
+        show: false,
+        min: range[0],
+        max: range[1],
         inRange: {
           color: ['#F5F7FA', '#BFD2FF', '#3E7BFA', '#1D51BC'],
         },
-        textStyle: { color: '#555770', fontSize: 11 },
       },
       series: [
         {
@@ -63,19 +66,38 @@ export function ActivityHeatmap({ matrix, loading }: Props) {
         },
       ],
     };
-  }, [matrix]);
+  }, [matrix, range]);
 
   return (
     <div className={styles.panel}>
       <div className={styles.panelHead}>
-        <span className={styles.panelTitle}>成员活跃指数</span>
+        <div className={styles.panelHeadLeft}>
+          <span className={styles.panelTitle}>成员活跃指数</span>
+          <div className={styles.heatLegendControl} title="拖动两端选择活跃区间">
+            <Slider
+              range
+              min={0}
+              max={max}
+              step={1}
+              value={range}
+              onChange={(v) => setRange(v as [number, number])}
+              tooltip={{ formatter: (v) => (v == null ? '' : `活跃 ${v}`) }}
+              className={styles.heatLegendSlider}
+            />
+          </div>
+        </div>
         <span className={styles.panelMeta}>近 14 日</span>
       </div>
       <div className={styles.chartBody}>
         {loading ? (
           <div className={styles.emptyHint}>加载中…</div>
         ) : (
-          <ReactECharts option={option} style={{ height: '100%', width: '100%' }} opts={{ renderer: 'canvas' }} />
+          <ReactECharts
+            option={option}
+            notMerge
+            style={{ height: '100%', width: '100%' }}
+            opts={{ renderer: 'canvas' }}
+          />
         )}
       </div>
     </div>

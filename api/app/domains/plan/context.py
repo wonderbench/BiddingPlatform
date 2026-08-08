@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.domains.parse.models import ParseResult
 from app.domains.parse.score_items import format_scores_for_prompt, normalize_score_items
+from app.domains.projects.models import Project
 
 # 与提取页 basis_mode 对齐
 _BASIS_LABELS = {
@@ -279,6 +280,7 @@ def build_parse_context(
     if row is None:
         return "（暂无解析结果，请结合项目名称自行拟定结构。）"
 
+    project = db.get(Project, project_id)
     overview = _loads(row.overview_json, {})
     parts: list[str] = []
     mode = "score"
@@ -297,6 +299,12 @@ def build_parse_context(
         summary = str(raw_summary) if raw_summary else None
         if title:
             parts.append(f"项目名称：{title}")
+        # 用户确认的工程类别优先；否则用解析启发式
+        biz = (project.biz_type if project and project.biz_type else None) or overview.get(
+            "biz_type"
+        )
+        if biz and str(biz).strip():
+            parts.append(f"工程类别：{str(biz).strip()}")
         if summary:
             shown = summary
             if summary_limit and len(shown) > summary_limit:

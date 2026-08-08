@@ -146,6 +146,16 @@ def test_job_idempotency_reuses(db_session: Session) -> None:
     assert a.id == b.id
 
 
+def test_jobs_metadata_has_idempotency_unique_index() -> None:
+    """create_all 环境须具备与 m27 同名的唯一索引（防模型/迁移漂移）。"""
+    from app.domains.jobs.models import Job
+
+    names = {idx.name for idx in Job.__table__.indexes}
+    assert "ux_jobs_user_idempotency" in names
+    ux = next(i for i in Job.__table__.indexes if i.name == "ux_jobs_user_idempotency")
+    assert ux.unique is True
+
+
 def test_assert_can_publish_rejects_lost_lease(db_session: Session) -> None:
     job = Job(
         id=str(uuid4()),

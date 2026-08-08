@@ -559,7 +559,9 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
     result: dict = {
         "project_id": project_id,
         "written": written,
-        "parallelism": WRITE_PARALLELISM,
+        # SQLite 同 Session：批大小仅切分循环，LLM 仍串行
+        "write_batch_size": WRITE_PARALLELISM,
+        "llm_parallelism": 1,
         "job_duration_ms": job_duration_ms,
         **coverage.to_dict(),
     }

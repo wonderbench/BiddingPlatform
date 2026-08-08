@@ -6,22 +6,13 @@ import { Button, Dropdown, Input, Modal, Space, Typography, message } from 'antd
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError, deleteProject, fetchProject, updateProject } from '../api/client';
-import { StepHeader } from './StepHeader';
-import type { BidStage } from '../data/mock';
 
 interface WorkspaceHeaderProps {
   bidId: string;
-  current: BidStage;
-  reached?: BidStage;
   extra?: React.ReactNode;
 }
 
-export function WorkspaceHeader({
-  bidId,
-  current,
-  reached = 'write',
-  extra,
-}: WorkspaceHeaderProps) {
+export function WorkspaceHeader({ bidId, extra }: WorkspaceHeaderProps) {
   const navigate = useNavigate();
   const [title, setTitle] = useState('未命名标书');
   const [editing, setEditing] = useState(false);
@@ -150,7 +141,6 @@ export function WorkspaceHeader({
           </Dropdown>
         </Space>
       </div>
-      <StepHeader bidId={bidId} current={current} reached={reached} />
     </div>
   );
 }

@@ -121,7 +121,7 @@ export function HomePage() {
         </Button>
       ),
     },
-    { title: '类型', dataIndex: 'bizType', width: 90 },
+    { title: '类型', dataIndex: 'bizType', width: 110 },
     {
       title: '阶段',
       dataIndex: 'stage',

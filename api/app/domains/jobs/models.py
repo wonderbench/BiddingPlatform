@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -10,6 +10,10 @@ from app.models.base import Base
 
 class Job(Base):
     __tablename__ = "jobs"
+    # 与 m27 唯一索引对齐，保证 create_all（测试库）也有幂等约束
+    __table_args__ = (
+        Index("ux_jobs_user_idempotency", "user_id", "idempotency_key", unique=True),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
@@ -38,7 +42,7 @@ class Job(Base):
         server_default="0",
     )
     # 客户端幂等键（同 user 唯一）；空表示未使用
-    idempotency_key: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # 每次 claim 递增；handler 发布前比对，防止旧租约写回
     claim_generation: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
