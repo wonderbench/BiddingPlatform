@@ -152,6 +152,75 @@ def test_apply_preview_merges_subtree_without_llm(client: TestClient) -> None:
         session.close()
 
 
+def test_apply_preview_blocks_when_descendant_has_chapter(client: TestClient) -> None:
+    from app.domains.chapters.models import Chapter
+    from app.domains.outline.errors import OutlineNodeDeleteBlockedError
+
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session = factory()
+    try:
+        user = create_user(session, "dir_block_worker", UserRole.WORKER.value, password="Passw0rd1")
+        project = _seed_project(session, "proj-dir-block-1", user.id)
+        direction = OutlineDirection(
+            id="dir-block-1",
+            project_id=project.id,
+            sort=0,
+            title="第一章 概况",
+            content_md="方向",
+            preview_json=json.dumps(
+                [
+                    {"title": "第一章 概况", "level": 1},
+                    {"title": "一、新小节", "level": 2},
+                ],
+                ensure_ascii=False,
+            ),
+        )
+        session.add(direction)
+        root = OutlineNode(
+            id="node-block-root",
+            project_id=project.id,
+            parent_id=None,
+            title="第一章 概况",
+            level=1,
+            target_words=0,
+            sort=0,
+        )
+        child = OutlineNode(
+            id="node-block-child",
+            project_id=project.id,
+            parent_id=root.id,
+            title="旧小节",
+            level=2,
+            target_words=0,
+            sort=0,
+        )
+        session.add(root)
+        session.add(child)
+        session.add(
+            Chapter(
+                id="ch-block-1",
+                project_id=project.id,
+                outline_node_id=child.id,
+                content_md="已有正式正文，不可级联删除",
+                status="ready",
+            )
+        )
+        session.commit()
+        svc = OutlineService(session)
+        with pytest.raises(OutlineNodeDeleteBlockedError):
+            svc.apply_direction_preview(
+                user,
+                project.id,
+                direction.id,
+                OutlineDirectionApplyPreviewRequest(),
+            )
+        # 正文与旧节点仍在
+        assert session.get(Chapter, "ch-block-1") is not None
+        assert session.get(OutlineNode, "node-block-child") is not None
+    finally:
+        session.close()
+
+
 def test_direction_one_user_prompt_numbered_style() -> None:
     text = direction_one_user_prompt(
         "第二章 质量",

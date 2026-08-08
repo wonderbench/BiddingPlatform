@@ -93,8 +93,9 @@ def test_confirm_requires_low_confidence_ack(
         ParseResult(
             project_id=pid,
             overview_json='{"title":"项目A","summary":"概况摘要"}',
+            # 评分低置信不阻断；门禁对象是否决项
             scores_json='[{"id":"s1","name":"项","points":10,"confidence":0.2}]',
-            veto_json="[]",
+            veto_json='[{"id":"v1","name":"否决A","detail":"须响应","confidence":0.2}]',
             quality_json="{}",
             markdown_path=None,
         )
@@ -112,5 +113,30 @@ def test_confirm_requires_low_confidence_ack(
         f"/api/v1/projects/{pid}/parse-result/confirm",
         headers=headers,
         json={"acknowledge_low_confidence": True},
+    )
+    assert ok.status_code == 200
+
+
+def test_confirm_score_low_confidence_alone_does_not_block(
+    client: TestClient, db_session: Session
+) -> None:
+    user = create_user(db_session, "score_low", UserRole.WORKER.value)
+    pid = _seed_project(db_session, user.id)
+    db_session.add(
+        ParseResult(
+            project_id=pid,
+            overview_json='{"title":"项目B","summary":"概况摘要"}',
+            scores_json='[{"id":"s1","name":"项","points":10,"confidence":0.1}]',
+            veto_json='[{"id":"v1","name":"否决","detail":"x","confidence":0.9}]',
+            quality_json="{}",
+            markdown_path=None,
+        )
+    )
+    db_session.commit()
+    headers = {"Authorization": f"Bearer {login_token(client, user.username)}"}
+    ok = client.post(
+        f"/api/v1/projects/{pid}/parse-result/confirm",
+        headers=headers,
+        json={},
     )
     assert ok.status_code == 200

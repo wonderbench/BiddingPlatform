@@ -34,6 +34,11 @@ const PLAN_POLL_MS = 250;
 
 type CtxKey = 'score' | 'overview' | 'boq';
 type ViewMode = 'preview' | 'edit';
+/** 进页加载三态：仅 not_found 允许自动开流，failed 禁止误触发付费生成 */
+type PlanLoadResult =
+  | { status: 'loaded'; plan: PlanPublic }
+  | { status: 'not_found' }
+  | { status: 'failed' };
 
 function asStringList(raw: unknown): string[] {
   if (Array.isArray(raw)) {
@@ -141,13 +146,17 @@ export function WritingPlanPage() {
     );
   };
 
-  const loadPlan = useCallback(async () => {
-    if (!id) return null as PlanPublic | null;
+  const loadPlan = useCallback(async (): Promise<PlanLoadResult> => {
+    if (!id) return { status: 'failed' };
     setLoading(true);
     try {
+      let notFound = false;
       const [plan, project] = await Promise.all([
         getPlan(id).catch((err: unknown) => {
-          if (err instanceof ApiError && err.status === 404) return null;
+          if (err instanceof ApiError && err.status === 404) {
+            notFound = true;
+            return null;
+          }
           throw err;
         }),
         fetchProject(id).catch(() => null),
@@ -190,15 +199,17 @@ export function WritingPlanPage() {
         setBasisMode(null);
         setCatalogLines([]);
       }
-      return plan;
+      if (plan) return { status: 'loaded', plan };
+      if (notFound) return { status: 'not_found' };
+      return { status: 'failed' };
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '加载失败';
       message.error(msg);
-      return null;
+      return { status: 'failed' };
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, message]);
 
   /** 生成中轮询正文；与 Job SSE/轮询并行 */
   const pollPlanWhileGenerating = useCallback(
@@ -288,17 +299,18 @@ export function WritingPlanPage() {
       setGenerating(false);
       setStreamPhase('idle');
     }
-  }, [id, loadPlan, pollPlanWhileGenerating, waitJobDone]);
+  }, [id, loadPlan, message, modelRef, pollPlanWhileGenerating, waitJobDone]);
 
-  // 进页：加载；无稿则自动开流一次；若服务端仍 generating 则跟到结束
+  // 进页：加载；仅明确无规划（404）时自动开流一次；加载失败绝不自动付费
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
     void (async () => {
-      const plan = await loadPlan();
+      const result = await loadPlan();
       if (cancelled || autoStartedRef.current) return;
       autoStartedRef.current = true;
-      if (plan?.generating) {
+      if (result.status === 'loaded' && result.plan.generating) {
+        const plan = result.plan;
         setGenerating(true);
         generatingRef.current = true;
         setViewMode('preview');
@@ -330,7 +342,7 @@ export function WritingPlanPage() {
         setStreamPhase('idle');
         return;
       }
-      if (!plan?.content_md?.trim()) {
+      if (result.status === 'not_found') {
         void onGenerate();
       }
     })();

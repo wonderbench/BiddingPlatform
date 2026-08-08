@@ -19,8 +19,11 @@ from app.domains.projects.errors import ProjectRollbackError
 from app.domains.projects.schemas import ProjectRollbackRequest, ProjectRollbackResponse
 from app.domains.projects.step_events import append_step_event
 
-# 写标流水线相关 Job；回退时一律协作取消
+# 写标流水线相关 Job；回退时一律协作取消（含解析/导出，防回退后旧任务写回）
 _PIPELINE_JOB_TYPES = [
+    JobType.PARSE_MINERU.value,
+    JobType.PARSE_MARKDOWN.value,
+    JobType.EXTRACT_STRUCTURE.value,
     JobType.GEN_PLAN.value,
     JobType.GEN_OUTLINE.value,
     JobType.GEN_OUTLINE_DIRECTIONS.value,
@@ -32,6 +35,7 @@ _PIPELINE_JOB_TYPES = [
     JobType.ALLOC_WORD_LENGTH.value,
     JobType.WRITE_CHAPTERS.value,
     JobType.REWRITE_CHAPTER.value,
+    JobType.EXPORT_DOCX.value,
 ]
 
 
@@ -115,6 +119,8 @@ class ProjectRollbackService:
         )
 
     def _cancel_pipeline_jobs(self, project_id: str) -> int:
+        from app.domains.jobs.cancel_finalize import finalize_cancelled_job
+
         active = self._jobs.list_active_for_project(project_id, _PIPELINE_JOB_TYPES)
         n = 0
         for job in active:
@@ -124,6 +130,8 @@ class ProjectRollbackService:
             job.result_json = '{"outcome":"cancelled"}'
             job.lease_owner = None
             job.lease_until = None
+            # 强制取消含 running：须同步清 generating / export pending 等
+            finalize_cancelled_job(self._db, job)
             n += 1
         self._db.flush()
         return n

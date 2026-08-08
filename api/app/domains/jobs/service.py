@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
-from app.domains.jobs.enums import JobStatus
+from app.domains.jobs.enums import JobOutcome, JobStatus
 from app.domains.jobs.errors import JobCancelError, JobNotFoundError
 from app.domains.jobs.models import Job
 from app.domains.jobs.repository import JobRepository
@@ -89,12 +89,28 @@ class JobService:
                 result = json.loads(job.result_json)
             except json.JSONDecodeError:
                 result = {"raw": job.result_json}
+        outcome: JobOutcome | None = None
+        if isinstance(result, dict):
+            raw_out = result.get("outcome")
+            if isinstance(raw_out, str):
+                try:
+                    outcome = JobOutcome(raw_out)
+                except ValueError:
+                    outcome = None
+        if outcome is None:
+            if job.status == JobStatus.CANCELLED.value:
+                outcome = JobOutcome.CANCELLED
+            elif job.status == JobStatus.FAILED.value:
+                outcome = JobOutcome.FAILED
+            elif job.status == JobStatus.SUCCEEDED.value:
+                outcome = JobOutcome.SUCCEEDED
         return JobPublic(
             id=job.id,
             type=job.type,
             project_id=job.project_id,
             user_id=job.user_id,
-            status=job.status,
+            status=JobStatus(job.status),
+            outcome=outcome,
             attempts=job.attempts,
             error=job.error,
             result=result,

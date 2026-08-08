@@ -388,14 +388,16 @@ class AdminService:
         if job.status not in (JobStatus.PENDING.value, JobStatus.RUNNING.value):
             raise AdminJobActionError("仅进行中的任务可取消")
         now = _utc_now_naive()
-        job.cancel_requested = True
         if job.status == JobStatus.PENDING.value:
-            job.status = JobStatus.CANCELLED.value
-            job.error = "管理员取消"
-            job.result_json = json.dumps({"outcome": "cancelled", "by": "admin"}, ensure_ascii=False)
-            job.lease_owner = None
-            job.lease_until = None
-        job.updated_at = now
+            # 与用户取消共用 apply_pending_cancel，避免域 finalizer 漂移
+            jobs.apply_pending_cancel(
+                job,
+                error="管理员取消",
+                result={"outcome": "cancelled", "by": "admin"},
+            )
+        else:
+            job.cancel_requested = True
+            job.updated_at = now
         self._db.commit()
         self._db.refresh(job)
         record_activity(

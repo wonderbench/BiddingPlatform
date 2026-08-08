@@ -38,6 +38,20 @@ def _as_str_list(raw: Any) -> list[str]:
     return []
 
 
+def _biz_category_hint(biz: str) -> str | None:
+    """按已确认工程类别给出侧重点（仅注入用户上下文，不进系统 Prompt）。"""
+    b = biz.strip()
+    if not b:
+        return None
+    if re.search(r"养护|巡检|保洁", b):
+        return "类别侧重提示：巡检养护工序与频次、分区责任与应急响应。"
+    if re.search(r"监理|检测|监测", b):
+        return "类别侧重提示：旁站巡视、平行检测与资料闭环。"
+    if re.search(r"市政|新建|道路工程|施工", b):
+        return "类别侧重提示：施工组织、质量安全与验收节点。"
+    return f"类别侧重提示：按「{b}」组织实施路径、人员与验收，勿套用无关类别模板。"
+
+
 def resolve_catalog_basis(overview: dict[str, Any] | None) -> tuple[str, list[str]]:
     """从 overview 解析目录依据模式与章节列表。
 
@@ -305,6 +319,10 @@ def build_parse_context(
         )
         if biz and str(biz).strip():
             parts.append(f"工程类别：{str(biz).strip()}")
+            # 类别侧重点放进上下文（非系统 Prompt），避免跨行业锚定
+            hint = _biz_category_hint(str(biz).strip())
+            if hint and purpose == "plan":
+                parts.append(hint)
         if summary:
             shown = summary
             if summary_limit and len(shown) > summary_limit:

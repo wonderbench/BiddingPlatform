@@ -19,6 +19,7 @@ from app.domains.export.score_index import build_score_index_rows, load_scores_f
 from app.domains.export.service import ExportService
 from app.domains.images.access import assert_gallery_image_access
 from app.domains.images.errors import GalleryImageNotFoundError, GalleryNotFoundError
+from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
 from app.domains.jobs.models import Job
 from app.domains.outline.repository import OutlineRepository
 from app.domains.parse.models import ParseResult
@@ -180,6 +181,13 @@ def handle_export_docx(db: Session, job: Job) -> dict:
             _fail_export(export_row, "导出用户不存在")
             db.commit()
             raise ExportJobError("导出用户不存在")
+
+        try:
+            assert_can_publish(db, job, claim_generation=int(job.claim_generation or 0))
+        except LeaseLostError as exc:
+            _fail_export(export_row, exc.message)
+            db.commit()
+            raise ExportJobError(exc.message) from exc
 
         files_root = Path(get_settings().FILES_ROOT)
         doc = build_project_docx(

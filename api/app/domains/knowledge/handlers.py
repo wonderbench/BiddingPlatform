@@ -16,6 +16,7 @@ from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.domains.audit.text_extract import _docx_plain
 from app.domains.jobs.enums import JobType
+from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
 from app.domains.jobs.models import Job
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
@@ -37,6 +38,13 @@ class KnowledgeJobError(Exception):
     def __init__(self, message: str) -> None:
         self.message = message
         super().__init__(message)
+
+
+def _assert_publish(db: Session, job: Job) -> None:
+    try:
+        assert_can_publish(db, job, claim_generation=int(job.claim_generation or 0))
+    except LeaseLostError as exc:
+        raise KnowledgeJobError(exc.message) from exc
 
 
 def _normalize_keywords(raw: Any) -> str | None:
@@ -201,6 +209,7 @@ def handle_enrich_knowledge(db: Session, job: Job) -> dict:
     if summary:
         item.summary = summary
 
+    _assert_publish(db, job)
     fts.ensure_schema(db)
     fts.upsert_item(db, item.id, item.title, item.keywords, body)
     db.commit()
@@ -307,6 +316,7 @@ def handle_parse_knowledge(db: Session, job: Job) -> dict:
     md_abs.parent.mkdir(parents=True, exist_ok=True)
     md_abs.write_text(md_text, encoding="utf-8")
 
+    _assert_publish(db, job)
     item.parsed_md_path = md_rel
     item.status = KnowledgeStatus.READY.value
     fts.ensure_schema(db)

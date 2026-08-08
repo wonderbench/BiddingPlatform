@@ -24,7 +24,7 @@ export type DeadlineItem = {
   stage: BidStage;
   deadline: string;
   daysLeft: number;
-  /** 无真实截标日时由前端推导 */
+  /** 保留字段：现已无前端伪造截标，恒为 false */
   demo: boolean;
 };
 
@@ -41,7 +41,7 @@ export type HeatmapMatrix = {
   /** [dateIndex, userIndex, count] */
   cells: Array<[number, number, number]>;
   max: number;
-  /** 行为日志过稀时用 mock 补密度 */
+  /** 历史字段：已不再补 mock，恒为 false */
   padded: boolean;
 };
 
@@ -68,24 +68,6 @@ export function accountDisplayName(user: {
   return nick || user.username;
 }
 
-/** 稳定伪随机：同 id 多次调用结果一致 */
-function hashOffset(seed: string, mod: number): number {
-  let h = 0;
-  for (let i = 0; i < seed.length; i += 1) {
-    h = (h * 31 + seed.charCodeAt(i)) >>> 0;
-  }
-  return mod <= 0 ? 0 : h % mod;
-}
-
-/**
- * 项目摘要无 end_date：用 id 推导未来 3–45 天内的演示截标日，
- * 保证日历红点与 Top5 可演示；有真实字段后可替换此分支。
- */
-export function deriveDeadlineDate(project: ProjectPublic): { date: string; demo: boolean } {
-  const days = 3 + hashOffset(project.id, 43);
-  return { date: dayjs().add(days, 'day').format('YYYY-MM-DD'), demo: true };
-}
-
 export function buildKpis(
   projects: ProjectPublic[],
   usage: UsageAggregateItem[],
@@ -101,65 +83,10 @@ export function buildKpis(
   return { total, processing, completed, activeMembers };
 }
 
-const MOCK_DEADLINE_TITLES = [
-  '某市智慧交通系统集成项目',
-  '省厅数据治理平台运维服务',
-  '园区弱电智能化工程招标',
-  '政务云资源扩容采购项目',
-  '医疗设备维保服务框架协议',
-] as const;
-
-function isPlaceholderTitle(title: string): boolean {
-  const t = title.trim();
-  return !t || t === '未命名方案' || t === '未命名' || t === '新建标书';
-}
-
 export function buildDeadlineItems(projects: ProjectPublic[]): DeadlineItem[] {
-  const today = dayjs().startOf('day');
-  const active = projects.filter((p) => mapStep(p.current_step) !== 'export');
-
-  // 无在办项目：整表 Mock
-  if (active.length === 0) {
-    return MOCK_DEADLINE_TITLES.map((title, i) => {
-      const date = dayjs()
-        .add(2 + i * 3, 'day')
-        .format('YYYY-MM-DD');
-      return {
-        id: `demo-${i}`,
-        title,
-        stage: (['extract', 'plan', 'outline', 'write', 'write'] as BidStage[])[i],
-        deadline: date,
-        daysLeft: dayjs(date).startOf('day').diff(today, 'day'),
-        demo: true,
-      };
-    });
-  }
-
-  return active
-    .map((p) => {
-      const { date, demo: dateDemo } = deriveDeadlineDate(p);
-      const placeholder = isPlaceholderTitle(p.title);
-      return {
-        id: p.id,
-        rawTitle: p.title,
-        placeholder,
-        stage: mapStep(p.current_step),
-        deadline: date,
-        daysLeft: dayjs(date).startOf('day').diff(today, 'day'),
-        dateDemo,
-      };
-    })
-    .sort((a, b) => a.daysLeft - b.daysLeft || a.rawTitle.localeCompare(b.rawTitle, 'zh-CN'))
-    .slice(0, 5)
-    .map((it, i) => ({
-      id: it.id,
-      // 占位标题换成可读 Mock 名，并打 demo 标记
-      title: it.placeholder ? MOCK_DEADLINE_TITLES[i] : it.rawTitle,
-      stage: it.stage,
-      deadline: it.deadline,
-      daysLeft: it.daysLeft,
-      demo: it.dateDemo || it.placeholder,
-    }));
+  // 项目摘要尚无真实截标字段：不伪造日期/标题，无数据则空列表
+  void projects;
+  return [];
 }
 
 /** 日历红点：日期 → 截标条目数 */
@@ -193,32 +120,18 @@ export function buildRecentWeekRanges(weekCount = 8): WeekRange[] {
 }
 
 /**
- * 总量模式：按周柱；若接口全 0 且有成员合计，则按周稳定拆分便于演示。
+ * 总量模式：按周柱；无周明细时保持真实 0，不把合计伪拆成周趋势。
  */
 export function buildWeeklyTokenBars(
   weeklyRaw: TokenBarPoint[],
-  fallbackTotal: number,
+  _fallbackTotal: number,
 ): { points: TokenBarPoint[]; sum: number } {
   const points =
     weeklyRaw.length > 0
       ? weeklyRaw
       : buildRecentWeekRanges(8).map((r) => ({ name: r.label, value: 0 }));
-  const rawSum = points.reduce((s, p) => s + p.value, 0);
-  if (rawSum > 0) {
-    return { points, sum: rawSum };
-  }
-  if (fallbackTotal <= 0) {
-    return { points, sum: 0 };
-  }
-  // 无按周明细时，把合计按周权重拆开（稳定伪随机，和不为 0）
-  const weights = points.map((p) => 1 + hashOffset(`week-${p.name}`, 5));
-  const weightSum = weights.reduce((s, w) => s + w, 0);
-  const split = points.map((p, i) => ({
-    name: p.name,
-    value: Math.round((fallbackTotal * weights[i]) / weightSum),
-  }));
-  const sum = split.reduce((s, p) => s + p.value, 0);
-  return { points: split, sum };
+  const sum = points.reduce((s, p) => s + p.value, 0);
+  return { points, sum };
 }
 
 /** 观察看板 Token / 热力仅统计这 7 个预置业务账号 */
@@ -324,7 +237,7 @@ function recentDateKeys(count: number): string[] {
 
 /**
  * 成员 × 近 14 日活跃热力（不含 viewer）。
- * 活动日志稀疏时补轻量 mock，保证可读。
+ * 仅统计真实活动日志，稀疏时保持空/低密度，不补伪数据。
  */
 export function buildActivityHeatmap(
   _usage: UsageAggregateItem[],
@@ -362,26 +275,6 @@ export function buildActivityHeatmap(
     countMap.set(key, (countMap.get(key) ?? 0) + 1);
   }
 
-  let nonZero = 0;
-  for (const v of countMap.values()) {
-    if (v > 0) nonZero += 1;
-  }
-
-  const needPad = nonZero < rows.length * 2;
-  if (needPad) {
-    for (const u of rows) {
-      for (let di = 0; di < dates.length; di += 1) {
-        const key = `${u.key}|${dates[di]}`;
-        if ((countMap.get(key) ?? 0) > 0) continue;
-        const weekday = dayjs(dates[di]).day();
-        const base = weekday === 0 || weekday === 6 ? 0 : 1;
-        const bump = hashOffset(`${u.key}-${dates[di]}`, 5);
-        const v = base + (bump > 2 ? bump - 2 : 0);
-        if (v > 0) countMap.set(key, v);
-      }
-    }
-  }
-
   const labels = rows.map((r) => r.label);
   const cells: Array<[number, number, number]> = [];
   let max = 1;
@@ -393,7 +286,7 @@ export function buildActivityHeatmap(
     }
   }
 
-  return { users: labels, dates, cells, max, padded: needPad };
+  return { users: labels, dates, cells, max, padded: false };
 }
 
 export function formatDeadlineLabel(daysLeft: number): string {
