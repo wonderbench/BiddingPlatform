@@ -9,6 +9,7 @@ import time
 from sqlalchemy.orm import Session
 
 from app.domains.jobs.models import Job
+from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
 from app.domains.parse.models import ParseResult
 from app.domains.parse.score_items import normalize_score_items
 from app.domains.plan.context import (
@@ -912,6 +913,15 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
             nodes = nodes_from_llm_items(project_id, peeked, repo.dumps_score_refs)
         except LlmError as exc2:
             raise OutlineJobError(exc2.message) from exc2
+
+    # 正式发布前：取消与租约 fencing
+    db.refresh(job)
+    if job.cancel_requested:
+        raise OutlineJobError("用户取消")
+    try:
+        assert_can_publish(db, job, claim_generation=int(job.claim_generation or 0))
+    except LeaseLostError as exc:
+        raise OutlineJobError(exc.message) from exc
 
     repo.replace_all(project_id, nodes)
     db.commit()

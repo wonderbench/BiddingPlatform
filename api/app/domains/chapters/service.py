@@ -13,6 +13,7 @@ from app.domains.chapters.errors import (
     ChapterBlockedError,
     ChapterBusyError,
     ChapterNotFoundError,
+    ChapterVersionConflictError,
     ChapterWriteError,
 )
 from app.domains.chapters.handlers import _chapter_score_prompt_section, _plan_excerpt
@@ -171,6 +172,8 @@ class ChapterService:
         chapter = self._chapters.get_for_project(project_id, chapter_id)
         if chapter is None:
             raise ChapterNotFoundError()
+        if payload.expected_version is not None and chapter.version != payload.expected_version:
+            raise ChapterVersionConflictError()
         if payload.content_md is not None:
             chapter.content_md = payload.content_md
             chapter.version += 1
@@ -220,16 +223,19 @@ class ChapterService:
         if existing is not None and (existing.payload_json or "{}") == payload_json:
             return ChapterJobResponse(job_id=existing.id)
 
+        # 忙检与入队同事务：先 flush Job 再 commit，缩小双请求竞态窗
         self._assert_nodes_idle(project_id, target_ids)
-
         job = self._jobs.create_job(
             JobCreateInput(
                 type=JobType.WRITE_CHAPTERS.value,
                 project_id=project_id,
                 user_id=user.id,
                 payload=job_payload,
-            )
+            ),
+            commit=False,
         )
+        self._db.commit()
+        self._db.refresh(job)
         return ChapterJobResponse(job_id=job.id)
 
     def start_rewrite(self, user: User, project_id: str, chapter_id: str) -> ChapterJobResponse:

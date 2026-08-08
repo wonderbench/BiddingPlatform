@@ -958,7 +958,7 @@ export function listChapters(projectId: string): Promise<ChapterListPublic> {
 export function patchChapter(
   projectId: string,
   chapterId: string,
-  payload: { content_md?: string; status?: string },
+  payload: { content_md?: string; status?: string; expected_version?: number },
 ): Promise<ChapterPublic> {
   return apiRequest<ChapterPublic>(`/projects/${projectId}/chapters/${chapterId}`, {
     method: 'PATCH',

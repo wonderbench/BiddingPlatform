@@ -20,6 +20,14 @@ class JobService:
 
     def create_job(self, payload: JobCreateInput, *, commit: bool = True) -> Job:
         payload_json = json.dumps(payload.payload, ensure_ascii=False)
+        idem = (payload.idempotency_key or "").strip() or None
+
+        # 显式幂等键：同用户命中即复用（含已结束任务，避免双击重跑）
+        if idem and payload.user_id:
+            hit = self._jobs.find_by_idempotency(payload.user_id, idem)
+            if hit is not None:
+                return hit
+
         # 同项目同类型且 payload 相同的未结束任务复用，避免双击重复排队
         if payload.project_id:
             existing = self._jobs.find_active(
@@ -38,6 +46,8 @@ class JobService:
             status=JobStatus.PENDING.value,
             attempts=0,
             cancel_requested=False,
+            idempotency_key=idem,
+            claim_generation=0,
         )
         self._jobs.add(job)
         if commit:

@@ -219,7 +219,10 @@ export function WriteChapterDrawer({
     if (!projectId || !chapter) return;
     setSaving(true);
     try {
-      const updated = await patchChapter(projectId, chapter.id, { content_md: content });
+      const updated = await patchChapter(projectId, chapter.id, {
+        content_md: content,
+        expected_version: chapter.version,
+      });
       onSaved(updated);
       message.success('已保存');
     } catch (e) {

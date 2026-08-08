@@ -23,3 +23,10 @@ class ChapterBusyError(AppError):
 
     def __init__(self, message: str = "该段正在生成中") -> None:
         super().__init__(message=message, code=40963, http_status=409)
+
+
+class ChapterVersionConflictError(AppError):
+    """正文已被他人/任务更新，拒绝覆盖。"""
+
+    def __init__(self, message: str = "章节版本冲突，请刷新后重试") -> None:
+        super().__init__(message=message, code=40964, http_status=409)
