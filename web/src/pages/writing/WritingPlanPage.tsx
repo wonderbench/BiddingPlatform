@@ -10,6 +10,7 @@ import {
   getPlan,
   getParseResult,
   pollJobUntilDone,
+  cancelJob,
   savePlan,
   waitJobTerminalViaSse,
   type BoqItem,
@@ -91,6 +92,7 @@ export function WritingPlanPage() {
   const [previewContent, setPreviewContent] = useState('');
   const autoStartedRef = useRef(false);
   const generatingRef = useRef(false);
+  const activeJobIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!generating) {
@@ -230,6 +232,12 @@ export function WritingPlanPage() {
     const timer = pollPlanWhileGenerating(signal);
     try {
       const { job_id } = await generatePlan(id);
+      activeJobIdRef.current = job_id;
+      try {
+        sessionStorage.setItem(`bp.plan.job.${id}`, job_id);
+      } catch {
+        /* ignore */
+      }
       const job = await waitJobDone(job_id);
       signal.stopped = true;
       window.clearInterval(timer);
@@ -253,6 +261,12 @@ export function WritingPlanPage() {
     } finally {
       signal.stopped = true;
       window.clearInterval(timer);
+      activeJobIdRef.current = null;
+      try {
+        sessionStorage.removeItem(`bp.plan.job.${id}`);
+      } catch {
+        /* ignore */
+      }
       generatingRef.current = false;
       setGenerating(false);
       setStreamPhase('idle');
@@ -424,7 +438,26 @@ export function WritingPlanPage() {
           }
           center={
             generating ? (
-              <span className="meta">{statusHint}</span>
+              <Space>
+                <span className="meta">{statusHint}</span>
+                <Button
+                  danger
+                  onClick={() => {
+                    const jobId = activeJobIdRef.current;
+                    if (!jobId) {
+                      message.info('正在请求取消…');
+                      return;
+                    }
+                    void cancelJob(jobId)
+                      .then(() => message.success('已请求取消'))
+                      .catch((e) =>
+                        message.error(e instanceof ApiError ? e.message : '取消失败'),
+                      );
+                  }}
+                >
+                  取消生成
+                </Button>
+              </Space>
             ) : (
               <Space>
                 <Button

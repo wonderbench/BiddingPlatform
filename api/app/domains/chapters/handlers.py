@@ -12,6 +12,8 @@ from app.domains.chapters.enums import ChapterStatus
 from app.domains.chapters.models import Chapter
 from app.domains.chapters.repository import ChapterRepository, leaf_outline_nodes
 from app.domains.jobs.models import Job
+from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
+from app.domains.jobs.progress import publish_job_progress
 from app.domains.knowledge.matching import match_knowledge_excerpts
 from app.domains.outline.models import OutlineNode
 from app.domains.outline.repository import OutlineRepository
@@ -23,7 +25,6 @@ from app.domains.projects.models import Project
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
-from app.domains.jobs.progress import publish_job_progress
 from app.integrations.llm.base import ChatMessage, LlmError
 from app.integrations.llm.credentials import resolve_llm_for_user
 from app.integrations.llm import openai_compat
@@ -455,6 +456,14 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
                 job_id=job.id,
                 outline_node_id=node.id,
             )
+            if _job_cancel_requested(db, job.id):
+                _revert_generating_chapters()
+                raise ChapterJobError(USER_CANCEL_MESSAGE)
+            try:
+                assert_can_publish(db, job, claim_generation=int(job.claim_generation or 0))
+            except LeaseLostError as exc:
+                _revert_generating_chapters()
+                raise ChapterJobError(exc.message) from exc
             chapter.content_md = content
             chapter.status = ChapterStatus.DRAFT.value
             chapter.version += 1
@@ -526,6 +535,12 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
             job_id=job.id,
             outline_node_id=chapter.outline_node_id,
         )
+        if _job_cancel_requested(db, job.id):
+            raise ChapterJobError(USER_CANCEL_MESSAGE)
+        try:
+            assert_can_publish(db, job, claim_generation=int(job.claim_generation or 0))
+        except LeaseLostError as exc:
+            raise ChapterJobError(exc.message) from exc
         chapter.content_md = content
         chapter.status = ChapterStatus.DRAFT.value
         chapter.version += 1

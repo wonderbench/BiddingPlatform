@@ -29,6 +29,8 @@ class ChapterListPublic(BaseModel):
 class ChapterPatchRequest(BaseModel):
     content_md: str | None = None
     status: str | None = None
+    # 乐观锁：有值时须与当前 version 一致，否则 409
+    expected_version: int | None = Field(default=None, ge=1)
 
 
 class ChapterWriteRequest(BaseModel):

@@ -37,6 +37,10 @@ class Job(Base):
         default=False,
         server_default="0",
     )
+    # 客户端幂等键（同 user 唯一）；空表示未使用
+    idempotency_key: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    # 每次 claim 递增；handler 发布前比对，防止旧租约写回
+    claim_generation: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     result_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(

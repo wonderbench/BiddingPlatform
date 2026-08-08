@@ -7,5 +7,6 @@
 
 export interface ChapterPatchRequest {
   content_md?: string | null;
+  expected_version?: number | null;
   status?: string | null;
 }

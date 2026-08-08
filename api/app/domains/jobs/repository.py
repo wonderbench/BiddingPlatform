@@ -67,6 +67,13 @@ class JobRepository:
         )
         return list(self._db.scalars(stmt).all())
 
+    def find_by_idempotency(self, user_id: str, idempotency_key: str) -> Job | None:
+        stmt = select(Job).where(
+            Job.user_id == user_id,
+            Job.idempotency_key == idempotency_key,
+        )
+        return self._db.scalars(stmt).first()
+
     def find_active(
         self,
         *,
@@ -133,6 +140,7 @@ class JobRepository:
                 lease_owner=worker_id,
                 lease_until=lease_until,
                 attempts=Job.attempts + 1,
+                claim_generation=Job.claim_generation + 1,
                 updated_at=now,
             ),
             execution_options={"synchronize_session": False},

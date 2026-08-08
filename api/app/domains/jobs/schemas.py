@@ -24,3 +24,4 @@ class JobCreateInput(BaseModel):
     project_id: str | None = None
     user_id: str | None = None
     payload: dict[str, Any] = Field(default_factory=dict)
+    idempotency_key: str | None = Field(default=None, max_length=64)

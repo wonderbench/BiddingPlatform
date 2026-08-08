@@ -22,6 +22,7 @@ from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.integrations.llm.credentials import resolve_llm_for_user
 from app.integrations.llm import openai_compat
+from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
 from app.integrations.llm.base import ChatMessage, LlmError
 
 logger = logging.getLogger(__name__)
@@ -184,6 +185,33 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
             meta["failed"] = True
             failed.meta_json = json.dumps(meta, ensure_ascii=False)
             db.commit()
+        raise PlanJobError(exc.message) from exc
+
+    # 流式结束后、正式发布前：取消与租约 fencing
+    db.refresh(job)
+    if job.cancel_requested:
+        failed = db.get(WritingPlan, project_id)
+        if failed is not None:
+            meta = {}
+            try:
+                parsed = json.loads(failed.meta_json or "{}")
+                if isinstance(parsed, dict):
+                    meta = parsed
+            except json.JSONDecodeError:
+                meta = {}
+            prior = meta.get("prior_content_md")
+            if isinstance(prior, str):
+                failed.content_md = prior
+            meta.pop("draft_md", None)
+            meta.pop("prior_content_md", None)
+            meta["generating"] = False
+            meta["failed"] = True
+            failed.meta_json = json.dumps(meta, ensure_ascii=False)
+            db.commit()
+        raise PlanJobError("用户取消")
+    try:
+        assert_can_publish(db, job, claim_generation=int(job.claim_generation or 0))
+    except LeaseLostError as exc:
         raise PlanJobError(exc.message) from exc
 
     content, truncated = truncate_plan_markdown(content)
