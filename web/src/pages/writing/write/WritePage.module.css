@@ -278,10 +278,52 @@
 
 .editorPaneFullscreen {
   position: fixed;
-  inset: var(--space-16);
-  z-index: 1000; /* 编辑全屏盖住写标壳层，退出后恢复 */
+  inset: 0;
+  z-index: 1100; /* 沉浸全屏盖住写标壳与侧栏 */
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--color-bg-page);
+  padding: var(--space-16) var(--space-24) var(--space-24);
+}
+
+/* 全屏内白纸画布：收敛正文阅读区，对齐小晓 paper-on-desk */
+.editorPaneFullscreen .editorMain {
+  max-width: 920px;
+  width: 100%;
+  margin: 0 auto;
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-soft);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-dropdown);
+  overflow: hidden;
+}
+
+.editorPaneFullscreen .editorScroll {
+  padding: var(--space-16) var(--space-24) var(--space-24);
+}
+
+.editorPaneFullscreen .vditorHost {
+  max-height: none;
+  min-height: min(62vh, 720px);
+  flex: 1;
+  border: none;
+  border-radius: 0;
+}
+
+.editorPaneFullscreen .vditorHost :global(.vditor-ir),
+.editorPaneFullscreen .vditorHost :global(.vditor-reset) {
+  max-height: none;
+  min-height: min(58vh, 680px);
+}
+
+.editorPaneFullscreen .editorHeader {
+  max-width: 920px;
+  width: 100%;
+  margin: 0 auto var(--space-12);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-soft);
+  border-radius: var(--radius-md);
 }
 
 .editorHeader {
@@ -405,6 +447,49 @@
   overflow: auto;
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
+}
+
+/* 选区浮条：固定定位，叠在沉浸全屏编辑区之上 */
+.selectionBubble {
+  position: fixed;
+  z-index: 1200;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+  max-width: min(96vw, 520px);
+  padding: var(--space-2) var(--space-6);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-soft);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-dropdown);
+}
+
+.selectionBubbleSpin {
+  margin-right: var(--space-4);
+}
+
+.selectionBubbleBtn {
+  height: 24px !important; /* 压过 antd small 默认高度，对齐小晓紧凑条 */
+  padding: 0 var(--space-4) !important;
+  font-size: var(--font-size-xs) !important;
+  line-height: 22px !important;
+}
+
+.selectionBubbleBtnMuted {
+  composes: selectionBubbleBtn;
+  color: var(--color-text-tertiary) !important;
+  min-width: 24px !important;
+  padding: 0 var(--space-2) !important;
+}
+
+.selectionBubbleSep {
+  width: 1px;
+  height: 14px;
+  background: var(--color-border-soft);
+  flex-shrink: 0;
+  margin: 0 var(--space-2);
 }
 
 .imageKwHead {

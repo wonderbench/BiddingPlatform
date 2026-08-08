@@ -30,7 +30,13 @@ import {
 import { WriteEditorToolbar, type EditorToolPanel } from './WriteEditorToolbar';
 import { WriteImageInsertPanel } from './WriteImageInsertPanel';
 import { WriteKnowledgeHitsPanel } from './WriteKnowledgeHitsPanel';
-import { WriteVditorEditor } from './WriteVditorEditor';
+import { WriteSelectionBubble, type WriteSelectionBubbleAction } from './WriteSelectionBubble';
+import { WriteVditorEditor, type WriteVditorEditorHandle } from './WriteVditorEditor';
+import {
+  runParagraphOpOnContent,
+  runTextTransformOnSelection,
+  textTransformActionFor,
+} from './writeSelectionActions';
 import styles from './WritePage.module.css';
 
 const HISTORY_CAP = 50;
@@ -87,6 +93,12 @@ export function WriteChapterDrawer({
   const [keywords, setKeywords] = useState<string[]>([]);
   const [kwLoading, setKwLoading] = useState(false);
   const applyingHistoryRef = useRef(false);
+  const editorRef = useRef<WriteVditorEditorHandle>(null);
+  const [selectionBubble, setSelectionBubble] = useState<{
+    text: string;
+    rect: DOMRect | null;
+  } | null>(null);
+  const [selectionBusy, setSelectionBusy] = useState(false);
 
   useEffect(() => {
     if (!chapter) return;
@@ -98,6 +110,7 @@ export function WriteChapterDrawer({
     setFullscreen(false);
     setTableOpen(false);
     setKeywords([]);
+    setSelectionBubble(null);
   }, [chapter?.id, chapter?.content_md]);
 
   useEffect(() => {
@@ -105,6 +118,7 @@ export function WriteChapterDrawer({
       setActivePanel(null);
       setFullscreen(false);
       setTableOpen(false);
+      setSelectionBubble(null);
     }
   }, [open]);
 
@@ -211,6 +225,51 @@ export function WriteChapterDrawer({
     message.success('已插入图片');
   };
 
+  const clearSelectionBubble = () => setSelectionBubble(null);
+
+  const handleSelectionBubbleAction = async (action: WriteSelectionBubbleAction) => {
+    if (!chapter || !selectionBubble?.text.trim()) return;
+    const selected = selectionBubble.text;
+
+    if (action === 'summarize_image') {
+      setActivePanel('images');
+      clearSelectionBubble();
+      return;
+    }
+
+    if (action === 'up' || action === 'down' || action === 'delete') {
+      const next = runParagraphOpOnContent(content, selected, action);
+      if (next === null) {
+        message.warning(action === 'delete' ? '未找到对应段落' : '无法移动该段落');
+        return;
+      }
+      applyContent(next);
+      clearSelectionBubble();
+      return;
+    }
+
+    const transformAction = textTransformActionFor(action);
+    const editor = editorRef.current;
+    if (!transformAction || !editor) return;
+
+    setSelectionBusy(true);
+    try {
+      const next = await runTextTransformOnSelection(
+        projectId,
+        chapter.outline_node_id,
+        transformAction,
+        selected,
+        editor,
+      );
+      applyContent(next);
+      clearSelectionBubble();
+    } catch (e) {
+      message.error(e instanceof ApiError ? e.message : 'AI 改写失败');
+    } finally {
+      setSelectionBusy(false);
+    }
+  };
+
   const clearMedia = () => {
     Modal.confirm({
       title: '清除本段图表？',
@@ -279,10 +338,25 @@ export function WriteChapterDrawer({
             </div>
             <WriteVditorEditor
               key={chapter.id}
+              ref={editorRef}
               value={content}
               onChange={(next) => applyContent(next)}
               disabled={writing}
+              onSelectionChange={(sel) => {
+                if (writing || selectionBusy) return;
+                setSelectionBubble(sel);
+              }}
             />
+            <WriteSelectionBubble
+              visible={Boolean(selectionBubble?.text && selectionBubble.rect)}
+              anchorRect={selectionBubble?.rect ?? null}
+              loading={selectionBusy}
+              onAction={(action) => void handleSelectionBubbleAction(action)}
+              onClose={clearSelectionBubble}
+            />
+            {/* 全屏沉浸态隐藏附属配置，避免干扰正文阅读 */}
+            {!fullscreen ? (
+              <>
             <div className={styles.editorField}>
               <div className={styles.editorFieldLabel}>引用知识库</div>
               <Select
@@ -337,6 +411,8 @@ export function WriteChapterDrawer({
                 )}
               </div>
             </div>
+              </>
+            ) : null}
           </div>
 
           {activePanel === 'knowledge' ? (

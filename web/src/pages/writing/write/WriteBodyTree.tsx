@@ -102,7 +102,7 @@ function mapWriteTree(
                       },
                       {
                         key: 'gen',
-                        label: actual > 0 ? '重写本段' : '生成本段',
+                        label: actual > 0 ? '重编本段' : '生成本段',
                         disabled: handlers.writing,
                         onClick: () => handlers.onGenerateLeaf(node.id),
                       },
@@ -128,7 +128,7 @@ function mapWriteTree(
                 disabled={handlers.writing || chapter?.status === 'generating'}
                 onClick={() => handlers.onGenerateLeaf(node.id)}
               >
-                生成本段
+                {actual > 0 ? '继续生成' : '生成本段'}
               </Button>
             ) : (
               <Button
