@@ -429,37 +429,10 @@ def build_parse_context(
 
 
 def outline_system_prompt(basis_mode: str, *, max_level: int = 5) -> str:
-    """目录生成系统提示：按依据模式切换骨架策略。"""
-    depth = max(3, min(6, int(max_level or 5)))
-    base = (
-        "你是投标技术标目录专家。仅输出 JSON 数组，不要 Markdown 说明。"
-        f"每项字段：title（字符串）、level（1-{depth} 整数）、target_words（整数，可选）、"
-        "score_refs（字符串数组，元素为招文「评分要点」列表中的 [id]）。"
-        "层级用 level 表示，数组顺序即文档顺序。"
-        "一级章标题用「一、」「二、」等中文序数前缀，标题须对应各评分章/依据章原文要点；"
-        "二级用「（一）」「（二）」；三级及以下用「1.」「2.」或「1.1」等惯用编号。"
-        "禁止把多个评分章合并进少数笼统大章；每一评分章/依据章必须各自作为一级节点充分展开。"
-    )
-    if basis_mode == "score":
-        return (
-            base
-            + "以评分项为骨架逐项成章并向下展开；每个叶子或相关节点应引用对应 score id；"
-            "无法映射时可置 score_refs 为空数组。"
-        )
-    if basis_mode == "tech_dir":
-        hint = "以「目录依据」中的技术标目录模板要求为骨架展开"
-    elif basis_mode == "existing":
-        hint = "以「目录依据」中的已有目录为骨架展开（可微调层级，勿大幅改写章名）"
-    elif basis_mode == "part":
-        hint = "以「目录依据」中的分部分项目录草稿为骨架展开"
-    else:
-        hint = "以「目录依据」列表为骨架展开"
-    return (
-        base
-        + f"{hint}；章节标题优先对齐目录依据条目。"
-        "评分要点仅作响应映射：能对应则写入 score_refs，不能则空数组；"
-        "不要抛开目录依据另起一套仅按评分项的目录。"
-    )
+    """目录生成系统提示：统一走 Prompt registry（outline.generate 实发文案）。"""
+    from app.integrations.llm.prompts.outline import build_outline_system
+
+    return build_outline_system(basis_mode, max_level=max_level)
 
 
 def directions_system_prompt() -> str:

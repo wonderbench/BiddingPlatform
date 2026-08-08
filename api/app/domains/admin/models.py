@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -71,6 +71,15 @@ class UsageLog(Base):
     prompt_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     retries: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     fallback: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # 切片 B：最终消息与预算追踪（明文不落库）
+    rendered_prompt_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    industry_profile: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    input_chars: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_chars: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    requested_max_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    finish_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    validation_status: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    context_truncated: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

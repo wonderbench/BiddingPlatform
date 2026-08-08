@@ -22,7 +22,6 @@ from app.domains.plan.context import (
     directions_user_prompt,
     format_directions_block,
     load_catalog_basis,
-    outline_system_prompt,
     outline_user_prompt,
 )
 from app.domains.plan.models import WritingPlan
@@ -48,6 +47,8 @@ from app.integrations.llm import openai_compat
 from app.integrations.llm.base import ChatMessage, LlmError
 from app.integrations.llm.credentials import resolve_llm_for_user
 from app.integrations.llm.json_util import extract_json_array
+from app.integrations.llm.prompts.outline import render_outline_generate
+from app.integrations.llm.prompts import RenderedPrompt
 
 logger = logging.getLogger(__name__)
 
@@ -74,27 +75,25 @@ def _outline_messages(
     chapter_depths: dict[str, int] | None = None,
     catalog_chapters: list[str] | None = None,
     directions_block: str | None = None,
-) -> list[ChatMessage]:
-    """按目录依据模式组装 prompt：score 走评分骨架，其余走目录列表骨架。"""
+) -> RenderedPrompt:
+    """按目录依据模式装配 RenderedPrompt：score 走评分骨架，其余走目录列表骨架。"""
     # 非 score 但依据列表为空时回退评分骨架，避免空壳提示
     effective = basis_mode if (basis_mode == "score" or catalog) else "score"
     max_level = catalog_level if catalog_level is not None else 4
-    return [
-        ChatMessage(role="system", content=outline_system_prompt(effective, max_level=max_level)),
-        ChatMessage(
-            role="user",
-            content=outline_user_prompt(
-                plan_text=plan_text,
-                parse_ctx=parse_ctx,
-                basis_mode=effective,
-                catalog_style=catalog_style,
-                catalog_level=catalog_level,
-                chapter_depths=chapter_depths,
-                catalog_chapters=catalog_chapters,
-                directions_block=directions_block,
-            ),
+    return render_outline_generate(
+        user_content=outline_user_prompt(
+            plan_text=plan_text,
+            parse_ctx=parse_ctx,
+            basis_mode=effective,
+            catalog_style=catalog_style,
+            catalog_level=catalog_level,
+            chapter_depths=chapter_depths,
+            catalog_chapters=catalog_chapters,
+            directions_block=directions_block,
         ),
-    ]
+        basis_mode=effective,
+        max_level=max_level,
+    )
 
 
 def _unmapped_score_ids(
@@ -811,7 +810,7 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
     directions_block: str | None = None
     if dir_rows:
         directions_block = format_directions_block([(d.title, d.content_md) for d in dir_rows])
-    messages = _outline_messages(
+    rendered = _outline_messages(
         plan_text=plan_text,
         parse_ctx=parse_ctx,
         basis_mode=basis_mode,
@@ -822,6 +821,7 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
         catalog_chapters=catalog_chapters,
         directions_block=directions_block,
     )
+    chat_messages = list(rendered.messages)
 
     last_node_n = 0
     last_commit_at = 0.0
@@ -855,12 +855,12 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
 
     try:
         llm_out = openai_compat.chat_stream(
-            messages=messages,
+            messages=chat_messages,
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
-            # 全书目录较大，仍封顶避免失控长输出
-            max_tokens=8000,
+            temperature=rendered.temperature,
+            max_tokens=rendered.max_tokens,
             on_delta=_on_outline_delta,
         )
         raw = llm_out.content
@@ -877,6 +877,12 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
             operation="gen_outline",
             status="failed",
             error_code="llm_error",
+            prompt_key=rendered.key,
+            prompt_version=rendered.version,
+            rendered_prompt_hash=rendered.prompt_hash,
+            input_chars=rendered.input_chars,
+            requested_max_tokens=rendered.max_tokens,
+            context_truncated=rendered.context_truncated,
         )
         raise OutlineJobError(exc.message) from exc
 
@@ -894,6 +900,17 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
         completion_tokens=llm_out.usage.completion_tokens,
         total_tokens=llm_out.usage.total_tokens,
         status="succeeded",
+        duration_ms=llm_out.duration_ms,
+        ttft_ms=llm_out.ttft_ms,
+        prompt_key=rendered.key,
+        prompt_version=rendered.version,
+        rendered_prompt_hash=rendered.prompt_hash,
+        input_chars=rendered.input_chars,
+        output_chars=len(raw or ""),
+        requested_max_tokens=rendered.max_tokens,
+        finish_reason=llm_out.finish_reason,
+        context_truncated=rendered.context_truncated,
+        retries=llm_out.retries,
     )
 
     try:
@@ -924,17 +941,16 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
     db.commit()
 
     from app.domains.outline.score_coverage import compute_score_coverage
-    from app.integrations.llm.prompts import get_prompt
 
     coverage = compute_score_coverage(db, project_id)
-    spec = get_prompt("outline.generate")
     result: dict = {
         "project_id": project_id,
         "node_count": len(nodes),
         "model_ref": resolved.model_ref,
         "basis_mode": basis_mode,
-        "prompt_key": spec.key,
-        "prompt_version": spec.version,
+        "prompt_key": rendered.key,
+        "prompt_version": rendered.version,
+        "prompt_hash": rendered.prompt_hash,
         **coverage.to_dict(),
     }
     return result

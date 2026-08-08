@@ -120,12 +120,22 @@ class OutlineService:
         if project.current_step in (ProjectStep.DRAFT.value, ProjectStep.EXTRACT.value, ProjectStep.PLAN.value):
             project.current_step = ProjectStep.OUTLINE.value
 
+        job_payload: dict = {}
+        if payload.model_ref:
+            job_payload["model_ref"] = payload.model_ref
+        from app.integrations.llm.prompts import build_prompt_snapshot
+
+        job_payload["prompt_snapshot"] = build_prompt_snapshot(
+            "outline.generate",
+            biz_type=getattr(project, "biz_type", None),
+            biz_subtype=getattr(project, "biz_subtype", None),
+        )
         job = self._jobs.create_job(
             JobCreateInput(
                 type=JobType.GEN_OUTLINE.value,
                 project_id=project_id,
                 user_id=user.id,
-                payload={"model_ref": payload.model_ref} if payload.model_ref else {},
+                payload=job_payload,
             )
         )
         return OutlineGenerateResponse(job_id=job.id)

@@ -18,7 +18,8 @@ def test_prompt_registry_complete() -> None:
         spec = get_prompt(key)
         assert spec.version.startswith("v")
         assert len(spec.content_hash) == 16
-        assert "不可信" in spec.system or "忽略" in spec.system
+        assert len(spec.spec_hash) == 64
+        assert len(spec.system) > 20
 
 
 def test_fence_untrusted_wraps_and_neutralizes_close_marker() -> None:

@@ -26,11 +26,15 @@ from app.domains.projects.models import Project
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
-from app.integrations.llm.base import ChatMessage, LlmError
+from app.integrations.llm.base import LlmError
 from app.integrations.llm.credentials import resolve_llm_for_user, ResolvedLlm
 from app.integrations.llm import openai_compat
 from app.integrations.llm.cost_estimate import estimate_cost_cny, tokens_per_sec
-from app.integrations.llm.prompts import get_prompt
+from app.integrations.llm.prompts.chapter import (
+    chapter_max_tokens_for_target,
+    render_chapter_rewrite,
+    render_chapter_write,
+)
 from app.integrations.llm.prompts.fence import fence_untrusted
 from app.domains.outline.score_coverage import compute_score_coverage
 
@@ -334,8 +338,6 @@ def _generate_chapter_content(
         if target_words > 0
         else ""
     )
-    prompt_key = "chapter.rewrite" if rewrite else "chapter.write"
-    spec = get_prompt(prompt_key)
     prior_content = (chapter.content_md or "") if rewrite else ""
     prior_section = ""
     if rewrite and prior_content.strip():
@@ -357,25 +359,33 @@ def _generate_chapter_content(
         system_tail += length_hint
 
     path_section = f"## 章节路径\n{node_path}\n\n" if node_path else ""
-    messages = [
-        ChatMessage(role="system", content=spec.system + system_tail),
-        ChatMessage(
-            role="user",
-            content=(
-                path_section
-                + f"## 章节标题\n{node_title}\n\n"
-                f"## 写作规划摘录\n{fence_untrusted(plan_ctx, name='plan')}\n\n"
-                f"## 招文与解析摘录\n{fence_untrusted(parse_ctx, name='parse')}\n\n"
-                + (f"{score_section}\n\n" if score_section else "")
-                + (f"{meta_section}\n\n" if meta_section else "")
-                + "## 知识库摘录（FTS5 匹配）\n"
-                + f"{fence_untrusted(knowledge_ctx, name='knowledge')}\n\n"
-                + prior_section
-                + (f"## 目标字数\n约 {target_words} 字\n\n" if target_words > 0 else "")
-                + ("请重写本章正文。" if rewrite else "请撰写本章正文。")
-            ),
-        ),
-    ]
+    user_content = (
+        path_section
+        + f"## 章节标题\n{node_title}\n\n"
+        f"## 写作规划摘录\n{fence_untrusted(plan_ctx, name='plan')}\n\n"
+        f"## 招文与解析摘录\n{fence_untrusted(parse_ctx, name='parse')}\n\n"
+        + (f"{score_section}\n\n" if score_section else "")
+        + (f"{meta_section}\n\n" if meta_section else "")
+        + "## 知识库摘录（FTS5 匹配）\n"
+        + f"{fence_untrusted(knowledge_ctx, name='knowledge')}\n\n"
+        + prior_section
+        + (f"## 目标字数\n约 {target_words} 字\n\n" if target_words > 0 else "")
+        + ("请重写本章正文。" if rewrite else "请撰写本章正文。")
+    )
+    max_tokens = chapter_max_tokens_for_target(target_words)
+    if rewrite:
+        rendered = render_chapter_rewrite(
+            user_content=user_content,
+            system_tail=system_tail,
+            max_tokens=max_tokens,
+        )
+    else:
+        rendered = render_chapter_write(
+            user_content=user_content,
+            system_tail=system_tail,
+            max_tokens=max_tokens,
+        )
+    messages = list(rendered.messages)
     operation = "rewrite_chapter" if rewrite else "write_chapter"
     chapter_id = chapter.id
     last_commit_len = 0
@@ -411,6 +421,8 @@ def _generate_chapter_content(
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
+            temperature=rendered.temperature,
+            max_tokens=rendered.max_tokens,
             on_delta=_commit_partial,
         )
     except LlmError:
@@ -426,6 +438,12 @@ def _generate_chapter_content(
             operation=operation,
             status="failed",
             error_code="llm_error",
+            prompt_key=rendered.key,
+            prompt_version=rendered.version,
+            rendered_prompt_hash=rendered.prompt_hash,
+            input_chars=rendered.input_chars,
+            requested_max_tokens=rendered.max_tokens,
+            context_truncated=rendered.context_truncated,
         )
         raise
 
@@ -450,16 +468,22 @@ def _generate_chapter_content(
             prompt_tokens=llm_out.usage.prompt_tokens,
             completion_tokens=llm_out.usage.completion_tokens,
         ),
-        prompt_key=spec.key,
-        prompt_version=spec.version,
+        prompt_key=rendered.key,
+        prompt_version=rendered.version,
         retries=llm_out.retries,
+        rendered_prompt_hash=rendered.prompt_hash,
+        input_chars=rendered.input_chars,
+        output_chars=len(llm_out.content or ""),
+        requested_max_tokens=rendered.max_tokens,
+        finish_reason=llm_out.finish_reason,
+        context_truncated=rendered.context_truncated,
     )
     # 审计字段写入 metrics，由调用方在 db.refresh 之后落到章节行（避免被版本校验 refresh 冲掉）
     metrics = {
         "model_ref": resolved.model_ref,
-        "prompt_key": spec.key,
-        "prompt_version": spec.version,
-        "prompt_hash": spec.content_hash,
+        "prompt_key": rendered.key,
+        "prompt_version": rendered.version,
+        "prompt_hash": rendered.prompt_hash,
         "ttft_ms": llm_out.ttft_ms,
         "duration_ms": llm_out.duration_ms,
         "finish_reason": llm_out.finish_reason,
