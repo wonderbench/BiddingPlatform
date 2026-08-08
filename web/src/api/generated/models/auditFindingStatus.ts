@@ -5,10 +5,10 @@
  * OpenAPI spec version: 0.1.0
  */
 
-export type AuditFindingUpdateRequestStatus = typeof AuditFindingUpdateRequestStatus[keyof typeof AuditFindingUpdateRequestStatus];
+export type AuditFindingStatus = typeof AuditFindingStatus[keyof typeof AuditFindingStatus];
 
 
-export const AuditFindingUpdateRequestStatus = {
+export const AuditFindingStatus = {
   open: 'open',
   resolved: 'resolved',
   ignored: 'ignored',

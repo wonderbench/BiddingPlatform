@@ -134,40 +134,24 @@ export function buildWeeklyTokenBars(
   return { points, sum };
 }
 
-/** 观察看板 Token / 热力仅统计这 7 个预置业务账号 */
-const STATS_ALLOWED_USERNAMES = new Set([
-  'admin1',
-  'admin2',
-  'toubiao1',
-  'toubiao2',
-  'toubiao3',
-  'toubiao4',
-  'toubiao5',
-]);
-
-export function statsRosterUsers(users: AdminUserItem[]): AdminUserItem[] {
-  return users.filter((u) => STATS_ALLOWED_USERNAMES.has(u.username));
+/** 统计口径：按角色排除 viewer 观察账号；用户表缺失时不排除真实数据、也不虚构成员 */
+function isViewerUser(user: AdminUserItem): boolean {
+  return user.role === 'viewer';
 }
 
-export function isExcludedFromStats(
+function statsRosterUsers(users: AdminUserItem[]): AdminUserItem[] {
+  return users.filter((u) => !isViewerUser(u));
+}
+
+function isExcludedFromStats(
   row: Pick<UsageAggregateItem, 'user_id' | 'username'>,
   users: AdminUserItem[],
 ): boolean {
-  if (row.username && STATS_ALLOWED_USERNAMES.has(row.username)) return false;
-  if (users.length > 0 && row.user_id) {
-    const matched = users.find((u) => u.id === row.user_id);
-    if (matched) return !STATS_ALLOWED_USERNAMES.has(matched.username);
-  }
-  // username 不在白名单，或无法映射到白名单账号
-  return true;
-}
-
-/** @deprecated 使用 isExcludedFromStats */
-export function isViewerUsageRow(
-  row: Pick<UsageAggregateItem, 'user_id' | 'username'>,
-  users: AdminUserItem[],
-): boolean {
-  return isExcludedFromStats(row, users);
+  if (users.length === 0) return false;
+  const matched = row.user_id
+    ? users.find((u) => u.id === row.user_id)
+    : users.find((u) => u.username === row.username);
+  return matched ? isViewerUser(matched) : false;
 }
 
 export function sumTokensExcludingViewers(
@@ -182,8 +166,8 @@ export function sumTokensExcludingViewers(
 
 /**
  * Token 柱图：
- * - 个人：仅 admin1/2、toubiao1–5，横轴优先昵称
- * - 总量：近周用量（由 weekly 传入，调用方已按白名单汇总）
+ * - 个人：全部非 viewer 成员，横轴优先昵称；用户表缺失时按真实用量行展示
+ * - 总量：近周用量（由 weekly 传入，调用方已按角色口径汇总）
  */
 export function buildTokenBars(
   usage: UsageAggregateItem[],
@@ -208,10 +192,7 @@ export function buildTokenBars(
           name: accountDisplayName(u),
           value: byId.get(u.id) ?? byUsername.get(u.username) ?? 0,
         }))
-      : [...STATS_ALLOWED_USERNAMES].map((name) => ({
-          name,
-          value: byUsername.get(name) ?? 0,
-        }));
+      : [...byUsername.entries()].map(([name, value]) => ({ name, value }));
 
   const memberSum = source.reduce((s, r) => s + r.value, 0);
 
@@ -237,7 +218,8 @@ function recentDateKeys(count: number): string[] {
 
 /**
  * 成员 × 近 14 日活跃热力（不含 viewer）。
- * 仅统计真实活动日志，稀疏时保持空/低密度，不补伪数据。
+ * 仅统计真实活动日志，稀疏时保持空/低密度，不补伪数据；
+ * 用户表缺失时不过滤账号，全部按真实活动成行。
  */
 export function buildActivityHeatmap(
   _usage: UsageAggregateItem[],
@@ -247,25 +229,16 @@ export function buildActivityHeatmap(
   const dates = recentDateKeys(HEAT_DAYS);
   const rosterUsers = statsRosterUsers(users);
   const allowedKeys = new Set(rosterUsers.map((u) => u.username));
-  // 无用户表时仍按白名单 username 过滤活动
-  if (allowedKeys.size === 0) {
-    for (const name of STATS_ALLOWED_USERNAMES) allowedKeys.add(name);
-  }
-
-  const roster =
-    rosterUsers.length > 0
-      ? rosterUsers.map((u) => ({
-          key: u.username,
-          label: accountDisplayName(u),
-        }))
-      : [...STATS_ALLOWED_USERNAMES].map((name) => ({ key: name, label: name }));
-
-  let rows = roster;
+  let rows = rosterUsers.map((u) => ({
+    key: u.username,
+    label: accountDisplayName(u),
+  }));
 
   const countMap = new Map<string, number>();
   for (const a of activities) {
     const name = a.actor_username || a.actor_user_id;
-    if (!name || !allowedKeys.has(name)) continue;
+    if (!name) continue;
+    if (allowedKeys.size > 0 && !allowedKeys.has(name)) continue;
     const d = dayjs(a.created_at).format('YYYY-MM-DD');
     if (!dates.includes(d)) continue;
     if (!rows.some((r) => r.key === name)) {

@@ -4,9 +4,10 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { ChapterStatus } from './chapterStatus';
 
 export interface ChapterPatchRequest {
   content_md?: string | null;
   expected_version?: number | null;
-  status?: string | null;
+  status?: ChapterStatus | null;
 }

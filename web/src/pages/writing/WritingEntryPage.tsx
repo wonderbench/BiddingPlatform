@@ -1019,15 +1019,15 @@ export function WritingEntryPage() {
       try {
         await confirmParseResult(id);
       } catch (err) {
-        // 40041 空评分；40043 低置信 — 二次确认后继续
+        // 40041 空评分；40043 低置信废标/否决项 — 二次确认后继续
         if (err instanceof ApiError && (err.code === 40041 || err.code === 40043)) {
           const emptyScores = err.code === 40041;
           const ok = await new Promise<boolean>((resolve) => {
             modal.confirm({
-              title: emptyScores ? '评分标准为空' : '存在低置信评分项',
+              title: emptyScores ? '评分标准为空' : '存在低置信废标/否决项',
               content: emptyScores
                 ? '确认按自建目录写作？系统将记录此次确认。'
-                : '部分评分项置信度较低，请确认已复核后再继续。',
+                : '部分废标/否决条款置信度较低，请确认已人工核对后再继续。',
               okText: '确认继续',
               cancelText: '返回补录',
               onOk: () => resolve(true),
@@ -1035,10 +1035,13 @@ export function WritingEntryPage() {
             });
           });
           if (!ok) return;
-          await confirmParseResult(id, {
-            acknowledge_empty_scores: true,
-            acknowledge_low_confidence: true,
-          });
+          // 只回传命中的那类确认，避免过度 ack
+          await confirmParseResult(
+            id,
+            emptyScores
+              ? { acknowledge_empty_scores: true }
+              : { acknowledge_low_confidence: true },
+          );
         } else {
           throw err;
         }

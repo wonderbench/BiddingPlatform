@@ -4,9 +4,9 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
-import type { AuditFindingUpdateRequestStatus } from './auditFindingUpdateRequestStatus';
+import type { AuditFindingStatus } from './auditFindingStatus';
 
 export interface AuditFindingUpdateRequest {
   review_note?: string | null;
-  status: AuditFindingUpdateRequestStatus;
+  status: AuditFindingStatus;
 }

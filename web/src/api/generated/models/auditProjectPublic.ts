@@ -5,7 +5,8 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { AuditProjectPublicFramework } from './auditProjectPublicFramework';
-import type { AuditProjectPublicReportSummary } from './auditProjectPublicReportSummary';
+import type { AuditProjectStatus } from './auditProjectStatus';
+import type { AuditReportSummary } from './auditReportSummary';
 
 export interface AuditProjectPublic {
   bid_name: string | null;
@@ -20,10 +21,10 @@ export interface AuditProjectPublic {
   name: string;
   owner_nickname: string | null;
   report_ready?: boolean;
-  report_summary: AuditProjectPublicReportSummary;
+  report_summary: AuditReportSummary | null;
   risk_count: number;
   source_project_id?: string | null;
-  status: string;
+  status: AuditProjectStatus;
   step: number;
   tender_name: string | null;
   updated_at: string;

@@ -229,8 +229,7 @@
             "type": "string"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/AuditFindingStatus"
           },
           "suggestion": {
             "title": "Suggestion",
@@ -255,6 +254,15 @@
         "title": "AuditFindingPublic",
         "type": "object"
       },
+      "AuditFindingStatus": {
+        "enum": [
+          "open",
+          "resolved",
+          "ignored"
+        ],
+        "title": "AuditFindingStatus",
+        "type": "string"
+      },
       "AuditFindingUpdateRequest": {
         "properties": {
           "review_note": {
@@ -270,13 +278,7 @@
             "title": "Review Note"
           },
           "status": {
-            "enum": [
-              "open",
-              "resolved",
-              "ignored"
-            ],
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/AuditFindingStatus"
           }
         },
         "required": [
@@ -459,14 +461,12 @@
           "report_summary": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/AuditReportSummary"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Report Summary"
+            ]
           },
           "risk_count": {
             "title": "Risk Count",
@@ -485,8 +485,7 @@
             "title": "Source Project Id"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/AuditProjectStatus"
           },
           "step": {
             "title": "Step",
@@ -526,6 +525,18 @@
         ],
         "title": "AuditProjectPublic",
         "type": "object"
+      },
+      "AuditProjectStatus": {
+        "enum": [
+          "draft",
+          "parsing",
+          "ready_check",
+          "checking",
+          "done",
+          "failed"
+        ],
+        "title": "AuditProjectStatus",
+        "type": "string"
       },
       "AuditReportPublic": {
         "properties": {
@@ -577,6 +588,67 @@
           "by_severity"
         ],
         "title": "AuditReportPublic",
+        "type": "object"
+      },
+      "AuditReportSummary": {
+        "description": "质检结果摘要；仅由后端在质检完成时写入，键集合固定。",
+        "properties": {
+          "by_severity": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "By Severity"
+          },
+          "check_types": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Check Types"
+          },
+          "conclusion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Conclusion"
+          },
+          "qc_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Qc Source"
+          }
+        },
+        "title": "AuditReportSummary",
         "type": "object"
       },
       "Body_upload_audit_bid_api_v1_audit_projects__project_id__bid_post": {
@@ -757,13 +829,12 @@
           "status": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/ChapterStatus"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Status"
+            ]
           }
         },
         "title": "ChapterPatchRequest",
@@ -812,8 +883,7 @@
             "type": "string"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/ChapterStatus"
           },
           "title": {
             "title": "Title",
@@ -859,6 +929,17 @@
         },
         "title": "ChapterRewriteRequest",
         "type": "object"
+      },
+      "ChapterStatus": {
+        "enum": [
+          "empty",
+          "generating",
+          "draft",
+          "done",
+          "failed"
+        ],
+        "title": "ChapterStatus",
+        "type": "string"
       },
       "ChapterWriteRequest": {
         "properties": {

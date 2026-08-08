@@ -106,6 +106,10 @@ export function WritingPlanPage() {
   const [planRevision, setPlanRevision] = useState<number | null>(null);
   const [modelRef, setModelRef] = useState<string | undefined>();
   const [providers, setProviders] = useState<ProviderPublic[]>([]);
+  /** 加载失败态：页面内可重试；期间禁用保存/下一步，避免空稿覆盖服务端正式稿 */
+  const [loadFailed, setLoadFailed] = useState(false);
+  /** 重试计数：自增即重跑进页加载逻辑（复用生成中恢复等既有分支） */
+  const [retryNonce, setRetryNonce] = useState(0);
   const autoStartedRef = useRef(false);
   const generatingRef = useRef(false);
   const activeJobIdRef = useRef<string | null>(null);
@@ -149,6 +153,7 @@ export function WritingPlanPage() {
   const loadPlan = useCallback(async (): Promise<PlanLoadResult> => {
     if (!id) return { status: 'failed' };
     setLoading(true);
+    setLoadFailed(false);
     try {
       let notFound = false;
       const [plan, project] = await Promise.all([
@@ -201,10 +206,12 @@ export function WritingPlanPage() {
       }
       if (plan) return { status: 'loaded', plan };
       if (notFound) return { status: 'not_found' };
+      setLoadFailed(true);
       return { status: 'failed' };
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '加载失败';
       message.error(msg);
+      setLoadFailed(true);
       return { status: 'failed' };
     } finally {
       setLoading(false);
@@ -301,6 +308,12 @@ export function WritingPlanPage() {
     }
   }, [id, loadPlan, message, modelRef, pollPlanWhileGenerating, waitJobDone]);
 
+  // 加载失败重试：复位一次性守卫，经 retryNonce 重跑进页逻辑（含生成中恢复分支）
+  const onRetryLoad = () => {
+    autoStartedRef.current = false;
+    setRetryNonce((n) => n + 1);
+  };
+
   // 进页：加载；仅明确无规划（404）时自动开流一次；加载失败绝不自动付费
   useEffect(() => {
     if (!id) return;
@@ -349,8 +362,8 @@ export function WritingPlanPage() {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 进页一次性
-  }, [id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 进页一次性；retryNonce 驱动手动重试
+  }, [id, retryNonce]);
 
   const onSave = async () => {
     if (!id) return;
@@ -512,13 +525,17 @@ export function WritingPlanPage() {
                 >
                   {empty ? '生成规划' : '重新生成'}
                 </Button>
-                <Button onClick={() => void onSave()} loading={saving} disabled={generating}>
+                <Button
+                  onClick={() => void onSave()}
+                  loading={saving}
+                  disabled={generating || loadFailed}
+                >
                   保存
                 </Button>
                 <Button
                   type="primary"
                   loading={saving}
-                  disabled={generating}
+                  disabled={generating || loadFailed}
                   onClick={() => void onConfirmNext()}
                 >
                   生成方案目录
@@ -664,27 +681,35 @@ export function WritingPlanPage() {
                 />
               </Space>
             </div>
-            {generating && !content.trim() ? (
+            {loadFailed && !generating ? (
+              <div style={{ padding: '24px 12px', textAlign: 'center' }}>
+                <p className="meta">规划加载失败，可能是网络波动。服务端正式稿未受影响。</p>
+                <Button icon={<ReloadOutlined />} onClick={onRetryLoad}>
+                  重试加载
+                </Button>
+              </div>
+            ) : generating && !content.trim() ? (
               <div className="plan-stream-placeholder meta" style={{ padding: '24px 12px' }}>
                 <Spin size="small" />{' '}
                 {streamPhase === 'streaming' ? '正在写入…' : '排队中，即将开始输出…'}
               </div>
             ) : null}
-            {viewMode === 'preview' ? (
-              <PlanMarkdownPreview
-                content={generating ? previewContent : content}
-                emptyHint="点击生成或切换到编辑编写项目规划"
-              />
-            ) : (
-              <Input.TextArea
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                className="wc-doc-editor"
-                autoSize={{ minRows: 22 }}
-                placeholder="在此编写或粘贴项目规划 Markdown…"
-                disabled={generating}
-              />
-            )}
+            {!loadFailed &&
+              (viewMode === 'preview' ? (
+                <PlanMarkdownPreview
+                  content={generating ? previewContent : content}
+                  emptyHint="点击生成或切换到编辑编写项目规划"
+                />
+              ) : (
+                <Input.TextArea
+                  value={content}
+                  onChange={(e) => setContent(e.target.value)}
+                  className="wc-doc-editor"
+                  autoSize={{ minRows: 22 }}
+                  placeholder="在此编写或粘贴项目规划 Markdown…"
+                  disabled={generating}
+                />
+              ))}
           </div>
         </div>
       </Spin>

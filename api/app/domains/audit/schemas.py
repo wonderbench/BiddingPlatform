@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.domains.audit.enums import AuditFindingStatus, AuditProjectStatus
+
 
 class AuditProjectCreateRequest(BaseModel):
     name: str | None = Field(default=None, max_length=255)
@@ -18,10 +20,19 @@ class AuditFrameworkConfirmRequest(BaseModel):
     framework: dict | None = None
 
 
+class AuditReportSummary(BaseModel):
+    """质检结果摘要；仅由后端在质检完成时写入，键集合固定。"""
+
+    conclusion: str | None = None
+    by_severity: dict[str, int] | None = None
+    check_types: list[str] | None = None
+    qc_source: str | None = None
+
+
 class AuditProjectPublic(BaseModel):
     id: str
     name: str
-    status: str
+    status: AuditProjectStatus
     step: int
     source_project_id: str | None = None
     tender_name: str | None
@@ -34,7 +45,7 @@ class AuditProjectPublic(BaseModel):
     extract_job_id: str | None = None
     check_job_id: str | None = None
     report_ready: bool = False
-    report_summary: dict | None
+    report_summary: AuditReportSummary | None
     owner_nickname: str | None
     created_at: datetime
     updated_at: datetime
@@ -49,7 +60,7 @@ class AuditFindingPublic(BaseModel):
     detail: str
     suggestion: str
     chapter_title: str | None = None
-    status: str
+    status: AuditFindingStatus
     review_note: str | None = None
     reviewed_at: datetime | None = None
     reviewed_by: str | None = None
@@ -57,7 +68,7 @@ class AuditFindingPublic(BaseModel):
 
 
 class AuditFindingUpdateRequest(BaseModel):
-    status: Literal["open", "resolved", "ignored"]
+    status: AuditFindingStatus
     review_note: str | None = Field(default=None, max_length=2000)
 
 

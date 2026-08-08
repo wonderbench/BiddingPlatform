@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.domains.chapters.enums import ChapterStatus
 from app.domains.knowledge.schemas import KnowledgeHitRef
 
 
@@ -16,7 +17,7 @@ class ChapterPublic(BaseModel):
     content_md: str
     # 正文字符数（去空白口径与前端 countContentChars 一致）；summary 列表可只带此字段
     content_chars: int = 0
-    status: str
+    status: ChapterStatus
     model_used: str | None = None
     knowledge_hits: list[KnowledgeHitRef] = Field(default_factory=list)
     version: int
@@ -32,7 +33,7 @@ class ChapterListPublic(BaseModel):
 
 class ChapterPatchRequest(BaseModel):
     content_md: str | None = None
-    status: str | None = None
+    status: ChapterStatus | None = None
     # 乐观锁：有值时须与当前 version 一致，否则 409
     expected_version: int | None = Field(default=None, ge=1)
 

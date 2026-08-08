@@ -205,7 +205,7 @@ class ChapterService:
             ):
                 chapter.status = ChapterStatus.DRAFT.value
         if payload.status is not None:
-            chapter.status = payload.status
+            chapter.status = payload.status.value
         self._db.commit()
         flat = self._outline.list_flat(project_id)
         titles = {n.id: n.title for n in flat}

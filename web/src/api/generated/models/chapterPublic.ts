@@ -4,6 +4,7 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { ChapterStatus } from './chapterStatus';
 import type { KnowledgeHitRef } from './knowledgeHitRef';
 
 export interface ChapterPublic {
@@ -14,7 +15,7 @@ export interface ChapterPublic {
   model_used?: string | null;
   outline_node_id: string;
   project_id: string;
-  status: string;
+  status: ChapterStatus;
   title: string;
   updated_at: string;
   version: number;

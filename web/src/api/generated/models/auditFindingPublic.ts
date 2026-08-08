@@ -4,6 +4,7 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { AuditFindingStatus } from './auditFindingStatus';
 
 export interface AuditFindingPublic {
   category: string;
@@ -16,7 +17,7 @@ export interface AuditFindingPublic {
   reviewed_at?: string | null;
   reviewed_by?: string | null;
   severity: string;
-  status: string;
+  status: AuditFindingStatus;
   suggestion: string;
   title: string;
 }
