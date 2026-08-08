@@ -32,6 +32,7 @@ from app.domains.jobs.enums import JobType
 from app.domains.jobs.repository import JobRepository
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
+from app.domains.knowledge.schemas import KnowledgeHitRef
 from app.domains.outline.models import OutlineNode
 from app.domains.outline.repository import OutlineRepository
 from app.domains.projects.access import assert_project_access
@@ -40,6 +41,26 @@ from app.domains.settings_ai.repository import SettingsAiRepository
 from app.integrations.llm import openai_compat
 from app.integrations.llm.base import LlmError
 from app.integrations.llm.credentials import resolve_llm_for_user
+
+
+def _parse_knowledge_hits(raw: str | None) -> list[KnowledgeHitRef]:
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(data, list):
+        return []
+    out: list[KnowledgeHitRef] = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        kid = str(item.get("id") or "").strip()
+        title = str(item.get("title") or "").strip()
+        if kid and title:
+            out.append(KnowledgeHitRef(id=kid, title=title))
+    return out
 
 
 class ChapterService:
@@ -74,6 +95,7 @@ class ChapterService:
             content_md=chapter.content_md,
             status=chapter.status,
             model_used=chapter.model_used,
+            knowledge_hits=_parse_knowledge_hits(chapter.knowledge_hits_json),
             version=chapter.version,
             updated_at=chapter.updated_at,
         )

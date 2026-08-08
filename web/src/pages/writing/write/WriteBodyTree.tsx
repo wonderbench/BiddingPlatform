@@ -13,7 +13,7 @@ import { countContentChars } from '../../../utils/outlineTreeOps';
 import styles from './WritePage.module.css';
 
 export type WriteTreeHandlers = {
-  /** 打开正文编辑抽屉（叶标题 / 操作→编辑正文） */
+  /** 打开正文编辑分栏（叶标题 / 操作→编辑正文） */
   onOpenLeaf: (nodeId: string) => void;
   /** 打开段落设置弹窗（设置按钮） */
   onOpenSettings: (nodeId: string) => void;
@@ -44,6 +44,7 @@ function mapWriteTree(
   nodes: OutlineNodePublic[],
   chapterByNode: Map<string, ChapterPublic>,
   handlers: WriteTreeHandlers,
+  activeNodeId: string | null,
 ): DataNode[] {
   return nodes.map((node) => {
     const isLeaf = !node.children?.length;
@@ -51,13 +52,14 @@ function mapWriteTree(
     const actual = countContentChars(chapter?.content_md);
     const target = node.target_words || 0;
     const basis = (node.word_length_basis || '').trim();
+    const isActive = Boolean(activeNodeId && node.id === activeNodeId);
 
     const title = (
       <div className={styles.row}>
         {isLeaf ? <ChapterStatusDot status={uiStatus(chapter?.status)} /> : null}
         <button
           type="button"
-          className={styles.rowTitle}
+          className={isActive ? `${styles.rowTitle} ${styles.isActive}` : styles.rowTitle}
           disabled={!isLeaf}
           onClick={() => {
             if (isLeaf) handlers.onOpenLeaf(node.id);
@@ -149,7 +151,7 @@ function mapWriteTree(
       key: node.id,
       title,
       children: node.children?.length
-        ? mapWriteTree(node.children, chapterByNode, handlers)
+        ? mapWriteTree(node.children, chapterByNode, handlers, activeNodeId)
         : undefined,
       isLeaf,
     };
@@ -162,18 +164,20 @@ export function WriteBodyTree({
   expandedKeys,
   onExpand,
   handlers,
+  activeNodeId = null,
 }: {
   tree: OutlineNodePublic[];
   chapterByNode: Map<string, ChapterPublic>;
   expandedKeys: Key[];
   onExpand: TreeProps['onExpand'];
   handlers: WriteTreeHandlers;
+  activeNodeId?: string | null;
 }) {
   if (!tree.length) {
     return <div className={styles.hint}>暂无目录节点，请回「生成方案目录」完成确认</div>;
   }
 
-  const treeData = mapWriteTree(tree, chapterByNode, handlers);
+  const treeData = mapWriteTree(tree, chapterByNode, handlers, activeNodeId);
 
   return (
     <Tree

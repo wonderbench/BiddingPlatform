@@ -669,6 +669,13 @@
             "title": "Id",
             "type": "string"
           },
+          "knowledge_hits": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeHitRef"
+            },
+            "title": "Knowledge Hits",
+            "type": "array"
+          },
           "model_used": {
             "anyOf": [
               {
@@ -1032,6 +1039,25 @@
           "updated_at"
         ],
         "title": "JobPublic",
+        "type": "object"
+      },
+      "KnowledgeHitRef": {
+        "description": "撰写命中的知识条目（仅 ID + 标题，不落全文）。",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "KnowledgeHitRef",
         "type": "object"
       },
       "KnowledgeItemPublic": {

@@ -89,6 +89,8 @@
   --shadow-card: 0 20px 32px rgba(96, 97, 112, 0.102);
   --shadow-dropdown: 0 16px 24px rgba(96, 97, 112, 0.161);
   --shadow-btn: 0 4px 8px rgba(96, 97, 112, 0.161);
+  /* 写标正文右侧编辑分栏：向左投下投影，对齐小晓 editor-pane */
+  --shadow-editor-pane: -8px 0 18px rgba(15, 23, 42, 0.08);
 
   /* Radius */
   --radius-sm: 4px;
@@ -185,4 +187,5 @@
   --shadow-card: 0 20px 32px rgba(0, 0, 0, 0.45);
   --shadow-dropdown: 0 16px 24px rgba(0, 0, 0, 0.5);
   --shadow-btn: 0 4px 8px rgba(0, 0, 0, 0.35);
+  --shadow-editor-pane: -8px 0 18px rgba(0, 0, 0, 0.35);
 }

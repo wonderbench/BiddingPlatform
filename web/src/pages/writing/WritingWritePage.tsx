@@ -561,40 +561,42 @@ export function WritingWritePage() {
           <WriteStatsBar stats={stats} />
         </div>
 
-        <div className={styles.treePanel}>
-          <div className={styles.treeWrap}>
-            <WriteBodyTree
-              tree={tree}
-              chapterByNode={chapterByNode}
-              expandedKeys={expandedKeys}
-              onExpand={(keys) => setExpandedKeys(keys as Key[])}
-              handlers={{
-                onOpenLeaf: (nodeId) => setDrawerNodeId(nodeId),
-                onOpenSettings: (nodeId) => setSettingsNodeId(nodeId),
-                onGenerateLeaf: (nodeId) => void generateLeaf(nodeId),
-                onBatchBranch: startBatchBranch,
-                writing,
-              }}
-            />
+        <div className={`${styles.workspace}${drawerNodeId ? ` ${styles.isSplit}` : ''}`}>
+          <div className={styles.treePanel}>
+            <div className={styles.treeWrap}>
+              <WriteBodyTree
+                tree={tree}
+                chapterByNode={chapterByNode}
+                expandedKeys={expandedKeys}
+                onExpand={(keys) => setExpandedKeys(keys as Key[])}
+                activeNodeId={drawerNodeId}
+                handlers={{
+                  onOpenLeaf: (nodeId) => setDrawerNodeId(nodeId),
+                  onOpenSettings: (nodeId) => setSettingsNodeId(nodeId),
+                  onGenerateLeaf: (nodeId) => void generateLeaf(nodeId),
+                  onBatchBranch: startBatchBranch,
+                  writing,
+                }}
+              />
+            </div>
           </div>
+          <WriteChapterDrawer
+            open={Boolean(drawerNodeId)}
+            projectId={id}
+            chapter={drawerChapter}
+            scoreItems={drawerScores}
+            knowledgeIds={knowledgeIds}
+            knowledgeOptions={knowledgeOptions}
+            writing={writing}
+            onClose={() => setDrawerNodeId(null)}
+            onSaved={(updated) => {
+              setChapters((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+            }}
+            onRewrite={() => void rewriteDrawer()}
+            onKnowledgeChange={setKnowledgeIds}
+          />
         </div>
       </div>
-
-      <WriteChapterDrawer
-        open={Boolean(drawerNodeId)}
-        projectId={id}
-        chapter={drawerChapter}
-        scoreItems={drawerScores}
-        knowledgeIds={knowledgeIds}
-        knowledgeOptions={knowledgeOptions}
-        writing={writing}
-        onClose={() => setDrawerNodeId(null)}
-        onSaved={(updated) => {
-          setChapters((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-        }}
-        onRewrite={() => void rewriteDrawer()}
-        onKnowledgeChange={setKnowledgeIds}
-      />
 
       <WriteParagraphSettingsModal
         open={Boolean(settingsNode)}

@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.domains.knowledge.schemas import KnowledgeHitRef
+
 
 class ChapterPublic(BaseModel):
     id: str
@@ -14,6 +16,7 @@ class ChapterPublic(BaseModel):
     content_md: str
     status: str
     model_used: str | None = None
+    knowledge_hits: list[KnowledgeHitRef] = Field(default_factory=list)
     version: int
     updated_at: datetime
 

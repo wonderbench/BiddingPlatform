@@ -27,6 +27,8 @@ class Chapter(Base):
     content_md: Mapped[str] = mapped_column(Text, nullable=False, default="")
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="empty")
     model_used: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    # 最近一次生成命中的知识库 [{id,title},…]，不落摘录全文
+    knowledge_hits_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

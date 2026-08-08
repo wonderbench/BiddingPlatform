@@ -83,6 +83,7 @@ export * from './hTTPValidationError';
 export * from './jobPublic';
 export * from './jobPublicResult';
 export * from './jobsSummaryApiV1AdminJobsSummaryGet200';
+export * from './knowledgeHitRef';
 export * from './knowledgeItemPublic';
 export * from './knowledgeScope';
 export * from './knowledgeStatus';

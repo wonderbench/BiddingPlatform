@@ -173,6 +173,12 @@ def _job_cancel_requested(db: Session, job_id: str) -> bool:
     return bool(row.cancel_requested)
 
 
+def _serialize_knowledge_hits(hits: list) -> str:
+    """命中条目仅落 id/title，不落摘录全文。"""
+    payload = [{"id": h.id, "title": h.title} for h in hits]
+    return json.dumps(payload, ensure_ascii=False)
+
+
 def _generate_chapter_content(
     db: Session,
     *,
@@ -184,7 +190,7 @@ def _generate_chapter_content(
     rewrite: bool,
     job_id: str | None = None,
     outline_node_id: str | None = None,
-) -> str:
+) -> tuple[str, list]:
     defaults = SettingsAiRepository(db).get_defaults(user_id)
     default_ref = defaults.write_model_ref if defaults else None
     if not default_ref and defaults:
@@ -214,13 +220,15 @@ def _generate_chapter_content(
     score_query_text = score_section.replace("## 本章须响应的评分点\n", "").strip() or None
     project = db.get(Project, project_id)
     explicit_ids = _explicit_knowledge_ids(write_meta, project)
-    knowledge_ctx = match_knowledge_excerpts(
+    knowledge_match = match_knowledge_excerpts(
         db,
         user_id,
         node_title,
         score_query_text=score_query_text,
         explicit_ids=explicit_ids or None,
     )
+    knowledge_ctx = knowledge_match.text
+    knowledge_hits = knowledge_match.hits
     length_hint = (
         f"本章目标篇幅约 {target_words} 字，请控制在合理区间内写完，勿无谓注水。"
         if target_words > 0
@@ -337,7 +345,8 @@ def _generate_chapter_content(
     )
     row = db.get(Chapter, chapter_id) or chapter
     row.model_used = resolved.model_ref
-    return llm_out.content
+    row.knowledge_hits_json = _serialize_knowledge_hits(knowledge_hits)
+    return llm_out.content, knowledge_hits
 
 
 def handle_write_chapters(db: Session, job: Job) -> dict:
@@ -375,6 +384,7 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
 
     written = 0
     errors: list[str] = []
+    knowledge_hits_by_chapter: dict[str, list[dict[str, str]]] = {}
     # 记录进入 generating 前的状态，取消时回退未完成叶子
     prev_status_by_chapter: dict[str, str] = {}
 
@@ -407,7 +417,7 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
         chapter.status = ChapterStatus.GENERATING.value
         db.commit()
         try:
-            content = _generate_chapter_content(
+            content, kb_hits = _generate_chapter_content(
                 db,
                 user_id=user_id,
                 project_id=project_id,
@@ -423,6 +433,9 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
             chapter.version += 1
             db.commit()
             written += 1
+            knowledge_hits_by_chapter[chapter.id] = [
+                {"id": h.id, "title": h.title} for h in kb_hits
+            ]
         except LlmError as exc:
             # 保留流式已写入的局部 content_md
             chapter.status = ChapterStatus.FAILED.value
@@ -442,6 +455,8 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
         raise ChapterJobError("章节编写失败：" + "；".join(errors))
 
     result: dict = {"project_id": project_id, "written": written}
+    if knowledge_hits_by_chapter:
+        result["knowledge_hits_by_chapter"] = knowledge_hits_by_chapter
     if errors:
         result["errors"] = errors
     return result
@@ -471,8 +486,9 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
 
     chapter.status = ChapterStatus.GENERATING.value
     db.commit()
+    kb_hits: list = []
     try:
-        content = _generate_chapter_content(
+        content, kb_hits = _generate_chapter_content(
             db,
             user_id=user_id,
             project_id=project_id,
@@ -498,4 +514,8 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
         logger.exception("rewrite chapter failed id=%s", chapter_id)
         raise ChapterJobError("章节重写失败") from exc
 
-    return {"chapter_id": chapter_id, "chars": len(chapter.content_md)}
+    return {
+        "chapter_id": chapter_id,
+        "chars": len(chapter.content_md),
+        "knowledge_hits": [{"id": h.id, "title": h.title} for h in kb_hits],
+    }

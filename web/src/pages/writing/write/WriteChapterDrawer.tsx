@@ -1,10 +1,11 @@
-import { Button, Drawer, Input, Select, Space, Tag, message } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
+import { Input, Modal, Select, Tag, message } from 'antd';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ApiError,
   patchChapter,
   updateProject,
   type ChapterPublic,
+  type GalleryImagePublic,
   type KnowledgeItemPublic,
 } from '../../../api/client';
 import {
@@ -15,7 +16,17 @@ import {
 } from '../../../utils/scoreResponseScan';
 import type { ScoreItem } from '../../../utils/scoreItems';
 import { countContentChars } from '../../../utils/outlineTreeOps';
+import {
+  extractImageKeywords,
+  markdownTableTemplate,
+  stripMarkdownMedia,
+} from './editorMediaOps';
+import { WriteEditorToolbar, type EditorToolPanel } from './WriteEditorToolbar';
+import { WriteImageInsertPanel } from './WriteImageInsertPanel';
+import { WriteKnowledgeHitsPanel } from './WriteKnowledgeHitsPanel';
 import styles from './WritePage.module.css';
+
+const HISTORY_CAP = 50;
 
 function levelTagColor(level: ScoreResponseLevel): string {
   switch (level) {
@@ -30,6 +41,7 @@ function levelTagColor(level: ScoreResponseLevel): string {
   }
 }
 
+/** 右侧内嵌编辑分栏（对齐小晓 splitter-right，非遮罩 Drawer） */
 export function WriteChapterDrawer({
   open,
   projectId,
@@ -58,16 +70,68 @@ export function WriteChapterDrawer({
   const [content, setContent] = useState('');
   const [saving, setSaving] = useState(false);
   const [savingKb, setSavingKb] = useState(false);
+  const [activePanel, setActivePanel] = useState<EditorToolPanel>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [history, setHistory] = useState<string[]>([]);
+  const [future, setFuture] = useState<string[]>([]);
+  const applyingHistoryRef = useRef(false);
 
   useEffect(() => {
-    if (chapter) setContent(chapter.content_md);
+    if (!chapter) return;
+    applyingHistoryRef.current = true;
+    setContent(chapter.content_md);
+    setHistory([]);
+    setFuture([]);
+    setActivePanel(null);
+    setFullscreen(false);
   }, [chapter?.id, chapter?.content_md]);
+
+  useEffect(() => {
+    if (!open) {
+      setActivePanel(null);
+      setFullscreen(false);
+    }
+  }, [open]);
 
   const hits = useMemo(
     () => scanChapterScoreResponses(content, scoreItems),
     [content, scoreItems],
   );
   const summary = useMemo(() => summarizeChapterResponses(hits), [hits]);
+  const keywords = useMemo(
+    () => extractImageKeywords(chapter?.title ?? '', content),
+    [chapter?.title, content],
+  );
+
+  if (!open) return null;
+
+  const applyContent = (next: string, opts?: { recordHistory?: boolean }) => {
+    const record = opts?.recordHistory !== false;
+    if (record && !applyingHistoryRef.current && next !== content) {
+      setHistory((h) => [...h.slice(-(HISTORY_CAP - 1)), content]);
+      setFuture([]);
+    }
+    applyingHistoryRef.current = false;
+    setContent(next);
+  };
+
+  const undo = () => {
+    if (!history.length) return;
+    const prev = history[history.length - 1];
+    setFuture((f) => [content, ...f].slice(0, HISTORY_CAP));
+    setHistory((h) => h.slice(0, -1));
+    applyingHistoryRef.current = true;
+    setContent(prev);
+  };
+
+  const redo = () => {
+    if (!future.length) return;
+    const [next, ...rest] = future;
+    setHistory((h) => [...h.slice(-(HISTORY_CAP - 1)), content]);
+    setFuture(rest);
+    applyingHistoryRef.current = true;
+    setContent(next);
+  };
 
   const save = async () => {
     if (!projectId || !chapter) return;
@@ -83,111 +147,161 @@ export function WriteChapterDrawer({
     }
   };
 
+  const insertTable = () => {
+    applyContent(`${content.trimEnd()}${markdownTableTemplate()}`);
+    message.success('已插入表格模板');
+  };
+
+  const insertImage = (img: GalleryImagePublic) => {
+    applyContent(`${content.trimEnd()}\n![${img.name}](${img.url})\n`);
+    message.success('已插入图片');
+  };
+
+  const clearMedia = () => {
+    Modal.confirm({
+      title: '清除本段图表？',
+      content: '将移除 Markdown 图片与表格，正文文字保留。',
+      okText: '清除',
+      okButtonProps: { danger: true },
+      onOk: () => {
+        const next = stripMarkdownMedia(content);
+        if (next === content.trim()) {
+          message.info('本段没有可清除的图片或表格');
+          return;
+        }
+        applyContent(next);
+        message.success('已清除图表');
+      },
+    });
+  };
+
+  const paneClass = fullscreen
+    ? `${styles.editorPane} ${styles.editorPaneFullscreen}`
+    : styles.editorPane;
+
   return (
-    <Drawer
-      title={chapter?.title ?? '正文'}
-      width={560}
-      open={open}
-      onClose={onClose}
-      destroyOnClose={false}
-      extra={
-        <Space>
-          <Button onClick={() => void onRewrite()} disabled={!chapter || writing}>
-            重写本段
-          </Button>
-          <Button type="primary" loading={saving} disabled={!chapter} onClick={() => void save()}>
-            保存
-          </Button>
-        </Space>
-      }
-    >
+    <aside className={paneClass} aria-label="正文编辑">
+      <WriteEditorToolbar
+        title={chapter?.title ?? '正文'}
+        hasContent={Boolean(content.trim())}
+        writing={writing}
+        saving={saving}
+        fullscreen={fullscreen}
+        activePanel={activePanel}
+        canUndo={history.length > 0}
+        canRedo={future.length > 0}
+        onRewrite={onRewrite}
+        onSave={() => void save()}
+        onTogglePanel={(panel) => setActivePanel((cur) => (cur === panel ? null : panel))}
+        onClearMedia={clearMedia}
+        onInsertTable={insertTable}
+        onUndo={undo}
+        onRedo={redo}
+        onToggleFullscreen={() => setFullscreen((v) => !v)}
+        onClose={() => {
+          setFullscreen(false);
+          onClose();
+        }}
+      />
+
       {!chapter ? (
-        <span className={styles.hint}>未找到对应章节，请先批量生成或回目录确认</span>
+        <div className={styles.hint}>未找到对应章节，请先批量生成或回目录确认</div>
       ) : (
-        <div className={styles.drawerBody}>
-          <div className={styles.drawerTips}>
-            <span>{countContentChars(content)} 字</span>
-            {scoreItems.length > 0 ? (
-              <span>
-                响应 {summary.covered}/{scoreItems.length}
-              </span>
-            ) : null}
-            {summary.missing > 0 ? (
-              <span className={styles.drawerTipWarn}>{summary.missing} 项未覆盖</span>
-            ) : summary.weak > 0 ? (
-              <span className={styles.drawerTipWarn}>{summary.weak} 项弱覆盖</span>
-            ) : null}
-            <span>内容由 AI 生成，请人工审核</span>
-          </div>
-          <Input.TextArea
-            className={styles.drawerEditor}
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-            autoSize={{ minRows: 14, maxRows: 28 }}
-            disabled={writing}
-          />
-          <div>
-            <div style={{ marginBottom: 6, color: 'var(--color-text-secondary)', fontSize: 12 }}>
-              引用知识库
-            </div>
-            <Select
-              mode="multiple"
-              allowClear
-              size="small"
-              style={{ width: '100%' }}
-              placeholder="写作时优先引用的资料"
-              value={knowledgeIds}
-              loading={savingKb}
-              options={knowledgeOptions.map((it) => ({
-                value: it.id,
-                label: it.scope === 'system' ? `${it.title}（内置）` : it.title,
-              }))}
-              onChange={(ids: string[]) => {
-                onKnowledgeChange(ids);
-                void (async () => {
-                  setSavingKb(true);
-                  try {
-                    const updated = await updateProject(projectId, { knowledge_ids: ids });
-                    onKnowledgeChange(updated.knowledge_ids ?? ids);
-                  } catch (err) {
-                    message.error(err instanceof ApiError ? err.message : '保存知识库引用失败');
-                  } finally {
-                    setSavingKb(false);
-                  }
-                })();
-              }}
-              optionFilterProp="label"
-              maxTagCount="responsive"
-            />
-          </div>
-          <div>
-            <strong>评分点对照</strong>
-            <div className={styles.scoreList} style={{ marginTop: 8 }}>
-              {scoreItems.length === 0 ? (
-                <span className={styles.hint} style={{ padding: 0, textAlign: 'left' }}>
-                  本章未映射评分点
+        <div className={styles.editorMain}>
+          <div className={styles.editorScroll}>
+            <div className={styles.drawerTips}>
+              <span>{countContentChars(content)} 字</span>
+              {scoreItems.length > 0 ? (
+                <span>
+                  响应 {summary.covered}/{scoreItems.length}
                 </span>
-              ) : (
-                hits.map((hit) => (
-                  <div key={hit.item.id} className={styles.scoreItem}>
-                    <div className={styles.scoreItemHead}>
-                      <span>{hit.item.name}</span>
-                      <Tag color={levelTagColor(hit.level)} bordered={false}>
-                        {responseLevelLabel(hit.level)}
-                      </Tag>
-                    </div>
-                    {(hit.item.detail || '').trim() ? (
-                      <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
-                        {hit.item.detail}
+              ) : null}
+              {summary.missing > 0 ? (
+                <span className={styles.drawerTipWarn}>{summary.missing} 项未覆盖</span>
+              ) : summary.weak > 0 ? (
+                <span className={styles.drawerTipWarn}>{summary.weak} 项弱覆盖</span>
+              ) : null}
+              <span className={styles.drawerTipMuted}>内容由 AI 生成，请人工审核</span>
+            </div>
+            <Input.TextArea
+              className={styles.drawerEditor}
+              value={content}
+              onChange={(e) => applyContent(e.target.value)}
+              disabled={writing}
+              rows={16}
+            />
+            <div className={styles.editorField}>
+              <div className={styles.editorFieldLabel}>引用知识库</div>
+              <Select
+                mode="multiple"
+                allowClear
+                size="small"
+                className={styles.editorSelect}
+                placeholder="写作时优先引用的资料"
+                value={knowledgeIds}
+                loading={savingKb}
+                options={knowledgeOptions.map((it) => ({
+                  value: it.id,
+                  label: it.scope === 'system' ? `${it.title}（内置）` : it.title,
+                }))}
+                onChange={(ids: string[]) => {
+                  onKnowledgeChange(ids);
+                  void (async () => {
+                    setSavingKb(true);
+                    try {
+                      const updated = await updateProject(projectId, { knowledge_ids: ids });
+                      onKnowledgeChange(updated.knowledge_ids ?? ids);
+                    } catch (err) {
+                      message.error(err instanceof ApiError ? err.message : '保存知识库引用失败');
+                    } finally {
+                      setSavingKb(false);
+                    }
+                  })();
+                }}
+                optionFilterProp="label"
+                maxTagCount="responsive"
+              />
+            </div>
+            <div className={styles.editorField}>
+              <div className={styles.editorFieldLabel}>评分点对照</div>
+              <div className={styles.scoreList}>
+                {scoreItems.length === 0 ? (
+                  <span className={styles.scoreEmpty}>本章未映射评分点</span>
+                ) : (
+                  hits.map((hit) => (
+                    <div key={hit.item.id} className={styles.scoreItem}>
+                      <div className={styles.scoreItemHead}>
+                        <span>{hit.item.name}</span>
+                        <Tag color={levelTagColor(hit.level)} bordered={false}>
+                          {responseLevelLabel(hit.level)}
+                        </Tag>
                       </div>
-                    ) : null}
-                  </div>
-                ))
-              )}
+                      {(hit.item.detail || '').trim() ? (
+                        <div className={styles.scoreItemDetail}>{hit.item.detail}</div>
+                      ) : null}
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           </div>
+
+          {activePanel === 'knowledge' ? (
+            <WriteKnowledgeHitsPanel
+              hits={chapter.knowledge_hits ?? []}
+              onClose={() => setActivePanel(null)}
+            />
+          ) : null}
+
+          {activePanel === 'images' ? (
+            <WriteImageInsertPanel
+              keywords={keywords}
+              onInsert={insertImage}
+              onClose={() => setActivePanel(null)}
+            />
+          ) : null}
         </div>
       )}
-    </Drawer>
+    </aside>
   );
 }

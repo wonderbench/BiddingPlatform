@@ -4,10 +4,12 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { KnowledgeHitRef } from './knowledgeHitRef';
 
 export interface ChapterPublic {
   content_md: string;
   id: string;
+  knowledge_hits?: KnowledgeHitRef[];
   model_used?: string | null;
   outline_node_id: string;
   project_id: string;
