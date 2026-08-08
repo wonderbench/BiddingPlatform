@@ -126,11 +126,11 @@
 }
 
 .statValueAccent {
-  color: var(--color-success);
+  color: var(--color-warning);
 }
 
 .statValueAccent em {
-  color: var(--color-success);
+  color: var(--color-warning);
 }
 
 .treePanel {

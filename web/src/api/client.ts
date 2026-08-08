@@ -951,7 +951,7 @@ export function patchChapter(
 
 export function writeChapters(
   projectId: string,
-  payload?: { node_ids?: string[] },
+  payload?: { node_ids?: string[]; force?: boolean },
 ): Promise<{ job_id: string }> {
   return apiRequest<{ job_id: string }>(`/projects/${projectId}/chapters/write`, {
     method: 'POST',

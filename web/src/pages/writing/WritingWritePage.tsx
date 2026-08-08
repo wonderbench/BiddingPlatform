@@ -80,7 +80,6 @@ export function WritingWritePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [writing, setWriting] = useState(false);
-  const [hadBatchRun, setHadBatchRun] = useState(false);
   const [expandedKeys, setExpandedKeys] = useState<Key[]>([]);
   const [scoreItems, setScoreItems] = useState<ScoreItem[]>([]);
   const [knowledgeIds, setKnowledgeIds] = useState<string[]>([]);
@@ -208,7 +207,6 @@ export function WritingWritePage() {
 
   const stopWaiting = () => {
     waitAbortRef.current?.abort();
-    setHadBatchRun(true);
     setWriting(false);
     message.info('已停止等待生成结果');
     if (id) void listChapters(id).then((data) => setChapters(data.chapters)).catch(() => undefined);
@@ -240,10 +238,15 @@ export function WritingWritePage() {
   }, [tree, leaves, chapterByNode]);
 
   const showContinue =
-    !writing &&
-    hadBatchRun &&
-    stats.leafCount > 0 &&
-    stats.doneLeafCount < stats.leafCount;
+    !writing && stats.leafCount > 0 && stats.doneLeafCount > 0 && stats.doneLeafCount < stats.leafCount;
+  const showRegenerate =
+    !writing && stats.leafCount > 0 && stats.doneLeafCount >= stats.leafCount;
+
+  const batchFooterLabel = showRegenerate
+    ? '重新生成'
+    : showContinue
+      ? '继续生成'
+      : '批量生成';
 
   const keysToShowLevel = useCallback(
     (maxVisibleLevel: number) =>
@@ -273,12 +276,14 @@ export function WritingWritePage() {
     );
   }, [settingsNode, settingsIsLeaf, writeMeta]);
 
-  const runWriteJob = async (nodeIds?: string[]) => {
+  const runWriteJob = async (opts?: { nodeIds?: string[]; force?: boolean }) => {
     if (!id) return;
     setWriting(true);
-    setHadBatchRun(true);
     try {
-      const { job_id } = await writeChapters(id, nodeIds ? { node_ids: nodeIds } : {});
+      const { job_id } = await writeChapters(id, {
+        ...(opts?.nodeIds ? { node_ids: opts.nodeIds } : {}),
+        ...(opts?.force ? { force: true } : {}),
+      });
       const job = await waitWriteJobWithPoll(job_id, 300_000);
       if (job.status === 'failed') {
         message.error(job.error || '编写失败');
@@ -295,6 +300,16 @@ export function WritingWritePage() {
   };
 
   const startBatchAll = () => {
+    if (showRegenerate) {
+      Modal.confirm({
+        title: '重新生成',
+        content: '将覆盖全部已有正文并重新生成，确认继续？',
+        okText: '重新生成',
+        okButtonProps: { danger: true },
+        onOk: () => runWriteJob({ force: true }),
+      });
+      return;
+    }
     Modal.confirm({
       title: showContinue ? '继续生成' : '批量生成',
       content: '将为未完成的正文节点生成内容，已有正文默认跳过。确认开始？',
@@ -309,7 +324,7 @@ export function WritingWritePage() {
     Modal.confirm({
       title: '批量生成本枝',
       content: `将生成「${node.title}」下 ${leafIds.length} 个正文节点（已有正文默认跳过）。`,
-      onOk: () => runWriteJob(leafIds),
+      onOk: () => runWriteJob({ nodeIds: leafIds }),
     });
   };
 
@@ -318,7 +333,6 @@ export function WritingWritePage() {
     const chapter = chapterByNode.get(nodeId);
     if (chapter && isChapterDone(chapter)) {
       setWriting(true);
-      setHadBatchRun(true);
       try {
         const { job_id } = await rewriteChapter(id, chapter.id);
         const job = await waitWriteJobWithPoll(job_id, 180_000);
@@ -336,13 +350,12 @@ export function WritingWritePage() {
       }
       return;
     }
-    await runWriteJob([nodeId]);
+    await runWriteJob({ nodeIds: [nodeId] });
   };
 
   const rewriteDrawer = async () => {
     if (!id || !drawerChapter) return;
     setWriting(true);
-    setHadBatchRun(true);
     try {
       const { job_id } = await rewriteChapter(id, drawerChapter.id);
       const job = await waitWriteJobWithPoll(job_id, 180_000);
@@ -465,7 +478,7 @@ export function WritingWritePage() {
                 disabled={leaves.length === 0}
                 onClick={startBatchAll}
               >
-                {showContinue ? '继续生成' : '批量生成'}
+                {batchFooterLabel}
               </Button>
             )
           }

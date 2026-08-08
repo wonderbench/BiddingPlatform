@@ -736,6 +736,12 @@
             ],
             "description": "不传则编写全部叶子章节",
             "title": "Node Ids"
+          },
+          "force": {
+            "default": false,
+            "description": "True：覆盖已有正文（底栏重新生成）",
+            "title": "Force",
+            "type": "boolean"
           }
         },
         "title": "ChapterWriteRequest",
