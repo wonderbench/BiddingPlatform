@@ -16,3 +16,8 @@ class PlanGenerateError(AppError):
 class PlanVersionConflictError(AppError):
     def __init__(self) -> None:
         super().__init__(message="规划稿版本冲突，请刷新后重试", code=40941, http_status=409)
+
+
+class PlanBusyError(AppError):
+    def __init__(self, message: str = "规划正在生成，请稍后再保存") -> None:
+        super().__init__(message=message, code=40942, http_status=409)

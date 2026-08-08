@@ -110,3 +110,15 @@ def jobs_summary(
 ) -> dict:
     data = AdminService(db).jobs_summary()
     return success(data=data.model_dump(mode="json"))
+
+
+@router.get("/storage-integrity")
+def storage_integrity(
+    _user: User = Depends(_admin_or_viewer),
+    db: Session = Depends(get_db),
+) -> dict:
+    """库有记录但文件缺失的扫描报告（只读）。"""
+    from app.domains.admin.integrity import scan_storage_integrity
+
+    report = scan_storage_integrity(db)
+    return success(data=report.to_dict())

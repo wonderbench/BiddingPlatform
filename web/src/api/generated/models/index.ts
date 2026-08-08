@@ -207,6 +207,7 @@ export * from './searchImagesApiV1ImagesSearchGetParams';
 export * from './sourceFilePublic';
 export * from './startParseApiV1ProjectsProjectIdParsePost200';
 export * from './startProjectExportApiV1ProjectsProjectIdExportPost200';
+export * from './storageIntegrityApiV1AdminStorageIntegrityGet200';
 export * from './tableStyleOptions';
 export * from './testMineruConnectionApiV1SettingsMineruTestPost200';
 export * from './testProviderConnectionApiV1SettingsProvidersProviderIdTestPost200';

@@ -7,3 +7,5 @@ class HealthData(BaseModel):
     files_root_writable: bool
     sqlite_path: str
     app_env: str
+    schema_ok: bool | None = None
+    disk_free_mb: float | None = None

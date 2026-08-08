@@ -9,7 +9,8 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "gen:api": "orval --config orval.config.ts",
-    "check:api": "npm run gen:api && git diff --exit-code -- src/api/generated/models"
+    "check:api": "npm run gen:api && git diff --exit-code -- src/api/generated/models",
+    "test": "vitest run"
   },
   "dependencies": {
     "@ant-design/icons": "^6.3.2",
@@ -30,6 +31,7 @@
     "orval": "^8.23.0",
     "oxlint": "^1.75.0",
     "typescript": "~6.0.2",
-    "vite": "^8.2.0"
+    "vite": "^8.2.0",
+    "vitest": "^3.2.7"
   }
 }

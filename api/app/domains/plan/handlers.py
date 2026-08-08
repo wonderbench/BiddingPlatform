@@ -78,6 +78,7 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
     # 先占位已由 PlanService.generate 完成；此处确保 Worker 侧仍有 generating 行
     repo = PlanRepository(db)
     existing = db.get(WritingPlan, project_id)
+    expected_revision = int(getattr(existing, "revision", 1) or 1) if existing else 1
     if existing is None:
         existing = WritingPlan(
             project_id=project_id,
@@ -213,6 +214,10 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         assert_can_publish(db, job, claim_generation=int(job.claim_generation or 0))
     except LeaseLostError as exc:
         raise PlanJobError(exc.message) from exc
+
+    final_pre = db.get(WritingPlan, project_id)
+    if final_pre is not None and int(getattr(final_pre, "revision", 1) or 1) != expected_revision:
+        raise PlanJobError("规划稿版本已变更，已取消发布")
 
     content, truncated = truncate_plan_markdown(content)
     actor = db.get(User, user_id)

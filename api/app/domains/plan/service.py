@@ -147,6 +147,12 @@ class PlanService:
 
             raise PlanVersionConflictError()
 
+        meta_pre = _loads_meta(row.meta_json)
+        if bool(meta_pre.get("generating")) and payload.content_md != (row.content_md or ""):
+            from app.domains.plan.errors import PlanBusyError
+
+            raise PlanBusyError()
+
         content, truncated = truncate_plan_markdown(payload.content_md)
         meta = _loads_meta(row.meta_json)
         meta["truncated"] = truncated

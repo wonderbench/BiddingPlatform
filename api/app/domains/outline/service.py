@@ -14,6 +14,7 @@ from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
 from app.domains.outline.chapter_titles import resolve_outline_chapter_titles
 from app.domains.outline.errors import (
+    OutlineBusyError,
     OutlineDirectionNotFoundError,
     OutlineGenerateError,
     OutlineNotFoundError,
@@ -444,6 +445,20 @@ class OutlineService:
         payload: OutlineReplaceRequest,
     ) -> OutlineTreePublic:
         project = assert_project_access(self._db, user, project_id, write=True)
+
+        # 生成中禁止整树覆盖，避免多标签与 AI 发布竞态
+        from app.domains.jobs.repository import JobRepository
+
+        busy = JobRepository(self._db).list_active_for_project(
+            project_id,
+            [
+                JobType.GEN_OUTLINE.value,
+                JobType.OUTLINE_AI_DIFF.value,
+                JobType.OUTLINE_AI_OPTIMIZE.value,
+            ],
+        )
+        if busy:
+            raise OutlineBusyError()
 
         resolved_nodes: list[OutlineNode] = []
         for idx, item in enumerate(payload.nodes):
