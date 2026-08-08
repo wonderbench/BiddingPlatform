@@ -17,7 +17,7 @@ import {
   TrophyOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Dropdown, Input, InputNumber, Modal, Popconfirm, Radio, Space, Switch, Table, Upload, Tooltip, message } from 'antd';
+import { Alert, App, Button, Dropdown, Input, InputNumber, Modal, Popconfirm, Radio, Space, Switch, Table, Upload, Tooltip } from 'antd';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAppSider } from '../../contexts/AppSiderContext';
@@ -183,6 +183,7 @@ function preserveWritingMainScroll(run: () => void) {
 export function WritingEntryPage() {
   const navigate = useNavigate();
   const { id: routeId } = useParams();
+  const { message, modal } = App.useApp();
   const [projectId, setProjectId] = useState<string | undefined>(routeId);
   const bidId = projectId || routeId || 'new';
 
@@ -684,7 +685,7 @@ export function WritingEntryPage() {
   };
 
   const confirmRefreshScores = () => {
-    Modal.confirm({
+    modal.confirm({
       title: '重抽评分（调用 LLM）',
       content:
         '将按当前模型档调用大模型重新抽取评分项，并覆盖现有评分。会消耗 Token 额度；概况与目录/清单会保留（目录/清单仍会轻量重抽）。是否继续？',
@@ -847,7 +848,7 @@ export function WritingEntryPage() {
       return;
     }
     if (reselect) {
-      Modal.confirm({
+      modal.confirm({
         title: '更换写作标段',
         content:
           '改选后仅按新标段重新过滤工程量清单展示；已保存的目录、规划与正文不会自动作废。确认继续？',
@@ -1020,7 +1021,7 @@ export function WritingEntryPage() {
         if (err instanceof ApiError && (err.code === 40041 || err.code === 40043)) {
           const emptyScores = err.code === 40041;
           const ok = await new Promise<boolean>((resolve) => {
-            Modal.confirm({
+            modal.confirm({
               title: emptyScores ? '评分标准为空' : '存在低置信评分项',
               content: emptyScores
                 ? '确认按自建目录写作？系统将记录此次确认。'

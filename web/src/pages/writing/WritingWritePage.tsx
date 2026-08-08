@@ -686,6 +686,8 @@ export function WritingWritePage() {
                         projectId: id,
                         to: 'outline',
                         onDone: () => navigate(`/bids/${id}/outline`),
+                        message,
+                        modal,
                       });
                     },
                   },

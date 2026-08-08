@@ -1,4 +1,5 @@
-import { Modal, message } from 'antd';
+import type { MessageInstance } from 'antd/es/message/interface';
+import type { HookAPI as ModalHookAPI } from 'antd/es/modal/useModal';
 import { ApiError, rollbackProject, type ProjectRollbackTo } from '../../api/client';
 import { clearJob, type JobSessionKind } from './jobSession';
 
@@ -28,9 +29,12 @@ export function confirmProjectRollback(opts: {
   projectId: string;
   to: ProjectRollbackTo;
   onDone: () => void;
+  /** 由页面 App.useApp() 注入 */
+  message: MessageInstance;
+  modal: ModalHookAPI;
 }): void {
   const meta = COPY[opts.to];
-  Modal.confirm({
+  opts.modal.confirm({
     title: meta.title,
     content: meta.content,
     okText: '确认回退',
@@ -39,10 +43,10 @@ export function confirmProjectRollback(opts: {
       try {
         await rollbackProject(opts.projectId, opts.to);
         for (const kind of meta.clearKinds) clearJob(kind, opts.projectId);
-        message.success('已回退');
+        opts.message.success('已回退');
         opts.onDone();
       } catch (err) {
-        message.error(err instanceof ApiError ? err.message : '回退失败');
+        opts.message.error(err instanceof ApiError ? err.message : '回退失败');
         throw err;
       }
     },

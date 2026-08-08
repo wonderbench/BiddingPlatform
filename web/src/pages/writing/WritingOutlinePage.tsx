@@ -10,7 +10,7 @@ import {
   SubnodeOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
-import { Button, Collapse, Dropdown, Input, Modal, Space, Spin, Splitter, Table, Tooltip, Tree, message } from 'antd';
+import { App, Button, Collapse, Dropdown, Input, Space, Spin, Splitter, Table, Tooltip, Tree } from 'antd';
 import type { DataNode, TreeProps } from 'antd/es/tree';
 import { DirectionEditModal } from '../../components/DirectionEditModal';
 import { DirectionsBatchEditModal } from '../../components/DirectionsBatchEditModal';
@@ -277,6 +277,7 @@ function mapTreeEditable(opts: MapTreeEditableOpts): DataNode[] {
 export function WritingOutlinePage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
+  const { message, modal } = App.useApp();
   const [tree, setTree] = useState<OutlineNodePublic[]>([]);
   const [directions, setDirections] = useState<OutlineDirectionPublic[]>([]);
   const [projectTitle, setProjectTitle] = useState('');
@@ -665,7 +666,7 @@ export function WritingOutlinePage() {
       });
     };
     if (nodeHasDescendants(tree, nodeId)) {
-      Modal.confirm({
+      modal.confirm({
         title: '删除节点',
         content: '将同时删除其下所有子节点，是否继续？',
         okText: '删除',
@@ -692,7 +693,7 @@ export function WritingOutlinePage() {
   }, [tree]);
 
   const onClearOutline = useCallback(() => {
-    Modal.confirm({
+    modal.confirm({
       title: '删除目录',
       content: '将清空预览目录（需点击保存后才会写入服务端）',
       okText: '删除',
@@ -935,6 +936,8 @@ export function WritingOutlinePage() {
                         projectId: id,
                         to: 'plan',
                         onDone: () => navigate(`/bids/${id}/plan`),
+                        message,
+                        modal,
                       });
                     },
                   },
