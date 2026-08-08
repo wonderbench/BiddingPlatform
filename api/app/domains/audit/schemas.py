@@ -50,7 +50,15 @@ class AuditFindingPublic(BaseModel):
     suggestion: str
     chapter_title: str | None = None
     status: str
+    review_note: str | None = None
+    reviewed_at: datetime | None = None
+    reviewed_by: str | None = None
     created_at: datetime
+
+
+class AuditFindingUpdateRequest(BaseModel):
+    status: Literal["open", "resolved", "ignored"]
+    review_note: str | None = Field(default=None, max_length=2000)
 
 
 class AuditReportPublic(BaseModel):

@@ -131,8 +131,10 @@ def test_must_change_password_cleared_on_password_change(
         json={"old_password": "123456", "new_password": "654321"},
     )
     assert changed.status_code == 200
+    new_token = changed.json()["data"]["access_token"]
+    headers2 = {"Authorization": f"Bearer {new_token}"}
 
-    me2 = client.get("/api/v1/auth/me", headers=headers)
+    me2 = client.get("/api/v1/auth/me", headers=headers2)
     assert me2.json()["data"]["must_change_password"] is False
 
 

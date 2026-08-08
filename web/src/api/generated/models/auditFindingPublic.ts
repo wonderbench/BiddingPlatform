@@ -12,6 +12,9 @@ export interface AuditFindingPublic {
   detail: string;
   id: string;
   project_id: string;
+  review_note?: string | null;
+  reviewed_at?: string | null;
+  reviewed_by?: string | null;
   severity: string;
   status: string;
   suggestion: string;

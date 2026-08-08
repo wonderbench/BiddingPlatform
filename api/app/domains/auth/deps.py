@@ -36,7 +36,7 @@ def get_current_user(
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise UnauthorizedError()
     try:
-        user_id = decode_access_token(credentials.credentials)
+        user_id, token_version = decode_access_token(credentials.credentials)
     except jwt.PyJWTError:
         raise UnauthorizedError() from None
 
@@ -45,6 +45,9 @@ def get_current_user(
         raise UnauthorizedError()
     if not user.is_active:
         raise AccountDisabledError()
+    # token_version 提升后旧 JWT 立即失效（重置口令 / 撤销会话）
+    if int(getattr(user, "token_version", 0) or 0) != token_version:
+        raise UnauthorizedError()
     if user.must_change_password:
         key = (request.method.upper(), request.url.path)
         if key not in _MUST_CHANGE_PASSWORD_ALLOW:

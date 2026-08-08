@@ -23,12 +23,14 @@ from app.domains.audit.models import AuditFinding, AuditProject
 from app.domains.audit.repository import AuditRepository
 from app.domains.audit.schemas import (
     AuditFindingPublic,
+    AuditFindingUpdateRequest,
     AuditFrameworkConfirmRequest,
     AuditFrameworkUpdateRequest,
     AuditProjectCreateRequest,
     AuditProjectPublic,
     AuditReportPublic,
 )
+from app.domains.admin.logging import record_activity
 from app.domains.audit.text_extract import extract_plain_text, write_extracted_text
 from app.domains.auth.enums import UserRole
 from app.domains.auth.errors import ViewerWriteForbiddenError
@@ -389,6 +391,41 @@ class AuditService:
         assert_audit_project_access(self._db, user, project_id, write=False)
         return [self._finding_to_public(f) for f in self._repo.list_findings(project_id)]
 
+    def update_finding(
+        self,
+        user: User,
+        project_id: str,
+        finding_id: str,
+        payload: AuditFindingUpdateRequest,
+    ) -> AuditFindingPublic:
+        assert_audit_project_access(self._db, user, project_id, write=True)
+        row = self._db.get(AuditFinding, finding_id)
+        if row is None or row.project_id != project_id:
+            raise AuditStateError("发现项不存在")
+        allowed = {s.value for s in AuditFindingStatus}
+        if payload.status not in allowed:
+            raise AuditStateError("无效状态")
+        row.status = payload.status
+        if payload.review_note is not None:
+            note = payload.review_note.strip()
+            row.review_note = note or None
+        row.reviewed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        row.reviewed_by = user.id
+        self._db.commit()
+        self._db.refresh(row)
+        record_activity(
+            self._db,
+            actor_user_id=user.id,
+            actor_username=user.username,
+            action="audit.finding_update",
+            summary=f"更新发现项状态为 {payload.status}",
+            resource_type="audit_finding",
+            resource_id=finding_id,
+            project_id=project_id,
+        )
+        self._db.commit()
+        return self._finding_to_public(row)
+
     def get_report(self, user: User, project_id: str) -> AuditReportPublic:
         row = assert_audit_project_access(self._db, user, project_id, write=False)
         findings = [self._finding_to_public(f) for f in self._repo.list_findings(project_id)]
@@ -619,6 +656,9 @@ class AuditService:
             suggestion=row.suggestion,
             chapter_title=row.chapter_title,
             status=row.status,
+            review_note=getattr(row, "review_note", None),
+            reviewed_at=getattr(row, "reviewed_at", None),
+            reviewed_by=getattr(row, "reviewed_by", None),
             created_at=row.created_at,
         )
 

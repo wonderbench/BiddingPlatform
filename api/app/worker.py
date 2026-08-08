@@ -223,6 +223,9 @@ def _run_loop(slot: int = 0) -> None:
         now = time.time()
         if now - last_heartbeat >= HEARTBEAT_INTERVAL_SEC:
             logger.info("worker heartbeat id=%s", worker_id)
+            from app.domains.admin.heartbeat import write_worker_heartbeat
+
+            write_worker_heartbeat(worker_id=worker_id)
             last_heartbeat = now
 
         if not did:

@@ -29,6 +29,7 @@ class UserPublic(BaseModel):
     role: str
     avatar_url: str | None
     must_change_password: bool = False
+    last_login_at: datetime | None = None
     created_at: datetime
 
 
@@ -39,3 +40,10 @@ class UserUpdateRequest(BaseModel):
 class PasswordChangeRequest(BaseModel):
     old_password: str = Field(..., min_length=6, max_length=72)
     new_password: str = Field(..., min_length=6, max_length=72)
+
+
+class WorkSummaryResponse(BaseModel):
+    recent_projects: list[dict]
+    active_jobs: list[dict]
+    failed_jobs: list[dict]
+    last_login_at: datetime | None = None

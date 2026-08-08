@@ -58,8 +58,17 @@ def change_password(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    AuthService(db).change_password(user, payload)
-    return success(data=None)
+    data = AuthService(db).change_password(user, payload)
+    return success(data=data.model_dump())
+
+
+@router.get("/me/work-summary")
+def work_summary(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = AuthService(db).work_summary(user)
+    return success(data=data.model_dump(mode="json"))
 
 
 @router.post("/me/avatar")

@@ -6,6 +6,7 @@ import {
   ApiError,
   fetchAdminJobsSummary,
   fetchAdminUsage,
+  fetchStorageIntegrity,
   type JobSummaryItem,
   type UsageAggregateItem,
 } from '../../api/client';
@@ -14,19 +15,33 @@ export function ObservePage() {
   const [loading, setLoading] = useState(true);
   const [usage, setUsage] = useState<UsageAggregateItem[]>([]);
   const [jobs, setJobs] = useState<JobSummaryItem[]>([]);
+  const [integrityMissing, setIntegrityMissing] = useState<number | null>(null);
+  const [heartbeat, setHeartbeat] = useState<string>('—');
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       setLoading(true);
       try {
-        const [usageRes, jobsRes] = await Promise.all([
+        const [usageRes, jobsRes, integrity] = await Promise.all([
           fetchAdminUsage(),
           fetchAdminJobsSummary(),
+          fetchStorageIntegrity().catch(() => null),
         ]);
         if (!cancelled) {
           setUsage(usageRes.items);
           setJobs(jobsRes.items);
+          const hb = jobsRes.worker_heartbeat;
+          setHeartbeat(
+            hb?.at
+              ? `${hb.worker_id ?? 'worker'} · ${dayjs(hb.at).format('MM-DD HH:mm')}`
+              : '暂无',
+          );
+          setIntegrityMissing(
+            integrity && typeof integrity.missing_count === 'number'
+              ? integrity.missing_count
+              : null,
+          );
         }
       } catch (err) {
         if (!cancelled) {
@@ -107,6 +122,12 @@ export function ObservePage() {
       <div className="card section-block" style={{ marginBottom: 16 }}>
         <Typography.Text type="secondary">任务成功率（已结束任务中 succeeded 占比）</Typography.Text>
         <Progress percent={totals.successRate} status="active" style={{ marginTop: 8 }} />
+        <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>
+          Worker 心跳：{heartbeat}
+          {integrityMissing == null
+            ? null
+            : ` · 存储缺失 ${integrityMissing} 项`}
+        </Typography.Paragraph>
       </div>
 
       <Row gutter={[16, 16]}>

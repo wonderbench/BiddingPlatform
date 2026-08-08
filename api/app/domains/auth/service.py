@@ -7,6 +7,12 @@ from pathlib import Path
 from threading import Lock
 from uuid import uuid4
 
+from datetime import UTC, datetime
+from pathlib import Path
+from threading import Lock
+from uuid import uuid4
+
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -27,8 +33,12 @@ from app.domains.auth.schemas import (
     TokenData,
     UserPublic,
     UserUpdateRequest,
+    WorkSummaryResponse,
 )
 from app.domains.auth.security import create_access_token, hash_password, verify_password
+from app.domains.jobs.enums import JobStatus
+from app.domains.jobs.models import Job
+from app.domains.projects.models import Project
 
 _AVATAR_MAX_BYTES = 2 * 1024 * 1024
 _AVATAR_TYPES = frozenset({"image/png", "image/jpeg", "image/webp"})
@@ -114,6 +124,7 @@ class AuthService:
                 self._db.commit()
             raise AccountDisabledError()
         _clear_login_failures(username, ip)
+        user.last_login_at = datetime.now(UTC).replace(tzinfo=None)
         record_activity(
             self._db,
             actor_user_id=user.id,
@@ -123,7 +134,13 @@ class AuthService:
             ip=ip,
         )
         self._db.commit()
-        return TokenData(access_token=create_access_token(user.id))
+        self._db.refresh(user)
+        return TokenData(
+            access_token=create_access_token(
+                user.id,
+                token_version=int(getattr(user, "token_version", 0) or 0),
+            )
+        )
 
     def get_me(self, user: User) -> UserPublic:
         return self._to_public(user)
@@ -144,12 +161,15 @@ class AuthService:
             self._db.commit()
         return self._to_public(user)
 
-    def change_password(self, user: User, payload: PasswordChangeRequest) -> None:
+    def change_password(self, user: User, payload: PasswordChangeRequest) -> TokenData:
         if not verify_password(payload.old_password, user.password_hash):
             raise InvalidOldPasswordError()
         user.password_hash = hash_password(payload.new_password)
         user.must_change_password = False
+        # 提升版本使其他设备旧令牌失效；本端返回新令牌
+        user.token_version = int(getattr(user, "token_version", 0) or 0) + 1
         self._db.commit()
+        self._db.refresh(user)
         record_activity(
             self._db,
             actor_user_id=user.id,
@@ -158,6 +178,63 @@ class AuthService:
             summary="修改密码",
         )
         self._db.commit()
+        return TokenData(
+            access_token=create_access_token(user.id, token_version=user.token_version)
+        )
+
+    def work_summary(self, user: User) -> WorkSummaryResponse:
+        projects = list(
+            self._db.scalars(
+                select(Project)
+                .where(Project.user_id == user.id)
+                .order_by(Project.updated_at.desc())
+                .limit(8)
+            )
+        )
+        active = list(
+            self._db.scalars(
+                select(Job)
+                .where(
+                    Job.user_id == user.id,
+                    Job.status.in_([JobStatus.PENDING.value, JobStatus.RUNNING.value]),
+                )
+                .order_by(Job.updated_at.desc())
+                .limit(10)
+            )
+        )
+        failed = list(
+            self._db.scalars(
+                select(Job)
+                .where(Job.user_id == user.id, Job.status == JobStatus.FAILED.value)
+                .order_by(Job.updated_at.desc())
+                .limit(10)
+            )
+        )
+
+        def _job_brief(job: Job) -> dict:
+            return {
+                "id": job.id,
+                "type": job.type,
+                "status": job.status,
+                "project_id": job.project_id,
+                "error": job.error,
+                "updated_at": job.updated_at,
+            }
+
+        return WorkSummaryResponse(
+            recent_projects=[
+                {
+                    "id": p.id,
+                    "title": p.title,
+                    "current_step": p.current_step,
+                    "updated_at": p.updated_at,
+                }
+                for p in projects
+            ],
+            active_jobs=[_job_brief(j) for j in active],
+            failed_jobs=[_job_brief(j) for j in failed],
+            last_login_at=getattr(user, "last_login_at", None),
+        )
 
     def upload_avatar(
         self,
@@ -208,5 +285,6 @@ class AuthService:
             role=user.role,
             avatar_url=user.avatar_url,
             must_change_password=user.must_change_password,
+            last_login_at=getattr(user, "last_login_at", None),
             created_at=user.created_at,
         )

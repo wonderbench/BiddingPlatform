@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.errors import AppError
 from app.core.response import success
-from app.domains.admin.schemas import AdminUserCreateRequest, AdminUserUpdateRequest
+from app.domains.admin.schemas import AdminResetPasswordRequest, AdminUserCreateRequest, AdminUserUpdateRequest
 from app.domains.admin.service import AdminService
 from app.domains.auth.deps import require_roles
 from app.domains.auth.models import User
@@ -51,7 +51,28 @@ def update_user(
     try:
         data = AdminService(db).update_user(user, user_id, payload)
     except ValueError as exc:
-        raise AppError(message=str(exc), code=40411, http_status=404) from exc
+        raise AppError(message=str(exc), code=40020, http_status=400) from exc
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/users/{user_id}/reset-password")
+def reset_password(
+    user_id: str,
+    payload: AdminResetPasswordRequest,
+    user: User = Depends(_admin_only),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = AdminService(db).reset_password(user, user_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/users/{user_id}/revoke-sessions")
+def revoke_sessions(
+    user_id: str,
+    user: User = Depends(_admin_only),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = AdminService(db).revoke_sessions(user, user_id)
     return success(data=data.model_dump(mode="json"))
 
 
@@ -109,6 +130,58 @@ def jobs_summary(
     db: Session = Depends(get_db),
 ) -> dict:
     data = AdminService(db).jobs_summary()
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.get("/jobs")
+def list_jobs(
+    _user: User = Depends(_admin_or_viewer),
+    db: Session = Depends(get_db),
+    status: str | None = Query(default=None),
+    type: str | None = Query(default=None, alias="type"),
+    project_id: str | None = Query(default=None),
+    user_id: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+) -> dict:
+    data = AdminService(db).list_jobs(
+        status=status,
+        job_type=type,
+        project_id=project_id,
+        user_id=user_id,
+        page=page,
+        page_size=page_size,
+    )
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.get("/jobs/{job_id}")
+def get_job(
+    job_id: str,
+    _user: User = Depends(_admin_or_viewer),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = AdminService(db).get_job(job_id)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/jobs/{job_id}/cancel")
+def cancel_job(
+    job_id: str,
+    user: User = Depends(_admin_only),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = AdminService(db).cancel_job(user, job_id)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/jobs/{job_id}/retry")
+def retry_job(
+    job_id: str,
+    user: User = Depends(_admin_only),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = AdminService(db).retry_job(user, job_id)
     return success(data=data.model_dump(mode="json"))
 
 

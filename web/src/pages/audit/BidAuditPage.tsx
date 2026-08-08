@@ -13,6 +13,7 @@ import {
   Dropdown,
   Empty,
   Modal,
+  Space,
   Spin,
   Steps,
   Tag,
@@ -36,6 +37,7 @@ import {
   listAuditProjects,
   pollJobUntilDone,
   runAuditCheck,
+  updateAuditFinding,
   uploadAuditBid,
   uploadAuditTender,
 } from '../../api/client';
@@ -720,6 +722,7 @@ export function BidAuditPage() {
                   >
                     {f.severity}
                   </Tag>
+                  <Tag>{f.status}</Tag>
                   <strong>{f.title}</strong>
                   {f.chapter_title ? (
                     <Typography.Text type="secondary" style={{ marginLeft: 8 }}>
@@ -728,6 +731,58 @@ export function BidAuditPage() {
                   ) : null}
                   {' — '}
                   {f.detail}
+                  {selected ? (
+                    <div style={{ marginTop: 8 }}>
+                      <Space size="small">
+                        <Button
+                          size="small"
+                          disabled={f.status === 'resolved'}
+                          onClick={() => {
+                            void (async () => {
+                              try {
+                                await updateAuditFinding(selected.id, f.id, {
+                                  status: 'resolved',
+                                  review_note: '已整改',
+                                });
+                                message.success('已标记为已整改');
+                                const report = await getAuditReport(selected.id);
+                                setReportDetail(report);
+                              } catch (err) {
+                                message.error(
+                                  err instanceof ApiError ? err.message : '更新失败',
+                                );
+                              }
+                            })();
+                          }}
+                        >
+                          已整改
+                        </Button>
+                        <Button
+                          size="small"
+                          disabled={f.status === 'ignored'}
+                          onClick={() => {
+                            void (async () => {
+                              try {
+                                await updateAuditFinding(selected.id, f.id, {
+                                  status: 'ignored',
+                                  review_note: '已忽略',
+                                });
+                                message.success('已忽略');
+                                const report = await getAuditReport(selected.id);
+                                setReportDetail(report);
+                              } catch (err) {
+                                message.error(
+                                  err instanceof ApiError ? err.message : '更新失败',
+                                );
+                              }
+                            })();
+                          }}
+                        >
+                          忽略
+                        </Button>
+                      </Space>
+                    </div>
+                  ) : null}
                 </li>
               ))}
             </ul>

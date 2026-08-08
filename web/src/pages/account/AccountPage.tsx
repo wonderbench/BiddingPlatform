@@ -1,11 +1,15 @@
-import { App, Avatar, Button, Form, Input, Switch, Upload, Alert } from 'antd';
+import { App, Avatar, Button, Form, Input, Switch, Table, Upload, Alert, Typography } from 'antd';
+import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ApiError,
   changePassword,
   clearStoredToken,
+  fetchWorkSummary,
+  setStoredToken,
   updateMe,
+  type WorkSummaryResponse,
 } from '../../api/client';
 import { useAuth, userRoleLabel } from '../../contexts/AuthContext';
 import { useUserAvatar } from '../../hooks/useUserAvatar';
@@ -33,12 +37,28 @@ export function AccountPage() {
       return true;
     }
   });
+  const [work, setWork] = useState<WorkSummaryResponse | null>(null);
 
   useEffect(() => {
     if (user) {
       form.setFieldsValue({ nickname: user.nickname || '' });
     }
   }, [user, form]);
+
+  useEffect(() => {
+    if (!user || user.must_change_password) return;
+    let cancelled = false;
+    void fetchWorkSummary()
+      .then((data) => {
+        if (!cancelled) setWork(data);
+      })
+      .catch(() => {
+        if (!cancelled) setWork(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   if (!user) {
     return null;
@@ -118,6 +138,9 @@ export function AccountPage() {
           </Form.Item>
           <div style={{ marginBottom: 16, color: 'var(--color-text-tertiary)', fontSize: 12 }}>
             账号 ID：{user.id}
+            {work?.last_login_at
+              ? ` · 最近登录 ${dayjs(work.last_login_at).format('YYYY-MM-DD HH:mm')}`
+              : null}
           </div>
           <Button type="primary" htmlType="submit" loading={saving}>
             保存
@@ -137,13 +160,14 @@ export function AccountPage() {
             void (async () => {
               setPwdSaving(true);
               try {
-                await changePassword({
+                const token = await changePassword({
                   old_password: values.old_password,
                   new_password: values.new_password,
                 });
+                setStoredToken(token.access_token);
                 pwdForm.resetFields();
                 await refreshMe();
-                message.success('密码已修改');
+                message.success('密码已修改（其他设备会话已失效）');
                 if (forcePassword || user.must_change_password) {
                   navigate('/home');
                 }
@@ -196,6 +220,62 @@ export function AccountPage() {
         </Form>
       </div>
 
+      {!user.must_change_password ? (
+        <div className="card section-block">
+          <div className="section-title" style={{ marginBottom: 12 }}>
+            我的工作
+          </div>
+          <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
+            <Link to="/settings/ai">默认模型设置</Link>
+            {' · '}
+            <Link to="/assets/knowledge">知识库</Link>
+            {' · '}
+            <Link to="/assets/images">图片库</Link>
+          </Typography.Paragraph>
+          <Table
+            size="small"
+            pagination={false}
+            rowKey="id"
+            style={{ marginBottom: 16 }}
+            dataSource={work?.recent_projects ?? []}
+            locale={{ emptyText: '暂无最近项目' }}
+            columns={[
+              {
+                title: '最近项目',
+                dataIndex: 'title',
+                render: (title: string, row: { id: string }) => (
+                  <Link to={`/bids/${row.id}/extract`}>{title}</Link>
+                ),
+              },
+              { title: '步骤', dataIndex: 'current_step', width: 100 },
+              {
+                title: '更新',
+                dataIndex: 'updated_at',
+                width: 140,
+                render: (t: string) => dayjs(t).format('MM-DD HH:mm'),
+              },
+            ]}
+          />
+          <Table
+            size="small"
+            pagination={false}
+            rowKey="id"
+            dataSource={[...(work?.active_jobs ?? []), ...(work?.failed_jobs ?? [])]}
+            locale={{ emptyText: '暂无运行中/失败任务' }}
+            columns={[
+              { title: '任务', dataIndex: 'type' },
+              { title: '状态', dataIndex: 'status', width: 100 },
+              {
+                title: '错误',
+                dataIndex: 'error',
+                ellipsis: true,
+                render: (v: string | null) => v ?? '—',
+              },
+            ]}
+          />
+        </div>
+      ) : null}
+
       <div className="card section-block">
         <div className="section-title" style={{ marginBottom: 16 }}>
           偏好
@@ -211,7 +291,8 @@ export function AccountPage() {
                 } catch {
                   /* ignore quota */
                 }
-                message.success(checked ? '已开启 AI 提示条偏好' : '已关闭 AI 提示条偏好');
+                window.dispatchEvent(new Event('bp-ai-tip-change'));
+                message.success(checked ? '已开启 AI 提示条' : '已关闭 AI 提示条');
               }}
             />
           </Form.Item>

@@ -34,3 +34,5 @@ cd api && uv run pytest -q
 ## 未纳入（刻意）
 
 在线 Prompt 编辑后台、Prometheus、真并发双 Session 写库、全量 Playwright、真模型 CI 评测。
+
+> 2026-08-08 复核：**MOSTLY CLOSED**。UsageLog 级 TTFT/成本/prompt version 已在 Gate E 接入；其余残留仍有效。

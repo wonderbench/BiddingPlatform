@@ -61,6 +61,13 @@ def record_usage(
     completion_tokens: int = 0,
     total_tokens: int = 0,
     error_code: str | None = None,
+    duration_ms: int | None = None,
+    ttft_ms: int | None = None,
+    est_cost_cny: float | None = None,
+    prompt_key: str | None = None,
+    prompt_version: str | None = None,
+    retries: int = 0,
+    fallback: str | None = None,
 ) -> None:
     try:
         with db.begin_nested():
@@ -79,6 +86,13 @@ def record_usage(
                     total_tokens=total_tokens,
                     status=status,
                     error_code=error_code,
+                    duration_ms=duration_ms,
+                    ttft_ms=ttft_ms,
+                    est_cost_cny=est_cost_cny,
+                    prompt_key=prompt_key,
+                    prompt_version=prompt_version,
+                    retries=int(retries or 0),
+                    fallback=fallback,
                 )
             )
     except Exception:
