@@ -264,3 +264,158 @@ def test_generate_chapter_injects_score_section(
     assert score_name in user_content
     assert mid_visible and mid_visible[0] is not None
     assert mid_visible[0].startswith("m" * 500)
+
+
+def test_generate_chapter_injects_write_meta(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured_messages: list = []
+
+    def fake_stream(**kwargs: object) -> LlmResult:
+        captured_messages.append(kwargs.get("messages"))
+        return LlmResult(
+            content="## 正文\n\n段落。",
+            usage=LlmUsage(prompt_tokens=3, completion_tokens=5, total_tokens=8),
+        )
+
+    monkeypatch.setattr(openai_compat, "chat_stream", fake_stream)
+    monkeypatch.setattr(
+        "app.domains.chapters.handlers.resolve_llm_for_user",
+        lambda *args, **kwargs: ResolvedLlm(
+            model_ref="p:m",
+            model_id="deepseek-v4-flash",
+            base_url="https://api.deepseek.com",
+            api_key="sk-test",
+            protocol="openai",
+        ),
+    )
+
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id, parent_id, leaf_id = _seed_outline_leaves(client, headers)
+    write_meta = {
+        "chart": True,
+        "table": False,
+        "image": False,
+        "paragraph_mode": "titled",
+        "writing_style": "data",
+        "direction": "突出工期保障",
+        "require": "写清人员配置",
+        "knowledge_ids": [],
+    }
+    client.put(
+        f"/api/v1/projects/{project_id}/outline",
+        headers=headers,
+        json={
+            "nodes": [
+                {
+                    "id": parent_id,
+                    "title": "第一章",
+                    "level": 1,
+                    "target_words": 2000,
+                    "sort": 0,
+                },
+                {
+                    "id": leaf_id,
+                    "title": "第一节 质量",
+                    "level": 2,
+                    "target_words": 800,
+                    "sort": 1,
+                    "parent_id": parent_id,
+                    "write_meta": write_meta,
+                },
+            ]
+        },
+    )
+
+    SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
+    session: Session = SessionLocal()
+    try:
+        user = session.query(User).filter(User.username == "worker_chapters").one()
+        chapter = session.query(Chapter).filter(Chapter.outline_node_id == leaf_id).one()
+        _generate_chapter_content(
+            session,
+            user_id=user.id,
+            project_id=project_id,
+            chapter=chapter,
+            node_title="第一节 质量",
+            model_ref_override=None,
+            rewrite=False,
+            job_id=None,
+            outline_node_id=leaf_id,
+        )
+    finally:
+        session.close()
+
+    assert captured_messages
+    user_content = next(m.content for m in captured_messages[0] if m.role == "user")
+    assert "本章写作设置" in user_content
+    assert "突出工期保障" in user_content
+    assert "写清人员配置" in user_content
+    assert "小标题分段" in user_content
+    assert "数据论证" in user_content
+    assert "图表" in user_content
+
+
+def test_start_write_node_busy_when_generating(client: TestClient) -> None:
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id, _parent_id, leaf_id = _seed_outline_leaves(client, headers)
+    listed = client.get(f"/api/v1/projects/{project_id}/chapters", headers=headers)
+    assert listed.status_code == 200
+
+    SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
+    session: Session = SessionLocal()
+    try:
+        chapter = session.query(Chapter).filter(Chapter.outline_node_id == leaf_id).one()
+        chapter.status = "generating"
+        session.commit()
+    finally:
+        session.close()
+
+    busy = client.post(
+        f"/api/v1/projects/{project_id}/chapters/write",
+        headers=headers,
+        json={"node_ids": [leaf_id]},
+    )
+    assert busy.status_code == 409
+    body = busy.json()
+    assert body["code"] == 40963
+    assert "生成中" in body["message"]
+
+
+def test_write_assist_direction_mocked_llm(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[object] = []
+
+    def fake_chat(**kwargs: object) -> LlmResult:
+        captured.append(kwargs.get("messages"))
+        return LlmResult(
+            content="围绕质量保障展开，突出过程控制与验收闭环。",
+            usage=LlmUsage(prompt_tokens=3, completion_tokens=8, total_tokens=11),
+        )
+
+    monkeypatch.setattr(openai_compat, "chat", fake_chat)
+    monkeypatch.setattr(
+        "app.domains.chapters.service.resolve_llm_for_user",
+        lambda *args, **kwargs: ResolvedLlm(
+            model_ref="p:m",
+            model_id="deepseek-v4-flash",
+            base_url="https://api.deepseek.com",
+            api_key="sk-test",
+            protocol="openai",
+        ),
+    )
+
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id, _parent_id, leaf_id = _seed_outline_leaves(client, headers)
+    resp = client.post(
+        f"/api/v1/projects/{project_id}/chapters/write-assist",
+        headers=headers,
+        json={"outline_node_id": leaf_id, "field": "direction"},
+    )
+    assert resp.status_code == 200
+    text = resp.json()["data"]["text"]
+    assert "质量保障" in text
+    assert captured

@@ -5,6 +5,7 @@ from __future__ import annotations
 from uuid import uuid4
 
 from app.domains.outline.models import OutlineNode
+from app.domains.outline.repository import OutlineRepository
 from app.domains.outline.schemas import OutlineNodeInput, OutlineNodePublic
 from app.integrations.llm.base import LlmError
 from app.integrations.llm.json_util import extract_json_array
@@ -24,6 +25,7 @@ def build_tree(flat: list[OutlineNode], load_refs) -> list[OutlineNodePublic]:
             sort=row.sort,
             score_refs=load_refs(row.score_refs_json),
             word_length_basis=row.word_length_basis,
+            write_meta=OutlineRepository.loads_write_meta(row.write_meta_json),
             children=[],
         )
 
@@ -57,6 +59,7 @@ def flat_from_inputs(project_id: str, inputs: list[OutlineNodeInput], dumps_refs
                 word_length_basis=item.word_length_basis,
                 sort=item.sort if item.sort else idx,
                 score_refs_json=dumps_refs(item.score_refs),
+                write_meta_json=OutlineRepository.dumps_write_meta(item.write_meta),
             )
         )
     return nodes

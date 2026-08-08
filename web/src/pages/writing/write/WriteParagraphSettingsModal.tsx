@@ -1,6 +1,12 @@
-import { Button, Divider, Input, Modal, Select, Segmented } from 'antd';
+import { Button, Divider, Input, Modal, Select, Segmented, message } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
-import type { KnowledgeItemPublic, OutlineNodePublic } from '../../../api/client';
+import {
+  ApiError,
+  writeAssist,
+  type KnowledgeItemPublic,
+  type OutlineNodePublic,
+  type WriteAssistField,
+} from '../../../api/client';
 import {
   DEFAULT_NODE_WRITE_META,
   SEGMENT_WORD_OPTIONS,
@@ -59,6 +65,7 @@ export type WriteParagraphSettingsSave = {
 
 type Props = {
   open: boolean;
+  projectId: string;
   node: OutlineNodePublic | null;
   isLeaf: boolean;
   initialMeta?: NodeWriteMeta | null;
@@ -74,6 +81,7 @@ type Props = {
  */
 export function WriteParagraphSettingsModal({
   open,
+  projectId,
   node,
   isLeaf,
   initialMeta,
@@ -93,6 +101,7 @@ export function WriteParagraphSettingsModal({
   const [directionOpen, setDirectionOpen] = useState(false);
   const [require, setRequire] = useState('');
   const [writingStyle, setWritingStyle] = useState<WritingStyle>('general');
+  const [assistField, setAssistField] = useState<WriteAssistField | null>(null);
 
   useEffect(() => {
     if (!open || !node) return;
@@ -124,6 +133,7 @@ export function WriteParagraphSettingsModal({
     setDirectionOpen(Boolean((meta.direction ?? '').trim()));
     setRequire(meta.require ?? '');
     setWritingStyle(meta.writing_style);
+    setAssistField(null);
   }, [open, node, isLeaf, initialMeta]);
 
   const kbOptions = useMemo(
@@ -134,6 +144,29 @@ export function WriteParagraphSettingsModal({
       })),
     [knowledgeOptions],
   );
+
+  const runAssist = async (field: WriteAssistField) => {
+    if (!node || !projectId || assistField) return;
+    setAssistField(field);
+    try {
+      const current = field === 'direction' ? direction : require;
+      const { text } = await writeAssist(projectId, {
+        outline_node_id: node.id,
+        field,
+        hint: current.trim() || undefined,
+      });
+      if (field === 'direction') {
+        setDirection(text.slice(0, 2000));
+        setDirectionOpen(true);
+      } else {
+        setRequire(text.slice(0, 2000));
+      }
+    } catch (e) {
+      message.error(e instanceof ApiError ? e.message : 'AI帮写失败');
+    } finally {
+      setAssistField(null);
+    }
+  };
 
   const handleOk = () => {
     if (!node) return;
@@ -245,7 +278,13 @@ export function WriteParagraphSettingsModal({
                   >
                     {directionOpen ? '收起' : '展开'}
                   </Button>
-                  <Button type="link" className={styles.collapseTrigger} disabled title="AI帮写待后端接入">
+                  <Button
+                    type="link"
+                    className={styles.collapseTrigger}
+                    loading={assistField === 'direction'}
+                    disabled={assistField !== null && assistField !== 'direction'}
+                    onClick={() => void runAssist('direction')}
+                  >
                     AI帮写
                   </Button>
                 </span>
@@ -264,7 +303,13 @@ export function WriteParagraphSettingsModal({
             <div className={styles.field}>
               <div className={styles.fieldHead}>
                 <span className={styles.label}>正文编写要求</span>
-                <Button type="link" className={styles.collapseTrigger} disabled title="AI帮写待后端接入">
+                <Button
+                  type="link"
+                  className={styles.collapseTrigger}
+                  loading={assistField === 'require'}
+                  disabled={assistField !== null && assistField !== 'require'}
+                  onClick={() => void runAssist('require')}
+                >
                   AI帮写
                 </Button>
               </div>

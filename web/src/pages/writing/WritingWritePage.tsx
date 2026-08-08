@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ApiError,
+  cancelJob,
   fetchProject,
   flattenOutlineNodes,
   getJob,
@@ -53,7 +54,9 @@ import {
   applyBranchSettingsToLeaves,
   collectDescendantLeafIds,
   loadWriteMetaMap,
+  mergeWriteMetaOntoTree,
   saveWriteMetaMap,
+  seedWriteMetaFromTree,
   updateNodeInTree,
   type NodeWriteMeta,
 } from './write/writeMeta';
@@ -90,6 +93,7 @@ export function WritingWritePage() {
   const [settingsSaving, setSettingsSaving] = useState(false);
   const activeIdRef = useRef<string | null>(null);
   const waitAbortRef = useRef<AbortController | null>(null);
+  const currentJobIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     activeIdRef.current = drawerNodeId;
@@ -118,7 +122,8 @@ export function WritingWritePage() {
       setKnowledgeIds(project.knowledge_ids ?? []);
       setKnowledgeOptions(kb.filter((it) => it.status === 'ready'));
       setExpandedKeys(flattenOutlineNodes(outline.nodes).map((n) => n.id));
-      setWriteMeta(loadWriteMetaMap(id));
+      // 库字段优先；sessionStorage 仅补缺
+      setWriteMeta(seedWriteMetaFromTree(outline.nodes, loadWriteMetaMap(id)));
       try {
         const parse = await getParseResult(id);
         setScoreItems(coerceScoreItems(parse.scores));
@@ -140,6 +145,7 @@ export function WritingWritePage() {
     async (jobId: string, timeoutMs: number): Promise<JobPublic> => {
       const ac = new AbortController();
       waitAbortRef.current = ac;
+      currentJobIdRef.current = jobId;
       const refreshChapters = () => {
         if (!id || ac.signal.aborted) return;
         void listChapters(id)
@@ -200,14 +206,19 @@ export function WritingWritePage() {
       } finally {
         window.clearInterval(timer);
         if (waitAbortRef.current === ac) waitAbortRef.current = null;
+        if (currentJobIdRef.current === jobId) currentJobIdRef.current = null;
       }
     },
     [id],
   );
 
   const stopWaiting = () => {
+    const jobId = currentJobIdRef.current;
     waitAbortRef.current?.abort();
     setWriting(false);
+    if (jobId) {
+      void cancelJob(jobId).catch(() => undefined);
+    }
     message.info('已停止等待生成结果');
     if (id) void listChapters(id).then((data) => setChapters(data.chapters)).catch(() => undefined);
   };
@@ -406,8 +417,9 @@ export function WritingWritePage() {
         }
       }
 
-      await saveOutline(id, { nodes: flattenOutlineNodes(nextTree) });
-      setTree(nextTree);
+      const treeWithMeta = mergeWriteMetaOntoTree(nextTree, nextMeta);
+      await saveOutline(id, { nodes: flattenOutlineNodes(treeWithMeta) });
+      setTree(treeWithMeta);
       setWriteMeta(nextMeta);
       saveWriteMetaMap(id, nextMeta);
       setSettingsNodeId(null);
@@ -586,6 +598,7 @@ export function WritingWritePage() {
 
       <WriteParagraphSettingsModal
         open={Boolean(settingsNode)}
+        projectId={id}
         node={settingsNode}
         isLeaf={settingsIsLeaf}
         initialMeta={settingsInitialMeta}

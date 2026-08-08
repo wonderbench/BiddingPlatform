@@ -7,7 +7,11 @@ from app.core.db import get_db
 from app.core.response import success
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
-from app.domains.chapters.schemas import ChapterPatchRequest, ChapterWriteRequest
+from app.domains.chapters.schemas import (
+    ChapterPatchRequest,
+    ChapterWriteRequest,
+    WriteAssistRequest,
+)
 from app.domains.chapters.service import ChapterService
 
 router = APIRouter(prefix="/projects", tags=["chapters"])
@@ -43,6 +47,17 @@ def write_chapters(
     db: Session = Depends(get_db),
 ) -> dict:
     data = ChapterService(db).start_write(user, project_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/{project_id}/chapters/write-assist")
+def write_assist(
+    project_id: str,
+    payload: WriteAssistRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ChapterService(db).write_assist(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
 
 

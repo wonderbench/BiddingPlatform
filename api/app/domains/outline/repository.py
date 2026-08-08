@@ -104,3 +104,21 @@ class OutlineRepository:
         except json.JSONDecodeError:
             return None
         return None
+
+    @staticmethod
+    def dumps_write_meta(meta: dict | None) -> str | None:
+        if meta is None:
+            return None
+        return json.dumps(meta, ensure_ascii=False)
+
+    @staticmethod
+    def loads_write_meta(raw: str | None) -> dict | None:
+        if not raw:
+            return None
+        try:
+            data = json.loads(raw)
+            if isinstance(data, dict):
+                return data
+        except json.JSONDecodeError:
+            return None
+        return None

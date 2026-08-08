@@ -536,6 +536,11 @@ export function getJob(jobId: string): Promise<JobPublic> {
   return apiRequest<JobPublic>(`/jobs/${jobId}`);
 }
 
+/** 协作取消 Job；pending 立即失败，running 在叶子间隙生效（单次 LLM 不可中断）。 */
+export function cancelJob(jobId: string): Promise<JobPublic> {
+  return apiRequest<JobPublic>(`/jobs/${jobId}/cancel`, { method: 'POST' });
+}
+
 export function getParseResult(projectId: string): Promise<ParseResultPublic> {
   return apiRequest<ParseResultPublic>(`/projects/${projectId}/parse-result`);
 }
@@ -854,6 +859,8 @@ export function saveOutline(
       target_words?: number;
       sort?: number;
       score_refs?: string[] | null;
+      word_length_basis?: string | null;
+      write_meta?: Record<string, unknown> | null;
     }>;
   },
 ): Promise<OutlineTreePublic> {
@@ -895,6 +902,7 @@ export function flattenOutlineNodes(
   sort: number;
   score_refs?: string[] | null;
   word_length_basis?: string | null;
+  write_meta?: Record<string, unknown> | null;
 }> {
   const out: Array<{
     id: string;
@@ -905,6 +913,7 @@ export function flattenOutlineNodes(
     sort: number;
     score_refs?: string[] | null;
     word_length_basis?: string | null;
+    write_meta?: Record<string, unknown> | null;
   }> = [];
   nodes.forEach((node, idx) => {
     out.push({
@@ -917,6 +926,7 @@ export function flattenOutlineNodes(
       // 保留 AI/手填评分映射，避免目录页保存时被静默清空
       score_refs: node.score_refs ?? null,
       word_length_basis: node.word_length_basis ?? null,
+      write_meta: node.write_meta ?? null,
     });
     if (node.children?.length) {
       out.push(...flattenOutlineNodes(node.children, node.id));
@@ -970,6 +980,18 @@ export function confirmWrite(projectId: string): Promise<ChapterListPublic> {
   return apiRequest<ChapterListPublic>(`/projects/${projectId}/write/confirm`, {
     method: 'POST',
     body: {},
+  });
+}
+
+export type WriteAssistField = 'direction' | 'require';
+
+export function writeAssist(
+  projectId: string,
+  payload: { outline_node_id: string; field: WriteAssistField; hint?: string },
+): Promise<{ text: string }> {
+  return apiRequest<{ text: string }>(`/projects/${projectId}/chapters/write-assist`, {
+    method: 'POST',
+    body: payload,
   });
 }
 

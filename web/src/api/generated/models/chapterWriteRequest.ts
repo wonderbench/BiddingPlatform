@@ -6,8 +6,7 @@
  */
 
 export interface ChapterWriteRequest {
+  force?: boolean;
   /** 不传则编写全部叶子章节 */
   node_ids?: string[] | null;
-  /** True：覆盖已有正文（底栏重新生成） */
-  force?: boolean;
 }

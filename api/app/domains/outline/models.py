@@ -28,6 +28,8 @@ class OutlineNode(Base):
     word_length_basis: Mapped[str | None] = mapped_column(Text, nullable=True)
     sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     score_refs_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Step4 段落设置：图表/风格/方向等，JSON 字符串
+    write_meta_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class OutlineDirection(Base):

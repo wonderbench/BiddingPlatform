@@ -4,6 +4,7 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { OutlineNodePublicWriteMeta } from './outlineNodePublicWriteMeta';
 
 export interface OutlineNodePublic {
   children?: OutlineNodePublic[];
@@ -15,4 +16,5 @@ export interface OutlineNodePublic {
   target_words: number;
   title: string;
   word_length_basis?: string | null;
+  write_meta?: OutlineNodePublicWriteMeta;
 }

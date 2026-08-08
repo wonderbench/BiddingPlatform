@@ -36,6 +36,20 @@ PARSE_SNIPPET_LIMIT = 2800
 STREAM_COMMIT_MIN_CHARS = 120
 STREAM_COMMIT_MIN_SEC = 0.35
 
+_PARAGRAPH_MODE_LABELS = {
+    "plain": "普通段落",
+    "titled": "小标题分段",
+    "composite": "复合结构",
+}
+_WRITING_STYLE_LABELS = {
+    "general": "通用表述",
+    "data": "数据论证",
+    "concise": "简洁精炼",
+    "practical": "实务落地",
+}
+
+USER_CANCEL_MESSAGE = "用户取消"
+
 
 class ChapterJobError(Exception):
     def __init__(self, message: str) -> None:
@@ -56,6 +70,68 @@ def _plan_excerpt(db: Session, project_id: str) -> str:
 def _node_title(nodes: dict[str, OutlineNode], node_id: str) -> str:
     node = nodes.get(node_id)
     return node.title if node else "未命名章节"
+
+
+def _load_write_meta(raw: str | None) -> dict | None:
+    """解析节点落库的 write_meta_json（可信 JSON，非 LLM 输出）。"""
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _write_meta_prompt_section(meta: dict | None) -> str:
+    """把节点写作设置压成短中文约束段落。"""
+    if not meta:
+        return ""
+    lines: list[str] = []
+    direction = str(meta.get("direction") or "").strip()
+    if direction:
+        lines.append(f"- 写作方向：{direction}")
+    require = str(meta.get("require") or "").strip()
+    if require:
+        lines.append(f"- 必须满足：{require}")
+    paragraph_mode = str(meta.get("paragraph_mode") or "").strip()
+    if paragraph_mode:
+        label = _PARAGRAPH_MODE_LABELS.get(paragraph_mode, paragraph_mode)
+        lines.append(f"- 段落模式：{label}")
+    writing_style = str(meta.get("writing_style") or "").strip()
+    if writing_style:
+        label = _WRITING_STYLE_LABELS.get(writing_style, writing_style)
+        lines.append(f"- 文风：{label}")
+    media: list[str] = []
+    if meta.get("chart"):
+        media.append("图表")
+    if meta.get("table"):
+        media.append("表格")
+    if meta.get("image"):
+        media.append("配图说明")
+    if media:
+        lines.append(f"- 内容形态：适当加入{'、'.join(media)}")
+    if not lines:
+        return ""
+    return "## 本章写作设置\n" + "\n".join(lines)
+
+
+def _explicit_knowledge_ids(meta: dict | None, project: Project | None) -> list[str]:
+    """节点 write_meta.knowledge_ids 优先；否则回退项目级引用。"""
+    if meta is not None:
+        raw_ids = meta.get("knowledge_ids")
+        if isinstance(raw_ids, list):
+            node_ids = [str(x) for x in raw_ids if str(x).strip()]
+            if node_ids:
+                return node_ids
+    if project is not None and project.knowledge_ids_json:
+        try:
+            raw = json.loads(project.knowledge_ids_json)
+            if isinstance(raw, list):
+                return [str(x) for x in raw if str(x).strip()]
+        except json.JSONDecodeError:
+            return []
+    return []
 
 
 def _chapter_score_prompt_section(
@@ -88,6 +164,15 @@ def _chapter_score_prompt_section(
     return "## 本章须响应的评分点\n" + "\n".join(lines)
 
 
+def _job_cancel_requested(db: Session, job_id: str) -> bool:
+    """从 DB 刷新后检查协作取消标记（仅在叶子循环间隙生效）。"""
+    row = db.get(Job, job_id)
+    if row is None:
+        return False
+    db.refresh(row)
+    return bool(row.cancel_requested)
+
+
 def _generate_chapter_content(
     db: Session,
     *,
@@ -116,23 +201,19 @@ def _generate_chapter_content(
     plan_ctx = _plan_excerpt(db, project_id)
     score_refs: list[str] | None = None
     target_words = 0
+    write_meta: dict | None = None
     if outline_node_id:
         outline_node = db.get(OutlineNode, outline_node_id)
         if outline_node is not None:
             score_refs = OutlineRepository.loads_score_refs(outline_node.score_refs_json)
             target_words = int(outline_node.target_words or 0)
+            write_meta = _load_write_meta(outline_node.write_meta_json)
     score_section = _chapter_score_prompt_section(db, project_id, score_refs)
+    meta_section = _write_meta_prompt_section(write_meta)
     # 先解析评分点文本，再供 FTS5 + 标题分块匹配知识库
     score_query_text = score_section.replace("## 本章须响应的评分点\n", "").strip() or None
     project = db.get(Project, project_id)
-    explicit_ids: list[str] = []
-    if project is not None and project.knowledge_ids_json:
-        try:
-            raw = json.loads(project.knowledge_ids_json)
-            if isinstance(raw, list):
-                explicit_ids = [str(x) for x in raw if str(x).strip()]
-        except json.JSONDecodeError:
-            explicit_ids = []
+    explicit_ids = _explicit_knowledge_ids(write_meta, project)
     knowledge_ctx = match_knowledge_excerpts(
         db,
         user_id,
@@ -151,6 +232,8 @@ def _generate_chapter_content(
         if score_section
         else ""
     )
+    if meta_section:
+        system_tail += "同时遵守「本章写作设置」中的方向、要求与文风约束。"
     messages = [
         ChatMessage(
             role="system",
@@ -170,6 +253,7 @@ def _generate_chapter_content(
                 f"## 写作规划摘录\n{plan_ctx}\n\n"
                 f"## 招文与解析摘录\n{parse_ctx}\n\n"
                 + (f"{score_section}\n\n" if score_section else "")
+                + (f"{meta_section}\n\n" if meta_section else "")
                 + f"## 知识库摘录（FTS5 匹配）\n{knowledge_ctx}\n\n"
                 + (f"## 目标字数\n约 {target_words} 字\n\n" if target_words > 0 else "")
                 + f"请{action}本章正文。"
@@ -291,7 +375,20 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
 
     written = 0
     errors: list[str] = []
+    # 记录进入 generating 前的状态，取消时回退未完成叶子
+    prev_status_by_chapter: dict[str, str] = {}
+
+    def _revert_generating_chapters() -> None:
+        for ch in by_node.values():
+            if ch.status == ChapterStatus.GENERATING.value:
+                ch.status = prev_status_by_chapter.get(ch.id, ChapterStatus.EMPTY.value)
+        db.commit()
+
     for node in target_nodes:
+        # 协作取消：仅在叶子间隙检查；单次 LLM 调用不可中断
+        if _job_cancel_requested(db, job.id):
+            _revert_generating_chapters()
+            raise ChapterJobError(USER_CANCEL_MESSAGE)
         chapter = by_node.get(node.id)
         if chapter is None:
             continue
@@ -306,6 +403,7 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
         ):
             # 已有正文则跳过；force=True（重新生成）或 rewrite 入口才覆盖
             continue
+        prev_status_by_chapter[chapter.id] = chapter.status
         chapter.status = ChapterStatus.GENERATING.value
         db.commit()
         try:
@@ -335,6 +433,10 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
             chapter.status = ChapterStatus.FAILED.value
             db.commit()
             errors.append(f"「{node.title}」：生成失败")
+
+    if _job_cancel_requested(db, job.id):
+        _revert_generating_chapters()
+        raise ChapterJobError(USER_CANCEL_MESSAGE)
 
     if errors and written == 0:
         raise ChapterJobError("章节编写失败：" + "；".join(errors))

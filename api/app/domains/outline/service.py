@@ -455,8 +455,10 @@ class OutlineService:
                     title=item.title.strip(),
                     level=item.level,
                     target_words=item.target_words,
+                    word_length_basis=item.word_length_basis,
                     sort=item.sort if item.sort else idx,
                     score_refs_json=self._outline.dumps_score_refs(item.score_refs),
+                    write_meta_json=self._outline.dumps_write_meta(item.write_meta),
                 )
             )
         _validate_outline_parent_refs(resolved_nodes)
@@ -665,6 +667,7 @@ class OutlineService:
                     sort=node.sort if node.sort else idx,
                     score_refs=node.score_refs,
                     word_length_basis=node.word_length_basis,
+                    write_meta=node.write_meta,
                 )
             )
             if node.children:

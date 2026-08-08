@@ -16,3 +16,10 @@ class ChapterBlockedError(AppError):
 class ChapterWriteError(AppError):
     def __init__(self, message: str = "无法启动章节编写") -> None:
         super().__init__(message=message, code=40062, http_status=400)
+
+
+class ChapterBusyError(AppError):
+    """业务码 NODE_BUSY：叶子章节正在生成时拒绝并发写入。"""
+
+    def __init__(self, message: str = "该段正在生成中") -> None:
+        super().__init__(message=message, code=40963, http_status=409)

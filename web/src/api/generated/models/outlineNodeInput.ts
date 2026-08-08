@@ -4,6 +4,7 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { OutlineNodeInputWriteMeta } from './outlineNodeInputWriteMeta';
 
 export interface OutlineNodeInput {
   id?: string | null;
@@ -24,4 +25,5 @@ export interface OutlineNodeInput {
      */
   title: string;
   word_length_basis?: string | null;
+  write_meta?: OutlineNodeInputWriteMeta;
 }

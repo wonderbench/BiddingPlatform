@@ -722,6 +722,11 @@
       },
       "ChapterWriteRequest": {
         "properties": {
+          "force": {
+            "default": false,
+            "title": "Force",
+            "type": "boolean"
+          },
           "node_ids": {
             "anyOf": [
               {
@@ -736,12 +741,6 @@
             ],
             "description": "不传则编写全部叶子章节",
             "title": "Node Ids"
-          },
-          "force": {
-            "default": false,
-            "description": "True：覆盖已有正文（底栏重新生成）",
-            "title": "Force",
-            "type": "boolean"
           }
         },
         "title": "ChapterWriteRequest",
@@ -1743,6 +1742,18 @@
               }
             ],
             "title": "Word Length Basis"
+          },
+          "write_meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Write Meta"
           }
         },
         "required": [
@@ -1817,6 +1828,19 @@
             ],
             "default": null,
             "title": "Word Length Basis"
+          },
+          "write_meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Write Meta"
           }
         },
         "required": [
@@ -3059,6 +3083,55 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "WriteAssistRequest": {
+        "properties": {
+          "field": {
+            "enum": [
+              "direction",
+              "require"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "outline_node_id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Outline Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outline_node_id",
+          "field"
+        ],
+        "title": "WriteAssistRequest",
+        "type": "object"
+      },
+      "WriteAssistResponse": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "WriteAssistResponse",
         "type": "object"
       }
     },
@@ -5166,6 +5239,56 @@
         ]
       }
     },
+    "/api/v1/jobs/{job_id}/cancel": {
+      "post": {
+        "description": "协作取消：仅任务属主、且状态为 pending/running 可调用。pending 立即置 failed（error「用户取消」）；running 置 cancel_requested，由 write_chapters 等处理器在**叶子节点循环间隙**检查后终止。**单次 LLM 调用不可中断。** 终端态保持 FAILED，不新增 CANCELLED。",
+        "operationId": "cancel_job_api_v1_jobs__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Cancel Job Api V1 Jobs  Job Id  Cancel Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "请求取消任务",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
     "/api/v1/jobs/{job_id}/events": {
       "get": {
         "operationId": "stream_job_events_api_v1_jobs__job_id__events_get",
@@ -5664,6 +5787,65 @@
           }
         ],
         "summary": "Write Chapters",
+        "tags": [
+          "chapters"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/chapters/write-assist": {
+      "post": {
+        "operationId": "write_assist_api_v1_projects__project_id__chapters_write_assist_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WriteAssistRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Write Assist Api V1 Projects  Project Id  Chapters Write Assist Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Write Assist",
         "tags": [
           "chapters"
         ]

@@ -38,6 +38,35 @@ class JobRepository:
         stmt = select(Job).where(Job.id == job_id, Job.user_id == user_id)
         return self._db.scalars(stmt).first()
 
+    def request_cancel(self, job_id: str, user_id: str) -> Job | None:
+        """标记协作取消；pending 立即置 failed「用户取消」。返回 None 表示不可见。"""
+        job = self.get_by_id_for_user(job_id, user_id)
+        if job is None:
+            return None
+        now = _utc_now()
+        job.cancel_requested = True
+        if job.status == JobStatus.PENDING.value:
+            job.status = JobStatus.FAILED.value
+            job.error = "用户取消"
+            job.lease_owner = None
+            job.lease_until = None
+        job.updated_at = now
+        self._db.flush()
+        return job
+
+    def list_active_for_project(self, project_id: str, job_types: list[str]) -> list[Job]:
+        if not job_types:
+            return []
+        stmt = select(Job).where(
+            Job.project_id == project_id,
+            Job.type.in_(job_types),
+            or_(
+                Job.status == JobStatus.PENDING.value,
+                Job.status == JobStatus.RUNNING.value,
+            ),
+        )
+        return list(self._db.scalars(stmt).all())
+
     def find_active(
         self,
         *,
@@ -225,7 +254,13 @@ class JobRepository:
         self._db.commit()
 
     def mark_failed_or_retry(self, job: Job, error: str, max_attempts: int) -> None:
-        """未达最大认领次数则回到 pending 等待重试，否则终端失败。"""
+        """未达最大认领次数则回到 pending 等待重试，否则终端失败。
+
+        用户取消（cancel_requested / 错误文案含「用户取消」）不重试。
+        """
+        if bool(getattr(job, "cancel_requested", False)) or "用户取消" in (error or ""):
+            self.mark_failed(job, error)
+            return
         now = _utc_now()
         next_status = (
             JobStatus.PENDING.value

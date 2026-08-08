@@ -33,6 +33,9 @@ function storageKey(projectId: string): string {
   return `bp:write-meta:${projectId}`;
 }
 
+const PARAGRAPH_MODES: ParagraphMode[] = ['plain', 'titled', 'composite'];
+const WRITING_STYLES: WritingStyle[] = ['general', 'data', 'concise', 'practical'];
+
 function isWriteMeta(value: unknown): value is NodeWriteMeta {
   if (!value || typeof value !== 'object') return false;
   const v = value as Record<string, unknown>;
@@ -48,6 +51,31 @@ function isWriteMeta(value: unknown): value is NodeWriteMeta {
   );
 }
 
+/** 宽松解析节点 write_meta（API / session 共用） */
+export function parseNodeWriteMeta(raw: unknown): NodeWriteMeta | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const v = raw as Record<string, unknown>;
+  const paragraph_mode = PARAGRAPH_MODES.includes(v.paragraph_mode as ParagraphMode)
+    ? (v.paragraph_mode as ParagraphMode)
+    : DEFAULT_NODE_WRITE_META.paragraph_mode;
+  const writing_style = WRITING_STYLES.includes(v.writing_style as WritingStyle)
+    ? (v.writing_style as WritingStyle)
+    : DEFAULT_NODE_WRITE_META.writing_style;
+  const knowledge_ids = Array.isArray(v.knowledge_ids)
+    ? v.knowledge_ids.filter((x): x is string => typeof x === 'string')
+    : [];
+  return {
+    chart: Boolean(v.chart),
+    table: Boolean(v.table),
+    image: Boolean(v.image),
+    paragraph_mode,
+    writing_style,
+    direction: typeof v.direction === 'string' ? v.direction : '',
+    require: typeof v.require === 'string' ? v.require : '',
+    knowledge_ids,
+  };
+}
+
 /** 从 sessionStorage 读取节点写作元数据（无库字段时的会话级缓存） */
 export function loadWriteMetaMap(projectId: string): Map<string, NodeWriteMeta> {
   const map = new Map<string, NodeWriteMeta>();
@@ -57,7 +85,9 @@ export function loadWriteMetaMap(projectId: string): Map<string, NodeWriteMeta> 
     if (!raw) return map;
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     for (const [id, meta] of Object.entries(parsed)) {
-      if (isWriteMeta(meta)) map.set(id, meta);
+      const normalized = parseNodeWriteMeta(meta);
+      if (normalized) map.set(id, normalized);
+      else if (isWriteMeta(meta)) map.set(id, meta);
     }
   } catch {
     /* 损坏缓存忽略 */
@@ -72,6 +102,42 @@ export function saveWriteMetaMap(projectId: string, map: Map<string, NodeWriteMe
     obj[id] = meta;
   });
   sessionStorage.setItem(storageKey(projectId), JSON.stringify(obj));
+}
+
+/**
+ * 以目录树节点 write_meta 为源播种 Map；session 仅填补库中缺失的节点。
+ */
+export function seedWriteMetaFromTree(
+  nodes: OutlineNodePublic[],
+  sessionFallback?: Map<string, NodeWriteMeta>,
+): Map<string, NodeWriteMeta> {
+  const map = new Map(sessionFallback ?? []);
+  const walk = (list: OutlineNodePublic[]) => {
+    for (const n of list) {
+      const fromNode = parseNodeWriteMeta(n.write_meta);
+      if (fromNode) map.set(n.id, fromNode);
+      if (n.children?.length) walk(n.children);
+    }
+  };
+  walk(nodes);
+  return map;
+}
+
+/** 把 Map 中的 write_meta 写回树节点，供 saveOutline 落库 */
+export function mergeWriteMetaOntoTree(
+  nodes: OutlineNodePublic[],
+  metaMap: Map<string, NodeWriteMeta>,
+): OutlineNodePublic[] {
+  return nodes.map((node) => {
+    const meta = metaMap.get(node.id);
+    return {
+      ...node,
+      write_meta: meta ?? node.write_meta ?? null,
+      children: node.children?.length
+        ? mergeWriteMetaOntoTree(node.children, metaMap)
+        : node.children,
+    };
+  });
 }
 
 export function snapSegmentWords(value: number): number {
