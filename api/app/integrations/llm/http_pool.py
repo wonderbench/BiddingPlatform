@@ -19,7 +19,8 @@ def get_http_client() -> httpx.Client:
     """Worker/API 进程内复用 TLS 连接。"""
     global _client
     with _lock:
-        if _client is None or _client.is_closed:
+        closed = bool(getattr(_client, "is_closed", False)) if _client is not None else True
+        if _client is None or closed:
             _client = httpx.Client(
                 timeout=httpx.Timeout(120.0, connect=30.0),
                 limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
