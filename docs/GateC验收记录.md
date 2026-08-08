@@ -56,9 +56,13 @@ cd web && npm test
 
 ## 6. Gate B 复核摘要
 
-判定：**MOSTLY CLOSED → 本轮补齐目录/规划生成中互斥后可视为 CLOSED（章节路径早已闭环）**。
+判定：**CLOSED**（含本轮目录/规划生成中互斥）。
 
-残留曾指出：多标签下目录/规划人工保存可与 AI 发布竞态。本轮已：
+## 7. 残留与后续
 
-- 目录整树保存：活跃 `gen_outline`/`ai_diff`/`ai_optimize` → 409 busy
-- 规划保存：`generating` 中改正文 → 409 busy；AI 发布前校验 `revision`
+| 残留 | 处理 |
+|---|---|
+| MD smoke 跳过完整 Job 链 | Gate C 以导出闭环为主；完整 UI E2E 后置 |
+| MinerU 仅解析到 MD | `mineru_live_smoke.py` 一次性；全闭环人工验收 |
+| Word 人工 checklist | 导出后人工核对（自动化仅非空 docx） |
+| restore_drill | 2026-08-08 已本地通过（`alembic=m28`，抽样路径 0 missing） |
