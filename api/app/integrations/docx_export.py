@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -10,16 +12,22 @@ from docx import Document
 from docx.enum.text import WD_BREAK
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Pt
+from docx.shared import Inches, Pt
+
+logger = logging.getLogger(__name__)
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _UL_RE = re.compile(r"^[-*]\s+(.*)$")
 _OL_RE = re.compile(r"^\d+\.\s+(.*)$")
 _INLINE_RE = re.compile(r"(\*\*[^*]+\*\*|\*[^*]+\*)")
+# 整行 Markdown 图片：![alt](url)
+_IMAGE_LINE_RE = re.compile(r"^!\[([^\]]*)\]\(([^)\s]+)\)\s*$")
 # 暗标：弱化正文中常见企业称谓片段
 _BLIND_ORG_RE = re.compile(
     r"[\u4e00-\u9fff]{2,20}(?:有限公司|股份有限公司|有限责任公司|集团公司)"
 )
+
+ImagePathResolver = Callable[[str], Path | None]
 
 _next_bookmark_id = 0
 
@@ -102,7 +110,46 @@ def _add_paragraph_with_inline(doc: Document, text: str, style: str | None = Non
     _add_inline_runs(para, text)
 
 
-def _add_body_block(doc: Document, block: str) -> None:
+def _try_add_picture(
+    doc: Document,
+    url: str,
+    alt: str,
+    *,
+    resolve_image: ImagePathResolver | None,
+) -> bool:
+    if resolve_image is None:
+        return False
+    path = resolve_image(url)
+    if path is None or not path.is_file():
+        return False
+    try:
+        doc.add_picture(str(path), width=Inches(5.5))
+    except Exception:  # noqa: BLE001 — 坏图不阻断导出
+        logger.warning("docx embed image failed path=%s", path, exc_info=True)
+        return False
+    if alt.strip():
+        cap = doc.add_paragraph()
+        run = cap.add_run(alt.strip())
+        run.italic = True
+    return True
+
+
+def _is_block_boundary(stripped: str) -> bool:
+    return bool(
+        not stripped
+        or _HEADING_RE.match(stripped)
+        or _UL_RE.match(stripped)
+        or _OL_RE.match(stripped)
+        or _IMAGE_LINE_RE.match(stripped)
+    )
+
+
+def _add_body_block(
+    doc: Document,
+    block: str,
+    *,
+    resolve_image: ImagePathResolver | None = None,
+) -> None:
     lines = block.split("\n")
     i = 0
     while i < len(lines):
@@ -117,6 +164,16 @@ def _add_body_block(doc: Document, block: str) -> None:
             level = min(len(heading.group(1)), 9)
             title = heading.group(2).strip()
             doc.add_heading(title, level=level)
+            i += 1
+            continue
+
+        image = _IMAGE_LINE_RE.match(stripped)
+        if image:
+            alt = image.group(1)
+            url = image.group(2).strip()
+            if not _try_add_picture(doc, url, alt, resolve_image=resolve_image):
+                label = alt.strip() or url
+                _add_paragraph_with_inline(doc, f"[图片：{label}]")
             i += 1
             continue
 
@@ -136,7 +193,7 @@ def _add_body_block(doc: Document, block: str) -> None:
         i += 1
         while i < len(lines):
             nxt = lines[i].strip()
-            if not nxt or _HEADING_RE.match(nxt) or _UL_RE.match(nxt) or _OL_RE.match(nxt):
+            if _is_block_boundary(nxt):
                 break
             para_lines.append(nxt)
             i += 1
@@ -148,14 +205,19 @@ def _add_body_block(doc: Document, block: str) -> None:
             _add_inline_runs(para, pline)
 
 
-def _add_body_paragraphs(doc: Document, content_md: str) -> None:
+def _add_body_paragraphs(
+    doc: Document,
+    content_md: str,
+    *,
+    resolve_image: ImagePathResolver | None = None,
+) -> None:
     text = content_md.strip()
     if not text:
         return
     for block in text.split("\n\n"):
         paragraph = block.strip()
         if paragraph:
-            _add_body_block(doc, paragraph)
+            _add_body_block(doc, paragraph, resolve_image=resolve_image)
 
 
 def _sanitize_blind_text(text: str) -> str:
@@ -218,6 +280,7 @@ def build_project_docx(
     *,
     blind_mode: bool = False,
     score_index_rows: list[dict[str, Any]] | None = None,
+    resolve_image: ImagePathResolver | None = None,
 ) -> Document:
     """sections: (outline_level, title, optional content_md[, optional outline_node_id])."""
     _reset_bookmark_ids()
@@ -243,7 +306,7 @@ def build_project_docx(
             _add_bookmark_to_paragraph(heading_para, _outline_bookmark_name(node_id))
         if content_md:
             body = _sanitize_blind_text(content_md) if blind_mode else content_md
-            _add_body_paragraphs(doc, body)
+            _add_body_paragraphs(doc, body, resolve_image=resolve_image)
     return doc
 
 

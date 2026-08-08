@@ -419,3 +419,41 @@ def test_write_assist_direction_mocked_llm(
     text = resp.json()["data"]["text"]
     assert "质量保障" in text
     assert captured
+
+
+def test_image_keywords_mocked_llm(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_chat(**kwargs: object) -> LlmResult:
+        return LlmResult(
+            content='{"keywords":["维卡仪","比表面积仪","抗折试验机","恒温水槽"]}',
+            usage=LlmUsage(prompt_tokens=4, completion_tokens=12, total_tokens=16),
+        )
+
+    monkeypatch.setattr(openai_compat, "chat", fake_chat)
+    monkeypatch.setattr(
+        "app.domains.chapters.service.resolve_llm_for_user",
+        lambda *args, **kwargs: ResolvedLlm(
+            model_ref="p:m",
+            model_id="deepseek-v4-flash",
+            base_url="https://api.deepseek.com",
+            api_key="sk-test",
+            protocol="openai",
+        ),
+    )
+
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id, _parent_id, leaf_id = _seed_outline_leaves(client, headers)
+    resp = client.post(
+        f"/api/v1/projects/{project_id}/chapters/image-keywords",
+        headers=headers,
+        json={
+            "outline_node_id": leaf_id,
+            "content_excerpt": "本章介绍水泥物理性能检测设备与试验方法。",
+        },
+    )
+    assert resp.status_code == 200
+    keywords = resp.json()["data"]["keywords"]
+    assert "维卡仪" in keywords
+    assert len(keywords) >= 3

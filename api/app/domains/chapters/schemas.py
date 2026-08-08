@@ -49,3 +49,12 @@ class WriteAssistRequest(BaseModel):
 
 class WriteAssistResponse(BaseModel):
     text: str
+
+
+class ImageKeywordsRequest(BaseModel):
+    outline_node_id: str = Field(..., min_length=1, max_length=36)
+    content_excerpt: str | None = Field(default=None, max_length=4000)
+
+
+class ImageKeywordsResponse(BaseModel):
+    keywords: list[str] = Field(default_factory=list)

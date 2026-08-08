@@ -1,7 +1,8 @@
-import { Input, InputNumber, Modal, Select, Tag, message } from 'antd';
+import { InputNumber, Modal, Select, Tag, message } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ApiError,
+  fetchImageKeywords,
   patchChapter,
   updateProject,
   type ChapterPublic,
@@ -17,13 +18,19 @@ import {
 import type { ScoreItem } from '../../../utils/scoreItems';
 import { countContentChars } from '../../../utils/outlineTreeOps';
 import {
+  canAutoFetchImageKeywords,
   extractImageKeywords,
+  getCachedImageKeywords,
+  imageKeywordsCacheKey,
   markdownTableTemplate,
+  markAutoFetchedImageKeywords,
+  setCachedImageKeywords,
   stripMarkdownMedia,
 } from './editorMediaOps';
 import { WriteEditorToolbar, type EditorToolPanel } from './WriteEditorToolbar';
 import { WriteImageInsertPanel } from './WriteImageInsertPanel';
 import { WriteKnowledgeHitsPanel } from './WriteKnowledgeHitsPanel';
+import { WriteVditorEditor } from './WriteVditorEditor';
 import styles from './WritePage.module.css';
 
 const HISTORY_CAP = 50;
@@ -77,6 +84,8 @@ export function WriteChapterDrawer({
   const [tableOpen, setTableOpen] = useState(false);
   const [tableRows, setTableRows] = useState(2);
   const [tableCols, setTableCols] = useState(3);
+  const [keywords, setKeywords] = useState<string[]>([]);
+  const [kwLoading, setKwLoading] = useState(false);
   const applyingHistoryRef = useRef(false);
 
   useEffect(() => {
@@ -88,6 +97,7 @@ export function WriteChapterDrawer({
     setActivePanel(null);
     setFullscreen(false);
     setTableOpen(false);
+    setKeywords([]);
   }, [chapter?.id, chapter?.content_md]);
 
   useEffect(() => {
@@ -103,10 +113,48 @@ export function WriteChapterDrawer({
     [content, scoreItems],
   );
   const summary = useMemo(() => summarizeChapterResponses(hits), [hits]);
-  const keywords = useMemo(
-    () => extractImageKeywords(chapter?.title ?? '', content),
-    [chapter?.title, content],
-  );
+
+  const loadKeywords = async (force = false) => {
+    if (!projectId || !chapter) return;
+    const excerpt = content.slice(0, 3000);
+    const cacheKey = imageKeywordsCacheKey(projectId, chapter.outline_node_id, excerpt);
+    const cached = getCachedImageKeywords(cacheKey);
+    if (!force && cached?.length) {
+      setKeywords(cached);
+      return;
+    }
+    // 自动打开节流：短时间内改用本地粗提，避免反复同步打 LLM
+    if (!force && !canAutoFetchImageKeywords(chapter.id)) {
+      setKeywords(extractImageKeywords(chapter.title, content));
+      return;
+    }
+
+    setKwLoading(true);
+    try {
+      if (!force) markAutoFetchedImageKeywords(chapter.id);
+      const res = await fetchImageKeywords(projectId, {
+        outline_node_id: chapter.outline_node_id,
+        content_excerpt: excerpt || undefined,
+      });
+      const list = res.keywords.filter(Boolean);
+      const next = list.length ? list : extractImageKeywords(chapter.title, content);
+      setKeywords(next);
+      setCachedImageKeywords(cacheKey, next);
+    } catch (e) {
+      const fallback = extractImageKeywords(chapter.title, content);
+      setKeywords(fallback);
+      if (force) {
+        message.warning(e instanceof ApiError ? e.message : '关键词生成失败，已用本地提取');
+      }
+    } finally {
+      setKwLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activePanel !== 'images' || !chapter) return;
+    void loadKeywords(false);
+  }, [activePanel, chapter?.id]);
 
   if (!open) return null;
 
@@ -229,12 +277,11 @@ export function WriteChapterDrawer({
               ) : null}
               <span className={styles.drawerTipMuted}>内容由 AI 生成，请人工审核</span>
             </div>
-            <Input.TextArea
-              className={styles.drawerEditor}
+            <WriteVditorEditor
+              key={chapter.id}
               value={content}
-              onChange={(e) => applyContent(e.target.value)}
+              onChange={(next) => applyContent(next)}
               disabled={writing}
-              rows={16}
             />
             <div className={styles.editorField}>
               <div className={styles.editorFieldLabel}>引用知识库</div>
@@ -303,6 +350,8 @@ export function WriteChapterDrawer({
           {activePanel === 'images' ? (
             <WriteImageInsertPanel
               keywords={keywords}
+              keywordsLoading={kwLoading}
+              onRefreshKeywords={() => void loadKeywords(true)}
               onInsert={insertImage}
               onClose={() => setActivePanel(null)}
             />

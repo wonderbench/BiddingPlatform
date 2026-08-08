@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.domains.chapters.repository import ChapterRepository
 from app.domains.export.enums import ExportStatus
 from app.domains.export.models import Export
 from app.domains.export.score_index import build_score_index_rows, load_scores_from_parse_row
 from app.domains.export.service import ExportService
+from app.domains.images.models import GalleryImage
 from app.domains.jobs.models import Job
 from app.domains.outline.repository import OutlineRepository
 from app.domains.parse.models import ParseResult
@@ -19,6 +23,8 @@ from app.domains.projects.models import Project
 from app.integrations.docx_export import build_project_docx, save_docx
 
 logger = logging.getLogger(__name__)
+
+_GALLERY_FILE_RE = re.compile(r"/api/v1/images/images/([^/]+)/file")
 
 
 class ExportJobError(Exception):
@@ -30,6 +36,22 @@ class ExportJobError(Exception):
 def _fail_export(export_row: Export, message: str) -> None:
     export_row.status = ExportStatus.FAILED.value
     export_row.error = message
+
+
+def _make_gallery_image_resolver(db: Session, files_root: Path):
+    """将正文中的图库鉴权 URL 解析为本地文件路径。"""
+
+    def resolve(url: str) -> Path | None:
+        match = _GALLERY_FILE_RE.search(url or "")
+        if not match:
+            return None
+        row = db.get(GalleryImage, match.group(1))
+        if row is None or not (row.path or "").strip():
+            return None
+        path = files_root / row.path
+        return path if path.is_file() else None
+
+    return resolve
 
 
 def handle_export_docx(db: Session, job: Job) -> dict:
@@ -94,11 +116,13 @@ def handle_export_docx(db: Session, job: Job) -> dict:
         if not score_index_rows:
             score_index_rows = None
 
+        files_root = Path(get_settings().FILES_ROOT)
         doc = build_project_docx(
             project.title,
             sections,
             blind_mode=blind_mode,
             score_index_rows=score_index_rows,
+            resolve_image=_make_gallery_image_resolver(db, files_root),
         )
         out_path = ExportService.export_file_path(project_id, export_id)
         save_docx(doc, out_path)

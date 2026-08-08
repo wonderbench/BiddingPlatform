@@ -1,6 +1,6 @@
 """图片库 HTTP。"""
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Query, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
@@ -19,6 +19,17 @@ def list_galleries(
     db: Session = Depends(get_db),
 ) -> dict:
     items = ImageGalleryService(db).list_galleries(user)
+    return success(data=[item.model_dump(mode="json") for item in items])
+
+
+@router.get("/search")
+def search_images(
+    q: str | None = Query(default=None, max_length=64),
+    limit: int = Query(default=24, ge=1, le=48),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    items = ImageGalleryService(db).search_images(user, q, limit=limit)
     return success(data=[item.model_dump(mode="json") for item in items])
 
 

@@ -18,7 +18,12 @@ from app.domains.audit.schemas import (
     AuditReportPublic,
 )
 from app.domains.auth.schemas import TokenData, UserPublic
-from app.domains.chapters.schemas import ChapterListPublic, ChapterPublic, WriteAssistResponse
+from app.domains.chapters.schemas import (
+    ChapterListPublic,
+    ChapterPublic,
+    ImageKeywordsResponse,
+    WriteAssistResponse,
+)
 from app.domains.export.schemas import ExportPublic
 from app.domains.jobs.schemas import JobPublic
 from app.domains.knowledge.schemas import KnowledgeItemPublic
@@ -37,6 +42,7 @@ PUBLIC_DTO_MODELS: tuple[type[BaseModel], ...] = (
     ChapterPublic,
     ChapterListPublic,
     WriteAssistResponse,
+    ImageKeywordsResponse,
     OutlineNodePublic,
     OutlineTreePublic,
     OutlineConfirmResponse,

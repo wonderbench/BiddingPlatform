@@ -88,6 +88,19 @@ class ImageGalleryService:
         rows = self._repo.list_images_for_gallery(gallery_id)
         return [self._image_to_public(row) for row in rows]
 
+    def search_images(
+        self,
+        user: User,
+        query: str | None = None,
+        *,
+        limit: int = 24,
+    ) -> list[GalleryImagePublic]:
+        """跨可访问图库按名称检索 ready 图片；query 空则返回最近上传。"""
+        galleries = self.list_galleries(user)
+        gallery_ids = [g.id for g in galleries]
+        rows = self._repo.search_ready_images(gallery_ids, query, limit=limit)
+        return [self._image_to_public(row) for row in rows]
+
     def upload_image(
         self,
         user: User,
