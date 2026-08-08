@@ -36,6 +36,17 @@ npm run dev
 
 Docker：`docker compose up --build api worker`（数据目录 `./data`）
 
+生产示例：
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+# 备份 / 恢复演练
+bash scripts/backup.sh
+bash scripts/restore_drill.sh
+```
+
+Gate C 验收清单见 [`docs/GateC验收记录.md`](docs/GateC验收记录.md)。
+
 最短演示路径与已知缺口见交接说明 §5–§6。
 
 ## 文档入口

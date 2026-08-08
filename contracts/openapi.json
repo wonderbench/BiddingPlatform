@@ -4016,6 +4016,35 @@
         ]
       }
     },
+    "/api/v1/admin/storage-integrity": {
+      "get": {
+        "description": "库有记录但文件缺失的扫描报告（只读）。",
+        "operationId": "storage_integrity_api_v1_admin_storage_integrity_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Storage Integrity Api V1 Admin Storage Integrity Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Storage Integrity",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/usage": {
       "get": {
         "operationId": "usage_aggregate_api_v1_admin_usage_get",

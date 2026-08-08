@@ -22,6 +22,7 @@ import type {
 } from './generated/models';
 import type { ExportProfile } from './generated/models/exportProfile';
 import type { ExportStartRequest } from './generated/models/exportStartRequest';
+import { isJobTerminalStatus } from '../utils/jobStatus';
 
 const TOKEN_KEY = 'bp_auth';
 
@@ -616,11 +617,7 @@ export async function pollJobUntilDone(
   for (;;) {
     const job = await getJob(jobId);
     opts?.onUpdate?.(job);
-    if (
-      job.status === 'succeeded' ||
-      job.status === 'failed' ||
-      job.status === 'cancelled'
-    ) {
+    if (isJobTerminalStatus(job.status)) {
       return job;
     }
     if (Date.now() - started > timeoutMs) {
@@ -1140,21 +1137,14 @@ export async function waitJobTerminalViaSse(
       const json = line.slice(5).trim();
       last = JSON.parse(json) as JobPublic;
       options?.onUpdate?.(last);
-      if (
-        last.status === 'succeeded' ||
-        last.status === 'failed' ||
-        last.status === 'cancelled'
-      ) {
+      if (isJobTerminalStatus(last.status)) {
         await reader.cancel();
         return last;
       }
     }
   }
   // 超时或断流：非终态必须抛错，由 waitJobTerminal 回退轮询；禁止把 pending/running 当完成
-  if (
-    last &&
-    (last.status === 'succeeded' || last.status === 'failed' || last.status === 'cancelled')
-  ) {
+  if (last && isJobTerminalStatus(last.status)) {
     return last;
   }
   throw new ApiError('任务进度订阅超时或中断，将尝试轮询', 40800, 408);

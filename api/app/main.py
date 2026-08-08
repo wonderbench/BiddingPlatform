@@ -104,6 +104,16 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     except Exception:
         logger.exception("启动时系统图库扫描失败")
 
+    # 库有记录但文件缺失：仅告警，不阻断启动
+    try:
+        from app.domains.admin.integrity import log_storage_integrity
+
+        SessionLocal = get_session_factory()
+        with SessionLocal() as session:
+            log_storage_integrity(session)
+    except Exception:
+        logger.exception("启动时存储完整性扫描失败")
+
     yield
 
 

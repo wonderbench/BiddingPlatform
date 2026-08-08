@@ -29,3 +29,10 @@ class OutlineNodeDeleteBlockedError(AppError):
     def __init__(self, message: str = "目录节点仍有正文，禁止删除") -> None:
         super().__init__(message=message, code=40951, http_status=409)
 
+
+class OutlineBusyError(AppError):
+    """目录生成进行中禁止人工整树覆盖。"""
+
+    def __init__(self, message: str = "目录正在生成，请稍后再保存") -> None:
+        super().__init__(message=message, code=40952, http_status=409)
+
