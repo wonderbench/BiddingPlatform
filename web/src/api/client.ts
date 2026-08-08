@@ -536,6 +536,11 @@ export function getJob(jobId: string): Promise<JobPublic> {
   return apiRequest<JobPublic>(`/jobs/${jobId}`);
 }
 
+/** 协作取消 Job；pending 立即失败，running 在叶子间隙生效（单次 LLM 不可中断）。 */
+export function cancelJob(jobId: string): Promise<JobPublic> {
+  return apiRequest<JobPublic>(`/jobs/${jobId}/cancel`, { method: 'POST' });
+}
+
 export function getParseResult(projectId: string): Promise<ParseResultPublic> {
   return apiRequest<ParseResultPublic>(`/projects/${projectId}/parse-result`);
 }

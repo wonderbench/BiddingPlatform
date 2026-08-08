@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ApiError,
+  cancelJob,
   fetchProject,
   flattenOutlineNodes,
   getJob,
@@ -92,6 +93,7 @@ export function WritingWritePage() {
   const [settingsSaving, setSettingsSaving] = useState(false);
   const activeIdRef = useRef<string | null>(null);
   const waitAbortRef = useRef<AbortController | null>(null);
+  const currentJobIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     activeIdRef.current = drawerNodeId;
@@ -143,6 +145,7 @@ export function WritingWritePage() {
     async (jobId: string, timeoutMs: number): Promise<JobPublic> => {
       const ac = new AbortController();
       waitAbortRef.current = ac;
+      currentJobIdRef.current = jobId;
       const refreshChapters = () => {
         if (!id || ac.signal.aborted) return;
         void listChapters(id)
@@ -203,14 +206,19 @@ export function WritingWritePage() {
       } finally {
         window.clearInterval(timer);
         if (waitAbortRef.current === ac) waitAbortRef.current = null;
+        if (currentJobIdRef.current === jobId) currentJobIdRef.current = null;
       }
     },
     [id],
   );
 
   const stopWaiting = () => {
+    const jobId = currentJobIdRef.current;
     waitAbortRef.current?.abort();
     setWriting(false);
+    if (jobId) {
+      void cancelJob(jobId).catch(() => undefined);
+    }
     message.info('已停止等待生成结果');
     if (id) void listChapters(id).then((data) => setChapters(data.chapters)).catch(() => undefined);
   };

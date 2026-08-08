@@ -7,7 +7,7 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from app.domains.jobs.enums import JobStatus
-from app.domains.jobs.errors import JobNotFoundError
+from app.domains.jobs.errors import JobCancelError, JobNotFoundError
 from app.domains.jobs.models import Job
 from app.domains.jobs.repository import JobRepository
 from app.domains.jobs.schemas import JobCreateInput, JobPublic
@@ -37,6 +37,7 @@ class JobService:
             payload_json=payload_json,
             status=JobStatus.PENDING.value,
             attempts=0,
+            cancel_requested=False,
         )
         self._jobs.add(job)
         if commit:
@@ -51,6 +52,24 @@ class JobService:
         if job is None:
             raise JobNotFoundError()
         return self.to_public(job)
+
+    def request_cancel(self, user_id: str, job_id: str) -> JobPublic:
+        """请求协作取消。
+
+        仅 pending/running 可取消；完成态用 FAILED + error「用户取消」（不新增 CANCELLED）。
+        **仅在叶子节点循环间隙生效，单次 LLM 调用不可中断。**
+        """
+        job = self._jobs.get_by_id_for_user(job_id, user_id)
+        if job is None:
+            raise JobNotFoundError()
+        if job.status not in (JobStatus.PENDING.value, JobStatus.RUNNING.value):
+            raise JobCancelError("仅进行中的任务可取消")
+        updated = self._jobs.request_cancel(job_id, user_id)
+        if updated is None:
+            raise JobNotFoundError()
+        self._db.commit()
+        self._db.refresh(updated)
+        return self.to_public(updated)
 
     @staticmethod
     def to_public(job: Job) -> JobPublic:

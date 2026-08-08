@@ -28,6 +28,7 @@ export * from './bodyUploadEnterpriseAssetApiV1EnterpriseProfileAssetsPost';
 export * from './bodyUploadGalleryImageApiV1ImagesGalleriesGalleryIdImagesPost';
 export * from './bodyUploadKnowledgeApiV1KnowledgePost';
 export * from './bodyUploadSourceApiV1ProjectsProjectIdSourcesPost';
+export * from './cancelJobApiV1JobsJobIdCancelPost200';
 export * from './changePasswordApiV1AuthMePasswordPost200';
 export * from './chapterListPublic';
 export * from './chapterPatchRequest';
