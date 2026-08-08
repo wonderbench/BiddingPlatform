@@ -373,10 +373,9 @@ def _generate_chapter_content(
         prompt_version=spec.version,
         retries=llm_out.retries,
     )
-    row = db.get(Chapter, chapter_id) or chapter
-    row.model_used = resolved.model_ref
-    row.knowledge_hits_json = _serialize_knowledge_hits(knowledge_hits)
+    # 审计字段写入 metrics，由调用方在 db.refresh 之后落到章节行（避免被版本校验 refresh 冲掉）
     metrics = {
+        "model_ref": resolved.model_ref,
         "prompt_key": spec.key,
         "prompt_version": spec.version,
         "prompt_hash": spec.content_hash,
@@ -395,6 +394,72 @@ def _generate_chapter_content(
         "total_tokens": llm_out.usage.total_tokens,
     }
     return llm_out.content, knowledge_hits, metrics
+
+
+def _chapter_length_stats(
+    db: Session,
+    project_id: str,
+    outline_node_ids: list[str],
+) -> dict:
+    """对比叶子目标字数与已落库正文字符数，供事后告警（非硬截断）。"""
+    if not outline_node_ids:
+        return {
+            "length_target_total": 0,
+            "length_actual_total": 0,
+            "length_overshoot_ratio": 0.0,
+            "length_exceed_count": 0,
+            "length_leaf_count": 0,
+        }
+    from sqlalchemy import select
+
+    nodes = {
+        n.id: n
+        for n in db.scalars(
+            select(OutlineNode).where(
+                OutlineNode.project_id == project_id,
+                OutlineNode.id.in_(outline_node_ids),
+            )
+        )
+    }
+    chapters = {
+        c.outline_node_id: c
+        for c in db.scalars(
+            select(Chapter).where(
+                Chapter.project_id == project_id,
+                Chapter.outline_node_id.in_(outline_node_ids),
+            )
+        )
+    }
+    target_total = 0
+    actual_total = 0
+    exceed = 0
+    leaf_count = 0
+    for nid in outline_node_ids:
+        node = nodes.get(nid)
+        chapter = chapters.get(nid)
+        if node is None or chapter is None:
+            continue
+        text = (chapter.content_md or "").strip()
+        if not text:
+            continue
+        leaf_count += 1
+        target = int(node.target_words or 0)
+        # 与前端 countContentChars 对齐：去空白后计字
+        actual = len("".join(text.split()))
+        target_total += target
+        actual_total += actual
+        if target > 0 and actual > target:
+            exceed += 1
+    overshoot = 0.0
+    if target_total > 0:
+        overshoot = round((actual_total / target_total) - 1.0, 4)
+    return {
+        "length_target_total": target_total,
+        "length_actual_total": actual_total,
+        "length_overshoot_ratio": overshoot,
+        "length_exceed_count": exceed,
+        "length_leaf_count": leaf_count,
+    }
 
 
 def handle_write_chapters(db: Session, job: Job) -> dict:
@@ -527,6 +592,8 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
                     errors.append(f"「{node.title}」：正文版本已变更，已跳过覆盖")
                     continue
                 chapter.content_md = content
+                chapter.model_used = str(metrics.get("model_ref") or "") or None
+                chapter.knowledge_hits_json = _serialize_knowledge_hits(kb_hits)
                 chapter.status = ChapterStatus.DRAFT.value
                 chapter.version += 1
                 db.commit()
@@ -555,6 +622,7 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
         raise ChapterJobError("章节编写失败：" + "；".join(errors))
 
     coverage = compute_score_coverage(db, project_id)
+    length_stats = _chapter_length_stats(db, project_id, [n.id for n in target_nodes])
     job_duration_ms = round((time.monotonic() - job_t0) * 1000, 1)
     result: dict = {
         "project_id": project_id,
@@ -564,6 +632,7 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
         "llm_parallelism": 1,
         "job_duration_ms": job_duration_ms,
         **coverage.to_dict(),
+        **length_stats,
     }
     if chapter_metrics:
         result["chapter_metrics"] = chapter_metrics
@@ -633,6 +702,8 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
             db.commit()
             raise ChapterJobError("正文版本已变更，已取消发布")
         chapter.content_md = content
+        chapter.model_used = str(metrics.get("model_ref") or "") or None
+        chapter.knowledge_hits_json = _serialize_knowledge_hits(kb_hits)
         chapter.status = ChapterStatus.DRAFT.value
         chapter.version += 1
         db.commit()

@@ -14,6 +14,8 @@ class ChapterPublic(BaseModel):
     outline_node_id: str
     title: str
     content_md: str
+    # 正文字符数（去空白口径与前端 countContentChars 一致）；summary 列表可只带此字段
+    content_chars: int = 0
     status: str
     model_used: str | None = None
     knowledge_hits: list[KnowledgeHitRef] = Field(default_factory=list)
@@ -24,6 +26,8 @@ class ChapterPublic(BaseModel):
 class ChapterListPublic(BaseModel):
     project_id: str
     chapters: list[ChapterPublic]
+    # True：本次为进度摘要（content_md 可能为空，以 content_chars/status 为准）
+    summary: bool = False
 
 
 class ChapterPatchRequest(BaseModel):

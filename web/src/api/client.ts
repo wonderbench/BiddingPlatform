@@ -1118,8 +1118,12 @@ export type ChapterListPublic = Omit<ChapterListPublicGenerated, 'chapters'> & {
   chapters: ChapterPublic[];
 };
 
-export function listChapters(projectId: string): Promise<ChapterListPublic> {
-  return apiRequest<ChapterListPublic>(`/projects/${projectId}/chapters`);
+export function listChapters(
+  projectId: string,
+  opts?: { summary?: boolean },
+): Promise<ChapterListPublic> {
+  const q = opts?.summary ? '?summary=true' : '';
+  return apiRequest<ChapterListPublic>(`/projects/${projectId}/chapters${q}`);
 }
 
 export function patchChapter(

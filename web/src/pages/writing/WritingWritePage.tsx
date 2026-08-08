@@ -6,7 +6,7 @@ import {
   ThunderboltOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Dropdown, Modal, Space, Spin, message } from 'antd';
+import { Alert, App, Button, Dropdown, Space, Spin } from 'antd';
 import type { Key } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -50,7 +50,13 @@ import {
 } from '../../utils/scoreCoverage';
 import { coerceScoreItems, type ScoreItem } from '../../utils/scoreItems';
 import { confirmProjectRollback } from './confirmProjectRollback';
-import { clearJob, jobOutcome, jobResultErrors, rememberJob } from './jobSession';
+import {
+  clearJob,
+  jobLengthOvershootWarning,
+  jobOutcome,
+  jobResultErrors,
+  rememberJob,
+} from './jobSession';
 import { WriteBodyTree } from './write/WriteBodyTree';
 import { WriteChapterDrawer } from './write/WriteChapterDrawer';
 import {
@@ -69,10 +75,41 @@ import { saveWriteSettingsAndMaybeRewrite } from './write/saveWriteSettingsAndMa
 import { moveOutlineSibling, persistOutlineTree } from './write/writeOutlineStructure';
 import { resolveWriteActiveJob } from './writeJobAttach';
 
+/** 批量撰写可达数十分钟；须覆盖整本叶子生成。 */
+const WRITE_JOB_TIMEOUT_MS = 2 * 60 * 60 * 1000;
+/** 进度轮询间隔：用 summary 接口，避免高频拉全文。 */
+const WRITE_PROGRESS_POLL_MS = 2000;
+
 function isChapterDone(c: ChapterPublic | undefined): boolean {
   if (!c) return false;
   if (c.status === 'done' || c.status === 'draft') return true;
-  return countContentChars(c.content_md) > 0;
+  return chapterCharCount(c) > 0;
+}
+
+function chapterCharCount(c: ChapterPublic | undefined): number {
+  if (!c) return 0;
+  if (typeof c.content_chars === 'number' && c.content_chars > 0) return c.content_chars;
+  return countContentChars(c.content_md);
+}
+
+/** summary 轮询合并：保留本地已加载正文，用服务端 status/字数刷新进度。 */
+function mergeChapterProgress(
+  prev: ChapterPublic[],
+  next: ChapterPublic[],
+): ChapterPublic[] {
+  const prevById = new Map(prev.map((c) => [c.id, c]));
+  return next.map((n) => {
+    const old = prevById.get(n.id);
+    if (!old) return n;
+    const nextHasBody = Boolean((n.content_md || '').trim());
+    if (nextHasBody) return n;
+    return {
+      ...n,
+      content_md: old.content_md,
+      knowledge_hits: n.knowledge_hits?.length ? n.knowledge_hits : old.knowledge_hits,
+      content_chars: n.content_chars || old.content_chars || countContentChars(old.content_md),
+    };
+  });
 }
 
 function isAbortError(e: unknown): boolean {
@@ -85,6 +122,7 @@ function isAbortError(e: unknown): boolean {
 export function WritingWritePage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
+  const { message, modal } = App.useApp();
   const [projectTitle, setProjectTitle] = useState('');
   const [tree, setTree] = useState<OutlineNodePublic[]>([]);
   const [chapters, setChapters] = useState<ChapterPublic[]>([]);
@@ -189,7 +227,12 @@ export function WritingWritePage() {
       return;
     }
     setPartialErrors([]);
-    message.success('编写完成');
+    const lengthWarn = jobLengthOvershootWarning(job);
+    if (lengthWarn) {
+      message.warning(lengthWarn);
+    } else {
+      message.success('编写完成');
+    }
   };
 
   const waitWriteJobWithPoll = useCallback(
@@ -198,17 +241,19 @@ export function WritingWritePage() {
       waitAbortRef.current = ac;
       currentJobIdRef.current = jobId;
       if (id) rememberJob('write', id, jobId);
-      const refreshChapters = () => {
+      const refreshProgress = () => {
         if (!id || ac.signal.aborted) return;
-        void listChapters(id)
+        void listChapters(id, { summary: true })
           .then((data) => {
-            if (!ac.signal.aborted) setChapters(data.chapters);
+            if (!ac.signal.aborted) {
+              setChapters((prev) => mergeChapterProgress(prev, data.chapters));
+            }
           })
           .catch(() => {
             /* 轮询失败忽略 */
           });
       };
-      const timer = window.setInterval(refreshChapters, 400);
+      const timer = window.setInterval(refreshProgress, WRITE_PROGRESS_POLL_MS);
 
       const abortPromise = new Promise<never>((_, reject) => {
         const onAbort = () => {
@@ -223,7 +268,7 @@ export function WritingWritePage() {
           const viaSse = await Promise.race([
             waitJobTerminalViaSse(jobId, {
               timeoutMs,
-              onUpdate: () => refreshChapters(),
+              onUpdate: () => refreshProgress(),
             }),
             abortPromise,
           ]);
@@ -241,15 +286,14 @@ export function WritingWritePage() {
         if (ac.signal.aborted) {
           throw new DOMException('Aborted', 'AbortError');
         }
-        // 带 abort 检查的轮询（不改共享 poll 签名）
-        const intervalMs = 400;
+        const intervalMs = WRITE_PROGRESS_POLL_MS;
         const started = Date.now();
         for (;;) {
           if (ac.signal.aborted) {
             throw new DOMException('Aborted', 'AbortError');
           }
           const job = await getJob(jobId);
-          if (!ac.signal.aborted) refreshChapters();
+          if (!ac.signal.aborted) refreshProgress();
           if (
             job.status === 'succeeded' ||
             job.status === 'failed' ||
@@ -285,7 +329,7 @@ export function WritingWritePage() {
       recoveringRef.current = true;
       setWriting(true);
       try {
-        const done = await waitWriteJobWithPoll(job.id, 300_000);
+        const done = await waitWriteJobWithPoll(job.id, WRITE_JOB_TIMEOUT_MS);
         if (cancelled) return;
         reportWriteJobResult(done);
         await load();
@@ -325,7 +369,7 @@ export function WritingWritePage() {
     for (const leaf of leaves) {
       targetWords += leaf.target_words || 0;
       const ch = chapterByNode.get(leaf.id);
-      generatedWords += countContentChars(ch?.content_md);
+      generatedWords += chapterCharCount(ch);
       if (isChapterDone(ch)) doneLeafCount += 1;
     }
     const progressPct = leafCount ? Math.round((doneLeafCount / leafCount) * 100) : 0;
@@ -389,7 +433,7 @@ export function WritingWritePage() {
         ...(opts?.force ? { force: true } : {}),
         ...(modelRef ? { model_ref: modelRef } : {}),
       });
-      const job = await waitWriteJobWithPoll(job_id, 300_000);
+      const job = await waitWriteJobWithPoll(job_id, WRITE_JOB_TIMEOUT_MS);
       reportWriteJobResult(job);
       await load();
     } catch (e) {
@@ -402,7 +446,7 @@ export function WritingWritePage() {
 
   const startBatchAll = () => {
     if (showRegenerate) {
-      Modal.confirm({
+      modal.confirm({
         title: '重新生成',
         content: '将覆盖全部已有正文并重新生成，确认继续？',
         okText: '重新生成',
@@ -411,7 +455,7 @@ export function WritingWritePage() {
       });
       return;
     }
-    Modal.confirm({
+    modal.confirm({
       title: showContinue ? '继续生成' : '批量生成',
       content: '将为未完成的正文节点生成内容，已有正文默认跳过。确认开始？',
       onOk: () => runWriteJob(),
@@ -422,7 +466,7 @@ export function WritingWritePage() {
     const node = findOutlineNode(tree, nodeId);
     if (!node) return;
     const leafIds = collectLeafIds(node);
-    Modal.confirm({
+    modal.confirm({
       title: '批量生成本枝',
       content: `将生成「${node.title}」下 ${leafIds.length} 个正文节点（已有正文默认跳过）。`,
       onOk: () => runWriteJob({ nodeIds: leafIds }),
@@ -436,7 +480,7 @@ export function WritingWritePage() {
       setWriting(true);
       try {
         const { job_id } = await rewriteChapter(id, chapter.id, modelRef ? { model_ref: modelRef } : undefined);
-        const job = await waitWriteJobWithPoll(job_id, 180_000);
+        const job = await waitWriteJobWithPoll(job_id, WRITE_JOB_TIMEOUT_MS);
         if (job.status === 'cancelled') {
           message.info('已取消重写');
         } else if (job.status === 'failed') {
@@ -566,7 +610,7 @@ export function WritingWritePage() {
     };
 
     if (hasBody) {
-      Modal.confirm({
+      modal.confirm({
         title: '删除节点',
         content: isLeaf
           ? '该节点已有正文，删除后正文可能丢失，是否继续？'
@@ -578,7 +622,7 @@ export function WritingWritePage() {
       return;
     }
     if (hasKids) {
-      Modal.confirm({
+      modal.confirm({
         title: '删除节点',
         content: '将同时删除其下所有子节点，是否继续？',
         okText: '删除',
@@ -742,7 +786,7 @@ export function WritingWritePage() {
                 size="small"
                 icon={<DeleteOutlined />}
                 onClick={() =>
-                  Modal.confirm({
+                  modal.confirm({
                     title: '删除目录？',
                     content: '正文步不直接删除目录。请回「生成方案目录」管理树结构。',
                     okText: '去目录',

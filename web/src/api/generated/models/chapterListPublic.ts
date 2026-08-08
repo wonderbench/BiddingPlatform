@@ -9,4 +9,5 @@ import type { ChapterPublic } from './chapterPublic';
 export interface ChapterListPublic {
   chapters: ChapterPublic[];
   project_id: string;
+  summary?: boolean;
 }

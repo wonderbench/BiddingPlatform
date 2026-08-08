@@ -35,6 +35,7 @@ from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
 from app.domains.outline.repository import OutlineRepository
+from app.domains.outline.score_coverage import compute_score_coverage
 from app.domains.projects.access import assert_project_access
 from app.domains.projects.models import Project
 from app.domains.projects.repository import ProjectRepository
@@ -203,6 +204,29 @@ class ExportService:
                 message=f"正文含表格行约 {table_count} 行（将尝试转为可编辑表）",
             ),
         ]
+        coverage = compute_score_coverage(self._db, project_id)
+        if coverage.total > 0:
+            cov_pct = round(coverage.coverage_ratio * 100, 1)
+            if coverage.mapped >= coverage.total:
+                checks.append(
+                    ExportCheckItem(
+                        id="score_coverage",
+                        ok=True,
+                        message=f"评分项已全部映射（{coverage.mapped}/{coverage.total}）",
+                    )
+                )
+            else:
+                # 不阻断导出：商务/资信类评分项常无技术目录映射
+                checks.append(
+                    ExportCheckItem(
+                        id="score_coverage",
+                        ok=False,
+                        message=(
+                            f"评分项映射 {coverage.mapped}/{coverage.total}"
+                            f"（覆盖率 {cov_pct}%），导出前请核对未映射项响应完整性"
+                        ),
+                    )
+                )
         blind_hits = scan_blind_risks(
             [*(n.title for n in flat), *contents],
         )
