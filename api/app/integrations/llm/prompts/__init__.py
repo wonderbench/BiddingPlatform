@@ -35,6 +35,15 @@ from app.integrations.llm.prompts.outline import (
     render_outline_generate,
 )
 from app.integrations.llm.prompts.plan import render_plan_generate
+from app.integrations.llm.prompts.parse import (
+    render_json_syntax_repair,
+    render_overview_chunk,
+    render_overview_extract,
+    render_overview_merge,
+    render_score_extract,
+    render_tech_dir_extract,
+    render_toc_format,
+)
 
 SPECS: dict[tuple[str, str], PromptSpec] = {}
 SPECS.update(plan_mod.SPECS)
@@ -113,8 +122,15 @@ __all__ = [
     "list_prompt_versions",
     "render_chapter_rewrite",
     "render_chapter_write",
+    "render_json_syntax_repair",
     "render_outline_generate",
+    "render_overview_chunk",
+    "render_overview_extract",
+    "render_overview_merge",
     "render_plan_generate",
+    "render_score_extract",
+    "render_tech_dir_extract",
+    "render_toc_format",
     "resolve_max_tokens",
     "wrap_user_requirements",
 ]

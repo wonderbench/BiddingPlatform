@@ -1,6 +1,6 @@
 """quality 档：用 LLM 将招文整理为可写标的工程概况。
 
-高质量：先定位「采购需求/招标书」等章节，超长则分窗精读再合并。
+切片 C：结构化 extract / chunk / merge；summary_md → overview.summary。
 失败不阻断主路径，保留启发式 summary。测试默认 mock chat，禁止实调。
 """
 
@@ -14,17 +14,26 @@ from sqlalchemy.orm import Session
 
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
+from app.domains.parse.llm_call import dto_to_json_text, parse_llm_json, record_parse_usage
+from app.domains.parse.llm_schemas import OverviewChunkLlmOutput, OverviewLlmOutput
+from app.domains.projects.models import Project
 from app.domains.settings_ai.repository import SettingsAiRepository
-from app.integrations.llm import openai_compat
-from app.integrations.llm.base import ChatMessage, LlmError, LlmResult
+from app.integrations.llm import openai_compat  # noqa: F401 — 测试 monkeypatch 入口
+from app.integrations.llm.base import LlmError, LlmResult, LlmUsage
 from app.integrations.llm.credentials import resolve_llm_for_user
+from app.integrations.llm.prompts.industry import industry_profile_label
+from app.integrations.llm.prompts.parse import (
+    render_overview_chunk,
+    render_overview_extract,
+    render_overview_merge,
+)
 
 logger = logging.getLogger(__name__)
 
 # 单段喂模上限；超长概况章拆多段后合并。light 档整段跳过 LLM。
-_CHUNK_LIMIT = 24000
+_CHUNK_LIMIT = 20000
 _CHUNK_OVERLAP = 600
-_MAX_CHUNKS = 8
+_MAX_CHUNKS = 6
 _OVERVIEW_ANCHORS = (
     "采购需求",
     "招标书",
@@ -34,7 +43,6 @@ _OVERVIEW_ANCHORS = (
     "服务需求",
     "项目基本情况",
 )
-# 优先 ATX 真标题（避开文首总目录里的「招标书」等条目）
 _ATX_OVERVIEW_RE = re.compile(
     r"(?m)^(#{1,3})\s+"
     r"(?:\*\*|<strong>)?"
@@ -51,39 +59,6 @@ _SCORE_CHAPTER_END_RE = re.compile(
     r"(?m)^#{1,3}\s+(?:\*\*|<strong>)?[^\n]{0,80}?(?:评分标准|评标办法|综合评分|评分细则|评标标准)"
 )
 
-_OUTLINE_HINT = (
-    "# 工程概况\n"
-    "## 一、项目概况\n"
-    "## 二、工程（或服务）范围\n"
-    "## 三、技术与质量要求\n"
-    "## 四、其他要求\n"
-)
-
-_SINGLE_SYSTEM_PROMPT = (
-    "你是招投标写标助手。根据招文片段整理「工程概况」正文，供技术方案撰写使用。"
-    "只输出 Markdown 正文，不要代码围栏，不要前言。"
-    "必须使用以下一级标题结构（可按实际删减空节，但勿改标题用词）：\n"
-    f"{_OUTLINE_HINT}"
-    "项目概况需含：项目名称、编号、采购单位、地点/标段、规模、用途、工期、预算（有则写）。"
-    "不要复制封面、前附表整表、总目录页码；不要编造招文未出现的事实。"
-)
-
-_CHUNK_NOTES_SYSTEM = (
-    "你是招投标写标助手。根据本段招文摘录，提取与工程/服务概况相关的要点，"
-    "以 Markdown 无序列表输出（每条一行）。"
-    "关注：项目名称与编号、采购单位、地点/标段、规模用途、工期预算、"
-    "服务或工程范围、技术与质量要求、其他约束。"
-    "不要复制封面/目录；本段没有的不要编造；不要输出固定大纲标题。"
-)
-
-_MERGE_SYSTEM_PROMPT = (
-    "你是招投标写标助手。将多段「概况要点」合并为完整「工程概况」正文。"
-    "只输出 Markdown 正文，不要代码围栏，不要前言。"
-    "必须使用以下标题结构（可按实际删减空节，但勿改标题用词）：\n"
-    f"{_OUTLINE_HINT}"
-    "去重合并要点；不要编造招文未出现的事实。"
-)
-
 
 def _overview_region_text(markdown_text: str) -> str:
     """截取概况相关正文：ATX 招标书/采购需求等优先，止于下一章、附件或评分章。"""
@@ -94,7 +69,6 @@ def _overview_region_text(markdown_text: str) -> str:
     start: int | None = None
     atx_hits = list(_ATX_OVERVIEW_RE.finditer(text))
     if atx_hits:
-        # 含「第X章」的标题优先（黄埭样例：第四章招标书）
         chosen = atx_hits[-1]
         for m in atx_hits:
             title = m.group("title") or ""
@@ -138,7 +112,6 @@ def _overview_region_text(markdown_text: str) -> str:
     if m_score:
         end_rel_candidates.append(m_score.start())
     end = start + 1 + min(end_rel_candidates) if end_rel_candidates else len(text)
-    # 防御：结束点须越过当前标题行（避免同标题误匹配）
     line_end = text.find("\n", start)
     if line_end < 0:
         line_end = len(text)
@@ -189,73 +162,20 @@ def _iter_overview_chunks(
     return chunks
 
 
-def _strip_fence(text: str) -> str:
-    summary = (text or "").strip()
-    summary = re.sub(r"^```(?:markdown)?\s*", "", summary)
-    summary = re.sub(r"\s*```$", "", summary).strip()
-    return summary
+def _project_biz_type(db: Session, project_id: str | None) -> str | None:
+    if not project_id:
+        return None
+    project = db.get(Project, project_id)
+    if project is None:
+        return None
+    return (project.biz_type or "").strip() or None
 
 
-def _chat_single_overview(*, resolved: Any, title: str, excerpt: str) -> LlmResult:
-    messages = [
-        ChatMessage(role="system", content=_SINGLE_SYSTEM_PROMPT),
-        ChatMessage(
-            role="user",
-            content=f"方案名称参考：{title or '（未知）'}\n\n招文 Markdown 摘录：\n\n{excerpt}",
-        ),
-    ]
-    return openai_compat.chat(
-        messages=messages,
-        model=resolved.model_id,
-        base_url=resolved.base_url,
-        api_key=resolved.api_key,
-    )
-
-
-def _chat_chunk_notes(
-    *,
-    resolved: Any,
-    excerpt: str,
-    chunk_index: int,
-    chunk_total: int,
-) -> LlmResult:
-    head = (
-        f"以下为招文概况相关摘录（第 {chunk_index}/{chunk_total} 段）。"
-        "请只根据本段提取要点列表。\n\n"
-    )
-    messages = [
-        ChatMessage(role="system", content=_CHUNK_NOTES_SYSTEM),
-        ChatMessage(role="user", content=f"{head}{excerpt}"),
-    ]
-    return openai_compat.chat(
-        messages=messages,
-        model=resolved.model_id,
-        base_url=resolved.base_url,
-        api_key=resolved.api_key,
-    )
-
-
-def _chat_merge_notes(*, resolved: Any, title: str, notes_blocks: list[str]) -> LlmResult:
-    joined = "\n\n---\n\n".join(
-        f"【要点段 {i}/{len(notes_blocks)}】\n{block}"
-        for i, block in enumerate(notes_blocks, start=1)
-    )
-    messages = [
-        ChatMessage(role="system", content=_MERGE_SYSTEM_PROMPT),
-        ChatMessage(
-            role="user",
-            content=(
-                f"方案名称参考：{title or '（未知）'}\n\n"
-                f"各窗提取的要点：\n\n{joined}"
-            ),
-        ),
-    ]
-    return openai_compat.chat(
-        messages=messages,
-        model=resolved.model_id,
-        base_url=resolved.base_url,
-        api_key=resolved.api_key,
-    )
+def _source_metadata(*, title: str, biz_type: str | None) -> str:
+    parts = [f"方案名称参考：{title or '（未知）'}"]
+    if biz_type:
+        parts.append(f"工程类别：{biz_type}")
+    return "\n".join(parts)
 
 
 def enrich_structure_with_llm_overview(
@@ -298,6 +218,8 @@ def enrich_structure_with_llm_overview(
 
     overview = dict(structure.get("overview") or {})
     title = str(overview.get("title") or "")
+    biz_type = _project_biz_type(db, project_id)
+    meta = _source_metadata(title=title, biz_type=biz_type)
     region = _overview_region_text(markdown_text)
     chunks = _iter_overview_chunks(region)
     if not chunks:
@@ -308,14 +230,28 @@ def enrich_structure_with_llm_overview(
     total_tokens = 0
     succeeded_chunks = 0
     summary = ""
+    last_rendered = None
+    last_llm: LlmResult | None = None
+    validation_status = "pass"
+    industry_label = industry_profile_label(biz_type)
 
     try:
         if len(chunks) == 1:
-            # 区域短：保持单次整理调用
-            llm_out = _chat_single_overview(
-                resolved=resolved, title=title, excerpt=chunks[0]
+            rendered = render_overview_extract(
+                tender_excerpt=chunks[0],
+                source_metadata=meta,
+                biz_type=biz_type,
             )
-            summary = _strip_fence(llm_out.content or "")
+            last_rendered = rendered
+            dto, llm_out, _, validation_status = parse_llm_json(
+                resolved=resolved,
+                rendered=rendered,
+                model=OverviewLlmOutput,
+                kind="概况",
+                timeout_sec=60.0,
+            )
+            last_llm = llm_out
+            summary = dto.summary_md
             if len(summary) < 80:
                 raise LlmError("概况 LLM 输出过短")
             prompt_tokens = llm_out.usage.prompt_tokens
@@ -323,22 +259,31 @@ def enrich_structure_with_llm_overview(
             total_tokens = llm_out.usage.total_tokens
             succeeded_chunks = 1
         else:
-            # 超长：各窗抽要点，再一次合并为固定大纲
             notes: list[str] = []
             for idx, chunk in enumerate(chunks, start=1):
                 try:
-                    llm_out = _chat_chunk_notes(
-                        resolved=resolved,
-                        excerpt=chunk,
+                    rendered = render_overview_chunk(
+                        tender_chunk=chunk,
                         chunk_index=idx,
                         chunk_total=len(chunks),
                     )
+                    last_rendered = rendered
+                    dto_chunk, llm_out, _, vstat = parse_llm_json(
+                        resolved=resolved,
+                        rendered=rendered,
+                        model=OverviewChunkLlmOutput,
+                        kind="概况分窗",
+                        timeout_sec=60.0,
+                    )
+                    last_llm = llm_out
+                    if vstat == "repaired":
+                        validation_status = "repaired"
                 except LlmError as exc:
                     logger.warning(
                         "概况段 %s/%s 失败：%s", idx, len(chunks), exc.message
                     )
                     continue
-                note = _strip_fence(llm_out.content or "")
+                note = dto_to_json_text(dto_chunk)
                 if len(note) < 20:
                     logger.warning("概况段 %s/%s 要点过短，跳过", idx, len(chunks))
                     continue
@@ -351,10 +296,27 @@ def enrich_structure_with_llm_overview(
             if not notes:
                 raise LlmError("概况多窗均未产出可用要点")
 
-            merge_out = _chat_merge_notes(
-                resolved=resolved, title=title, notes_blocks=notes
+            joined = "\n\n---\n\n".join(
+                f"【窗口 {i}/{len(notes)}】\n{block}"
+                for i, block in enumerate(notes, start=1)
             )
-            summary = _strip_fence(merge_out.content or "")
+            merge_rendered = render_overview_merge(
+                chunk_results=joined,
+                source_metadata=meta,
+                biz_type=biz_type,
+            )
+            last_rendered = merge_rendered
+            merge_dto, merge_out, _, vstat = parse_llm_json(
+                resolved=resolved,
+                rendered=merge_rendered,
+                model=OverviewLlmOutput,
+                kind="概况合并",
+                timeout_sec=60.0,
+            )
+            last_llm = merge_out
+            if vstat == "repaired":
+                validation_status = "repaired"
+            summary = merge_dto.summary_md
             if len(summary) < 80:
                 raise LlmError("概况合并输出过短")
             prompt_tokens += merge_out.usage.prompt_tokens
@@ -373,6 +335,16 @@ def enrich_structure_with_llm_overview(
             operation="extract_overview",
             status="failed",
             error_code="llm_error",
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=total_tokens,
+            prompt_key=last_rendered.key if last_rendered else None,
+            prompt_version=last_rendered.version if last_rendered else None,
+            rendered_prompt_hash=last_rendered.prompt_hash if last_rendered else None,
+            requested_max_tokens=last_rendered.max_tokens if last_rendered else None,
+            finish_reason=last_llm.finish_reason if last_llm else None,
+            industry_profile=industry_label,
+            validation_status="failed",
         )
         logger.warning("概况 LLM 失败，保留启发式：%s", exc.message)
         return structure
@@ -380,20 +352,31 @@ def enrich_structure_with_llm_overview(
         logger.exception("概况 LLM 异常，保留启发式")
         return structure
 
-    actor = db.get(User, user_id)
-    record_usage(
+    assert last_rendered is not None and last_llm is not None
+    aggregated = LlmResult(
+        content=last_llm.content,
+        usage=LlmUsage(
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=total_tokens,
+        ),
+        ttft_ms=last_llm.ttft_ms,
+        duration_ms=last_llm.duration_ms,
+        finish_reason=last_llm.finish_reason,
+        retries=last_llm.retries,
+    )
+    record_parse_usage(
         db,
         user_id=user_id,
-        username=actor.username if actor else None,
-        project_id=project_id,
-        job_id=job_id,
-        provider=resolved.model_ref,
-        model=resolved.model_id,
+        resolved=resolved,
+        rendered=last_rendered,
+        llm_out=aggregated,
         operation="extract_overview",
-        prompt_tokens=prompt_tokens,
-        completion_tokens=completion_tokens,
-        total_tokens=total_tokens,
         status="succeeded",
+        job_id=job_id,
+        project_id=project_id,
+        validation_status=validation_status,
+        industry_profile=industry_label,
     )
 
     structure = dict(structure)

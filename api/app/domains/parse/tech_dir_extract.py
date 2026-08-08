@@ -12,13 +12,13 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.domains.admin.logging import record_usage
-from app.domains.auth.models import User
-from app.integrations.llm import openai_compat
-from app.integrations.llm.base import ChatMessage, LlmError, LlmResult
-from app.integrations.llm.credentials import resolve_llm_for_user
-from app.integrations.llm.json_util import extract_json_object
+from app.domains.parse.llm_call import parse_llm_json, record_parse_usage
+from app.domains.parse.llm_schemas import TechDirLlmOutput
 from app.domains.settings_ai.repository import SettingsAiRepository
+from app.integrations.llm import openai_compat  # noqa: F401 — 测试 monkeypatch 入口
+from app.integrations.llm.base import LlmError, LlmResult
+from app.integrations.llm.credentials import resolve_llm_for_user
+from app.integrations.llm.prompts.parse import render_tech_dir_extract
 
 logger = logging.getLogger(__name__)
 
@@ -49,15 +49,6 @@ _LIST_ITEM_RE = re.compile(
     r"(?P<title>\S.+)$"
 )
 _PAGE_TAIL_RE = re.compile(r"(?:\s{2,}|\t+)\d+\s*$")
-
-_SYSTEM_PROMPT = (
-    "你是招投标写标助手。根据招文片段，抽取「技术标/服务方案/技术方案」的"
-    "**目录模板要求**（招标方要求投标人方案应包含的章节目录），"
-    "不是招文自身总目录，也不是商务标格式清单。"
-    "只输出 JSON 对象：{\"tech_dir\":[\"章标题\",...]}。"
-    "标题保持原文用语，按出现顺序，去重；没有则 tech_dir 为空数组。"
-    "不要代码围栏，不要前言。"
-)
 
 
 def extract_tech_dir_heuristic(markdown_text: str) -> tuple[list[str], dict[str, Any]]:
@@ -131,7 +122,6 @@ def enrich_structure_with_llm_tech_dir(
         structure["quality"] = quality
         return structure
 
-    actor = db.get(User, user_id) if user_id else None
     region = _tech_dir_region_text(markdown_text)
     if not region.strip():
         # 无锚点时取文前段尝试（部分招文把要求写在须知前部）
@@ -139,9 +129,16 @@ def enrich_structure_with_llm_tech_dir(
     excerpt = region[:_CHUNK_LIMIT]
 
     try:
-        titles, llm_out = _chat_tech_dir(resolved=resolved, excerpt=excerpt)
+        titles, llm_out, rendered, vstat = _chat_tech_dir(
+            resolved=resolved, excerpt=excerpt
+        )
     except LlmError as exc:
         logger.info("技术标目录要求 LLM 失败: %s", exc)
+        from app.domains.admin.logging import record_usage
+        from app.domains.auth.models import User
+
+        actor = db.get(User, user_id) if user_id else None
+        rendered = render_tech_dir_extract(tech_dir_excerpt=excerpt)
         record_usage(
             db,
             user_id=user_id,
@@ -153,24 +150,27 @@ def enrich_structure_with_llm_tech_dir(
             operation="extract_tech_dir",
             status="failed",
             error_code="llm_error",
+            prompt_key=rendered.key,
+            prompt_version=rendered.version,
+            rendered_prompt_hash=rendered.prompt_hash,
+            requested_max_tokens=rendered.max_tokens,
+            validation_status="failed",
         )
         quality["tech_dir_extract"] = "failed"
         structure["quality"] = quality
         return structure
 
-    record_usage(
+    record_parse_usage(
         db,
         user_id=user_id,
-        username=actor.username if actor else None,
-        project_id=project_id,
-        job_id=job_id,
-        provider=resolved.model_ref,
-        model=resolved.model_id,
-        prompt_tokens=llm_out.usage.prompt_tokens,
-        completion_tokens=llm_out.usage.completion_tokens,
-        total_tokens=llm_out.usage.total_tokens,
+        resolved=resolved,
+        rendered=rendered,
+        llm_out=llm_out,
         operation="extract_tech_dir",
         status="succeeded",
+        job_id=job_id,
+        project_id=project_id,
+        validation_status=vstat,
     )
 
     if titles:
@@ -267,24 +267,24 @@ def _as_str_list(raw: Any) -> list[str]:
     return out
 
 
-def _chat_tech_dir(*, resolved: Any, excerpt: str) -> tuple[list[str], LlmResult]:
-    messages = [
-        ChatMessage(role="system", content=_SYSTEM_PROMPT),
-        ChatMessage(role="user", content=excerpt),
-    ]
-    llm_out = openai_compat.chat(
-        messages=messages,
-        model=resolved.model_id,
-        base_url=resolved.base_url,
-        api_key=resolved.api_key,
+def _chat_tech_dir(
+    *, resolved: Any, excerpt: str
+) -> tuple[list[str], LlmResult, Any, str]:
+    rendered = render_tech_dir_extract(tech_dir_excerpt=excerpt)
+    dto, llm_out, _, vstat = parse_llm_json(
+        resolved=resolved,
+        rendered=rendered,
+        model=TechDirLlmOutput,
+        kind="技术标目录",
+        timeout_sec=60.0,
     )
-    payload = extract_json_object(llm_out.content, kind="技术标目录")
-    titles = _as_str_list(payload.get("tech_dir"))
-    # 去重保序
+    # 对外仍是字符串列表（下游目录依据 / UI）
     seen: set[str] = set()
     out: list[str] = []
-    for t in titles:
-        if t not in seen:
-            seen.add(t)
-            out.append(t)
-    return out[:40], llm_out
+    for item in dto.tech_dir:
+        title = item.title.strip()
+        if not title or title in seen:
+            continue
+        seen.add(title)
+        out.append(title)
+    return out[:40], llm_out, rendered, vstat
