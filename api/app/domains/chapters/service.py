@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import json
+
 from sqlalchemy.orm import Session
 
 from app.domains.auth.models import User
 from app.domains.chapters.enums import ChapterStatus
-from app.domains.chapters.errors import ChapterBlockedError, ChapterNotFoundError, ChapterWriteError
+from app.domains.chapters.errors import (
+    ChapterBlockedError,
+    ChapterBusyError,
+    ChapterNotFoundError,
+    ChapterWriteError,
+)
 from app.domains.chapters.models import Chapter
 from app.domains.chapters.repository import ChapterRepository, leaf_outline_nodes
 from app.domains.chapters.schemas import (
@@ -17,6 +24,7 @@ from app.domains.chapters.schemas import (
     ChapterWriteRequest,
 )
 from app.domains.jobs.enums import JobType
+from app.domains.jobs.repository import JobRepository
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
 from app.domains.outline.repository import OutlineRepository
@@ -30,6 +38,7 @@ class ChapterService:
         self._outline = OutlineRepository(db)
         self._chapters = ChapterRepository(db)
         self._jobs = JobService(db)
+        self._job_repo = JobRepository(db)
 
     def _assert_write_gate(self, user: User, project_id: str) -> None:
         project = assert_project_access(self._db, user, project_id, write=True)
@@ -58,6 +67,40 @@ class ChapterService:
             version=chapter.version,
             updated_at=chapter.updated_at,
         )
+
+    def _assert_nodes_idle(self, project_id: str, target_node_ids: set[str]) -> None:
+        """NODE_BUSY：目标叶子已在 generating，或未结束 write/rewrite Job 覆盖同一节点。"""
+        if not target_node_ids:
+            return
+        chapters = self._chapters.list_by_outline_nodes(project_id, list(target_node_ids))
+        if any(c.status == ChapterStatus.GENERATING.value for c in chapters):
+            raise ChapterBusyError()
+
+        active = self._job_repo.list_active_for_project(
+            project_id,
+            [JobType.WRITE_CHAPTERS.value, JobType.REWRITE_CHAPTER.value],
+        )
+        for job in active:
+            try:
+                payload = json.loads(job.payload_json or "{}")
+            except json.JSONDecodeError:
+                continue
+            if job.type == JobType.WRITE_CHAPTERS.value:
+                job_nodes = payload.get("node_ids")
+                if isinstance(job_nodes, list) and job_nodes:
+                    overlap = target_node_ids.intersection(str(x) for x in job_nodes)
+                    if overlap:
+                        raise ChapterBusyError()
+                else:
+                    # 无 node_ids 表示整本叶子
+                    raise ChapterBusyError()
+            elif job.type == JobType.REWRITE_CHAPTER.value:
+                chapter_id = payload.get("chapter_id")
+                if not chapter_id:
+                    continue
+                chapter = self._chapters.get_for_project(project_id, str(chapter_id))
+                if chapter is not None and chapter.outline_node_id in target_node_ids:
+                    raise ChapterBusyError()
 
     def list_chapters(self, user: User, project_id: str) -> ChapterListPublic:
         assert_project_access(self._db, user, project_id, write=False)
@@ -113,11 +156,29 @@ class ChapterService:
         if not flat:
             raise ChapterWriteError("请先保存方案目录")
 
+        leaves = leaf_outline_nodes(flat)
+        if payload.node_ids:
+            allowed = {n.id for n in leaves}
+            target_ids = {nid for nid in payload.node_ids if nid in allowed}
+        else:
+            target_ids = {n.id for n in leaves}
+
         job_payload: dict[str, object] = {}
         if payload.node_ids:
             job_payload["node_ids"] = payload.node_ids
         if payload.force:
             job_payload["force"] = True
+        payload_json = json.dumps(job_payload, ensure_ascii=False)
+
+        # 同 payload 未结束 Job 仍复用，避免双击误报 NODE_BUSY
+        existing = self._job_repo.find_active(
+            job_type=JobType.WRITE_CHAPTERS.value,
+            project_id=project_id,
+        )
+        if existing is not None and (existing.payload_json or "{}") == payload_json:
+            return ChapterJobResponse(job_id=existing.id)
+
+        self._assert_nodes_idle(project_id, target_ids)
 
         job = self._jobs.create_job(
             JobCreateInput(
@@ -134,12 +195,23 @@ class ChapterService:
         chapter = self._chapters.get_for_project(project_id, chapter_id)
         if chapter is None:
             raise ChapterNotFoundError()
+
+        job_payload = {"chapter_id": chapter_id}
+        payload_json = json.dumps(job_payload, ensure_ascii=False)
+        existing = self._job_repo.find_active(
+            job_type=JobType.REWRITE_CHAPTER.value,
+            project_id=project_id,
+        )
+        if existing is not None and (existing.payload_json or "{}") == payload_json:
+            return ChapterJobResponse(job_id=existing.id)
+
+        self._assert_nodes_idle(project_id, {chapter.outline_node_id})
         job = self._jobs.create_job(
             JobCreateInput(
                 type=JobType.REWRITE_CHAPTER.value,
                 project_id=project_id,
                 user_id=user.id,
-                payload={"chapter_id": chapter_id},
+                payload=job_payload,
             )
         )
         return ChapterJobResponse(job_id=job.id)
