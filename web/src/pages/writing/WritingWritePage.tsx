@@ -54,6 +54,7 @@ import {
   clearJob,
   jobLengthOvershootWarning,
   jobOutcome,
+  jobQualityFlagsWarning,
   jobResultErrors,
   rememberJob,
 } from './jobSession';
@@ -228,10 +229,16 @@ export function WritingWritePage() {
     }
     setPartialErrors([]);
     const lengthWarn = jobLengthOvershootWarning(job);
+    const qualityWarn = jobQualityFlagsWarning(job);
     if (lengthWarn) {
       message.warning(lengthWarn);
+    } else if (qualityWarn) {
+      message.warning(qualityWarn);
     } else {
       message.success('编写完成');
+    }
+    if (lengthWarn && qualityWarn) {
+      message.info(qualityWarn);
     }
   };
 

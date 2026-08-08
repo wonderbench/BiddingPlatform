@@ -431,6 +431,30 @@ def _add_body_paragraphs(
             )
 
 
+def _normalize_heading_compare(text: str) -> str:
+    """标题比对：去空白与常见序号前缀。"""
+    s = re.sub(r"\s+", "", (text or "").strip())
+    s = re.sub(r"^[0-9]+(\.[0-9]+)*[\.、．]?", "", s)
+    s = re.sub(r"^[（(]?[一二三四五六七八九十百千]+[)）]?[、．.]?", "", s)
+    s = re.sub(r"^第[一二三四五六七八九十百千0-9]+[章节条款项][、．.]?", "", s)
+    return s
+
+
+def _strip_leading_duplicate_heading(content_md: str, section_title: str) -> str:
+    """若正文首个 ATX 标题与目录节点标题同文，则剥掉，避免 DOCX 双标题。"""
+    text = (content_md or "").lstrip()
+    if not text or not (section_title or "").strip():
+        return content_md or ""
+    match = _HEADING_RE.match(text.split("\n", 1)[0].strip())
+    if not match:
+        return content_md or ""
+    body_title = match.group(2).strip()
+    if _normalize_heading_compare(body_title) != _normalize_heading_compare(section_title):
+        return content_md or ""
+    rest = text.split("\n", 1)[1] if "\n" in text else ""
+    return rest.lstrip("\n")
+
+
 def _sanitize_blind_text(text: str) -> str:
     # 与预检 scan_blind_risks 对齐：企业称谓 + 常见身份关键词一并隐去
     out = _BLIND_ORG_RE.sub("【已隐去】", text)
@@ -624,7 +648,9 @@ def build_project_docx(
         if node_id:
             _add_bookmark_to_paragraph(heading_para, _outline_bookmark_name(node_id))
         if content_md:
-            body = _sanitize_blind_text(content_md) if opts.blind_mode else content_md
+            # 目录节点已写 Word 标题；剥正文开篇同名 ATX，避免连续重复
+            deduped = _strip_leading_duplicate_heading(content_md, heading_text)
+            body = _sanitize_blind_text(deduped) if opts.blind_mode else deduped
             _add_body_paragraphs(
                 doc, body, resolve_image=resolve_image, options=opts
             )

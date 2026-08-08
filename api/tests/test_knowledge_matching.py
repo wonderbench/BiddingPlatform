@@ -170,7 +170,7 @@ def test_explicit_ids_prefer_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     files_root = Path(get_settings().FILES_ROOT)
     user_id = "u-kb-explicit"
     for item_id, title, body in [
-        ("exp1", "无关标题甲", "显式优先段落：专项安全管控细则。"),
+        ("exp1", "无关标题甲", "# 施工组织\n\n显式优先段落：专项安全管控细则。"),
         ("fts1", "施工组织设计模板", "流水施工组织设计正文。"),
     ]:
         rel = f"knowledge/{user_id}/{item_id}.md"
@@ -201,6 +201,61 @@ def test_explicit_ids_prefer_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert "专项安全管控细则" in text
     assert "无关标题甲" in text
     assert any(h.id == "exp1" for h in result.hits)
+
+    db.close()
+    get_settings.cache_clear()
+
+
+def test_zero_score_chunks_do_not_include_file_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """弱相关分块不得回退注入文首散文。"""
+    db = _make_db(tmp_path, monkeypatch)
+    files_root = Path(get_settings().FILES_ROOT)
+    user_id = "u-kb-zero"
+    rel = f"knowledge/{user_id}/weak.md"
+    abs_path = files_root / rel
+    abs_path.parent.mkdir(parents=True)
+    head_prose = "文首散文请勿注入ZERO_SCORE_HEAD。"
+    abs_path.write_text(
+        "\n".join(
+            [
+                head_prose,
+                "",
+                "## 附录索引",
+                "本附录仅罗列表格编号与页码。",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    _upsert_item(
+        db,
+        KnowledgeItem(
+            id="weak1",
+            user_id=user_id,
+            title="通用资料汇编",
+            path=rel,
+            status="ready",
+            scope="user",
+            size=abs_path.stat().st_size,
+        ),
+        files_root,
+    )
+
+    chapter_title = "深空探测器热控设计"
+    # 无强相关分块：显式引用仅给占位，不得带文首
+    explicit = match_knowledge_excerpts(
+        db,
+        user_id,
+        chapter_title,
+        explicit_ids=["weak1"],
+    )
+    assert "未找到与本章强相关的分块" in explicit.text
+    assert head_prose not in explicit.text
+
+    # 非显式：弱分块丢弃，不得注入文首散文
+    auto = match_knowledge_excerpts(db, user_id, chapter_title)
+    assert head_prose not in auto.text
 
     db.close()
     get_settings.cache_clear()

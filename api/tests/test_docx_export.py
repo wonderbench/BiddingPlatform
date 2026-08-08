@@ -25,6 +25,22 @@ def _write_tiny_png(path: Path) -> None:
     path.write_bytes(png)
 
 
+def test_docx_strips_leading_heading_matching_section_title() -> None:
+    """目录节点标题已写入 Word 时，剥掉正文开篇同名 ATX，避免双标题。"""
+    doc = build_project_docx(
+        "测试项目",
+        [
+            (2, "质量保障", "## 质量保障\n\n落实专人专岗。", "n-quality"),
+            (2, "进度计划", "## 其他小节\n\n正文保留内嵌标题。", "n-plan"),
+        ],
+    )
+    texts = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+    assert texts.count("质量保障") == 1
+    assert "落实专人专岗。" in texts
+    assert "其他小节" in texts
+    assert "正文保留内嵌标题。" in texts
+
+
 def test_docx_renders_markdown_headings_and_bold() -> None:
     doc = build_project_docx(
         "测试项目",

@@ -32,6 +32,7 @@ import { WriteImageInsertPanel } from './WriteImageInsertPanel';
 import { WriteKnowledgeHitsPanel } from './WriteKnowledgeHitsPanel';
 import { buildKnowledgeSelectOptionGroups } from '../../knowledge/knowledgeLabels';
 import { WriteSelectionBubble, type WriteSelectionBubbleAction } from './WriteSelectionBubble';
+import { WriteEditorErrorBoundary } from './WriteEditorErrorBoundary';
 import { WriteVditorEditor, type WriteVditorEditorHandle } from './WriteVditorEditor';
 import {
   runParagraphOpOnContent,
@@ -98,6 +99,7 @@ export function WriteChapterDrawer({
   const [kwLoading, setKwLoading] = useState(false);
   const applyingHistoryRef = useRef(false);
   const editorRef = useRef<WriteVditorEditorHandle>(null);
+  const [editorEpoch, setEditorEpoch] = useState(0);
   const [selectionBubble, setSelectionBubble] = useState<{
     text: string;
     rect: DOMRect | null;
@@ -354,17 +356,19 @@ export function WriteChapterDrawer({
               ) : null}
               <span className={styles.drawerTipMuted}>内容由 AI 生成，请人工审核</span>
             </div>
-            <WriteVditorEditor
-              key={chapter.id}
-              ref={editorRef}
-              value={content}
-              onChange={(next) => applyContent(next)}
-              disabled={writing}
-              onSelectionChange={(sel) => {
-                if (writing || selectionBusy) return;
-                setSelectionBubble(sel);
-              }}
-            />
+            <WriteEditorErrorBoundary onRetry={() => setEditorEpoch((n) => n + 1)}>
+              <WriteVditorEditor
+                key={`${chapter.id}-${editorEpoch}`}
+                ref={editorRef}
+                value={content}
+                onChange={(next) => applyContent(next)}
+                disabled={writing}
+                onSelectionChange={(sel) => {
+                  if (writing || selectionBusy) return;
+                  setSelectionBubble(sel);
+                }}
+              />
+            </WriteEditorErrorBoundary>
             <WriteSelectionBubble
               visible={Boolean(selectionBubble?.text && selectionBubble.rect)}
               anchorRect={selectionBubble?.rect ?? null}
