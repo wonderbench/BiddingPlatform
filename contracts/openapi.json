@@ -3039,6 +3039,64 @@
         "title": "SourceFilePublic",
         "type": "object"
       },
+      "TextTransformRequest": {
+        "properties": {
+          "action": {
+            "enum": [
+              "expand",
+              "shrink",
+              "rewrite",
+              "summarize_table"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "outline_node_id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Outline Node Id",
+            "type": "string"
+          },
+          "selected_text": {
+            "maxLength": 6000,
+            "minLength": 1,
+            "title": "Selected Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outline_node_id",
+          "action",
+          "selected_text"
+        ],
+        "title": "TextTransformRequest",
+        "type": "object"
+      },
+      "TextTransformResponse": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "TextTransformResponse",
+        "type": "object"
+      },
       "TokenData": {
         "properties": {
           "access_token": {
@@ -6035,6 +6093,65 @@
           }
         ],
         "summary": "Image Keywords",
+        "tags": [
+          "chapters"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/chapters/text-transform": {
+      "post": {
+        "operationId": "text_transform_api_v1_projects__project_id__chapters_text_transform_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TextTransformRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Text Transform Api V1 Projects  Project Id  Chapters Text Transform Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Text Transform",
         "tags": [
           "chapters"
         ]

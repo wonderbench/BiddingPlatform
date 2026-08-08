@@ -421,6 +421,48 @@ def test_write_assist_direction_mocked_llm(
     assert captured
 
 
+def test_text_transform_expand_mocked_llm(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[object] = []
+
+    def fake_chat(**kwargs: object) -> LlmResult:
+        captured.append(kwargs.get("messages"))
+        return LlmResult(
+            content="项目将建立全过程质量保障体系，覆盖材料进场、过程巡检与竣工验收，形成闭环管理。",
+            usage=LlmUsage(prompt_tokens=5, completion_tokens=20, total_tokens=25),
+        )
+
+    monkeypatch.setattr(openai_compat, "chat", fake_chat)
+    monkeypatch.setattr(
+        "app.domains.chapters.service.resolve_llm_for_user",
+        lambda *args, **kwargs: ResolvedLlm(
+            model_ref="p:m",
+            model_id="deepseek-v4-flash",
+            base_url="https://api.deepseek.com",
+            api_key="sk-test",
+            protocol="openai",
+        ),
+    )
+
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id, _parent_id, leaf_id = _seed_outline_leaves(client, headers)
+    resp = client.post(
+        f"/api/v1/projects/{project_id}/chapters/text-transform",
+        headers=headers,
+        json={
+            "outline_node_id": leaf_id,
+            "action": "expand",
+            "selected_text": "建立质量保障体系。",
+        },
+    )
+    assert resp.status_code == 200
+    text = resp.json()["data"]["text"]
+    assert "质量保障" in text
+    assert captured
+
+
 def test_image_keywords_mocked_llm(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,

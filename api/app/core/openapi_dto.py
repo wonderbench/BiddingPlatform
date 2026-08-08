@@ -22,6 +22,7 @@ from app.domains.chapters.schemas import (
     ChapterListPublic,
     ChapterPublic,
     ImageKeywordsResponse,
+    TextTransformResponse,
     WriteAssistResponse,
 )
 from app.domains.export.schemas import ExportPublic
@@ -42,6 +43,7 @@ PUBLIC_DTO_MODELS: tuple[type[BaseModel], ...] = (
     ChapterPublic,
     ChapterListPublic,
     WriteAssistResponse,
+    TextTransformResponse,
     ImageKeywordsResponse,
     OutlineNodePublic,
     OutlineTreePublic,

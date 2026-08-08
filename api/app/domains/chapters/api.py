@@ -11,6 +11,7 @@ from app.domains.chapters.schemas import (
     ChapterPatchRequest,
     ChapterWriteRequest,
     ImageKeywordsRequest,
+    TextTransformRequest,
     WriteAssistRequest,
 )
 from app.domains.chapters.service import ChapterService
@@ -59,6 +60,17 @@ def write_assist(
     db: Session = Depends(get_db),
 ) -> dict:
     data = ChapterService(db).write_assist(user, project_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/{project_id}/chapters/text-transform")
+def text_transform(
+    project_id: str,
+    payload: TextTransformRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ChapterService(db).text_transform(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
 
 

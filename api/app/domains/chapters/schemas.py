@@ -51,6 +51,17 @@ class WriteAssistResponse(BaseModel):
     text: str
 
 
+class TextTransformRequest(BaseModel):
+    outline_node_id: str = Field(..., min_length=1, max_length=36)
+    action: Literal["expand", "shrink", "rewrite", "summarize_table"]
+    selected_text: str = Field(..., min_length=1, max_length=6000)
+    hint: str | None = Field(default=None, max_length=500)
+
+
+class TextTransformResponse(BaseModel):
+    text: str
+
+
 class ImageKeywordsRequest(BaseModel):
     outline_node_id: str = Field(..., min_length=1, max_length=36)
     content_excerpt: str | None = Field(default=None, max_length=4000)
