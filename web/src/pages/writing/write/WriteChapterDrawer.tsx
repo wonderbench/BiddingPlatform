@@ -1,4 +1,4 @@
-import { Input, Modal, Select, Tag, message } from 'antd';
+import { Input, InputNumber, Modal, Select, Tag, message } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ApiError,
@@ -74,6 +74,9 @@ export function WriteChapterDrawer({
   const [fullscreen, setFullscreen] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
   const [future, setFuture] = useState<string[]>([]);
+  const [tableOpen, setTableOpen] = useState(false);
+  const [tableRows, setTableRows] = useState(2);
+  const [tableCols, setTableCols] = useState(3);
   const applyingHistoryRef = useRef(false);
 
   useEffect(() => {
@@ -84,12 +87,14 @@ export function WriteChapterDrawer({
     setFuture([]);
     setActivePanel(null);
     setFullscreen(false);
+    setTableOpen(false);
   }, [chapter?.id, chapter?.content_md]);
 
   useEffect(() => {
     if (!open) {
       setActivePanel(null);
       setFullscreen(false);
+      setTableOpen(false);
     }
   }, [open]);
 
@@ -147,8 +152,9 @@ export function WriteChapterDrawer({
     }
   };
 
-  const insertTable = () => {
-    applyContent(`${content.trimEnd()}${markdownTableTemplate()}`);
+  const confirmInsertTable = () => {
+    applyContent(`${content.trimEnd()}${markdownTableTemplate(tableRows, tableCols)}`);
+    setTableOpen(false);
     message.success('已插入表格模板');
   };
 
@@ -194,7 +200,7 @@ export function WriteChapterDrawer({
         onSave={() => void save()}
         onTogglePanel={(panel) => setActivePanel((cur) => (cur === panel ? null : panel))}
         onClearMedia={clearMedia}
-        onInsertTable={insertTable}
+        onInsertTable={() => setTableOpen(true)}
         onUndo={undo}
         onRedo={redo}
         onToggleFullscreen={() => setFullscreen((v) => !v)}
@@ -289,6 +295,7 @@ export function WriteChapterDrawer({
           {activePanel === 'knowledge' ? (
             <WriteKnowledgeHitsPanel
               hits={chapter.knowledge_hits ?? []}
+              knowledgeOptions={knowledgeOptions}
               onClose={() => setActivePanel(null)}
             />
           ) : null}
@@ -302,6 +309,26 @@ export function WriteChapterDrawer({
           ) : null}
         </div>
       )}
+
+      <Modal
+        title="插入表格"
+        open={tableOpen}
+        okText="插入"
+        onCancel={() => setTableOpen(false)}
+        onOk={confirmInsertTable}
+        destroyOnHidden
+      >
+        <div className={styles.tableDims}>
+          <label>
+            行数
+            <InputNumber min={1} max={20} value={tableRows} onChange={(v) => setTableRows(v ?? 2)} />
+          </label>
+          <label>
+            列数
+            <InputNumber min={2} max={8} value={tableCols} onChange={(v) => setTableCols(v ?? 3)} />
+          </label>
+        </div>
+      </Modal>
     </aside>
   );
 }

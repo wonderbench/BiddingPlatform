@@ -1,6 +1,7 @@
 import { App, Button, Drawer, Space, Table, Tag, Upload } from 'antd';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   ApiError,
   deleteKnowledge,
@@ -23,6 +24,7 @@ function formatSize(size: number | null): string {
 
 export function KnowledgePage() {
   const { message } = App.useApp();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [list, setList] = useState<KnowledgeItemPublic[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -32,6 +34,7 @@ export function KnowledgePage() {
   const [previewLoading, setPreviewLoading] = useState(false);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const pollRef = useRef<number | null>(null);
+  const previewFromQueryRef = useRef<string | null>(null);
 
   const reload = useCallback(
     async (quiet = false) => {
@@ -77,20 +80,52 @@ export function KnowledgePage() {
     };
   }, [list, reload]);
 
-  const openPreview = async (row: KnowledgeItemPublic) => {
-    setPreviewOpen(true);
-    setPreviewTitle(row.title);
-    setPreviewContent('');
-    setPreviewLoading(true);
-    try {
-      const data = await getKnowledgeContent(row.id);
-      setPreviewTitle(data.title);
-      setPreviewContent(data.content);
-    } catch (err) {
-      message.error(err instanceof ApiError ? err.message : '预览失败');
-      setPreviewOpen(false);
-    } finally {
-      setPreviewLoading(false);
+  const openPreview = useCallback(
+    async (row: KnowledgeItemPublic) => {
+      setPreviewOpen(true);
+      setPreviewTitle(row.title);
+      setPreviewContent('');
+      setPreviewLoading(true);
+      try {
+        const data = await getKnowledgeContent(row.id);
+        setPreviewTitle(data.title);
+        setPreviewContent(data.content);
+      } catch (err) {
+        message.error(err instanceof ApiError ? err.message : '预览失败');
+        setPreviewOpen(false);
+      } finally {
+        setPreviewLoading(false);
+      }
+    },
+    [message],
+  );
+
+  // 写标侧栏「跳转正文」：?preview=<id> 自动打开预览
+  useEffect(() => {
+    const previewId = searchParams.get('preview');
+    if (!previewId || loading) return;
+    if (previewFromQueryRef.current === previewId) return;
+    const row = list.find((it) => it.id === previewId);
+    if (!row) {
+      if (list.length > 0) {
+        message.warning('未找到对应知识条目');
+        previewFromQueryRef.current = previewId;
+        const next = new URLSearchParams(searchParams);
+        next.delete('preview');
+        setSearchParams(next, { replace: true });
+      }
+      return;
+    }
+    previewFromQueryRef.current = previewId;
+    void openPreview(row);
+  }, [searchParams, list, loading, message, setSearchParams, openPreview]);
+
+  const closePreview = () => {
+    setPreviewOpen(false);
+    if (searchParams.has('preview')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('preview');
+      setSearchParams(next, { replace: true });
     }
   };
 
@@ -262,7 +297,7 @@ export function KnowledgePage() {
         title={previewTitle || '预览'}
         width={720}
         open={previewOpen}
-        onClose={() => setPreviewOpen(false)}
+        onClose={closePreview}
         destroyOnClose
       >
         {previewLoading ? (
