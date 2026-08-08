@@ -41,6 +41,35 @@ def test_docx_strips_leading_heading_matching_section_title() -> None:
     assert "正文保留内嵌标题。" in texts
 
 
+def test_docx_body_markdown_headings_do_not_use_outline_styles() -> None:
+    """正文内 ATX 不得写入 Heading1–3，避免 TOC 域膨胀。"""
+    from app.integrations.docx_export import DocxExportOptions
+
+    doc = build_project_docx(
+        "测试项目",
+        [
+            (
+                1,
+                "第一章",
+                "## 文内二级\n\n正文。\n\n### 文内三级\n\n更多。",
+                "n1",
+            ),
+            (2, "第二节", "仅节标题", "n2"),
+        ],
+        options=DocxExportOptions(include_static_toc=False, cover_enabled=False),
+    )
+    buf = BytesIO()
+    doc.save(buf)
+    with zipfile.ZipFile(buf) as zf:
+        xml = zf.read("word/document.xml").decode("utf-8")
+    # 大纲树：第一章 Heading1、第二节 Heading2；文内标题无 Heading*
+    assert xml.count('w:val="Heading1"') == 1
+    assert xml.count('w:val="Heading2"') == 1
+    assert 'w:val="Heading3"' not in xml
+    assert "文内二级" in xml
+    assert "文内三级" in xml
+
+
 def test_docx_renders_markdown_headings_and_bold() -> None:
     doc = build_project_docx(
         "测试项目",
@@ -387,3 +416,40 @@ def test_docx_blind_strips_org_and_skips_header() -> None:
     assert "【已隐去】" in xml
     assert "某某有限公司" not in xml
     assert "应被清除的页眉" not in header_xml
+
+
+def test_docx_toc_leader_applied_to_toc_styles() -> None:
+    from app.integrations.docx_export import DocxExportOptions
+
+    doc = build_project_docx(
+        "测试项目",
+        [(1, "第一章", "正文", "n1")],
+        options=DocxExportOptions(
+            include_static_toc=True,
+            toc_leader="dash",
+            toc_max_level=2,
+            cover_enabled=False,
+        ),
+    )
+    buf = BytesIO()
+    doc.save(buf)
+    with zipfile.ZipFile(buf) as zf:
+        styles = zf.read("word/styles.xml").decode("utf-8")
+    assert 'w:leader="hyphen"' in styles
+
+
+def test_docx_markdown_table_writes_tbl_grid() -> None:
+    from app.integrations.docx_export import DocxExportOptions
+
+    body = "| 列A | 列B |\n| --- | --- |\n| 1 | 2 |"
+    doc = build_project_docx(
+        "测试项目",
+        [(1, "第一章", body, "n1")],
+        options=DocxExportOptions(include_static_toc=False, cover_enabled=False),
+    )
+    buf = BytesIO()
+    doc.save(buf)
+    with zipfile.ZipFile(buf) as zf:
+        xml = zf.read("word/document.xml").decode("utf-8")
+    assert "w:tblGrid" in xml
+    assert 'w:type="fixed"' in xml or "w:tblLayout" in xml

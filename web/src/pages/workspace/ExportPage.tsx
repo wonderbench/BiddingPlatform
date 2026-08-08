@@ -90,6 +90,21 @@ export function ExportPage() {
     });
   }, []);
 
+  /** 覆盖本项目历史偏好，整表恢复当前方案正式默认（宋体正文+黑体章题等） */
+  const restoreFormalDefaults = useCallback(() => {
+    const defaults = PROFILE_META[profile].defaults;
+    setOptions({
+      ...defaults,
+      heading_styles: {
+        h1: { ...defaults.heading_styles?.h1 },
+        h2: { ...defaults.heading_styles?.h2 },
+        h3: { ...defaults.heading_styles?.h3 },
+      },
+      table_style: { ...defaults.table_style },
+    });
+    message.success('已恢复正式默认版式（可再点「仅保存偏好」写入项目）');
+  }, [message, profile]);
+
   const patchOptions = useCallback((patch: Partial<ExportOptions>) => {
     setOptions((prev) => deepMergeOptions(prev, patch));
   }, []);
@@ -242,6 +257,7 @@ export function ExportPage() {
             exporting={exporting}
             savingPrefs={savingPrefs}
             onApplyProfile={applyProfile}
+            onRestoreFormalDefaults={restoreFormalDefaults}
             onPatchOptions={patchOptions}
             onSaveAsPrefsChange={setSaveAsPrefs}
             onStartExport={() => void startExport()}

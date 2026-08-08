@@ -318,7 +318,7 @@ def _set_cell_borders(
 
 
 def _set_table_fixed_layout(table, widths_twips: list[int]) -> None:
-    """关闭自动均分，按 twips 定列宽。"""
+    """关闭自动均分：同步 tblGrid + 单元格宽度，避免 Word 仍按均分网格排版。"""
     tbl = table._tbl
     tbl_pr = tbl.tblPr if tbl.tblPr is not None else OxmlElement("w:tblPr")
     if tbl.tblPr is None:
@@ -328,6 +328,29 @@ def _set_table_fixed_layout(table, widths_twips: list[int]) -> None:
         layout = OxmlElement("w:tblLayout")
         tbl_pr.append(layout)
     layout.set(qn("w:type"), "fixed")
+
+    total = sum(widths_twips) if widths_twips else 0
+    if total > 0:
+        tbl_w = tbl_pr.find(qn("w:tblW"))
+        if tbl_w is None:
+            tbl_w = OxmlElement("w:tblW")
+            tbl_pr.append(tbl_w)
+        tbl_w.set(qn("w:type"), "dxa")
+        tbl_w.set(qn("w:w"), str(total))
+
+    # 重写 gridCol，与 cell.width 一致
+    existing_grid = tbl.find(qn("w:tblGrid"))
+    grid = OxmlElement("w:tblGrid")
+    for w in widths_twips:
+        col = OxmlElement("w:gridCol")
+        col.set(qn("w:w"), str(int(w)))
+        grid.append(col)
+    if existing_grid is not None:
+        existing_grid.addnext(grid)
+        tbl.remove(existing_grid)
+    else:
+        tbl_pr.addnext(grid)
+
     for row in table.rows:
         for idx, cell in enumerate(row.cells):
             if idx >= len(widths_twips):
@@ -350,6 +373,14 @@ def _row_fill(options: DocxExportOptions, r_idx: int) -> str | None:
     return options.table_even_row_fill
 
 
+def _usable_width_twips(options: DocxExportOptions) -> int:
+    """版心宽度（twips）：纸宽 − 左右边距。"""
+    paper_w, _ = _PAPER_TWIPS.get(options.paper_size, _PAPER_TWIPS["a4"])
+    left = int(options.margin_left_mm * 56.7)
+    right = int(options.margin_right_mm * 56.7)
+    return max(paper_w - left - right, 2000)
+
+
 def _add_markdown_table(
     doc: Document,
     block: str,
@@ -363,6 +394,9 @@ def _add_markdown_table(
     nrows = len(rows)
     table = doc.add_table(rows=nrows, cols=cols)
     table.style = "Table Grid"
+    usable = _usable_width_twips(options)
+    col_w = max(usable // cols, 200)
+    _set_table_fixed_layout(table, [col_w] * cols)
     outer = options.table_outer_border_pt
     inner = options.table_inner_border_pt
     for r_idx, row in enumerate(rows):
@@ -406,16 +440,26 @@ def _is_block_boundary(stripped: str) -> bool:
 
 
 def _add_md_heading(doc: Document, title: str, level: int, *, options: DocxExportOptions) -> None:
-    """正文内 ATX：1–3 用 Heading；4 级及以下按正文加粗（不用标题命令）。"""
-    if level <= 3:
-        para = doc.add_heading(title, level=level)
-        _ensure_heading_keep(para)
-        return
+    """正文内 ATX：一律无大纲级别（避免 TOC 域收录），仅视觉加粗。
+
+    大纲树节点标题仍由 build_project_docx 调用 add_heading 写入。
+    """
+    if level <= 1:
+        font_cn, size_pt, align = options.heading_h1
+    elif level == 2:
+        font_cn, size_pt, align = options.heading_h2
+    elif level == 3:
+        font_cn, size_pt, align = options.heading_h3
+    else:
+        font_cn, size_pt, align = ("黑体", options.body_font_size_pt, "left")
     para = doc.add_paragraph()
     run = para.add_run(title)
     run.bold = True
-    _set_run_fonts(run, "黑体", options.font_en, options.body_font_size_pt)
-    _apply_indented_block_format(para, options)
+    _set_run_fonts(run, font_cn, options.font_en, size_pt)
+    pf = para.paragraph_format
+    pf.alignment = _ALIGN_MAP.get(align, WD_ALIGN_PARAGRAPH.LEFT)
+    if level >= 4:
+        _apply_indented_block_format(para, options)
     _ensure_heading_keep(para)
 
 
@@ -686,7 +730,13 @@ def _apply_document_styles(doc: Document, options: DocxExportOptions) -> None:
     _write_footer_page_number(section, options, link_previous=False)
 
 
-def _add_front_matter_title(doc: Document, text: str, *, options: DocxExportOptions):
+def _add_front_matter_title(
+    doc: Document,
+    text: str,
+    *,
+    options: DocxExportOptions,
+    page_break_before: bool = False,
+):
     """前置换页标题：视觉对齐 H1，但不设大纲级别，避免 TOC 域收录自身。"""
     para = doc.add_paragraph()
     run = para.add_run(text)
@@ -699,13 +749,46 @@ def _add_front_matter_title(doc: Document, text: str, *, options: DocxExportOpti
     half = Pt(size_pt * 0.5)
     pf.space_before = half
     pf.space_after = half
+    # 用段前分页替代独立 page_break 段，便于 keep_with_next 粘住后随表格
+    if page_break_before:
+        pf.page_break_before = True
     _ensure_heading_keep(para)
     return para
+
+
+def _apply_toc_leader_styles(doc: Document, *, options: DocxExportOptions) -> None:
+    """TOC 域引导线由 TOC1–N 样式的制表位 leader 决定（非 TOC 开关）。"""
+    from docx.enum.style import WD_STYLE_TYPE
+
+    leader_map = {"dots": "dot", "dash": "hyphen", "none": "none"}
+    leader = leader_map.get((options.toc_leader or "dots").strip().lower(), "dot")
+    max_level = max(1, min(int(options.toc_max_level or 3), 9))
+    pos = str(_usable_width_twips(options))
+    for i in range(1, max_level + 1):
+        name = f"TOC {i}"
+        try:
+            style = doc.styles[name]
+        except KeyError:
+            # 空白模板常无 TOC1–N；预创建后 Word 更新域会套用
+            style = doc.styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
+        p_pr = style._element.get_or_add_pPr()
+        tabs = p_pr.find(qn("w:tabs"))
+        if tabs is None:
+            tabs = OxmlElement("w:tabs")
+            p_pr.append(tabs)
+        for old in list(tabs):
+            tabs.remove(old)
+        tab = OxmlElement("w:tab")
+        tab.set(qn("w:val"), "right")
+        tab.set(qn("w:leader"), leader)
+        tab.set(qn("w:pos"), pos)
+        tabs.append(tab)
 
 
 def _add_toc_field(doc: Document, *, options: DocxExportOptions) -> None:
     """插入可更新 TOC 域；Word 打开后需「更新域」生成页码。"""
     _add_front_matter_title(doc, "目录", options=options)
+    _apply_toc_leader_styles(doc, options=options)
     para = doc.add_paragraph()
     # \\o 大纲级别；\\h 超链接；\\z 隐藏页码于 web；\\u 使用大纲级别
     _add_field(
@@ -722,13 +805,16 @@ def _add_score_index_table(
     rows: list[dict[str, Any]],
     *,
     options: DocxExportOptions,
+    page_break_before: bool = False,
 ) -> None:
-    _add_front_matter_title(doc, "评分响应索引表", options=options)
+    _add_front_matter_title(
+        doc, "评分响应索引表", options=options, page_break_before=page_break_before
+    )
     table = doc.add_table(rows=1 + len(rows), cols=4)
     table.style = "Table Grid"
     headers = ("评分项", "分值", "响应章节", "页码")
-    # 可用版心约 160mm → 比例 42/10/38/10
-    usable = 160 * 56.7  # mm→twips 近似
+    # 版心宽度按实际边距；比例 42/10/38/10
+    usable = _usable_width_twips(options)
     widths = [int(usable * r) for r in (0.42, 0.10, 0.38, 0.10)]
     _set_table_fixed_layout(table, widths)
     _set_repeat_header_row(table.rows[0])
@@ -853,19 +939,21 @@ def build_project_docx(
             doc.add_page_break()
 
     if opts.include_static_toc:
+        # 封面后若已有 page_break 则目录不需再断；无封面时目录可顶页
         _add_toc_field(doc, options=opts)
-        if not opts.chapter_section_break:
-            doc.add_page_break()
 
     if score_index_rows:
-        # 目录与索引同属前节时，索引前仍需分页
-        if opts.include_static_toc or opts.cover_enabled:
-            doc.add_page_break()
-        _add_score_index_table(doc, score_index_rows, options=opts)
-        if not opts.chapter_section_break:
-            doc.add_page_break()
+        # 段前分页 + keep_with_next，避免「标题孤页、表格下页」
+        need_break = bool(opts.include_static_toc or opts.cover_enabled)
+        _add_score_index_table(
+            doc, score_index_rows, options=opts, page_break_before=need_break
+        )
 
     front_matter = bool(opts.cover_enabled or opts.include_static_toc or score_index_rows)
+    # 无按章分节时，正文前显式分页，避免与前页索引粘连
+    if front_matter and not opts.chapter_section_break:
+        doc.add_page_break()
+
     started_body_section = False
     for entry in sections:
         level, title, content_md, node_id = _unpack_section(entry)
