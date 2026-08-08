@@ -243,7 +243,7 @@ def _generate_chapter_content(
         else ""
     )
     action = "重写" if rewrite else "撰写"
-    # 重写前保留正式稿；注入提示词，流式失败时回滚
+    # 重写时注入原文提示；流式过程不改正式 content_md
     prior_content = (chapter.content_md or "") if rewrite else ""
     prior_section = ""
     if rewrite and prior_content.strip():
@@ -296,18 +296,12 @@ def _generate_chapter_content(
     last_commit_at = time.monotonic()
 
     def _commit_partial(accumulated: str) -> None:
-        """流式：新写可增量落库；重写仅推 SSE，成功后再发布正式稿。"""
+        """流式只推 SSE；正式 content_md 仅在 Job 成功后由调用方写入。"""
         nonlocal last_commit_len, last_commit_at
         now = time.monotonic()
         grew = len(accumulated) - last_commit_len
         if grew < STREAM_COMMIT_MIN_CHARS and (now - last_commit_at) < STREAM_COMMIT_MIN_SEC:
             return
-        row = db.get(Chapter, chapter_id)
-        if row is None:
-            return
-        if not rewrite:
-            row.content_md = accumulated
-            db.commit()
         last_commit_len = len(accumulated)
         last_commit_at = now
         if job_id:
@@ -335,12 +329,7 @@ def _generate_chapter_content(
             on_delta=_commit_partial,
         )
     except LlmError:
-        # 中途失败：重写恢复正式稿；新写保留已落库局部并由调用方置 FAILED
-        if rewrite:
-            row = db.get(Chapter, chapter_id)
-            if row is not None:
-                row.content_md = prior_content
-                db.commit()
+        # 中途失败：正式稿未被流式改写，无需回滚；调用方置 FAILED
         actor = db.get(User, user_id)
         record_usage(
             db,
@@ -473,7 +462,7 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
                 {"id": h.id, "title": h.title} for h in kb_hits
             ]
         except LlmError as exc:
-            # 保留流式已写入的局部 content_md
+            # 正式稿未在流式中改写；仅标记失败便于重试
             chapter.status = ChapterStatus.FAILED.value
             db.commit()
             errors.append(f"「{node.title}」：{exc.message}")
