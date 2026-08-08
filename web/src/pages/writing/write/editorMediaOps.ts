@@ -30,6 +30,57 @@ export function extractImageKeywords(title: string, content: string, limit = 16)
   return out;
 }
 
+/** 插图关键词会话缓存：降低面板反复打开时的同步 LLM 调用 */
+const IMAGE_KW_CACHE_TTL_MS = 10 * 60 * 1000;
+const IMAGE_KW_AUTO_THROTTLE_MS = 45_000;
+
+type ImageKwCacheEntry = { keywords: string[]; fetchedAt: number };
+
+const imageKwCache = new Map<string, ImageKwCacheEntry>();
+const imageKwLastAutoAt = new Map<string, number>();
+
+function fingerprintExcerpt(excerpt: string): string {
+  const text = excerpt.slice(0, 3000);
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${text.length}:${hash >>> 0}`;
+}
+
+export function imageKeywordsCacheKey(
+  projectId: string,
+  outlineNodeId: string,
+  contentExcerpt: string,
+): string {
+  return `${projectId}|${outlineNodeId}|${fingerprintExcerpt(contentExcerpt)}`;
+}
+
+export function getCachedImageKeywords(cacheKey: string): string[] | null {
+  const hit = imageKwCache.get(cacheKey);
+  if (!hit) return null;
+  if (Date.now() - hit.fetchedAt > IMAGE_KW_CACHE_TTL_MS) {
+    imageKwCache.delete(cacheKey);
+    return null;
+  }
+  return hit.keywords;
+}
+
+export function setCachedImageKeywords(cacheKey: string, keywords: string[]): void {
+  imageKwCache.set(cacheKey, { keywords: [...keywords], fetchedAt: Date.now() });
+}
+
+/** 自动打开面板时的节流：同章节短时间内不重复打 LLM（强制刷新不受限） */
+export function canAutoFetchImageKeywords(chapterId: string): boolean {
+  const last = imageKwLastAutoAt.get(chapterId) ?? 0;
+  return Date.now() - last >= IMAGE_KW_AUTO_THROTTLE_MS;
+}
+
+export function markAutoFetchedImageKeywords(chapterId: string): void {
+  imageKwLastAutoAt.set(chapterId, Date.now());
+}
+
 /** 清除 Markdown 图片与表格块 */
 export function stripMarkdownMedia(md: string): string {
   const noImgs = md.replace(/!\[[^\]]*]\([^)]*\)\s*/g, '');

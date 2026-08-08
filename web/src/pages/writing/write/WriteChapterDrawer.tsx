@@ -18,8 +18,13 @@ import {
 import type { ScoreItem } from '../../../utils/scoreItems';
 import { countContentChars } from '../../../utils/outlineTreeOps';
 import {
+  canAutoFetchImageKeywords,
   extractImageKeywords,
+  getCachedImageKeywords,
+  imageKeywordsCacheKey,
   markdownTableTemplate,
+  markAutoFetchedImageKeywords,
+  setCachedImageKeywords,
   stripMarkdownMedia,
 } from './editorMediaOps';
 import { WriteEditorToolbar, type EditorToolPanel } from './WriteEditorToolbar';
@@ -82,7 +87,6 @@ export function WriteChapterDrawer({
   const [keywords, setKeywords] = useState<string[]>([]);
   const [kwLoading, setKwLoading] = useState(false);
   const applyingHistoryRef = useRef(false);
-  const kwLoadedForRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!chapter) return;
@@ -94,7 +98,6 @@ export function WriteChapterDrawer({
     setFullscreen(false);
     setTableOpen(false);
     setKeywords([]);
-    kwLoadedForRef.current = null;
   }, [chapter?.id, chapter?.content_md]);
 
   useEffect(() => {
@@ -113,19 +116,33 @@ export function WriteChapterDrawer({
 
   const loadKeywords = async (force = false) => {
     if (!projectId || !chapter) return;
-    if (!force && kwLoadedForRef.current === chapter.id) return;
+    const excerpt = content.slice(0, 3000);
+    const cacheKey = imageKeywordsCacheKey(projectId, chapter.outline_node_id, excerpt);
+    const cached = getCachedImageKeywords(cacheKey);
+    if (!force && cached?.length) {
+      setKeywords(cached);
+      return;
+    }
+    // 自动打开节流：短时间内改用本地粗提，避免反复同步打 LLM
+    if (!force && !canAutoFetchImageKeywords(chapter.id)) {
+      setKeywords(extractImageKeywords(chapter.title, content));
+      return;
+    }
+
     setKwLoading(true);
     try {
+      if (!force) markAutoFetchedImageKeywords(chapter.id);
       const res = await fetchImageKeywords(projectId, {
         outline_node_id: chapter.outline_node_id,
-        content_excerpt: content.slice(0, 3000) || undefined,
+        content_excerpt: excerpt || undefined,
       });
       const list = res.keywords.filter(Boolean);
-      setKeywords(list.length ? list : extractImageKeywords(chapter.title, content));
-      kwLoadedForRef.current = chapter.id;
+      const next = list.length ? list : extractImageKeywords(chapter.title, content);
+      setKeywords(next);
+      setCachedImageKeywords(cacheKey, next);
     } catch (e) {
-      setKeywords(extractImageKeywords(chapter.title, content));
-      kwLoadedForRef.current = chapter.id;
+      const fallback = extractImageKeywords(chapter.title, content);
+      setKeywords(fallback);
       if (force) {
         message.warning(e instanceof ApiError ? e.message : '关键词生成失败，已用本地提取');
       }
