@@ -27,6 +27,9 @@ _TABLE_SEP_RE = re.compile(r"^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$")
 _BLIND_ORG_RE = re.compile(
     r"[\u4e00-\u9fff]{2,20}(?:有限公司|股份有限公司|有限责任公司|集团公司|集团)"
 )
+_BLIND_HINT_RE = re.compile(
+    r"(投标人|我公司|本公司|我单位|联系人|电话|手机|邮箱|地址|统一社会信用代码)"
+)
 
 ImagePathResolver = Callable[[str], Path | None]
 
@@ -350,7 +353,9 @@ def _add_body_paragraphs(
 
 
 def _sanitize_blind_text(text: str) -> str:
-    return _BLIND_ORG_RE.sub("【已隐去】", text)
+    # 与预检 scan_blind_risks 对齐：企业称谓 + 常见身份关键词一并隐去
+    out = _BLIND_ORG_RE.sub("【已隐去】", text)
+    return _BLIND_HINT_RE.sub("【已隐去】", out)
 
 
 def _apply_document_styles(doc: Document, options: DocxExportOptions) -> None:
