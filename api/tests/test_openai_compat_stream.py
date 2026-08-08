@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import httpx
 import pytest
 
+from app.integrations.llm import openai_compat
 from app.integrations.llm.base import ChatMessage, LlmError
 from app.integrations.llm.openai_compat import chat_stream
 
@@ -35,15 +35,13 @@ class _FakeStreamResponse:
 class _FakeClient:
     def __init__(self, response: _FakeStreamResponse) -> None:
         self._response = response
-
-    def __enter__(self) -> _FakeClient:
-        return self
-
-    def __exit__(self, *args: object) -> None:
-        return None
+        self.is_closed = False
 
     def stream(self, *args: object, **kwargs: object) -> _FakeStreamResponse:
         return self._response
+
+    def close(self) -> None:
+        self.is_closed = True
 
 
 def test_chat_stream_concat_order_and_usage(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -54,9 +52,7 @@ def test_chat_stream_concat_order_and_usage(monkeypatch: pytest.MonkeyPatch) -> 
         "data: [DONE]",
     ]
     monkeypatch.setattr(
-        httpx,
-        "Client",
-        lambda **kwargs: _FakeClient(_FakeStreamResponse(lines)),
+        openai_compat, "get_http_client", lambda: _FakeClient(_FakeStreamResponse(lines))
     )
 
     seen: list[str] = []
@@ -80,9 +76,9 @@ def test_chat_stream_broken_payload_raises(monkeypatch: pytest.MonkeyPatch) -> N
         "data: {not-json",
     ]
     monkeypatch.setattr(
-        httpx,
-        "Client",
-        lambda **kwargs: _FakeClient(_FakeStreamResponse(lines)),
+        openai_compat,
+        "get_http_client",
+        lambda: _FakeClient(_FakeStreamResponse(lines)),
     )
     with pytest.raises(LlmError, match="无法解析"):
         chat_stream(
@@ -95,9 +91,9 @@ def test_chat_stream_broken_payload_raises(monkeypatch: pytest.MonkeyPatch) -> N
 
 def test_chat_stream_http_error_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        httpx,
-        "Client",
-        lambda **kwargs: _FakeClient(
+        openai_compat,
+        "get_http_client",
+        lambda: _FakeClient(
             _FakeStreamResponse([], status_code=500, error_body=b"upstream boom")
         ),
     )

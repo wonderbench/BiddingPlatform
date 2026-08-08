@@ -36,7 +36,15 @@ class ScoreCoverage:
 
 def compute_score_coverage(db: Session, project_id: str) -> ScoreCoverage:
     row = db.get(ParseResult, project_id)
-    scores = normalize_score_items(row.scores_json if row else None)
+    raw: object = []
+    if row and row.scores_json:
+        try:
+            import json
+
+            raw = json.loads(row.scores_json)
+        except json.JSONDecodeError:
+            raw = []
+    scores = normalize_score_items(raw)
     all_ids = [
         str(s.get("id") or "").strip()
         for s in scores
