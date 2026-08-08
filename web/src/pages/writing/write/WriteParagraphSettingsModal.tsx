@@ -71,6 +71,10 @@ type Props = {
   initialMeta?: NodeWriteMeta | null;
   knowledgeOptions: KnowledgeItemPublic[];
   confirmLoading?: boolean;
+  /** 默认「设置」；重编场景传「重编本段」/「生成本段」 */
+  modalTitle?: string;
+  /** 默认「保存」；重编场景传与 modalTitle 一致的确认文案 */
+  okText?: string;
   onCancel: () => void;
   onSave: (payload: WriteParagraphSettingsSave) => void;
 };
@@ -87,6 +91,8 @@ export function WriteParagraphSettingsModal({
   initialMeta,
   knowledgeOptions,
   confirmLoading,
+  modalTitle = '设置',
+  okText = '保存',
   onCancel,
   onSave,
 }: Props) {
@@ -192,7 +198,7 @@ export function WriteParagraphSettingsModal({
 
   return (
     <Modal
-      title="设置"
+      title={modalTitle}
       open={open}
       width={720}
       destroyOnHidden
@@ -203,7 +209,7 @@ export function WriteParagraphSettingsModal({
           取消
         </Button>,
         <Button key="ok" type="primary" loading={confirmLoading} onClick={handleOk}>
-          保存
+          {okText}
         </Button>,
       ]}
     >

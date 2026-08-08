@@ -20,7 +20,6 @@ import {
   listChapters,
   listKnowledge,
   rewriteChapter,
-  saveOutline,
   waitJobTerminalViaSse,
   writeChapters,
   type ChapterPublic,
@@ -51,15 +50,12 @@ import {
 import styles from './write/WritePage.module.css';
 import { WriteStatsBar } from './write/WriteStatsBar';
 import {
-  applyBranchSettingsToLeaves,
   collectDescendantLeafIds,
   loadWriteMetaMap,
-  mergeWriteMetaOntoTree,
-  saveWriteMetaMap,
   seedWriteMetaFromTree,
-  updateNodeInTree,
   type NodeWriteMeta,
 } from './write/writeMeta';
+import { saveWriteSettingsAndMaybeRewrite } from './write/saveWriteSettingsAndMaybeRewrite';
 
 function isChapterDone(c: ChapterPublic | undefined): boolean {
   if (!c) return false;
@@ -89,6 +85,8 @@ export function WritingWritePage() {
   const [knowledgeOptions, setKnowledgeOptions] = useState<KnowledgeItemPublic[]>([]);
   const [drawerNodeId, setDrawerNodeId] = useState<string | null>(null);
   const [settingsNodeId, setSettingsNodeId] = useState<string | null>(null);
+  /** edit=树行设置；rewrite=编辑栏先设后编 */
+  const [settingsMode, setSettingsMode] = useState<'edit' | 'rewrite'>('edit');
   const [writeMeta, setWriteMeta] = useState<Map<string, NodeWriteMeta>>(() => new Map());
   const [settingsSaving, setSettingsSaving] = useState(false);
   const activeIdRef = useRef<string | null>(null);
@@ -364,66 +362,34 @@ export function WritingWritePage() {
     await runWriteJob({ nodeIds: [nodeId] });
   };
 
-  const rewriteDrawer = async () => {
-    if (!id || !drawerChapter) return;
-    setWriting(true);
-    try {
-      const { job_id } = await rewriteChapter(id, drawerChapter.id);
-      const job = await waitWriteJobWithPoll(job_id, 180_000);
-      if (job.status === 'failed') {
-        message.error(job.error || '重写失败');
-      } else {
-        message.success('本段已重写');
-      }
-      await load();
-    } catch (e) {
-      if (isAbortError(e)) return;
-      message.error(e instanceof ApiError ? e.message : '重写失败');
-    } finally {
-      setWriting(false);
-    }
+  const rewriteDrawer = () => {
+    if (!drawerNodeId) return;
+    setSettingsMode('rewrite');
+    setSettingsNodeId(drawerNodeId);
   };
 
   const onSaveSettings = async (payload: WriteParagraphSettingsSave) => {
     if (!id) return;
+    const mode = settingsMode;
     setSettingsSaving(true);
     try {
-      let nextTree: OutlineNodePublic[];
-      const nextMeta = new Map(writeMeta);
-
-      if (payload.isLeaf) {
-        nextTree = updateNodeInTree(tree, payload.nodeId, {
-          title: payload.title,
-          target_words: payload.targetWords,
-        });
-        nextMeta.set(payload.nodeId, payload.meta);
-      } else {
-        const branch = findOutlineNode(tree, payload.nodeId);
-        nextTree = applyBranchSettingsToLeaves(
-          tree,
-          payload.nodeId,
-          payload.title,
-          payload.targetWords,
-        );
-        if (branch) {
-          // 枝设置批量落到子叶；保留各叶已有编写方向
-          for (const leafId of collectDescendantLeafIds(branch)) {
-            const prev = nextMeta.get(leafId);
-            nextMeta.set(leafId, {
-              ...payload.meta,
-              direction: prev?.direction ?? '',
-            });
-          }
-        }
-      }
-
-      const treeWithMeta = mergeWriteMetaOntoTree(nextTree, nextMeta);
-      await saveOutline(id, { nodes: flattenOutlineNodes(treeWithMeta) });
-      setTree(treeWithMeta);
-      setWriteMeta(nextMeta);
-      saveWriteMetaMap(id, nextMeta);
+      await saveWriteSettingsAndMaybeRewrite(payload, {
+        projectId: id,
+        tree,
+        writeMeta,
+        chapterByNode,
+        settingsMode: mode,
+        findOutlineNode,
+        setTree,
+        setWriteMeta,
+        waitWriteJob: waitWriteJobWithPoll,
+        runWriteJob,
+        load,
+        isAbortError,
+        setWriting,
+      });
       setSettingsNodeId(null);
-      message.success('设置已保存');
+      setSettingsMode('edit');
     } catch (e) {
       message.error(e instanceof ApiError ? e.message : '保存设置失败');
     } finally {
@@ -572,7 +538,10 @@ export function WritingWritePage() {
                 activeNodeId={drawerNodeId}
                 handlers={{
                   onOpenLeaf: (nodeId) => setDrawerNodeId(nodeId),
-                  onOpenSettings: (nodeId) => setSettingsNodeId(nodeId),
+                  onOpenSettings: (nodeId) => {
+                    setSettingsMode('edit');
+                    setSettingsNodeId(nodeId);
+                  },
                   onGenerateLeaf: (nodeId) => void generateLeaf(nodeId),
                   onBatchBranch: startBatchBranch,
                   writing,
@@ -592,7 +561,7 @@ export function WritingWritePage() {
             onSaved={(updated) => {
               setChapters((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
             }}
-            onRewrite={() => void rewriteDrawer()}
+            onRewrite={rewriteDrawer}
             onKnowledgeChange={setKnowledgeIds}
           />
         </div>
@@ -605,8 +574,25 @@ export function WritingWritePage() {
         isLeaf={settingsIsLeaf}
         initialMeta={settingsInitialMeta}
         knowledgeOptions={knowledgeOptions}
-        confirmLoading={settingsSaving}
-        onCancel={() => setSettingsNodeId(null)}
+        confirmLoading={settingsSaving || (settingsMode === 'rewrite' && writing)}
+        modalTitle={
+          settingsMode === 'rewrite'
+            ? isChapterDone(settingsNodeId ? chapterByNode.get(settingsNodeId) : undefined)
+              ? '重编本段'
+              : '生成本段'
+            : '设置'
+        }
+        okText={
+          settingsMode === 'rewrite'
+            ? isChapterDone(settingsNodeId ? chapterByNode.get(settingsNodeId) : undefined)
+              ? '重编本段'
+              : '生成本段'
+            : '保存'
+        }
+        onCancel={() => {
+          setSettingsNodeId(null);
+          setSettingsMode('edit');
+        }}
         onSave={(payload) => void onSaveSettings(payload)}
       />
     </WritingShell>

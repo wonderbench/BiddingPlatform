@@ -53,8 +53,13 @@ export function stripMarkdownMedia(md: string): string {
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-export function markdownTableTemplate(): string {
-  return ['', '| 列1 | 列2 | 列3 |', '| --- | --- | --- |', '|  |  |  |', '|  |  |  |', ''].join(
-    '\n',
+export function markdownTableTemplate(rows = 2, cols = 3): string {
+  const safeCols = Math.min(8, Math.max(2, Math.floor(cols)));
+  const safeRows = Math.min(20, Math.max(1, Math.floor(rows)));
+  const header = `| ${Array.from({ length: safeCols }, (_, i) => `列${i + 1}`).join(' | ')} |`;
+  const sep = `| ${Array.from({ length: safeCols }, () => '---').join(' | ')} |`;
+  const body = Array.from({ length: safeRows }, () =>
+    `| ${Array.from({ length: safeCols }, () => ' ').join(' | ')} |`,
   );
+  return ['', header, sep, ...body, ''].join('\n');
 }
