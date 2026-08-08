@@ -162,7 +162,7 @@ def test_generate_chapter_injects_score_section(
         mid = "m" * 500
         if callable(on_delta):
             on_delta(mid)
-            # 阈值提交后，另开会话应能读到流式中间正文
+            # 流式中间态不得写入正式 content_md
             factory = client.sync_session_factory  # type: ignore[attr-defined]
             peek = factory()
             try:
@@ -262,8 +262,17 @@ def test_generate_chapter_injects_score_section(
     user_content = next(m.content for m in captured_messages[0] if m.role == "user")
     assert "本章须响应的评分点" in user_content
     assert score_name in user_content
-    assert mid_visible and mid_visible[0] is not None
-    assert mid_visible[0].startswith("m" * 500)
+    assert mid_visible
+    # 正式稿仅在成功返回后由调用方写入；流式中保持原值（空）
+    assert mid_visible[0] in (None, "")
+    session2 = client.sync_session_factory()  # type: ignore[attr-defined]
+    try:
+        after = session2.get(Chapter, chapter_id_holder["id"])
+        assert after is not None
+        # 本测试直接调 handler，成功路径未写库；仅断言中途未污染
+        assert (after.content_md or "") == ""
+    finally:
+        session2.close()
 
 
 def test_generate_chapter_injects_write_meta(
