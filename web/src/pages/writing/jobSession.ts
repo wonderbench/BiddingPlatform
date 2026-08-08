@@ -1,0 +1,93 @@
+import type { JobPublic } from '../../api/client';
+
+/** 写标长任务会话键种类（sessionStorage）。 */
+export type JobSessionKind = 'plan' | 'outline' | 'write';
+
+const PLAN_TYPES = new Set(['gen_plan']);
+const OUTLINE_TYPES = new Set([
+  'gen_outline',
+  'gen_outline_directions',
+  'gen_outline_direction_one',
+  'gen_outline_chapter_preview',
+  'alloc_word_length',
+]);
+const WRITE_TYPES = new Set(['write_chapters', 'rewrite_chapter']);
+
+export function storageKey(kind: JobSessionKind, projectId: string): string {
+  return `bp.${kind}.job.${projectId}`;
+}
+
+export function rememberJob(kind: JobSessionKind, projectId: string, jobId: string): void {
+  try {
+    sessionStorage.setItem(storageKey(kind, projectId), jobId);
+  } catch {
+    /* 隐私模式等忽略 */
+  }
+}
+
+export function clearJob(kind: JobSessionKind, projectId: string): void {
+  try {
+    sessionStorage.removeItem(storageKey(kind, projectId));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function readJob(kind: JobSessionKind, projectId: string): string | null {
+  try {
+    return sessionStorage.getItem(storageKey(kind, projectId));
+  } catch {
+    return null;
+  }
+}
+
+function typesFor(kind: JobSessionKind): Set<string> {
+  if (kind === 'plan') return PLAN_TYPES;
+  if (kind === 'outline') return OUTLINE_TYPES;
+  return WRITE_TYPES;
+}
+
+/**
+ * 从活跃 Job 列表中挑选本步可恢复任务：优先 session 中的 id，否则按类型匹配最新一条。
+ */
+export function pickActiveJob(
+  kind: JobSessionKind,
+  items: JobPublic[],
+  storedId: string | null,
+): JobPublic | null {
+  const types = typesFor(kind);
+  const scoped = items.filter((j) => types.has(j.type));
+  if (storedId) {
+    const hit = scoped.find((j) => j.id === storedId) ?? items.find((j) => j.id === storedId);
+    if (hit && types.has(hit.type)) return hit;
+  }
+  return scoped[0] ?? null;
+}
+
+/** 目录步：按 Job 类型映射 UI 相位。 */
+export function outlinePhaseForJobType(
+  type: string,
+): 'directions' | 'tree' | 'alloc' | null {
+  if (
+    type === 'gen_outline_directions' ||
+    type === 'gen_outline_direction_one' ||
+    type === 'gen_outline_chapter_preview'
+  ) {
+    return 'directions';
+  }
+  if (type === 'gen_outline') return 'tree';
+  if (type === 'alloc_word_length') return 'alloc';
+  return null;
+}
+
+/** 从 Job.result 提取部分失败错误文案。 */
+export function jobResultErrors(job: JobPublic): string[] {
+  const raw = (job.result as { errors?: unknown } | null | undefined)?.errors;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((e): e is string => typeof e === 'string' && e.trim().length > 0);
+}
+
+export function jobOutcome(job: JobPublic): string | null {
+  const o = (job.result as { outcome?: unknown } | null | undefined)?.outcome;
+  return typeof o === 'string' ? o : null;
+}

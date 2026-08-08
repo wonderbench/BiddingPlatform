@@ -19,6 +19,9 @@ import {
 import { CatalogConfigModal } from '../../components/CatalogConfigModal';
 import { PlanMarkdownPreview } from '../../components/PlanMarkdownPreview';
 import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
+import { confirmProjectRollback } from './confirmProjectRollback';
+import { JobProgressHint } from './JobProgressHint';
+import { clearJob, rememberJob } from './jobSession';
 import { PlanKnowledgeReadonly } from './plan/PlanKnowledgeReadonly';
 import { resolveCatalogChapters } from '../../utils/catalogChapters';
 import { extractPlanOutline } from '../../utils/planOutline';
@@ -90,6 +93,8 @@ export function WritingPlanPage() {
   const [outlineOpen, setOutlineOpen] = useState(true);
   /** 流式时预览节流，减轻 Markdown 全量重解析卡顿 */
   const [previewContent, setPreviewContent] = useState('');
+  /** 乐观锁：保存时带 expected_revision */
+  const [planRevision, setPlanRevision] = useState<number | null>(null);
   const autoStartedRef = useRef(false);
   const generatingRef = useRef(false);
   const activeJobIdRef = useRef<string | null>(null);
@@ -107,6 +112,9 @@ export function WritingPlanPage() {
     setContent(plan.content_md || '');
     setEmpty(!plan.content_md?.trim());
     setTruncated(Boolean(plan.truncated));
+    if (typeof plan.revision === 'number' && plan.revision >= 1) {
+      setPlanRevision(plan.revision);
+    }
     // 每次以服务端 meta 为准，避免换项目/无配置稿残留旧分章深度
     setCatalogStyle(plan.catalog_style?.trim() || '通用');
     setCatalogLevel(
@@ -233,14 +241,15 @@ export function WritingPlanPage() {
     try {
       const { job_id } = await generatePlan(id);
       activeJobIdRef.current = job_id;
-      try {
-        sessionStorage.setItem(`bp.plan.job.${id}`, job_id);
-      } catch {
-        /* ignore */
-      }
+      rememberJob('plan', id, job_id);
       const job = await waitJobDone(job_id);
       signal.stopped = true;
       window.clearInterval(timer);
+      if (job.status === 'cancelled') {
+        message.info('已取消生成');
+        await loadPlan();
+        return;
+      }
       if (job.status === 'failed') {
         message.error(job.error || '生成失败，可手动编辑后保存');
         await loadPlan();
@@ -262,11 +271,7 @@ export function WritingPlanPage() {
       signal.stopped = true;
       window.clearInterval(timer);
       activeJobIdRef.current = null;
-      try {
-        sessionStorage.removeItem(`bp.plan.job.${id}`);
-      } catch {
-        /* ignore */
-      }
+      clearJob('plan', id);
       generatingRef.current = false;
       setGenerating(false);
       setStreamPhase('idle');
@@ -327,7 +332,10 @@ export function WritingPlanPage() {
     if (!id) return;
     setSaving(true);
     try {
-      const plan = await savePlan(id, { content_md: content });
+      const plan = await savePlan(id, {
+        content_md: content,
+        ...(planRevision != null ? { expected_revision: planRevision } : {}),
+      });
       applyPlan(plan);
       message.success(plan.truncated ? '已保存（异常超长已安全截断）' : '已保存');
     } catch (err) {
@@ -361,6 +369,7 @@ export function WritingPlanPage() {
       setChapterDepths(values.chapter_depths);
       await savePlan(id, {
         content_md: content,
+        ...(planRevision != null ? { expected_revision: planRevision } : {}),
         catalog_style: values.catalog_style,
         catalog_level: values.catalog_level,
         chapter_depths: values.chapter_depths,
@@ -426,7 +435,14 @@ export function WritingPlanPage() {
                   {
                     key: 'extract',
                     label: '提取基础信息',
-                    onClick: () => navigate(`/bids/${id}/extract`),
+                    onClick: () => {
+                      if (!id) return;
+                      confirmProjectRollback({
+                        projectId: id,
+                        to: 'extract',
+                        onDone: () => navigate(`/bids/${id}/extract`),
+                      });
+                    },
                   },
                 ],
               }}
@@ -438,26 +454,21 @@ export function WritingPlanPage() {
           }
           center={
             generating ? (
-              <Space>
-                <span className="meta">{statusHint}</span>
-                <Button
-                  danger
-                  onClick={() => {
-                    const jobId = activeJobIdRef.current;
-                    if (!jobId) {
-                      message.info('正在请求取消…');
-                      return;
-                    }
-                    void cancelJob(jobId)
-                      .then(() => message.success('已请求取消'))
-                      .catch((e) =>
-                        message.error(e instanceof ApiError ? e.message : '取消失败'),
-                      );
-                  }}
-                >
-                  取消生成
-                </Button>
-              </Space>
+              <JobProgressHint
+                text={statusHint || '项目规划生成中，请勿离开…'}
+                onCancel={() => {
+                  const jobId = activeJobIdRef.current;
+                  if (!jobId) {
+                    message.info('正在请求取消…');
+                    return;
+                  }
+                  void cancelJob(jobId)
+                    .then(() => message.success('已请求取消'))
+                    .catch((e) =>
+                      message.error(e instanceof ApiError ? e.message : '取消失败'),
+                    );
+                }}
+              />
             ) : (
               <Space>
                 <Button

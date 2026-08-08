@@ -542,6 +542,38 @@ export function cancelJob(jobId: string): Promise<JobPublic> {
   return apiRequest<JobPublic>(`/jobs/${jobId}/cancel`, { method: 'POST' });
 }
 
+/** 项目进行中 Job（pending/running），供刷新恢复挂接。 */
+export function listProjectActiveJobs(
+  projectId: string,
+): Promise<{ items: JobPublic[] }> {
+  return apiRequest<{ items: JobPublic[] }>(
+    `/projects/${projectId}/jobs?active=true`,
+  );
+}
+
+export type ProjectRollbackTo = 'extract' | 'plan' | 'outline';
+
+export type ProjectRollbackResult = {
+  project_id: string;
+  from_step: string;
+  to_step: string;
+  cancelled_jobs: number;
+  cleared_chapters: number;
+  cleared_outline: boolean;
+  cleared_plan: boolean;
+};
+
+/** 步骤回退：取消流水线 Job 并清理下游数据。 */
+export function rollbackProject(
+  projectId: string,
+  to: ProjectRollbackTo,
+): Promise<ProjectRollbackResult> {
+  return apiRequest<ProjectRollbackResult>(`/projects/${projectId}/rollback`, {
+    method: 'POST',
+    body: { to },
+  });
+}
+
 export function getParseResult(projectId: string): Promise<ParseResultPublic> {
   return apiRequest<ParseResultPublic>(`/projects/${projectId}/parse-result`);
 }
@@ -615,6 +647,8 @@ export async function waitJobTerminal(
 }
 
 export type PlanPublic = PlanPublicGenerated & {
+  /** 乐观锁版本；保存时可带 expected_revision */
+  revision?: number;
   generating?: boolean;
   truncated?: boolean;
   catalog_style?: string | null;
@@ -647,6 +681,8 @@ export function savePlan(
   payload: {
     content_md: string;
     confirmed?: boolean;
+    /** 已知 revision 时带上，避免覆盖并发写 */
+    expected_revision?: number;
     catalog_style?: string;
     catalog_level?: number;
     chapter_depths?: Record<string, number>;

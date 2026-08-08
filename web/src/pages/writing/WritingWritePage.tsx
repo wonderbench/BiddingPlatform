@@ -46,6 +46,8 @@ import {
   resolveScoresByRefs,
 } from '../../utils/scoreCoverage';
 import { coerceScoreItems, type ScoreItem } from '../../utils/scoreItems';
+import { confirmProjectRollback } from './confirmProjectRollback';
+import { clearJob, jobOutcome, jobResultErrors, rememberJob } from './jobSession';
 import { WriteBodyTree } from './write/WriteBodyTree';
 import { WriteChapterDrawer } from './write/WriteChapterDrawer';
 import {
@@ -62,6 +64,7 @@ import {
 } from './write/writeMeta';
 import { saveWriteSettingsAndMaybeRewrite } from './write/saveWriteSettingsAndMaybeRewrite';
 import { moveOutlineSibling, persistOutlineTree } from './write/writeOutlineStructure';
+import { resolveWriteActiveJob } from './writeJobAttach';
 
 function isChapterDone(c: ChapterPublic | undefined): boolean {
   if (!c) return false;
@@ -99,6 +102,9 @@ export function WritingWritePage() {
   const activeIdRef = useRef<string | null>(null);
   const waitAbortRef = useRef<AbortController | null>(null);
   const currentJobIdRef = useRef<string | null>(null);
+  const recoveringRef = useRef(false);
+  /** 部分失败时保留错误条，避免被成功 toast 冲掉 */
+  const [partialErrors, setPartialErrors] = useState<string[]>([]);
 
   useEffect(() => {
     activeIdRef.current = drawerNodeId;
@@ -146,11 +152,40 @@ export function WritingWritePage() {
     void load();
   }, [load]);
 
+  const reportWriteJobResult = (job: JobPublic) => {
+    if (job.status === 'cancelled') {
+      message.info('已取消编写');
+      setPartialErrors([]);
+      return;
+    }
+    if (job.status === 'failed') {
+      message.error(job.error || '编写失败');
+      setPartialErrors([]);
+      return;
+    }
+    const errors = jobResultErrors(job);
+    const outcome = jobOutcome(job);
+    if (outcome === 'succeeded_with_errors' || errors.length > 0) {
+      setPartialErrors(errors);
+      const preview = errors.slice(0, 3).join('；');
+      const more = errors.length > 3 ? `等 ${errors.length} 处` : '';
+      message.warning(
+        errors.length
+          ? `部分章节未生成成功：${preview}${more}`
+          : '部分章节未生成成功，请检查后重试',
+      );
+      return;
+    }
+    setPartialErrors([]);
+    message.success('编写完成');
+  };
+
   const waitWriteJobWithPoll = useCallback(
     async (jobId: string, timeoutMs: number): Promise<JobPublic> => {
       const ac = new AbortController();
       waitAbortRef.current = ac;
       currentJobIdRef.current = jobId;
+      if (id) rememberJob('write', id, jobId);
       const refreshChapters = () => {
         if (!id || ac.signal.aborted) return;
         void listChapters(id)
@@ -180,7 +215,11 @@ export function WritingWritePage() {
             }),
             abortPromise,
           ]);
-          if (viaSse.status === 'succeeded' || viaSse.status === 'failed') {
+          if (
+            viaSse.status === 'succeeded' ||
+            viaSse.status === 'failed' ||
+            viaSse.status === 'cancelled'
+          ) {
             return viaSse;
           }
         } catch (e) {
@@ -199,7 +238,13 @@ export function WritingWritePage() {
           }
           const job = await getJob(jobId);
           if (!ac.signal.aborted) refreshChapters();
-          if (job.status === 'succeeded' || job.status === 'failed') return job;
+          if (
+            job.status === 'succeeded' ||
+            job.status === 'failed' ||
+            job.status === 'cancelled'
+          ) {
+            return job;
+          }
           if (Date.now() - started > timeoutMs) {
             throw new ApiError('任务超时，请稍后重试或改用手动编辑保存', 40810, 408);
           }
@@ -212,10 +257,40 @@ export function WritingWritePage() {
         window.clearInterval(timer);
         if (waitAbortRef.current === ac) waitAbortRef.current = null;
         if (currentJobIdRef.current === jobId) currentJobIdRef.current = null;
+        if (id) clearJob('write', id);
       }
     },
     [id],
   );
+
+  // 进页恢复：session 或服务端活跃 write/rewrite Job
+  useEffect(() => {
+    if (!id || recoveringRef.current) return;
+    let cancelled = false;
+    void (async () => {
+      const job = await resolveWriteActiveJob(id);
+      if (!job || cancelled) return;
+      recoveringRef.current = true;
+      setWriting(true);
+      try {
+        const done = await waitWriteJobWithPoll(job.id, 300_000);
+        if (cancelled) return;
+        reportWriteJobResult(done);
+        await load();
+      } catch (e) {
+        if (!cancelled && !isAbortError(e)) {
+          message.error(e instanceof ApiError ? e.message : '恢复编写任务失败');
+        }
+      } finally {
+        if (!cancelled) setWriting(false);
+        recoveringRef.current = false;
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 进页一次性挂接
+  }, [id]);
 
   const stopWaiting = () => {
     const jobId = currentJobIdRef.current;
@@ -295,27 +370,14 @@ export function WritingWritePage() {
   const runWriteJob = async (opts?: { nodeIds?: string[]; force?: boolean }) => {
     if (!id) return;
     setWriting(true);
+    setPartialErrors([]);
     try {
       const { job_id } = await writeChapters(id, {
         ...(opts?.nodeIds ? { node_ids: opts.nodeIds } : {}),
         ...(opts?.force ? { force: true } : {}),
       });
       const job = await waitWriteJobWithPoll(job_id, 300_000);
-      if (job.status === 'failed') {
-        message.error(job.error || '编写失败');
-      } else {
-        const errors = Array.isArray((job.result as { errors?: unknown } | null | undefined)?.errors)
-          ? ((job.result as { errors: unknown[] }).errors.filter((e) => typeof e === 'string') as string[])
-          : [];
-        // 批量部分失败时 Job 仍可能 succeeded，须展示 errors 而非笼统成功
-        if (errors.length > 0) {
-          const preview = errors.slice(0, 3).join('；');
-          const more = errors.length > 3 ? `等 ${errors.length} 处` : '';
-          message.warning(`部分章节未生成成功：${preview}${more}`);
-        } else {
-          message.success('编写完成');
-        }
-      }
+      reportWriteJobResult(job);
       await load();
     } catch (e) {
       if (isAbortError(e)) return;
@@ -362,7 +424,9 @@ export function WritingWritePage() {
       try {
         const { job_id } = await rewriteChapter(id, chapter.id);
         const job = await waitWriteJobWithPoll(job_id, 180_000);
-        if (job.status === 'failed') {
+        if (job.status === 'cancelled') {
+          message.info('已取消重写');
+        } else if (job.status === 'failed') {
           message.error(job.error || '重写失败');
         } else {
           message.success('本段已重写');
@@ -551,12 +615,21 @@ export function WritingWritePage() {
                   {
                     key: 'outline',
                     label: '生成方案目录',
-                    onClick: () => navigate(`/bids/${id}/outline`),
+                    onClick: () => {
+                      if (!id) return;
+                      confirmProjectRollback({
+                        projectId: id,
+                        to: 'outline',
+                        onDone: () => navigate(`/bids/${id}/outline`),
+                      });
+                    },
                   },
                 ],
               }}
             >
-              <Button icon={<DownOutlined />}>回退</Button>
+              <Button icon={<DownOutlined />} disabled={writing}>
+                回退
+              </Button>
             </Dropdown>
           }
           center={
@@ -585,6 +658,24 @@ export function WritingWritePage() {
       }
     >
       {error ? <Alert type="error" message={error} style={{ marginBottom: 12 }} /> : null}
+      {partialErrors.length > 0 ? (
+        <Alert
+          type="warning"
+          showIcon
+          closable
+          onClose={() => setPartialErrors([])}
+          style={{ marginBottom: 12 }}
+          message="部分章节未生成成功"
+          description={
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {partialErrors.slice(0, 8).map((e) => (
+                <li key={e}>{e}</li>
+              ))}
+              {partialErrors.length > 8 ? <li>…共 {partialErrors.length} 处</li> : null}
+            </ul>
+          }
+        />
+      ) : null}
       <div className={styles.writeLayout}>
         <div className={styles.writeHead}>
           <div className={styles.writeHeadLeft}>
