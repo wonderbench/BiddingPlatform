@@ -1,4 +1,4 @@
-import { Select, message } from 'antd';
+import { App, Select } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ApiError,
@@ -18,6 +18,7 @@ export function EntryKnowledgeSelect({
   value: string[];
   onChange: (ids: string[]) => void;
 }) {
+  const { message } = App.useApp();
   const [options, setOptions] = useState<KnowledgeItemPublic[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -32,7 +33,7 @@ export function EntryKnowledgeSelect({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [message]);
 
   useEffect(() => {
     void load();

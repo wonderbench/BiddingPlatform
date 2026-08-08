@@ -1,5 +1,5 @@
 import { DownOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
-import { Button, Dropdown, Input, Segmented, Space, Spin, Table, message } from 'antd';
+import { App, Button, Dropdown, Input, Segmented, Space, Spin, Table } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -69,6 +69,7 @@ function catalogLinesFromOverview(ov: Record<string, unknown>, mode: string): st
 export function WritingPlanPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
+  const { message, modal } = App.useApp();
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
@@ -452,6 +453,8 @@ export function WritingPlanPage() {
                         projectId: id,
                         to: 'extract',
                         onDone: () => navigate(`/bids/${id}/extract`),
+                        message,
+                        modal,
                       });
                     },
                   },
