@@ -116,6 +116,8 @@ class ChapterService:
         job_payload: dict[str, object] = {}
         if payload.node_ids:
             job_payload["node_ids"] = payload.node_ids
+        if payload.force:
+            job_payload["force"] = True
 
         job = self._jobs.create_job(
             JobCreateInput(
