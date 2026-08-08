@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 
 from sqlalchemy.orm import Session
@@ -35,8 +36,9 @@ from app.domains.outline.score_coverage import compute_score_coverage
 
 logger = logging.getLogger(__name__)
 
-PLAN_EXCERPT_LIMIT = 2800
-PARSE_SNIPPET_LIMIT = 2800
+PLAN_EXCERPT_LIMIT = 1600
+PLAN_SLICE_LIMIT = 1200
+PARSE_SNIPPET_LIMIT = 1600
 REWRITE_PRIOR_LIMIT = 6000
 # 流式撰写：正文增量落库阈值（字数或时间）— 优先可见进度
 STREAM_COMMIT_MIN_CHARS = 120
@@ -55,6 +57,10 @@ _WRITING_STYLE_LABELS = {
     "concise": "简洁精炼",
     "practical": "实务落地",
 }
+_LEADING_NUM_RE = re.compile(
+    r"^[\d一二三四五六七八九十百千]+[\.、．\s]+",
+)
+_ATX_HEADING_LINE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 
 USER_CANCEL_MESSAGE = "用户取消"
 
@@ -65,14 +71,83 @@ class ChapterJobError(Exception):
         super().__init__(message)
 
 
-def _plan_excerpt(db: Session, project_id: str) -> str:
+def _load_plan_md(db: Session, project_id: str) -> str:
     row = db.get(WritingPlan, project_id)
     if row is None or not row.content_md:
         return "（暂无写作规划，请结合目录标题与招文自行展开。）"
-    text = row.content_md.strip()
+    return row.content_md.strip()
+
+
+def _plan_excerpt(db: Session, project_id: str) -> str:
+    """兼容入口：返回规划全文（截断由 _slice_plan_for_chapter 负责）。"""
+    return _load_plan_md(db, project_id)
+
+
+def _node_path_titles(node: OutlineNode, nodes_map: dict[str, OutlineNode]) -> str:
+    parts: list[str] = []
+    cur: OutlineNode | None = node
+    guard = 0
+    while cur is not None and guard < 16:
+        parts.append(cur.title)
+        cur = nodes_map.get(cur.parent_id) if cur.parent_id else None
+        guard += 1
+    parts.reverse()
+    return " / ".join(parts)
+
+
+def _slice_plan_for_chapter(plan_md: str, title: str, path: str) -> str:
+    """优先截取与本章标题/路径末段相关的规划段落，否则退回规划开头。"""
+    text = (plan_md or "").strip()
+    if not text:
+        return text
+    last_seg = path.rsplit(" / ", 1)[-1].strip() if path else ""
+    needles = [n for n in (title.strip(), last_seg) if n]
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped.startswith("#"):
+            continue
+        heading_text = stripped.lstrip("#").strip()
+        if any(n in heading_text for n in needles):
+            chunk = "\n".join(lines[i:])
+            if len(chunk) > PLAN_SLICE_LIMIT:
+                return chunk[:PLAN_SLICE_LIMIT] + "\n…（规划已截断）"
+            return chunk
     if len(text) > PLAN_EXCERPT_LIMIT:
         return text[:PLAN_EXCERPT_LIMIT] + "\n…（规划已截断）"
     return text
+
+
+def _chapter_quality_flags(content: str, title: str, target_words: int) -> list[str]:
+    """软质量标记：仅写入 Job result，不拦截、不改写正文。"""
+    flags: list[str] = []
+    text = content or ""
+    actual = len("".join(text.split()))
+    if target_words > 0 and actual > int(target_words * 1.2):
+        flags.append("overshoot_gt_120")
+
+    title_norm = (title or "").strip()
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        match = _ATX_HEADING_LINE.match(stripped)
+        if match:
+            heading = match.group(2).strip()
+            heading_norm = _LEADING_NUM_RE.sub("", heading).strip()
+            if title_norm and (
+                heading == title_norm
+                or heading_norm == title_norm
+                or heading_norm == _LEADING_NUM_RE.sub("", title_norm).strip()
+            ):
+                flags.append("leading_heading_eq_title")
+        break
+
+    if "若干" in text:
+        flags.append("placeholder_若干")
+    if "相关规定" in text:
+        flags.append("placeholder_相关规定")
+    return flags
 
 
 def _node_title(nodes: dict[str, OutlineNode], node_id: str) -> str:
@@ -198,6 +273,7 @@ def _generate_chapter_content(
     rewrite: bool,
     job_id: str | None = None,
     outline_node_id: str | None = None,
+    node_path: str | None = None,
     shared_resolved: ResolvedLlm | None = None,
     shared_parse_ctx: str | None = None,
     shared_plan_ctx: str | None = None,
@@ -226,7 +302,9 @@ def _generate_chapter_content(
         if shared_parse_ctx is not None
         else build_parse_context(db, project_id, md_limit=PARSE_SNIPPET_LIMIT)
     )
-    plan_ctx = shared_plan_ctx if shared_plan_ctx is not None else _plan_excerpt(db, project_id)
+    plan_src = shared_plan_ctx if shared_plan_ctx is not None else _load_plan_md(db, project_id)
+    path_for_slice = node_path or node_title
+    plan_ctx = _slice_plan_for_chapter(plan_src, node_title, path_for_slice)
     score_refs: list[str] | None = None
     target_words = 0
     write_meta: dict | None = None
@@ -251,7 +329,7 @@ def _generate_chapter_content(
     knowledge_ctx = knowledge_match.text
     knowledge_hits = knowledge_match.hits
     length_hint = (
-        f"本章目标篇幅约 {target_words} 字，请控制在合理区间内写完，勿无谓注水。"
+        f"本章目标篇幅约 {target_words} 字，请控制在约 90%–110%，最高不超过 120%；禁止无谓注水。"
         if target_words > 0
         else ""
     )
@@ -277,12 +355,14 @@ def _generate_chapter_content(
     if target_words > 0:
         system_tail += length_hint
 
+    path_section = f"## 章节路径\n{node_path}\n\n" if node_path else ""
     messages = [
         ChatMessage(role="system", content=spec.system + system_tail),
         ChatMessage(
             role="user",
             content=(
-                f"## 章节标题\n{node_title}\n\n"
+                path_section
+                + f"## 章节标题\n{node_title}\n\n"
                 f"## 写作规划摘录\n{fence_untrusted(plan_ctx, name='plan')}\n\n"
                 f"## 招文与解析摘录\n{fence_untrusted(parse_ctx, name='parse')}\n\n"
                 + (f"{score_section}\n\n" if score_section else "")
@@ -510,12 +590,13 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
     except LlmError as exc:
         raise ChapterJobError(exc.message) from exc
     shared_parse_ctx = build_parse_context(db, project_id, md_limit=PARSE_SNIPPET_LIMIT)
-    shared_plan_ctx = _plan_excerpt(db, project_id)
+    shared_plan_ctx = _load_plan_md(db, project_id)
 
     written = 0
     errors: list[str] = []
     knowledge_hits_by_chapter: dict[str, list[dict[str, str]]] = {}
     chapter_metrics: list[dict] = []
+    quality_flag_counts: dict[str, int] = {}
     prev_status_by_chapter: dict[str, str] = {}
     job_t0 = time.monotonic()
 
@@ -562,6 +643,7 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
                 raise ChapterJobError(USER_CANCEL_MESSAGE)
             expected_version = int(chapter.version or 1)
             try:
+                node_path = _node_path_titles(node, nodes_map)
                 content, kb_hits, metrics = _generate_chapter_content(
                     db,
                     user_id=user_id,
@@ -572,6 +654,7 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
                     rewrite=False,
                     job_id=job.id,
                     outline_node_id=node.id,
+                    node_path=node_path,
                     shared_resolved=shared_resolved,
                     shared_parse_ctx=shared_parse_ctx,
                     shared_plan_ctx=shared_plan_ctx,
@@ -601,7 +684,14 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
                 knowledge_hits_by_chapter[chapter.id] = [
                     {"id": h.id, "title": h.title} for h in kb_hits
                 ]
-                chapter_metrics.append({"chapter_id": chapter.id, **metrics})
+                q_flags = _chapter_quality_flags(
+                    content, node.title, int(node.target_words or 0)
+                )
+                for flag in q_flags:
+                    quality_flag_counts[flag] = quality_flag_counts.get(flag, 0) + 1
+                chapter_metrics.append(
+                    {"chapter_id": chapter.id, **metrics, "quality_flags": q_flags}
+                )
             except ChapterJobError:
                 raise
             except LlmError as exc:
@@ -644,6 +734,8 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
         result["est_cost_cny"] = round(
             sum(float(m.get("est_cost_cny") or 0) for m in chapter_metrics), 6
         )
+    if quality_flag_counts:
+        result["quality_flag_counts"] = quality_flag_counts
     if knowledge_hits_by_chapter:
         result["knowledge_hits_by_chapter"] = knowledge_hits_by_chapter
     if errors:
@@ -671,7 +763,9 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
 
     flat = OutlineRepository(db).list_flat(project_id)
     nodes_map = {n.id: n for n in flat}
-    node_title = _node_title(nodes_map, chapter.outline_node_id)
+    outline_node = nodes_map.get(chapter.outline_node_id)
+    node_title = outline_node.title if outline_node else _node_title(nodes_map, chapter.outline_node_id)
+    node_path = _node_path_titles(outline_node, nodes_map) if outline_node else None
 
     expected_version = int(chapter.version or 1)
     chapter.status = ChapterStatus.GENERATING.value
@@ -689,6 +783,7 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
             rewrite=True,
             job_id=job.id,
             outline_node_id=chapter.outline_node_id,
+            node_path=node_path,
         )
         if _job_cancel_requested(db, job.id):
             raise ChapterJobError(USER_CANCEL_MESSAGE)
@@ -720,9 +815,15 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
         logger.exception("rewrite chapter failed id=%s", chapter_id)
         raise ChapterJobError("章节重写失败") from exc
 
+    q_flags = _chapter_quality_flags(
+        content,
+        node_title,
+        int(outline_node.target_words or 0) if outline_node else 0,
+    )
     return {
         "chapter_id": chapter_id,
         "chars": len(chapter.content_md),
         "knowledge_hits": [{"id": h.id, "title": h.title} for h in kb_hits],
+        "quality_flags": q_flags,
         **metrics,
     }

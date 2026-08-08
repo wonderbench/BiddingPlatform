@@ -31,11 +31,15 @@ export const WriteVditorEditor = forwardRef<
 >(function WriteVditorEditor({ value, onChange, disabled, onSelectionChange }, ref) {
   const hostRef = useRef<HTMLDivElement>(null);
   const vdRef = useRef<Vditor | null>(null);
+  // Vditor after 回调前禁止 get/set/destroy，否则会白屏
+  const readyRef = useRef(false);
   const onChangeRef = useRef(onChange);
+  const valueRef = useRef(value);
   const initialValueRef = useRef(value);
   const disabledRef = useRef(disabled);
   const onSelectionChangeRef = useRef(onSelectionChange);
   onChangeRef.current = onChange;
+  valueRef.current = value;
   disabledRef.current = disabled;
   onSelectionChangeRef.current = onSelectionChange;
 
@@ -43,11 +47,12 @@ export const WriteVditorEditor = forwardRef<
     ref,
     () => ({
       getSelection() {
+        if (!readyRef.current) return '';
         return vdRef.current?.getSelection() ?? '';
       },
       replaceSelection(text: string) {
         const vd = vdRef.current;
-        if (!vd) return;
+        if (!vd || !readyRef.current) return;
         const sel = vd.getSelection();
         if (sel) {
           vd.updateValue(text);
@@ -57,6 +62,7 @@ export const WriteVditorEditor = forwardRef<
         onChangeRef.current(vd.getValue());
       },
       getValue() {
+        if (!readyRef.current) return '';
         return vdRef.current?.getValue() ?? '';
       },
     }),
@@ -67,6 +73,7 @@ export const WriteVditorEditor = forwardRef<
     const host = hostRef.current;
     if (!host) return;
 
+    readyRef.current = false;
     const vd = new Vditor(host, {
       value: initialValueRef.current,
       mode: 'ir',
@@ -80,7 +87,13 @@ export const WriteVditorEditor = forwardRef<
         math: { engine: 'KaTeX', inlineDigit: false },
       },
       after: () => {
+        readyRef.current = true;
+        // after 前外部 value 可能已变，就绪后补一次同步
+        if (vd.getValue() !== valueRef.current) {
+          vd.setValue(valueRef.current, true);
+        }
         if (disabledRef.current) vd.disabled();
+        else vd.enable();
       },
       input: (text) => {
         onChangeRef.current(text);
@@ -92,7 +105,7 @@ export const WriteVditorEditor = forwardRef<
       const cb = onSelectionChangeRef.current;
       if (!cb) return;
       const editor = vdRef.current;
-      if (!editor || disabledRef.current) {
+      if (!editor || !readyRef.current || disabledRef.current) {
         cb(null);
         return;
       }
@@ -138,14 +151,22 @@ export const WriteVditorEditor = forwardRef<
     return () => {
       host.removeEventListener('mouseup', onMouseUp);
       host.removeEventListener('keyup', onKeyUp);
-      vd.destroy();
+      // 未就绪时 destroy 会触发内部空引用
+      if (readyRef.current) {
+        try {
+          vd.destroy();
+        } catch {
+          /* ignore */
+        }
+      }
+      readyRef.current = false;
       vdRef.current = null;
     };
   }, []);
 
   useEffect(() => {
     const vd = vdRef.current;
-    if (!vd) return;
+    if (!vd || !readyRef.current) return;
     if (vd.getValue() !== value) {
       vd.setValue(value, true);
     }
@@ -153,7 +174,7 @@ export const WriteVditorEditor = forwardRef<
 
   useEffect(() => {
     const vd = vdRef.current;
-    if (!vd) return;
+    if (!vd || !readyRef.current) return;
     if (disabled) vd.disabled();
     else vd.enable();
   }, [disabled]);

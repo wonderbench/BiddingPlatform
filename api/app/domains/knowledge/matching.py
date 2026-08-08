@@ -20,6 +20,7 @@ MATCH_LIMIT = 3
 FTS_RECALL_LIMIT = 8
 CHUNKS_PER_ITEM = 2
 FALLBACK_TITLE_LIMIT = 10
+MIN_CHUNK_SCORE = 2
 
 _TEXT_SUFFIXES = (".md", ".markdown", ".txt")
 _ATX_HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$", re.MULTILINE)
@@ -36,6 +37,15 @@ _STOP_BIGRAMS = frozenset(
         "章节",
         "内容",
         "要求",
+        "措施",
+        "保证",
+        "管理",
+        "组织",
+        "体系",
+        "详细",
+        "完整",
+        "科学",
+        "合理",
     }
 )
 
@@ -156,6 +166,7 @@ def _best_chunks_for_item(
     *,
     per_item_budget: int,
     max_chunks: int = CHUNKS_PER_ITEM,
+    allow_empty_stub: bool = False,
 ) -> list[str]:
     text = resolve_item_body(files_root, item)
     if not text:
@@ -164,15 +175,15 @@ def _best_chunks_for_item(
     scored: list[tuple[int, str, str]] = []
     for heading, body in _split_atx_chunks(text):
         score = _score_chunk(query, terms, heading, body)
-        if score > 0:
+        if score >= MIN_CHUNK_SCORE:
             scored.append((score, heading, body))
     scored.sort(key=lambda x: -x[0])
     picked = scored[:max_chunks]
     if not picked:
-        excerpt = text[:per_item_budget]
-        if len(text) > per_item_budget:
-            excerpt += "\n…（摘录已截断）"
-        return [f"### {item.title}\n{excerpt}"]
+        # 弱相关：不注入文首散文；显式引用时仅给一行占位
+        if allow_empty_stub:
+            return [f"### {item.title}\n（未找到与本章强相关的分块）"]
+        return []
 
     blocks: list[str] = []
     used = 0
@@ -212,14 +223,21 @@ def match_knowledge_excerpts(
     used = 0
     used_ids: set[str] = set()
 
-    def _append_item(item: KnowledgeItem) -> bool:
+    def _append_item(item: KnowledgeItem, *, explicit: bool = False) -> bool:
         nonlocal used
         remain = EXCERPT_TOTAL_BUDGET - used
         if remain <= 80:
             return False
         per = min(EXCERPT_PER_ITEM, remain)
         appended = False
-        for block in _best_chunks_for_item(item, files_root, query, terms, per_item_budget=per):
+        for block in _best_chunks_for_item(
+            item,
+            files_root,
+            query,
+            terms,
+            per_item_budget=per,
+            allow_empty_stub=explicit,
+        ):
             remain = EXCERPT_TOTAL_BUDGET - used
             if remain <= 80:
                 return False
@@ -238,7 +256,7 @@ def match_knowledge_excerpts(
         for item in repo.get_by_ids_for_match(list(explicit_ids), user_id):
             if item.id in used_ids:
                 continue
-            if not _append_item(item):
+            if not _append_item(item, explicit=True):
                 break
 
     # 2) FTS5 召回 Top M，再按分块精排
@@ -253,9 +271,11 @@ def match_knowledge_excerpts(
                 continue
             if fts_added >= limit:
                 break
-            if not _append_item(item):
+            if not _append_item(item, explicit=False):
                 break
-            fts_added += 1
+            # 仅当真正追加了强相关分块时计入 FTS 名额
+            if item.id in used_ids:
+                fts_added += 1
 
     if blocks:
         return KnowledgeMatchResult(text="\n\n".join(blocks), hits=hit_refs)

@@ -12,8 +12,15 @@ from app.domains.parse.score_items import normalize_score_items
 from app.domains.plan.context import load_catalog_basis
 from app.domains.plan.models import WritingPlan
 
-_NON_CHAPTER_SCORE_RE = re.compile(r"价格|报价|商务标")
-_QUALIFICATION_SCORE_RE = re.compile(r"负责人|技术人员|车辆情况|类似项目|体系认证|业绩|资质")
+_NON_CHAPTER_SCORE_RE = re.compile(r"价格|报价|商务标|商务")
+_QUALIFICATION_SCORE_RE = re.compile(
+    r"负责人|技术人员|车辆情况|类似项目|体系认证|业绩|资质|认证|证明|人员证书"
+)
+
+
+def is_scheme_score_name(name: str) -> bool:
+    """技术方案类评分项（可映射进目录）；材料/资信类返回 False。"""
+    return _is_chapter_score_name(name)
 
 
 def _is_chapter_score_name(name: str) -> bool:

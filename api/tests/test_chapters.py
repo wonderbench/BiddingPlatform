@@ -14,7 +14,11 @@ from sqlalchemy.pool import StaticPool
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.domains.auth.models import User
-from app.domains.chapters.handlers import _generate_chapter_content
+from app.domains.chapters.handlers import (
+    _chapter_quality_flags,
+    _generate_chapter_content,
+    _slice_plan_for_chapter,
+)
 from app.domains.chapters.models import Chapter
 from app.integrations.llm import openai_compat
 from app.integrations.llm.base import LlmResult, LlmUsage
@@ -613,3 +617,37 @@ def test_list_chapters_summary_omits_content_body(client: TestClient) -> None:
     assert row["content_md"] == ""
     assert row["content_chars"] == full_row["content_chars"]
     assert row["status"] == full_row["status"]
+
+
+def test_chapter_quality_flags_soft_markers() -> None:
+    title = "质量保障措施"
+    overshoot = "字" * 130
+    flags = _chapter_quality_flags(
+        f"# {title}\n\n含若干承诺，并按相关规定执行。\n\n{overshoot}",
+        title,
+        target_words=100,
+    )
+    assert "overshoot_gt_120" in flags
+    assert "leading_heading_eq_title" in flags
+    assert "placeholder_若干" in flags
+    assert "placeholder_相关规定" in flags
+
+    clean = _chapter_quality_flags("本节说明养护频次拟按计划执行。", title, target_words=100)
+    assert clean == []
+
+
+def test_slice_plan_for_chapter_prefers_heading() -> None:
+    plan = (
+        "# 总规划\n开篇概况若干。\n\n"
+        "## 质量保障措施\n本章写质量闭环与抽检。\n"
+        + ("续" * 50)
+        + "\n\n## 其他\n无关。"
+    )
+    sliced = _slice_plan_for_chapter(plan, "质量保障措施", "第一章 / 质量保障措施")
+    assert sliced.startswith("## 质量保障措施")
+    assert "质量闭环" in sliced
+    assert not sliced.startswith("# 总规划")
+
+    head = _slice_plan_for_chapter("无匹配标题的规划正文" + ("甲" * 2000), "无关章", "无关章")
+    assert len(head) <= 1600 + len("\n…（规划已截断）")
+    assert head.startswith("无匹配标题")

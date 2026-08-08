@@ -206,26 +206,37 @@ class ExportService:
         ]
         coverage = compute_score_coverage(self._db, project_id)
         if coverage.total > 0:
-            cov_pct = round(coverage.coverage_ratio * 100, 1)
-            if coverage.mapped >= coverage.total:
+            mat_n = len(coverage.material_unmapped)
+            # 以技术方案类覆盖为准；材料/资信类仅提示核对附件
+            if coverage.scheme_total <= 0:
                 checks.append(
                     ExportCheckItem(
                         id="score_coverage",
                         ok=True,
-                        message=f"评分项已全部映射（{coverage.mapped}/{coverage.total}）",
-                    )
-                )
-            else:
-                # 不阻断导出：商务/资信类评分项常无技术目录映射
-                checks.append(
-                    ExportCheckItem(
-                        id="score_coverage",
-                        ok=False,
                         message=(
-                            f"评分项映射 {coverage.mapped}/{coverage.total}"
-                            f"（覆盖率 {cov_pct}%），导出前请核对未映射项响应完整性"
+                            f"评分项均为材料/资信类（{coverage.total} 项），"
+                            "不要求目录映射；导出前请核对商务附件"
                         ),
                     )
+                )
+            elif coverage.scheme_mapped >= coverage.scheme_total:
+                msg = (
+                    f"技术评分项已映射 {coverage.scheme_mapped}/{coverage.scheme_total}"
+                )
+                if mat_n:
+                    msg += f"；材料/资信类 {mat_n} 项不在目录映射范围，请核对商务附件"
+                checks.append(
+                    ExportCheckItem(id="score_coverage", ok=True, message=msg)
+                )
+            else:
+                msg = (
+                    f"技术评分项映射 {coverage.scheme_mapped}/{coverage.scheme_total}，"
+                    "请核对方案响应完整性"
+                )
+                if mat_n:
+                    msg += f"；另有材料类 {mat_n} 项请核对附件"
+                checks.append(
+                    ExportCheckItem(id="score_coverage", ok=False, message=msg)
                 )
         blind_hits = scan_blind_risks(
             [*(n.title for n in flat), *contents],

@@ -101,6 +101,7 @@ export function jobLengthOvershootWarning(job: JobPublic): string | null {
         length_target_total?: unknown;
         length_actual_total?: unknown;
         length_leaf_count?: unknown;
+        quality_flag_counts?: Record<string, unknown>;
       }
     | null
     | undefined;
@@ -120,4 +121,22 @@ export function jobLengthOvershootWarning(job: JobPublic): string | null {
       ? `，合计约 ${actual.toLocaleString()} / ${target.toLocaleString()} 字（+${pct}%）`
       : `（整体 +${pct}%）`;
   return `正文偏长：${leafPart}${sizePart}。可人工精简或按节重写。`;
+}
+
+/** 生成后软检查摘要（不阻断）；无命中返回 null。 */
+export function jobQualityFlagsWarning(job: JobPublic): string | null {
+  const counts = (job.result as { quality_flag_counts?: Record<string, unknown> } | null | undefined)
+    ?.quality_flag_counts;
+  if (!counts || typeof counts !== 'object') return null;
+  const parts: string[] = [];
+  const heading = Number(counts.leading_heading_eq_title);
+  const over = Number(counts.overshoot_gt_120);
+  const gan = Number(counts.placeholder_若干);
+  const gui = Number(counts.placeholder_相关规定);
+  if (Number.isFinite(heading) && heading > 0) parts.push(`${heading} 节文首标题与目录重复`);
+  if (Number.isFinite(over) && over > 0) parts.push(`${over} 节超过目标 120%`);
+  if (Number.isFinite(gan) && gan > 0) parts.push(`${gan} 节含「若干」`);
+  if (Number.isFinite(gui) && gui > 0) parts.push(`${gui} 节含「相关规定」`);
+  if (!parts.length) return null;
+  return `质量提示：${parts.join('；')}。建议导出前人工复核。`;
 }
