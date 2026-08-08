@@ -4,14 +4,13 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
-import type { ParseStatus } from './parseStatus';
-import type { ProjectStep } from './projectStep';
 
+/**
+ * 通用 PATCH 不含 current_step / parse_status，防止客户端跳步。
+ */
 export interface ProjectUpdateRequest {
   appellation?: string | null;
   biz_type?: string | null;
-  current_step?: ProjectStep | null;
   knowledge_ids?: string[] | null;
-  parse_status?: ParseStatus | null;
   title?: string | null;
 }

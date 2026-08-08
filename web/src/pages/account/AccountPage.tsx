@@ -20,7 +20,19 @@ export function AccountPage() {
   const [saving, setSaving] = useState(false);
   const [pwdSaving, setPwdSaving] = useState(false);
   const [form] = Form.useForm<{ nickname: string }>();
-  const [pwdForm] = Form.useForm<{ old_password: string; new_password: string }>();
+  const [pwdForm] = Form.useForm<{
+    old_password: string;
+    new_password: string;
+    confirm_password: string;
+  }>();
+  const [aiTip, setAiTip] = useState(() => {
+    try {
+      const raw = localStorage.getItem('bp.ai_tip');
+      return raw == null ? true : raw === '1';
+    } catch {
+      return true;
+    }
+  });
 
   useEffect(() => {
     if (user) {
@@ -160,6 +172,24 @@ export function AccountPage() {
           >
             <Input.Password autoComplete="new-password" />
           </Form.Item>
+          <Form.Item
+            name="confirm_password"
+            label="再次确认"
+            dependencies={['new_password']}
+            rules={[
+              { required: true, message: '请再次输入新密码' },
+              ({ getFieldValue }) => ({
+                validator(_, value) {
+                  if (!value || getFieldValue('new_password') === value) {
+                    return Promise.resolve();
+                  }
+                  return Promise.reject(new Error('两次输入的密码不一致'));
+                },
+              }),
+            ]}
+          >
+            <Input.Password autoComplete="new-password" />
+          </Form.Item>
           <Button type="primary" htmlType="submit" loading={pwdSaving}>
             修改密码
           </Button>
@@ -170,10 +200,27 @@ export function AccountPage() {
         <div className="section-title" style={{ marginBottom: 16 }}>
           偏好
         </div>
-        <Form layout="vertical" initialValues={{ ai_tip: true }}>
-          <Form.Item name="ai_tip" label="显示 AI 提示条" valuePropName="checked">
-            <Switch />
+        <Form layout="vertical">
+          <Form.Item label="显示 AI 提示条">
+            <Switch
+              checked={aiTip}
+              onChange={(checked) => {
+                setAiTip(checked);
+                try {
+                  localStorage.setItem('bp.ai_tip', checked ? '1' : '0');
+                } catch {
+                  /* ignore quota */
+                }
+                message.success(checked ? '已开启 AI 提示条偏好' : '已关闭 AI 提示条偏好');
+              }}
+            />
           </Form.Item>
+          <div style={{ marginBottom: 12, color: 'var(--color-text-tertiary)', fontSize: 12 }}>
+            角色说明：{userRoleLabel(user.role)}
+            {user.role === 'viewer' ? '（只读观察，不可写标）' : null}
+            {user.role === 'worker' ? '（可写标与导出，不可改系统密钥）' : null}
+            {user.role === 'admin' ? '（含系统配置与账号管理）' : null}
+          </div>
           <Button
             danger
             onClick={() => {

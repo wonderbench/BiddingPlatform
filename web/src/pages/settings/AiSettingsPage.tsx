@@ -34,7 +34,7 @@ import { useAuth } from '../../contexts/AuthContext';
 
 const PROTOCOL_OPTIONS = [
   { label: 'OpenAI 兼容', value: 'openai' },
-  { label: 'Anthropic', value: 'anthropic' },
+  // Anthropic 暂不可用于生成（仅 OpenAI 兼容）；隐藏以免误配
 ];
 
 function protocolLabel(protocol: string): string {

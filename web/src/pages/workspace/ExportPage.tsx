@@ -57,6 +57,8 @@ export function ExportPage() {
   const [options, setOptions] = useState<ExportOptions>(PROFILE_META.normal.defaults);
   const [history, setHistory] = useState<ExportPublic[]>([]);
   const [preflight, setPreflight] = useState<ExportPreflightPublic | null>(null);
+  const [preflightLoading, setPreflightLoading] = useState(true);
+  const [preflightFailed, setPreflightFailed] = useState(false);
   const [projectTitle, setProjectTitle] = useState('');
   const [saveAsPrefs, setSaveAsPrefs] = useState(true);
 
@@ -95,6 +97,8 @@ export function ExportPage() {
   const reloadMeta = useCallback(async () => {
     if (!id) return;
     const errors: string[] = [];
+    setPreflightLoading(true);
+    setPreflightFailed(false);
     try {
       const prefs = await getExportPrefs(id);
       // 旧 prefs 缺嵌套字段时用默认补齐，再浅合并顶层
@@ -111,8 +115,13 @@ export function ExportPage() {
     try {
       const gate = await getExportPreflight(id);
       setPreflight(gate);
+      setPreflightFailed(false);
     } catch (err) {
+      setPreflight(null);
+      setPreflightFailed(true);
       errors.push(err instanceof ApiError ? err.message : '加载导出预检失败');
+    } finally {
+      setPreflightLoading(false);
     }
     try {
       const project = await fetchProject(id);
@@ -133,7 +142,11 @@ export function ExportPage() {
 
   const startExport = useCallback(async () => {
     if (!id) return;
-    if (preflight && !preflight.can_export) {
+    if (preflightLoading || preflightFailed || !preflight) {
+      message.warning('导出预检未完成，请稍后重试');
+      return;
+    }
+    if (!preflight.can_export) {
       message.warning('请先完成目录与至少一个章节正文');
       return;
     }
@@ -172,7 +185,7 @@ export function ExportPage() {
     } finally {
       setExporting(false);
     }
-  }, [id, options, preflight, saveAsPrefs]);
+  }, [id, options, preflight, preflightFailed, preflightLoading, saveAsPrefs]);
 
   const savePrefsOnly = useCallback(async () => {
     if (!id) return;
@@ -223,6 +236,8 @@ export function ExportPage() {
             profile={profile}
             options={options}
             preflight={preflight}
+            preflightLoading={preflightLoading}
+            preflightFailed={preflightFailed}
             saveAsPrefs={saveAsPrefs}
             exporting={exporting}
             savingPrefs={savingPrefs}
@@ -231,6 +246,7 @@ export function ExportPage() {
             onSaveAsPrefsChange={setSaveAsPrefs}
             onStartExport={() => void startExport()}
             onSavePrefsOnly={() => void savePrefsOnly()}
+            onRetryPreflight={() => void reloadMeta()}
           />
           <ExportResultPanel
             projectTitle={projectTitle}

@@ -17,6 +17,7 @@ from app.domains.projects.access import assert_project_access
 from app.domains.projects.errors import ProjectDeleteForbiddenError
 from app.domains.projects.models import Project
 from app.domains.projects.repository import ProjectRepository
+from app.domains.projects.enums import ProjectStep
 from app.domains.projects.schemas import (
     ProjectCreateRequest,
     ProjectPublic,
@@ -68,7 +69,8 @@ class ProjectService:
             title=payload.title.strip(),
             biz_type=payload.biz_type,
             appellation=payload.appellation,
-            current_step=payload.current_step.value,
+            # 写标入口第一步；步骤推进只走域内确认用例
+            current_step=ProjectStep.EXTRACT.value,
             parse_status=None,
             knowledge_ids_json=_dumps_knowledge_ids(payload.knowledge_ids),
         )
@@ -106,12 +108,6 @@ class ProjectService:
             project.biz_type = data["biz_type"]
         if "appellation" in data:
             project.appellation = data["appellation"]
-        if "current_step" in data and data["current_step"] is not None:
-            step = data["current_step"]
-            project.current_step = step.value if hasattr(step, "value") else step
-        if "parse_status" in data:
-            status = data["parse_status"]
-            project.parse_status = status.value if hasattr(status, "value") else status
         if "knowledge_ids" in data:
             project.knowledge_ids_json = _dumps_knowledge_ids(data["knowledge_ids"])
         self._db.commit()

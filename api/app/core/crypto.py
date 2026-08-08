@@ -1,4 +1,7 @@
-"""SECRET_KEY 派生 Fernet 密钥，用于 API Key / MinerU Token 落库加密。"""
+"""凭证加密密钥派生 Fernet，用于 API Key / MinerU Token 落库加密。
+
+调用方应传入 Settings.credential_encryption_key（与 JWT SECRET_KEY 分离）。
+"""
 
 import base64
 import hashlib

@@ -21,3 +21,11 @@ class OutlineDirectionNotFoundError(AppError):
 class OutlinePreviewInvalidError(AppError):
     def __init__(self, message: str = "章目录预览无效或为空") -> None:
         super().__init__(message=message, code=40052, http_status=400)
+
+
+class OutlineNodeDeleteBlockedError(AppError):
+    """删除仍有正文的目录节点时拒绝，避免 CASCADE 清空正式稿。"""
+
+    def __init__(self, message: str = "目录节点仍有正文，禁止删除") -> None:
+        super().__init__(message=message, code=40951, http_status=409)
+

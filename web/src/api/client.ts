@@ -260,7 +260,6 @@ export function createProject(payload: {
   title: string;
   biz_type?: string;
   appellation?: string;
-  current_step?: string;
   knowledge_ids?: string[];
 }): Promise<ProjectPublic> {
   return apiRequest<ProjectPublic>('/projects', { method: 'POST', body: payload });
@@ -276,8 +275,6 @@ export function updateProject(
     title: string;
     biz_type: string;
     appellation: string | null;
-    current_step: string;
-    parse_status: string | null;
     knowledge_ids: string[];
   }>,
 ): Promise<ProjectPublic> {
@@ -587,7 +584,13 @@ export async function pollJobUntilDone(
   for (;;) {
     const job = await getJob(jobId);
     opts?.onUpdate?.(job);
-    if (job.status === 'succeeded' || job.status === 'failed') return job;
+    if (
+      job.status === 'succeeded' ||
+      job.status === 'failed' ||
+      job.status === 'cancelled'
+    ) {
+      return job;
+    }
     if (Date.now() - started > timeoutMs) {
       throw new ApiError('任务超时，请稍后重试或改用手动编辑保存', 40810, 408);
     }
@@ -1101,14 +1104,24 @@ export async function waitJobTerminalViaSse(
       const json = line.slice(5).trim();
       last = JSON.parse(json) as JobPublic;
       options?.onUpdate?.(last);
-      if (last.status === 'succeeded' || last.status === 'failed') {
+      if (
+        last.status === 'succeeded' ||
+        last.status === 'failed' ||
+        last.status === 'cancelled'
+      ) {
         await reader.cancel();
         return last;
       }
     }
   }
-  if (last) return last;
-  throw new ApiError('任务进度订阅超时', 40800, 408);
+  // 超时或断流：非终态必须抛错，由 waitJobTerminal 回退轮询；禁止把 pending/running 当完成
+  if (
+    last &&
+    (last.status === 'succeeded' || last.status === 'failed' || last.status === 'cancelled')
+  ) {
+    return last;
+  }
+  throw new ApiError('任务进度订阅超时或中断，将尝试轮询', 40800, 408);
 }
 
 export function getExport(exportId: string): Promise<ExportPublic> {

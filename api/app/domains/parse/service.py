@@ -267,7 +267,14 @@ class ParseService:
             normalized_veto = normalize_score_items(data["veto"], default_source="manual")
             row.veto_json = json.dumps(normalized_veto, ensure_ascii=False)
         if "quality" in data:
-            row.quality_json = json.dumps(data["quality"], ensure_ascii=False)
+            # 合并 quality；source 由服务端按解析来源维护，拒绝前端伪造
+            existing_q = self._loads(row.quality_json, {})
+            if not isinstance(existing_q, dict):
+                existing_q = {}
+            incoming_q = data["quality"] if isinstance(data["quality"], dict) else {}
+            incoming_q = {k: v for k, v in incoming_q.items() if k != "source"}
+            existing_q.update(incoming_q)
+            row.quality_json = json.dumps(existing_q, ensure_ascii=False)
         if "boq" in data:
             row.boq_text = data["boq"]
         if "boq_items" in data:
@@ -276,12 +283,21 @@ class ParseService:
                 json.dumps(items, ensure_ascii=False) if items is not None else None
             )
 
+        wrote_manual_md = False
         if "markdown_text" in data and data["markdown_text"] is not None:
             md_rel = self._write_manual_markdown(project_id, data["markdown_text"])
             row.markdown_path = md_rel
+            wrote_manual_md = True
+            quality = self._loads(row.quality_json, {})
+            if not isinstance(quality, dict):
+                quality = {}
+            quality["source"] = "manual"
+            row.quality_json = json.dumps(quality, ensure_ascii=False)
 
         self._parse.upsert(row)
-        project.parse_status = ParseStatus.MANUAL.value
+        # 仅手工补录 Markdown 时改 parse_status；普通概况/评分 PATCH 不覆盖 MinerU/MD 来源
+        if wrote_manual_md:
+            project.parse_status = ParseStatus.MANUAL.value
         self._db.commit()
         saved = self._parse.get(project_id)
         assert saved is not None

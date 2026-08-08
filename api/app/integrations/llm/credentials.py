@@ -55,7 +55,7 @@ def resolve_llm_for_user(
 
     settings = get_settings()
     try:
-        api_key = decrypt_secret(provider.api_key_enc, settings.SECRET_KEY)
+        api_key = decrypt_secret(provider.api_key_enc, settings.credential_encryption_key)
     except Exception as exc:  # noqa: BLE001
         raise LlmError("API Key 解密失败，请重新保存服务商配置") from exc
     if not api_key.strip():

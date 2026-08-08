@@ -201,6 +201,28 @@ def main() -> None:
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
     settings = get_settings()
+    engine = init_db_engine()
+    from app.core.schema_revision import (
+        assert_no_demo_seed_users,
+        assert_runtime_secrets,
+        assert_schema_at_head,
+    )
+
+    cred_key = (settings.CREDENTIAL_ENCRYPTION_KEY or "").strip()
+    if not cred_key and settings.APP_ENV.lower() in ("dev", "test"):
+        cred_key = settings.SECRET_KEY
+    assert_runtime_secrets(
+        app_env=settings.APP_ENV,
+        secret_key=settings.SECRET_KEY,
+        credential_key=cred_key,
+    )
+    assert_schema_at_head(engine, enabled=settings.SCHEMA_REVISION_CHECK)
+    assert_no_demo_seed_users(
+        engine,
+        app_env=settings.APP_ENV,
+        allow_demo_seeds=settings.ALLOW_DEMO_SEED_USERS,
+    )
+
     n = max(1, min(4, int(settings.JOB_WORKER_PROCESSES)))
     if n == 1:
         _run_loop(0)

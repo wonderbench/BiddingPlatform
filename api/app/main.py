@@ -18,6 +18,11 @@ from app.core.config import get_settings
 from app.core.db import get_session_factory, init_db_engine
 from app.core.errors import register_exception_handlers
 from app.core.openapi_dto import inject_public_dtos
+from app.core.schema_revision import (
+    assert_no_demo_seed_users,
+    assert_runtime_secrets,
+    assert_schema_at_head,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +59,22 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     if missing:
         msg = f"数据库表缺失 {sorted(missing)}，请先运行 alembic upgrade head"
         raise RuntimeError(msg)
+
+    # 密钥与 schema 门禁：先于业务扫描，避免假健康
+    cred_key = (settings.CREDENTIAL_ENCRYPTION_KEY or "").strip()
+    if not cred_key and settings.APP_ENV.lower() in ("dev", "test"):
+        cred_key = settings.SECRET_KEY
+    assert_runtime_secrets(
+        app_env=settings.APP_ENV,
+        secret_key=settings.SECRET_KEY,
+        credential_key=cred_key,
+    )
+    assert_schema_at_head(engine, enabled=settings.SCHEMA_REVISION_CHECK)
+    assert_no_demo_seed_users(
+        engine,
+        app_env=settings.APP_ENV,
+        allow_demo_seeds=settings.ALLOW_DEMO_SEED_USERS,
+    )
 
     # 系统知识目录 + 启动扫描注册（失败不阻断服务）
     system_dir = Path(settings.FILES_ROOT) / "knowledge" / "_system"

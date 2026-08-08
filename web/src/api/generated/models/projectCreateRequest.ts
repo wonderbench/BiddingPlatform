@@ -4,13 +4,14 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
-import type { ProjectStep } from './projectStep';
 
+/**
+ * 通用创建不含工作流字段；步骤仅由解析/规划/目录/正文确认用例推进。
+ */
 export interface ProjectCreateRequest {
   appellation?: string | null;
   /** @maxLength 32 */
   biz_type?: string;
-  current_step?: ProjectStep;
   knowledge_ids?: string[];
   /**
      * @minLength 1

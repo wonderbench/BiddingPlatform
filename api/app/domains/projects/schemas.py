@@ -4,24 +4,22 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
-from app.domains.projects.enums import ProjectStep
-from app.domains.parse.enums import ParseStatus
-
 
 class ProjectCreateRequest(BaseModel):
+    """通用创建不含工作流字段；步骤仅由解析/规划/目录/正文确认用例推进。"""
+
     title: str = Field(..., min_length=1, max_length=200)
     biz_type: str = Field(default="其他", max_length=32)
     appellation: str | None = Field(default=None, max_length=64)
-    current_step: ProjectStep = ProjectStep.DRAFT
     knowledge_ids: list[str] = Field(default_factory=list)
 
 
 class ProjectUpdateRequest(BaseModel):
+    """通用 PATCH 不含 current_step / parse_status，防止客户端跳步。"""
+
     title: str | None = Field(default=None, min_length=1, max_length=200)
     biz_type: str | None = Field(default=None, max_length=32)
     appellation: str | None = Field(default=None, max_length=64)
-    current_step: ProjectStep | None = None
-    parse_status: ParseStatus | None = None
     knowledge_ids: list[str] | None = None
 
 

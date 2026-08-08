@@ -720,7 +720,7 @@ export function WritingOutlinePage() {
       } finally {
         window.clearInterval(dirPoll);
       }
-      if (dirJob.status === 'failed') {
+      if (dirJob.status !== 'succeeded') {
         message.error(dirJob.error || '编写方向生成失败');
         await loadDirections();
         return;
@@ -738,7 +738,7 @@ export function WritingOutlinePage() {
       } finally {
         window.clearInterval(treePoll);
       }
-      if (treeJob.status === 'failed') {
+      if (treeJob.status !== 'succeeded') {
         message.error(treeJob.error || '目录树生成失败，可手动编辑后保存');
         return;
       }
@@ -789,9 +789,13 @@ export function WritingOutlinePage() {
       // 智能分配：等 Job 落叶字数并推进 WRITE 后再进正文
       if (confirmed.job_id) {
         const job = await waitJobTerminal(confirmed.job_id);
-        if (job.status === 'failed') {
+        if (job.status !== 'succeeded') {
           message.error(job.error || '智能分配篇幅失败，请重试');
           return;
+        }
+        const source = (job.result as { result_source?: string } | null)?.result_source;
+        if (source === 'heuristic_fallback') {
+          message.warning('智能分配未命中模型，已按评分权重启发式落档');
         }
       }
       setWordLengthMode(value.word_length_mode);

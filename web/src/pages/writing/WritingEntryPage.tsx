@@ -166,7 +166,9 @@ export function WritingEntryPage() {
   const [projectId, setProjectId] = useState<string | undefined>(routeId);
   const bidId = projectId || routeId || 'new';
 
-  const [creating, setCreating] = useState(!routeId);
+  const [creating, setCreating] = useState(false);
+  const [createReady, setCreateReady] = useState(Boolean(routeId));
+  const createLockRef = useRef(false);
   const [extractMode, setExtractMode] = useState<'light' | 'quality'>('quality');
   const [model, setModel] = useState<'standard' | 'flagship' | 'expert'>('standard');
   /** 服务配置默认收起，减少首屏噪音 */
@@ -185,40 +187,38 @@ export function WritingEntryPage() {
   const [parseError, setParseError] = useState<string | null>(null);
   const [savingManual, setSavingManual] = useState(false);
 
-  // /bids/new：先创建真实项目，再落到 /bids/:id/extract
+  // 已有项目：同步 routeId；新建页不自动 POST，避免 StrictMode/误入产生孤儿项目
   useEffect(() => {
     if (routeId) {
       setProjectId(routeId);
+      setCreateReady(true);
       setCreating(false);
-      return;
     }
-    let cancelled = false;
-    (async () => {
-      setCreating(true);
-      try {
-        const project = await createProject({
-          title: '未命名方案',
-          biz_type: '其他',
-          current_step: 'extract',
-        });
-        if (cancelled) return;
-        setProjectId(project.id);
-        setTitle(project.title);
-        setBizKey((project.biz_type as BizKey) || '其他');
-        navigate(`/bids/${project.id}/extract`, { replace: true });
-      } catch (err) {
-        if (!cancelled) {
-          const msg = err instanceof ApiError ? err.message : '创建项目失败';
-          message.error(msg);
-        }
-      } finally {
-        if (!cancelled) setCreating(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [routeId, navigate]);
+  }, [routeId]);
+
+  const onCreateProject = async () => {
+    if (createLockRef.current || routeId) return;
+    createLockRef.current = true;
+    setCreating(true);
+    try {
+      const project = await createProject({
+        title: title.trim() || '未命名方案',
+        biz_type: bizKey || '其他',
+      });
+      setProjectId(project.id);
+      setTitle(project.title);
+      setBizKey((project.biz_type as BizKey) || '其他');
+      setCreateReady(true);
+      navigate(`/bids/${project.id}/extract`, { replace: true });
+    } catch (err) {
+      createLockRef.current = false;
+      const msg = err instanceof ApiError ? err.message : '创建项目失败';
+      message.error(msg);
+    } finally {
+      setCreating(false);
+    }
+  };
+
 
   // 已有项目：回填标题/类型；并恢复源文件与解析结果（避免切页丢失）
   useEffect(() => {
@@ -935,7 +935,7 @@ export function WritingEntryPage() {
         overview: buildOverviewPayload(),
         scores: scoresPayload,
         boq: boq.trim() || null,
-        quality: { source: 'manual' },
+        // 显式手工补录正文；source 由服务端在写入 markdown 时设置
         markdown_text: overview.trim(),
       });
       setExtracted(true);
@@ -987,13 +987,11 @@ export function WritingEntryPage() {
         title: title.trim(),
         biz_type: bizKey,
       });
-      // 进入下一步前落盘概况/目录/清单/评分，避免仅本地编辑未 PATCH
+      // 进入下一步前落盘概况/评分/清单；不改 markdown/source（由服务端维护）
       await patchParseResult(id, {
         overview: buildOverviewPayload(),
         scores: scoresPayload,
         boq: boq.trim() || null,
-        quality: { source: 'manual' },
-        markdown_text: overview.trim(),
       });
       try {
         await confirmParseResult(id);
@@ -1022,6 +1020,37 @@ export function WritingEntryPage() {
       message.error(msg);
     }
   };
+
+  // /bids/new：最小创建表单，用户确认后再建项目
+  if (!routeId && !createReady) {
+    return (
+      <WritingShell step="extract" bidId="new" reached="extract">
+        <div className="writing-page writing-entry" style={{ maxWidth: 560, margin: '48px auto' }}>
+          <section className="wc-block">
+            <h2 style={{ marginTop: 0 }}>创建标书方案</h2>
+            <p style={{ color: 'var(--color-text-secondary)' }}>填写名称与类型后开始解析，不会因进入页面自动建空项目。</p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <Input
+                value={title}
+                placeholder="方案名称"
+                maxLength={200}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+              <Radio.Group
+                value={bizKey}
+                onChange={(e) => setBizKey(e.target.value)}
+                optionType="button"
+                options={bizOptions.map((b) => ({ label: b.label, value: b.key }))}
+              />
+              <Button type="primary" size="large" loading={creating} onClick={() => void onCreateProject()}>
+                创建并开始
+              </Button>
+            </div>
+          </section>
+        </div>
+      </WritingShell>
+    );
+  }
 
   return (
     <WritingShell

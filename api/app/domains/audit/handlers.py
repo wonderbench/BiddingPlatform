@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 from pathlib import Path
 from uuid import uuid4
 
@@ -24,29 +23,15 @@ from app.domains.settings_ai.repository import SettingsAiRepository
 from app.integrations.llm import openai_compat
 from app.integrations.llm.base import ChatMessage, LlmError
 from app.integrations.llm.credentials import resolve_llm_for_user
+from app.integrations.llm.json_util import extract_json_array, extract_json_object
 
 logger = logging.getLogger(__name__)
-
-_JSON_FENCE_RE = re.compile(r"^```(?:json)?\s*([\s\S]*?)\s*```$", re.IGNORECASE)
 
 
 class AuditJobError(Exception):
     def __init__(self, message: str) -> None:
         self.message = message
         super().__init__(message)
-
-
-def _parse_llm_json(text: str) -> dict | list | None:
-    raw = (text or "").strip()
-    if not raw:
-        return None
-    m = _JSON_FENCE_RE.match(raw)
-    if m:
-        raw = m.group(1).strip()
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
-        return None
 
 
 def _default_model_ref(db: Session, user_id: str) -> str | None:
@@ -165,7 +150,7 @@ def handle_audit_extract_framework(db: Session, job: Job) -> dict:
                 base_url=resolved.base_url,
                 api_key=resolved.api_key,
             )
-            parsed = _parse_llm_json(llm_out.content)
+            parsed = extract_json_object(llm_out.content, kind="质检检查框架")
             actor = db.get(User, user_id)
             record_usage(
                 db,
@@ -181,7 +166,7 @@ def handle_audit_extract_framework(db: Session, job: Job) -> dict:
                 total_tokens=llm_out.usage.total_tokens,
                 status="succeeded",
             )
-            if isinstance(parsed, dict) and parsed.get("groups"):
+            if parsed.get("groups"):
                 framework = _normalize_framework(parsed, source="llm", tender_hint=tender_name)
                 framework_source = "llm"
             else:
@@ -274,7 +259,7 @@ def handle_audit_content_qc(db: Session, job: Job) -> dict:
                 base_url=resolved.base_url,
                 api_key=resolved.api_key,
             )
-            parsed = _parse_llm_json(llm_out.content)
+            parsed = extract_json_array(llm_out.content, kind="质检问题列表")
             actor = db.get(User, user_id)
             record_usage(
                 db,
@@ -290,11 +275,9 @@ def handle_audit_content_qc(db: Session, job: Job) -> dict:
                 total_tokens=llm_out.usage.total_tokens,
                 status="succeeded",
             )
-            if isinstance(parsed, list) and parsed:
+            if parsed:
                 used_llm = True
                 for item in parsed:
-                    if not isinstance(item, dict):
-                        continue
                     raw_chapter = item.get("chapter_title")
                     chapter_title = (
                         str(raw_chapter).strip()[:512] if raw_chapter else None

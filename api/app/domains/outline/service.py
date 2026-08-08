@@ -578,8 +578,10 @@ class OutlineService:
 
         if assignments:
             total = apply_llm_gear_assignments(leaves, assignments, score_points=score_points)
+            result_source = "llm"
         else:
             total = apply_smart_weight_gears(leaves, score_points=score_points)
+            result_source = "heuristic_fallback"
 
         if project.current_step not in (ProjectStep.WRITE.value, ProjectStep.EXPORT.value):
             project.current_step = advance_project_step(project.current_step, ProjectStep.WRITE)
@@ -590,6 +592,7 @@ class OutlineService:
             "leaf_count": len(leaves),
             "total_words": total,
             "used_llm": used_llm,
+            "result_source": result_source,
         }
 
     def _score_points_map(self, project_id: str) -> dict[str, float]:

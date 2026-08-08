@@ -85,18 +85,20 @@ class PlanService:
         if project.current_step == ProjectStep.DRAFT.value:
             project.current_step = ProjectStep.PLAN.value
 
-        # 认领 Job 前先占位：前端可立刻 getPlan 看到 generating，避免「空等像故障」
+        # 认领 Job 前先占位：保留正式稿，失败时可恢复；前端靠 generating + 流式预览
         existing = self._plans.get(project_id)
         meta = _loads_meta(existing.meta_json if existing else None)
         meta["generating"] = True
         meta.pop("failed", None)
+        if existing is not None and (existing.content_md or "").strip():
+            meta["prior_content_md"] = existing.content_md
         row = existing or WritingPlan(
             project_id=project_id,
             content_md="",
             model_ref=None,
             confirmed=False,
         )
-        row.content_md = ""
+        # 不在此处清空 content_md：Worker 成功发布前正式稿保持可读
         row.confirmed = False
         row.meta_json = json.dumps(meta, ensure_ascii=False)
         self._plans.upsert(row)
@@ -208,9 +210,14 @@ class PlanService:
             word_length_mode = meta["word_length_mode"]
         if isinstance(meta.get("segment_word_count"), int):
             segment_word_count = meta["segment_word_count"]
+        # 生成中优先返回 draft 预览，正式稿仍在 row.content_md
+        preview = row.content_md
+        draft = meta.get("draft_md")
+        if generating and isinstance(draft, str) and draft:
+            preview = draft
         return PlanPublic(
             project_id=row.project_id,
-            content_md=row.content_md,
+            content_md=preview,
             model_ref=row.model_ref,
             confirmed=row.confirmed,
             updated_at=row.updated_at,

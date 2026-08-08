@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 PLAN_EXCERPT_LIMIT = 2800
 PARSE_SNIPPET_LIMIT = 2800
+REWRITE_PRIOR_LIMIT = 6000
 # 流式撰写：正文增量落库阈值（字数或时间）— 优先可见进度
 STREAM_COMMIT_MIN_CHARS = 120
 STREAM_COMMIT_MIN_SEC = 0.35
@@ -192,9 +193,15 @@ def _generate_chapter_content(
     outline_node_id: str | None = None,
 ) -> tuple[str, list]:
     defaults = SettingsAiRepository(db).get_defaults(user_id)
-    default_ref = defaults.write_model_ref if defaults else None
-    if not default_ref and defaults:
-        default_ref = defaults.plan_model_ref
+    # 重写优先 rewrite_model_ref；撰写优先 write_model_ref
+    if rewrite and defaults:
+        default_ref = (
+            defaults.rewrite_model_ref or defaults.write_model_ref or defaults.plan_model_ref
+        )
+    elif defaults:
+        default_ref = defaults.write_model_ref or defaults.plan_model_ref
+    else:
+        default_ref = None
 
     resolved = resolve_llm_for_user(
         db,
@@ -235,6 +242,17 @@ def _generate_chapter_content(
         else ""
     )
     action = "重写" if rewrite else "撰写"
+    # 重写前保留正式稿；注入提示词，流式失败时回滚
+    prior_content = (chapter.content_md or "") if rewrite else ""
+    prior_section = ""
+    if rewrite and prior_content.strip():
+        prior_text = prior_content.strip()
+        if len(prior_text) > REWRITE_PRIOR_LIMIT:
+            prior_text = prior_text[:REWRITE_PRIOR_LIMIT] + "\n…（原文已截断）"
+        prior_section = (
+            "## 原章节正文（请在此基础上重写，保留有效内容并改进不足）\n"
+            f"{prior_text}\n\n"
+        )
     system_tail = (
         "必须逐项回应用户消息中「本章须响应的评分点」所列条目，勿遗漏关键要求。"
         if score_section
@@ -242,6 +260,8 @@ def _generate_chapter_content(
     )
     if meta_section:
         system_tail += "同时遵守「本章写作设置」中的方向、要求与文风约束。"
+    if rewrite and prior_section:
+        system_tail += "重写须对照「原章节正文」改进，勿无视原文另起炉灶。"
     messages = [
         ChatMessage(
             role="system",
@@ -263,6 +283,7 @@ def _generate_chapter_content(
                 + (f"{score_section}\n\n" if score_section else "")
                 + (f"{meta_section}\n\n" if meta_section else "")
                 + f"## 知识库摘录（FTS5 匹配）\n{knowledge_ctx}\n\n"
+                + prior_section
                 + (f"## 目标字数\n约 {target_words} 字\n\n" if target_words > 0 else "")
                 + f"请{action}本章正文。"
             ),
@@ -274,7 +295,7 @@ def _generate_chapter_content(
     last_commit_at = time.monotonic()
 
     def _commit_partial(accumulated: str) -> None:
-        """流式过程中按阈值增量写入 content_md，并推 Job 中间 result。"""
+        """流式：新写可增量落库；重写仅推 SSE，成功后再发布正式稿。"""
         nonlocal last_commit_len, last_commit_at
         now = time.monotonic()
         grew = len(accumulated) - last_commit_len
@@ -283,8 +304,9 @@ def _generate_chapter_content(
         row = db.get(Chapter, chapter_id)
         if row is None:
             return
-        row.content_md = accumulated
-        db.commit()
+        if not rewrite:
+            row.content_md = accumulated
+            db.commit()
         last_commit_len = len(accumulated)
         last_commit_at = now
         if job_id:
@@ -312,7 +334,12 @@ def _generate_chapter_content(
             on_delta=_commit_partial,
         )
     except LlmError:
-        # 中途失败：已落库的局部正文保留，由调用方置 FAILED
+        # 中途失败：重写恢复正式稿；新写保留已落库局部并由调用方置 FAILED
+        if rewrite:
+            row = db.get(Chapter, chapter_id)
+            if row is not None:
+                row.content_md = prior_content
+                db.commit()
         actor = db.get(User, user_id)
         record_usage(
             db,
@@ -504,7 +531,7 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
         chapter.version += 1
         db.commit()
     except LlmError as exc:
-        # 保留流式已写入的局部 content_md
+        # 正式稿已在 _generate_chapter_content 内回滚
         chapter.status = ChapterStatus.FAILED.value
         db.commit()
         raise ChapterJobError(exc.message) from exc

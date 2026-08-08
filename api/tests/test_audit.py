@@ -230,3 +230,23 @@ def test_audit_llm_flow(auth_client: tuple[TestClient, str]) -> None:
     findings = client.get(f"/api/v1/audit/projects/{project_id}/findings", headers=headers)
     assert findings.status_code == 200
     assert any(f["title"] == "保证金表述不足" for f in findings.json()["data"])
+
+
+def test_audit_rejects_unextractable_formats(auth_client: tuple[TestClient, str]) -> None:
+    """P2-05：.doc/.pdf 在上传门禁拒绝（当前无法真实抽全文）。"""
+    client, token = auth_client
+    headers = {"Authorization": f"Bearer {token}"}
+    created = client.post("/api/v1/audit/projects", headers=headers, json={"name": "格式门禁"})
+    project_id = created.json()["data"]["id"]
+
+    for name, payload in (
+        ("招标.doc", b"OLE fake"),
+        ("招标.pdf", b"%PDF-1.4 fake"),
+    ):
+        resp = client.post(
+            f"/api/v1/audit/projects/{project_id}/tender",
+            headers=headers,
+            files={"file": (name, payload, "application/octet-stream")},
+        )
+        assert resp.status_code == 400, name
+        assert "不支持" in resp.json()["message"]

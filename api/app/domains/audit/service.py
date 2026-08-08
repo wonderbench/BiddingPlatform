@@ -43,7 +43,8 @@ from app.domains.parse.models import ParseResult
 from app.domains.projects.access import assert_project_access
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
-ALLOWED_EXT = {".doc", ".docx", ".pdf", ".txt", ".md", ".markdown"}
+# 仅接受可真实抽取全文的格式（.doc/.pdf 当前仅占位，拒绝上传）
+ALLOWED_EXT = {".docx", ".txt", ".md", ".markdown"}
 
 _ATX_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$", re.MULTILINE)
 
@@ -423,7 +424,7 @@ class AuditService:
             raise AuditUploadError("单文件最大 50MB")
         ext = Path(filename).suffix.lower()
         if ext not in ALLOWED_EXT:
-            raise AuditUploadError("不支持的文件类型")
+            raise AuditUploadError("不支持的文件类型，请上传 .docx / .txt / .md")
 
         safe = self._safe_filename(filename)
         rel = f"audit/{user_id}/{project_id}/{kind}_{safe}"

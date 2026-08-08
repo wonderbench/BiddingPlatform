@@ -124,13 +124,15 @@ def assign_gears_via_llm(
         )
         try:
             llm_out = openai_compat.chat(
-                resolved,
-                [
+                messages=[
                     ChatMessage(role="system", content=system),
                     ChatMessage(role="user", content=user),
                 ],
+                model=resolved.model_id,
+                base_url=resolved.base_url,
+                api_key=resolved.api_key,
             )
-            raw = llm_out.text or ""
+            raw = llm_out.content or ""
             items = extract_json_array(raw, kind="篇幅档位")
             record_usage(
                 db,

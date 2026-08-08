@@ -22,6 +22,8 @@ type Props = {
   profile: ExportProfile;
   options: ExportOptions;
   preflight: ExportPreflightPublic | null;
+  preflightLoading: boolean;
+  preflightFailed: boolean;
   saveAsPrefs: boolean;
   exporting: boolean;
   savingPrefs: boolean;
@@ -30,6 +32,7 @@ type Props = {
   onSaveAsPrefsChange: (checked: boolean) => void;
   onStartExport: () => void;
   onSavePrefsOnly: () => void;
+  onRetryPreflight: () => void;
 };
 
 const FONT_OPTIONS = ['宋体', '黑体', '仿宋', '楷体'].map((v) => ({ value: v, label: v }));
@@ -86,6 +89,8 @@ export function ExportSettingsPanel({
   profile,
   options,
   preflight,
+  preflightLoading,
+  preflightFailed,
   saveAsPrefs,
   exporting,
   savingPrefs,
@@ -94,9 +99,16 @@ export function ExportSettingsPanel({
   onSaveAsPrefsChange,
   onStartExport,
   onSavePrefsOnly,
+  onRetryPreflight,
 }: Props) {
   const [segment, setSegment] = useState<SegmentKey>('body');
   const blind = profile === 'blind';
+  const exportDisabled =
+    exporting ||
+    preflightLoading ||
+    preflightFailed ||
+    !preflight ||
+    !preflight.can_export;
   const hs = options.heading_styles;
   const ts = options.table_style;
 
@@ -135,7 +147,18 @@ export function ExportSettingsPanel({
         })}
       </div>
 
-      {preflight ? (
+      {preflightLoading ? (
+        <div className={styles.checkList}>
+          <Typography.Text type="secondary">正在加载导出预检…</Typography.Text>
+        </div>
+      ) : preflightFailed ? (
+        <div className={styles.checkList}>
+          <Typography.Text type="danger">导出预检加载失败</Typography.Text>
+          <Button size="small" style={{ marginTop: 8 }} onClick={onRetryPreflight}>
+            重试预检
+          </Button>
+        </div>
+      ) : preflight ? (
         <div className={styles.checkList}>
           <Typography.Text strong>预检</Typography.Text>
           <ul className={styles.checkListUl}>
@@ -432,8 +455,8 @@ export function ExportSettingsPanel({
           type="primary"
           block
           style={{ marginTop: 12 }}
-          loading={exporting}
-          disabled={Boolean(preflight && !preflight.can_export)}
+          loading={exporting || preflightLoading}
+          disabled={exportDisabled}
           onClick={onStartExport}
         >
           开始导出
