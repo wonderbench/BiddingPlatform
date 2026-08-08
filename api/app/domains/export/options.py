@@ -82,8 +82,16 @@ def resolve_export_options(body: ExportStartRequest | None) -> ExportOptions:
         base.blind_mode = False
 
     _fill_heading_defaults(base)
-    # 同步兼容字段，便于旧前端/摘要展示
-    base.margin_mm = base.margin_top_mm
+    # 四边相等时回填兼容字段；不等则清空，避免再校验时用 margin_mm 覆盖异边距
+    if (
+        base.margin_top_mm
+        == base.margin_bottom_mm
+        == base.margin_left_mm
+        == base.margin_right_mm
+    ):
+        base.margin_mm = base.margin_top_mm
+    else:
+        base.margin_mm = None
     return base
 
 
