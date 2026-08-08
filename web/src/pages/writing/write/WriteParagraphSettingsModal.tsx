@@ -1,4 +1,4 @@
-import { Button, Divider, Input, Modal, Select, Segmented, message } from 'antd';
+import { App, Button, Divider, Input, Modal, Select, Segmented } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ApiError,
@@ -97,6 +97,7 @@ export function WriteParagraphSettingsModal({
   onCancel,
   onSave,
 }: Props) {
+  const { message } = App.useApp();
   const [title, setTitle] = useState('');
   const [targetWords, setTargetWords] = useState(1200);
   const [chart, setChart] = useState(false);
