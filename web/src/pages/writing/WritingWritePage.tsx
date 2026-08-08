@@ -1,18 +1,24 @@
-import { DownOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons';
-import { Alert, Button, Dropdown, Input, Modal, Progress, Select, Space, Spin, Tag, message } from 'antd';
+import {
+  CopyOutlined,
+  DeleteOutlined,
+  DownOutlined,
+  ThunderboltOutlined,
+  UnorderedListOutlined,
+} from '@ant-design/icons';
+import { Alert, Button, Dropdown, Modal, Spin, message } from 'antd';
+import type { Key } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ApiError,
   fetchProject,
+  flattenOutlineNodes,
   getOutline,
   getParseResult,
   listChapters,
   listKnowledge,
-  patchChapter,
   pollJobUntilDone,
   rewriteChapter,
-  updateProject,
   waitJobTerminalViaSse,
   writeChapters,
   type ChapterPublic,
@@ -20,107 +26,82 @@ import {
   type KnowledgeItemPublic,
   type OutlineNodePublic,
 } from '../../api/client';
-import { ChapterStatusDot } from '../../components/StatusTag';
+import { PAGE_WORDS } from '../../components/LengthPresetModal';
 import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 import {
-  computeScoreCoverage,
+  collectLeafIds,
+  collectLeafNodes,
+  countContentChars,
+  countLeaves,
+  findOutlineNode,
+  formatOutlineText,
+} from '../../utils/outlineTreeOps';
+import {
   resolveScoresByRefs,
 } from '../../utils/scoreCoverage';
-import { findOutlineNode } from '../../utils/outlineTreeOps';
-import {
-  responseLevelLabel,
-  scanChapterScoreResponses,
-  summarizeChapterResponses,
-  type ScoreResponseLevel,
-} from '../../utils/scoreResponseScan';
 import { coerceScoreItems, type ScoreItem } from '../../utils/scoreItems';
+import { WriteBodyTree } from './write/WriteBodyTree';
+import { WriteChapterDrawer } from './write/WriteChapterDrawer';
+import styles from './write/WritePage.module.css';
+import { WriteStatsBar } from './write/WriteStatsBar';
 
-function uiStatus(status: ChapterPublic['status']) {
-  const map = {
-    empty: 'empty',
-    generating: 'writing',
-    draft: 'editing',
-    done: 'done',
-    failed: 'failed',
-  } as const;
-  return map[status] ?? 'empty';
-}
-
-function levelTagColor(level: ScoreResponseLevel): string {
-  switch (level) {
-    case 'covered':
-      return 'success';
-    case 'weak':
-      return 'warning';
-    case 'missing':
-      return 'error';
-    case 'empty':
-      return 'default';
-    default:
-      return 'default';
-  }
-}
-
-function chapterBadgeLabel(badge: 'ok' | 'weak' | 'missing' | 'empty' | null): string | null {
-  if (badge === 'missing') return '缺';
-  if (badge === 'weak') return '弱';
-  if (badge === 'empty') return '空';
-  return null;
+function isChapterDone(c: ChapterPublic | undefined): boolean {
+  if (!c) return false;
+  if (c.status === 'done' || c.status === 'draft') return true;
+  return countContentChars(c.content_md) > 0;
 }
 
 export function WritingWritePage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
+  const [projectTitle, setProjectTitle] = useState('');
+  const [tree, setTree] = useState<OutlineNodePublic[]>([]);
   const [chapters, setChapters] = useState<ChapterPublic[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [content, setContent] = useState('');
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [writing, setWriting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [outlineNodes, setOutlineNodes] = useState<OutlineNodePublic[]>([]);
+  const [writing, setWriting] = useState(false);
+  const [expandedKeys, setExpandedKeys] = useState<Key[]>([]);
   const [scoreItems, setScoreItems] = useState<ScoreItem[]>([]);
   const [knowledgeIds, setKnowledgeIds] = useState<string[]>([]);
   const [knowledgeOptions, setKnowledgeOptions] = useState<KnowledgeItemPublic[]>([]);
-  const [savingKnowledge, setSavingKnowledge] = useState(false);
+  const [drawerNodeId, setDrawerNodeId] = useState<string | null>(null);
   const activeIdRef = useRef<string | null>(null);
 
-  const active = useMemo(
-    () => chapters.find((c) => c.id === activeId) ?? null,
-    [chapters, activeId],
-  );
-
   useEffect(() => {
-    activeIdRef.current = activeId;
-  }, [activeId]);
+    activeIdRef.current = drawerNodeId;
+  }, [drawerNodeId]);
+
+  const chapterByNode = useMemo(() => {
+    const m = new Map<string, ChapterPublic>();
+    for (const c of chapters) m.set(c.outline_node_id, c);
+    return m;
+  }, [chapters]);
 
   const load = useCallback(async () => {
     if (!id) return;
     setLoading(true);
     setError(null);
     try {
-      const [data, outline, project, kb] = await Promise.all([
-        listChapters(id),
+      const [outline, data, project, kb] = await Promise.all([
         getOutline(id),
+        listChapters(id),
         fetchProject(id),
         listKnowledge(),
       ]);
+      setTree(outline.nodes);
       setChapters(data.chapters);
-      setOutlineNodes(outline.nodes);
+      setProjectTitle(project.title || '方案正文');
       setKnowledgeIds(project.knowledge_ids ?? []);
       setKnowledgeOptions(kb.filter((it) => it.status === 'ready'));
+      setExpandedKeys(flattenOutlineNodes(outline.nodes).map((n) => n.id));
       try {
         const parse = await getParseResult(id);
         setScoreItems(coerceScoreItems(parse.scores));
       } catch {
         setScoreItems([]);
       }
-      setActiveId((prev) => {
-        if (prev && data.chapters.some((c) => c.id === prev)) return prev;
-        return data.chapters[0]?.id ?? null;
-      });
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '加载章节失败');
+      setError(e instanceof ApiError ? e.message : '加载正文失败');
     } finally {
       setLoading(false);
     }
@@ -130,31 +111,17 @@ export function WritingWritePage() {
     void load();
   }, [load]);
 
-  useEffect(() => {
-    if (active) setContent(active.content_md);
-  }, [active?.id, active?.content_md]);
-
-  /** 生成中：轮询章节列表，当前章为 generating 时同步编辑器 */
   const waitWriteJobWithPoll = useCallback(
     async (jobId: string, timeoutMs: number): Promise<JobPublic> => {
       const refreshChapters = () => {
         if (!id) return;
         void listChapters(id)
-          .then((data) => {
-            setChapters(data.chapters);
-            const currentId = activeIdRef.current;
-            if (!currentId) return;
-            const current = data.chapters.find((c) => c.id === currentId);
-            if (current?.status === 'generating') {
-              setContent(current.content_md);
-            }
-          })
+          .then((data) => setChapters(data.chapters))
           .catch(() => {
-            /* 轮询失败忽略，终态仍靠 Job */
+            /* 轮询失败忽略 */
           });
       };
       const timer = window.setInterval(refreshChapters, 400);
-
       try {
         try {
           const viaSse = await waitJobTerminalViaSse(jobId, {
@@ -179,116 +146,110 @@ export function WritingWritePage() {
     [id],
   );
 
-  const doneCount = chapters.filter(
-    (c) => c.status === 'done' || c.status === 'draft' || (c.content_md || '').trim().length > 0,
-  ).length;
+  const leaves = useMemo(() => collectLeafNodes(tree), [tree]);
 
-  const coverage = useMemo(
-    () => computeScoreCoverage(scoreItems, outlineNodes),
-    [scoreItems, outlineNodes],
-  );
-
-  const coverageMeta =
-    coverage.total > 0 ? `评分映射 ${coverage.mapped}/${coverage.total}` : null;
-
-  const scoresForChapter = useCallback(
-    (chapter: ChapterPublic | null) => {
-      if (!chapter?.outline_node_id) return [] as ScoreItem[];
-      const node = findOutlineNode(outlineNodes, chapter.outline_node_id);
-      return resolveScoresByRefs(scoreItems, node?.score_refs);
-    },
-    [outlineNodes, scoreItems],
-  );
-
-  const chapterScores = useMemo(
-    () => scoresForChapter(active),
-    [scoresForChapter, active],
-  );
-
-  // 扫描当前编辑正文（含未保存修改）
-  const activeHits = useMemo(
-    () => scanChapterScoreResponses(content, chapterScores),
-    [content, chapterScores],
-  );
-
-  const activeSummary = useMemo(
-    () => summarizeChapterResponses(activeHits),
-    [activeHits],
-  );
-
-  const chapterBadges = useMemo(() => {
-    const map = new Map<string, 'ok' | 'weak' | 'missing' | 'empty' | null>();
-    for (const c of chapters) {
-      const items = scoresForChapter(c);
-      if (!items.length) {
-        map.set(c.id, null);
-        continue;
-      }
-      const body = c.id === activeId ? content : c.content_md;
-      map.set(c.id, summarizeChapterResponses(scanChapterScoreResponses(body, items)).badge);
+  const stats = useMemo(() => {
+    const leafCount = countLeaves(tree);
+    let targetWords = 0;
+    let generatedWords = 0;
+    let doneLeafCount = 0;
+    for (const leaf of leaves) {
+      targetWords += leaf.target_words || 0;
+      const ch = chapterByNode.get(leaf.id);
+      generatedWords += countContentChars(ch?.content_md);
+      if (isChapterDone(ch)) doneLeafCount += 1;
     }
-    return map;
-  }, [chapters, scoresForChapter, activeId, content]);
+    const progressPct = leafCount ? Math.round((doneLeafCount / leafCount) * 100) : 0;
+    return {
+      targetWords,
+      targetPages: targetWords <= 0 ? 0 : Math.ceil(targetWords / PAGE_WORDS),
+      generatedWords,
+      generatedPages: generatedWords <= 0 ? 0 : Math.ceil(generatedWords / PAGE_WORDS),
+      leafCount,
+      doneLeafCount,
+      progressPct,
+    };
+  }, [tree, leaves, chapterByNode]);
 
-  const responseMeta =
-    chapterScores.length > 0
-      ? `响应 ${activeSummary.covered}/${chapterScores.length}`
-      : null;
+  const drawerChapter = drawerNodeId ? chapterByNode.get(drawerNodeId) ?? null : null;
+  const drawerScores = useMemo(() => {
+    if (!drawerNodeId) return [] as ScoreItem[];
+    const node = findOutlineNode(tree, drawerNodeId);
+    return resolveScoresByRefs(scoreItems, node?.score_refs);
+  }, [drawerNodeId, tree, scoreItems]);
 
-  const selectChapter = (c: ChapterPublic) => {
-    setActiveId(c.id);
-    setContent(c.content_md);
-  };
-
-  const save = async () => {
-    if (!id || !activeId) return;
-    setSaving(true);
+  const runWriteJob = async (nodeIds?: string[]) => {
+    if (!id) return;
+    setWriting(true);
     try {
-      const updated = await patchChapter(id, activeId, { content_md: content });
-      setChapters((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-      message.success('已保存');
+      const { job_id } = await writeChapters(id, nodeIds ? { node_ids: nodeIds } : {});
+      const job = await waitWriteJobWithPoll(job_id, 300_000);
+      if (job.status === 'failed') {
+        message.error(job.error || '编写失败');
+      } else {
+        message.success('编写完成');
+      }
+      await load();
     } catch (e) {
-      message.error(e instanceof ApiError ? e.message : '保存失败');
+      message.error(e instanceof ApiError ? e.message : '编写失败');
     } finally {
-      setSaving(false);
+      setWriting(false);
     }
   };
 
-  const startBatch = () => {
+  const startBatchAll = () => {
     Modal.confirm({
-      title: '一键编写',
-      content: '默认跳过已完成章节。确认开始？',
-      onOk: async () => {
-        if (!id) return;
-        setWriting(true);
-        try {
-          const { job_id } = await writeChapters(id, {});
-          const job = await waitWriteJobWithPoll(job_id, 300_000);
-          if (job.status === 'failed') {
-            message.error(job.error || '编写失败');
-          } else {
-            message.success('编写完成');
-          }
-          await load();
-        } catch (e) {
-          message.error(e instanceof ApiError ? e.message : '编写失败');
-        } finally {
-          setWriting(false);
-        }
-      },
+      title: '批量生成',
+      content: '将为未完成的正文节点生成内容，已有正文默认跳过。确认开始？',
+      onOk: () => runWriteJob(),
     });
   };
 
-  const rewriteOne = async () => {
-    if (!id || !activeId) return;
+  const startBatchBranch = (nodeId: string) => {
+    const node = findOutlineNode(tree, nodeId);
+    if (!node) return;
+    const leafIds = collectLeafIds(node);
+    Modal.confirm({
+      title: '批量生成本枝',
+      content: `将生成「${node.title}」下 ${leafIds.length} 个正文节点（已有正文默认跳过）。`,
+      onOk: () => runWriteJob(leafIds),
+    });
+  };
+
+  const generateLeaf = async (nodeId: string) => {
+    if (!id) return;
+    const chapter = chapterByNode.get(nodeId);
+    if (chapter && isChapterDone(chapter)) {
+      setWriting(true);
+      try {
+        const { job_id } = await rewriteChapter(id, chapter.id);
+        const job = await waitWriteJobWithPoll(job_id, 180_000);
+        if (job.status === 'failed') {
+          message.error(job.error || '重写失败');
+        } else {
+          message.success('本段已重写');
+        }
+        await load();
+      } catch (e) {
+        message.error(e instanceof ApiError ? e.message : '生成本段失败');
+      } finally {
+        setWriting(false);
+      }
+      return;
+    }
+    await runWriteJob([nodeId]);
+  };
+
+  const rewriteDrawer = async () => {
+    if (!id || !drawerChapter) return;
     setWriting(true);
     try {
-      const { job_id } = await rewriteChapter(id, activeId);
+      const { job_id } = await rewriteChapter(id, drawerChapter.id);
       const job = await waitWriteJobWithPoll(job_id, 180_000);
       if (job.status === 'failed') {
         message.error(job.error || '重写失败');
       } else {
-        message.success('本章已重写');
+        message.success('本段已重写');
       }
       await load();
     } catch (e) {
@@ -298,7 +259,21 @@ export function WritingWritePage() {
     }
   };
 
-  if (loading && !chapters.length) {
+  const onCopyOutline = async () => {
+    const text = formatOutlineText(tree);
+    if (!text) {
+      message.warning('暂无目录可复制');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      message.success('目录已复制');
+    } catch {
+      message.error('复制失败');
+    }
+  };
+
+  if (loading && !tree.length && !chapters.length) {
     return (
       <WritingShell step="write" bidId={id} reached="write">
         <div style={{ padding: 48, textAlign: 'center' }}>
@@ -331,204 +306,107 @@ export function WritingWritePage() {
             </Dropdown>
           }
           center={
-            <Space>
-              {writing ? (
-                <Button danger icon={<StopOutlined />} disabled>
-                  编写中
-                </Button>
-              ) : (
-                <Button type="primary" icon={<ReloadOutlined />} onClick={startBatch}>
-                  一键编写
-                </Button>
-              )}
-              <Button onClick={() => void rewriteOne()} disabled={!activeId || writing}>
-                重写本章
-              </Button>
-              <Button loading={saving} onClick={() => void save()}>
-                保存
-              </Button>
-              <Button type="primary" onClick={() => navigate(`/bids/${id}/export`)}>
-                去导出
-              </Button>
-            </Space>
+            <Button
+              type="primary"
+              size="large"
+              icon={<ThunderboltOutlined />}
+              loading={writing}
+              disabled={leaves.length === 0}
+              onClick={startBatchAll}
+            >
+              批量生成
+            </Button>
+          }
+          right={
+            <Button type="primary" onClick={() => navigate(`/bids/${id}/export`)}>
+              去导出
+            </Button>
           }
         />
       }
     >
-      {error ? (
-        <Alert type="error" message={error} style={{ marginBottom: 12 }} />
-      ) : null}
-      <div className="writing-split has-aside write-layout has-score-panel">
-        <aside className="wc-side-nav">
-          <div className="wc-side-title">
-            章节
-            <Progress
-              percent={
-                chapters.length ? Math.round((doneCount / chapters.length) * 100) : 0
-              }
-              size="small"
-              style={{ width: 72, marginLeft: 8 }}
-            />
-          </div>
-          {coverageMeta ? (
-            <div className="meta" style={{ marginBottom: 8, paddingLeft: 2 }}>
-              {coverageMeta}
-            </div>
-          ) : null}
-          {chapters.map((c) => {
-            const badge = chapterBadgeLabel(chapterBadges.get(c.id) ?? null);
-            return (
-              <button
-                key={c.id}
-                type="button"
-                className={`chapter-item ${activeId === c.id ? 'is-active' : ''}`}
-                onClick={() => selectChapter(c)}
+      {error ? <Alert type="error" message={error} style={{ marginBottom: 12 }} /> : null}
+      <div className={styles.writeLayout}>
+        <div className={styles.writeHead}>
+          <div className={styles.writeHeadLeft}>
+            <h1 className={styles.writeTitle}>{projectTitle || '方案正文'}</h1>
+            <div className={styles.toolbar}>
+              <Dropdown
+                menu={{
+                  items: [
+                    {
+                      key: 'expand',
+                      label: '全部展开',
+                      onClick: () =>
+                        setExpandedKeys(flattenOutlineNodes(tree).map((n) => n.id)),
+                    },
+                    {
+                      key: 'collapse',
+                      label: '全部收起',
+                      onClick: () => setExpandedKeys([]),
+                    },
+                  ],
+                }}
               >
-                <ChapterStatusDot status={uiStatus(c.status)} />
-                <span className="chapter-title">{c.title}</span>
-                {badge ? (
-                  <Tag
-                    className="chapter-score-badge"
-                    color={badge === '缺' ? 'error' : badge === '弱' ? 'warning' : 'default'}
-                    bordered={false}
-                  >
-                    {badge}
-                  </Tag>
-                ) : null}
-              </button>
-            );
-          })}
-        </aside>
-
-        <div className="wc-doc-panel">
-          <div className="wc-doc-head">
-            <strong>{active?.title ?? '请选择章节'}</strong>
-            <Space size="middle" className="meta">
-              <span>{content.length} 字</span>
-              {responseMeta ? <span>{responseMeta}</span> : null}
-            </Space>
+                <Button size="small" icon={<UnorderedListOutlined />}>
+                  层级操作
+                </Button>
+              </Dropdown>
+              <Button size="small" icon={<CopyOutlined />} onClick={() => void onCopyOutline()}>
+                复制目录
+              </Button>
+              <Button
+                size="small"
+                icon={<DeleteOutlined />}
+                onClick={() =>
+                  Modal.confirm({
+                    title: '删除目录？',
+                    content: '正文步不直接删除目录。请回「生成方案目录」管理树结构。',
+                    okText: '去目录',
+                    onOk: () => navigate(`/bids/${id}/outline`),
+                  })
+                }
+              >
+                删除目录
+              </Button>
+            </div>
           </div>
-          <AlertNote
-            writing={writing}
-            weak={activeSummary.weak}
-            missing={activeSummary.missing}
-          />
-          <Input.TextArea
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-            className="wc-doc-editor"
-            autoSize={{ minRows: 20 }}
-            disabled={!activeId}
-          />
+          <WriteStatsBar stats={stats} />
         </div>
 
-        <aside className="writing-split-aside write-score-panel">
-          <div className="aside-editor-head">
-            <strong>评分点对照</strong>
-            <span className="meta">{responseMeta ?? coverageMeta}</span>
-          </div>
-          <div
-            style={{
-              padding: '10px 12px',
-              borderBottom: '1px solid var(--color-border-soft)',
-            }}
-          >
-            <div
-              style={{
-                marginBottom: 6,
-                color: 'var(--color-text-secondary)',
-                fontSize: 12,
+        <div className={styles.treePanel}>
+          <div className={styles.treeWrap}>
+            <WriteBodyTree
+              tree={tree}
+              chapterByNode={chapterByNode}
+              expandedKeys={expandedKeys}
+              onExpand={(keys) => setExpandedKeys(keys as Key[])}
+              handlers={{
+                onOpenLeaf: (nodeId) => setDrawerNodeId(nodeId),
+                onGenerateLeaf: (nodeId) => void generateLeaf(nodeId),
+                onBatchBranch: startBatchBranch,
+                writing,
               }}
-            >
-              引用知识库
-            </div>
-            <Select
-              mode="multiple"
-              allowClear
-              size="small"
-              style={{ width: '100%' }}
-              placeholder="写作时优先引用的资料"
-              value={knowledgeIds}
-              loading={savingKnowledge}
-              options={knowledgeOptions.map((it) => ({
-                value: it.id,
-                label: it.scope === 'system' ? `${it.title}（内置）` : it.title,
-              }))}
-              onChange={(ids: string[]) => {
-                if (!id) return;
-                setKnowledgeIds(ids);
-                void (async () => {
-                  setSavingKnowledge(true);
-                  try {
-                    const updated = await updateProject(id, { knowledge_ids: ids });
-                    setKnowledgeIds(updated.knowledge_ids ?? ids);
-                  } catch (err) {
-                    message.error(err instanceof ApiError ? err.message : '保存知识库引用失败');
-                  } finally {
-                    setSavingKnowledge(false);
-                  }
-                })();
-              }}
-              optionFilterProp="label"
-              maxTagCount="responsive"
             />
           </div>
-          <div className="aside-editor-body">
-            {chapterScores.length === 0 ? (
-              <span className="meta">本章未映射评分点</span>
-            ) : (
-              activeHits.map((hit) => (
-                <div key={hit.item.id} className={`write-score-item is-${hit.level}`}>
-                  <div className="write-score-item-head">
-                    <span>{hit.item.name}</span>
-                    <Tag color={levelTagColor(hit.level)} bordered={false}>
-                      {responseLevelLabel(hit.level)}
-                    </Tag>
-                  </div>
-                  {hit.item.points != null && hit.item.points !== '' ? (
-                    <div className="write-score-item-meta">{hit.item.points} 分</div>
-                  ) : null}
-                  {(hit.item.detail || '').trim() ? (
-                    <div className="write-score-item-detail">{hit.item.detail}</div>
-                  ) : null}
-                  {hit.hits.length > 0 ? (
-                    <div className="write-score-item-hits">
-                      命中：{hit.hits.slice(0, 4).join('、')}
-                      {hit.hits.length > 4 ? '…' : ''}
-                    </div>
-                  ) : hit.level === 'missing' || hit.level === 'empty' ? (
-                    <div className="write-score-item-hits is-miss">正文未见评分要点关键词</div>
-                  ) : null}
-                </div>
-              ))
-            )}
-          </div>
-        </aside>
+        </div>
       </div>
-    </WritingShell>
-  );
-}
 
-function AlertNote({
-  writing,
-  weak,
-  missing,
-}: {
-  writing: boolean;
-  weak: number;
-  missing: number;
-}) {
-  const gate =
-    missing > 0
-      ? `${missing} 项未覆盖`
-      : weak > 0
-        ? `${weak} 项弱覆盖`
-        : null;
-  return (
-    <div className="write-tips">
-      {writing ? <span className="write-tip running">正在编写当前章节…</span> : null}
-      {gate ? <span className="write-tip warn">{gate}</span> : null}
-      <span className="write-tip">内容由 AI 生成，请人工审核</span>
-    </div>
+      <WriteChapterDrawer
+        open={Boolean(drawerNodeId)}
+        projectId={id}
+        chapter={drawerChapter}
+        scoreItems={drawerScores}
+        knowledgeIds={knowledgeIds}
+        knowledgeOptions={knowledgeOptions}
+        writing={writing}
+        onClose={() => setDrawerNodeId(null)}
+        onSaved={(updated) => {
+          setChapters((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+        }}
+        onRewrite={() => void rewriteDrawer()}
+        onKnowledgeChange={setKnowledgeIds}
+      />
+    </WritingShell>
   );
 }

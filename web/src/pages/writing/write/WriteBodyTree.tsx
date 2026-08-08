@@ -1,0 +1,188 @@
+import {
+  InfoCircleOutlined,
+  MoreOutlined,
+  SettingOutlined,
+  ThunderboltOutlined,
+} from '@ant-design/icons';
+import { Button, Dropdown, Tooltip, Tree } from 'antd';
+import type { DataNode, TreeProps } from 'antd/es/tree';
+import type { Key } from 'react';
+import type { ChapterPublic, OutlineNodePublic } from '../../../api/client';
+import { ChapterStatusDot } from '../../../components/StatusTag';
+import { countContentChars } from '../../../utils/outlineTreeOps';
+import styles from './WritePage.module.css';
+
+export type WriteTreeHandlers = {
+  onOpenLeaf: (nodeId: string) => void;
+  onGenerateLeaf: (nodeId: string) => void;
+  onBatchBranch: (nodeId: string) => void;
+  writing: boolean;
+};
+
+function uiStatus(status: ChapterPublic['status'] | undefined) {
+  const map = {
+    empty: 'empty',
+    generating: 'writing',
+    draft: 'editing',
+    done: 'done',
+    failed: 'failed',
+  } as const;
+  return map[status as keyof typeof map] ?? 'empty';
+}
+
+function wordCountClass(status: ChapterPublic['status'] | undefined): string {
+  if (status === 'generating') return `${styles.wordCount} ${styles.isWriting}`;
+  if (status === 'failed') return `${styles.wordCount} ${styles.isFailed}`;
+  if (status === 'done' || status === 'draft') return `${styles.wordCount} ${styles.isDone}`;
+  return styles.wordCount;
+}
+
+function mapWriteTree(
+  nodes: OutlineNodePublic[],
+  chapterByNode: Map<string, ChapterPublic>,
+  handlers: WriteTreeHandlers,
+): DataNode[] {
+  return nodes.map((node) => {
+    const isLeaf = !node.children?.length;
+    const chapter = chapterByNode.get(node.id);
+    const actual = countContentChars(chapter?.content_md);
+    const target = node.target_words || 0;
+    const basis = (node.word_length_basis || '').trim();
+
+    const title = (
+      <div className={styles.row}>
+        {isLeaf ? <ChapterStatusDot status={uiStatus(chapter?.status)} /> : null}
+        <button
+          type="button"
+          className={styles.rowTitle}
+          disabled={!isLeaf}
+          onClick={() => {
+            if (isLeaf) handlers.onOpenLeaf(node.id);
+          }}
+          title={node.title}
+        >
+          {node.title}
+        </button>
+        <div className={styles.rowMeta}>
+          {isLeaf ? (
+            <>
+              <span className={wordCountClass(chapter?.status)}>
+                {actual} / {target}
+              </span>
+              {basis ? (
+                <Tooltip title={basis}>
+                  <InfoCircleOutlined style={{ color: 'var(--color-text-secondary)' }} />
+                </Tooltip>
+              ) : null}
+            </>
+          ) : null}
+          <div className={styles.rowActions}>
+            <Tooltip title={isLeaf ? '编辑本段' : '展开后按叶生成'}>
+              <Button
+                type="text"
+                size="small"
+                icon={<SettingOutlined />}
+                disabled={handlers.writing || (!isLeaf && !node.children?.length)}
+                onClick={() => {
+                  if (isLeaf) handlers.onOpenLeaf(node.id);
+                }}
+              >
+                设置
+              </Button>
+            </Tooltip>
+            <Dropdown
+              menu={{
+                items: isLeaf
+                  ? [
+                      {
+                        key: 'edit',
+                        label: '编辑正文',
+                        onClick: () => handlers.onOpenLeaf(node.id),
+                      },
+                      {
+                        key: 'gen',
+                        label: actual > 0 ? '重写本段' : '生成本段',
+                        disabled: handlers.writing,
+                        onClick: () => handlers.onGenerateLeaf(node.id),
+                      },
+                    ]
+                  : [
+                      {
+                        key: 'batch',
+                        label: '批量生成本枝',
+                        disabled: handlers.writing,
+                        onClick: () => handlers.onBatchBranch(node.id),
+                      },
+                    ],
+              }}
+            >
+              <Button type="text" size="small" icon={<MoreOutlined />} disabled={handlers.writing}>
+                操作
+              </Button>
+            </Dropdown>
+            {isLeaf ? (
+              <Button
+                size="small"
+                icon={<ThunderboltOutlined />}
+                disabled={handlers.writing || chapter?.status === 'generating'}
+                onClick={() => handlers.onGenerateLeaf(node.id)}
+              >
+                生成本段
+              </Button>
+            ) : (
+              <Button
+                size="small"
+                type="primary"
+                ghost
+                icon={<ThunderboltOutlined />}
+                disabled={handlers.writing}
+                onClick={() => handlers.onBatchBranch(node.id)}
+              >
+                批量生成
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+
+    return {
+      key: node.id,
+      title,
+      children: node.children?.length
+        ? mapWriteTree(node.children, chapterByNode, handlers)
+        : undefined,
+      isLeaf,
+    };
+  });
+}
+
+export function WriteBodyTree({
+  tree,
+  chapterByNode,
+  expandedKeys,
+  onExpand,
+  handlers,
+}: {
+  tree: OutlineNodePublic[];
+  chapterByNode: Map<string, ChapterPublic>;
+  expandedKeys: Key[];
+  onExpand: TreeProps['onExpand'];
+  handlers: WriteTreeHandlers;
+}) {
+  if (!tree.length) {
+    return <div className={styles.hint}>暂无目录节点，请回「生成方案目录」完成确认</div>;
+  }
+
+  const treeData = mapWriteTree(tree, chapterByNode, handlers);
+
+  return (
+    <Tree
+      blockNode
+      selectable={false}
+      treeData={treeData}
+      expandedKeys={expandedKeys}
+      onExpand={onExpand}
+    />
+  );
+}

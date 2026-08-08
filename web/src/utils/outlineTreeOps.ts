@@ -9,6 +9,27 @@ export function countLeaves(nodes: OutlineNodePublic[]): number {
   return n;
 }
 
+/** 收集子树内全部叶子 id（自身为叶则仅含自身） */
+export function collectLeafIds(node: OutlineNodePublic): string[] {
+  if (!node.children?.length) return [node.id];
+  return node.children.flatMap((c) => collectLeafIds(c));
+}
+
+/** 深度优先收集全部叶子节点 */
+export function collectLeafNodes(nodes: OutlineNodePublic[]): OutlineNodePublic[] {
+  const out: OutlineNodePublic[] = [];
+  for (const node of nodes) {
+    if (!node.children?.length) out.push(node);
+    else out.push(...collectLeafNodes(node.children));
+  }
+  return out;
+}
+
+/** 正文去空白字数（中文稿 P0 口径；与页数换算同源） */
+export function countContentChars(md: string | null | undefined): number {
+  return (md ?? '').replace(/\s+/g, '').length;
+}
+
 export function findOutlineNode(
   nodes: OutlineNodePublic[],
   id: string,
