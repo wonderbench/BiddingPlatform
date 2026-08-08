@@ -7,6 +7,7 @@
 import type { ExportOptionsFontCn } from './exportOptionsFontCn';
 import type { ExportOptionsPageNumberAlign } from './exportOptionsPageNumberAlign';
 import type { ExportOptionsPageNumberFormat } from './exportOptionsPageNumberFormat';
+import type { ExportOptionsPaperSize } from './exportOptionsPaperSize';
 import type { ExportOptionsTocLeader } from './exportOptionsTocLeader';
 import type { ExportProfile } from './exportProfile';
 import type { HeadingStylesOptions } from './headingStylesOptions';
@@ -22,12 +23,26 @@ export interface ExportOptions {
      * @maximum 42
      */
   body_font_size_pt?: number;
+  chapter_section_break?: boolean;
   cover_enabled?: boolean;
   font_cn?: ExportOptionsFontCn;
+  /** @maxLength 64 */
+  font_en?: string;
+  /**
+     * @minimum 10
+     * @maximum 40
+     */
+  footer_distance_mm?: number;
   header_background_key?: string | null;
+  /**
+     * @minimum 10
+     * @maximum 40
+     */
+  header_distance_mm?: number;
   header_text?: string | null;
   heading_styles?: HeadingStylesOptions;
   image_frame_enabled?: boolean;
+  include_score_index?: boolean;
   include_static_toc?: boolean;
   /**
      * @minimum 1
@@ -58,6 +73,7 @@ export interface ExportOptions {
   page_number_align?: ExportOptionsPageNumberAlign;
   page_number_format?: ExportOptionsPageNumberFormat;
   page_numbers?: boolean;
+  paper_size?: ExportOptionsPaperSize;
   profile?: ExportProfile;
   table_style?: TableStyleOptions;
   toc_leader?: ExportOptionsTocLeader;

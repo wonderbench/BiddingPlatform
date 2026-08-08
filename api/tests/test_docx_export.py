@@ -170,6 +170,7 @@ def test_docx_static_toc_and_markdown_table() -> None:
             include_static_toc=True,
             page_numbers=True,
             font_cn="黑体",
+            cover_enabled=False,
             margin_top_mm=20,
             margin_bottom_mm=20,
             margin_left_mm=20,
@@ -181,13 +182,12 @@ def test_docx_static_toc_and_markdown_table() -> None:
     doc.save(buf)
     with zipfile.ZipFile(buf) as zf:
         xml = zf.read("word/document.xml").decode("utf-8")
-        # 页脚在 header/footer 部件
         footer_files = [n for n in zf.namelist() if n.startswith("word/footer")]
         assert footer_files
         footer_xml = zf.read(footer_files[0]).decode("utf-8")
 
     assert "目录" in xml
-    assert "第一章" in xml
+    assert "TOC" in xml
     assert "列A" in xml
     assert "加粗" in xml
     assert "tbl" in xml
@@ -195,7 +195,7 @@ def test_docx_static_toc_and_markdown_table() -> None:
     assert 'w:fill="D9E2F3"' in xml
 
 
-def test_docx_toc_max_level_filters_deep_entries() -> None:
+def test_docx_toc_max_level_in_field_instruction() -> None:
     from app.integrations.docx_export import DocxExportOptions
 
     doc = build_project_docx(
@@ -208,7 +208,7 @@ def test_docx_toc_max_level_filters_deep_entries() -> None:
         options=DocxExportOptions(
             include_static_toc=True,
             toc_max_level=2,
-            toc_leader="dash",
+            cover_enabled=False,
         ),
     )
     buf = BytesIO()
@@ -216,11 +216,87 @@ def test_docx_toc_max_level_filters_deep_entries() -> None:
     with zipfile.ZipFile(buf) as zf:
         xml = zf.read("word/document.xml").decode("utf-8")
 
-    # 目录 + 正文各一次；三级仅正文 heading
-    assert xml.count("一级可见") == 2
-    assert xml.count("二级可见") == 2
-    assert xml.count("三级应隐藏") == 1
-    assert " ---- " in xml
+    assert 'TOC \\o "1-2"' in xml or "TOC \\o &quot;1-2&quot;" in xml or 'TOC \\o "1-2"' in xml
+    # 域未更新前正文标题仍在；静态「—」占位目录已移除
+    assert "一级可见" in xml
+    assert xml.count("—") == 0 or "（请在 Word" in xml
+
+
+def test_docx_a4_page_size_and_header_distance() -> None:
+    from app.integrations.docx_export import DocxExportOptions
+
+    doc = build_project_docx(
+        "测试项目",
+        [(1, "第一章", "正文")],
+        options=DocxExportOptions(
+            paper_size="a4",
+            include_static_toc=False,
+            page_numbers=False,
+            cover_enabled=False,
+            header_distance_mm=20,
+            footer_distance_mm=20,
+        ),
+    )
+    section = doc.sections[0]
+    assert abs(float(section.page_width.mm) - 210) < 0.5
+    assert abs(float(section.page_height.mm) - 297) < 0.5
+    assert abs(float(section.header_distance.mm) - 20) < 0.05
+    assert abs(float(section.footer_distance.mm) - 20) < 0.05
+
+
+def test_docx_ordered_list_keeps_source_numbers() -> None:
+    from app.integrations.docx_export import DocxExportOptions
+
+    body = "1. 首段甲\n2. 首段乙\n\n其他。\n\n1. 次段丙\n2. 次段丁"
+    doc = build_project_docx(
+        "测试项目",
+        [(1, "第一章", body)],
+        options=DocxExportOptions(include_static_toc=False, cover_enabled=False),
+    )
+    texts = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+    assert "1. 首段甲" in texts
+    assert "1. 次段丙" in texts
+    buf = BytesIO()
+    doc.save(buf)
+    with zipfile.ZipFile(buf) as zf:
+        xml = zf.read("word/document.xml").decode("utf-8")
+    assert "ListNumber" not in xml
+
+
+def test_docx_cover_disabled_skips_title() -> None:
+    from app.integrations.docx_export import DocxExportOptions
+
+    doc = build_project_docx(
+        "项目名称不应作为封面",
+        [(1, "第一章", "正文")],
+        options=DocxExportOptions(
+            cover_enabled=False,
+            include_static_toc=False,
+        ),
+    )
+    texts = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+    assert "项目名称不应作为封面" not in texts
+    assert "第一章" in texts
+
+
+def test_docx_chapter_section_break_adds_sections() -> None:
+    from app.integrations.docx_export import DocxExportOptions
+
+    doc = build_project_docx(
+        "测试项目",
+        [
+            (1, "第一章", "甲", "n1"),
+            (2, "1.1 小节", "乙", "n2"),
+            (1, "第二章", "丙", "n3"),
+        ],
+        options=DocxExportOptions(
+            cover_enabled=False,
+            include_static_toc=True,
+            chapter_section_break=True,
+        ),
+    )
+    # 前置换页节 + 至少两个章节
+    assert len(doc.sections) >= 3
 
 
 def test_docx_four_margins_in_sect_pr() -> None:
@@ -263,6 +339,7 @@ def test_docx_blind_strips_org_and_skips_header() -> None:
         [(1, "某某有限公司方案", "正文由某某有限公司提供", "n1")],
         options=DocxExportOptions(
             blind_mode=True,
+            cover_enabled=True,
             header_text="应被清除的页眉",
             include_static_toc=False,
         ),

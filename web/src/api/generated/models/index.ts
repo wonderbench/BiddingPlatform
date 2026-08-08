@@ -68,6 +68,7 @@ export * from './exportOptions';
 export * from './exportOptionsFontCn';
 export * from './exportOptionsPageNumberAlign';
 export * from './exportOptionsPageNumberFormat';
+export * from './exportOptionsPaperSize';
 export * from './exportOptionsTocLeader';
 export * from './exportPreflightApiV1ProjectsProjectIdExportPreflightGet200';
 export * from './exportPreflightPublic';

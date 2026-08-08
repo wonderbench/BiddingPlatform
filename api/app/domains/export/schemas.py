@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from app.domains.export.enums import ExportProfile
 
 FontCn = Literal["宋体", "黑体", "仿宋", "楷体"]
+PaperSize = Literal["a4", "letter"]
 TocLeader = Literal["dots", "none", "dash"]
 PageAlign = Literal["left", "center", "right"]
 PageFormat = Literal["numeric", "cn_page"]
@@ -23,9 +24,16 @@ class HeadingStyleOptions(BaseModel):
 
 
 class HeadingStylesOptions(BaseModel):
-    h1: HeadingStyleOptions = Field(default_factory=HeadingStyleOptions)
-    h2: HeadingStyleOptions = Field(default_factory=HeadingStyleOptions)
-    h3: HeadingStyleOptions = Field(default_factory=HeadingStyleOptions)
+    # 默认对齐正式标书：章=黑体4号居中；节/条=黑体小4号居左
+    h1: HeadingStyleOptions = Field(
+        default_factory=lambda: HeadingStyleOptions(font_cn="黑体", size_pt=14, align="center")
+    )
+    h2: HeadingStyleOptions = Field(
+        default_factory=lambda: HeadingStyleOptions(font_cn="黑体", size_pt=12, align="left")
+    )
+    h3: HeadingStyleOptions = Field(
+        default_factory=lambda: HeadingStyleOptions(font_cn="黑体", size_pt=12, align="left")
+    )
 
 
 class TableStyleOptions(BaseModel):
@@ -52,18 +60,24 @@ class ExportOptions(BaseModel):
     """写入 DOCX 的排版选项；由预设灌默认值，可被高级项覆盖。"""
 
     profile: ExportProfile = ExportProfile.NORMAL
+    paper_size: PaperSize = "a4"
     font_cn: FontCn = "宋体"
+    font_en: str = Field(default="Times New Roman", max_length=64)
     body_font_size_pt: float = Field(default=12, ge=9, le=42)
-    line_height: float = Field(default=1.5, ge=1.0, le=3.0)
+    # 正文多倍行距；正式标书默认 1.25
+    line_height: float = Field(default=1.25, ge=1.0, le=3.0)
     # 兼容旧字段：单边距；resolve 时展开为四边
     margin_mm: float | None = Field(default=None, ge=10, le=40)
     margin_top_mm: float = Field(default=25, ge=10, le=40)
     margin_bottom_mm: float = Field(default=25, ge=10, le=40)
     margin_left_mm: float = Field(default=25, ge=10, le=40)
     margin_right_mm: float = Field(default=25, ge=10, le=40)
+    header_distance_mm: float = Field(default=20, ge=10, le=40)
+    footer_distance_mm: float = Field(default=20, ge=10, le=40)
     page_numbers: bool = True
     page_number_align: PageAlign = "center"
     page_number_format: PageFormat = "numeric"
+    # true：插入可更新 TOC 域（非静态「—」占位）
     include_static_toc: bool = True
     toc_max_level: int = Field(default=3, ge=1, le=4)
     toc_leader: TocLeader = "dots"
@@ -73,8 +87,11 @@ class ExportOptions(BaseModel):
     blind_mode: bool = False
     heading_styles: HeadingStylesOptions = Field(default_factory=HeadingStylesOptions)
     table_style: TableStyleOptions = Field(default_factory=TableStyleOptions)
-    # 后置钩子：封面/图片画框（本期引擎忽略）
+    include_score_index: bool = True
+    # 一级章另起 Word 节，页眉用章标题
+    chapter_section_break: bool = True
     cover_enabled: bool = False
+    # 后置：图片画框（本期引擎忽略）
     image_frame_enabled: bool = False
 
     @model_validator(mode="after")

@@ -1018,6 +1018,11 @@
             "title": "Body Font Size Pt",
             "type": "number"
           },
+          "chapter_section_break": {
+            "default": true,
+            "title": "Chapter Section Break",
+            "type": "boolean"
+          },
           "cover_enabled": {
             "default": false,
             "title": "Cover Enabled",
@@ -1034,6 +1039,19 @@
             "title": "Font Cn",
             "type": "string"
           },
+          "font_en": {
+            "default": "Times New Roman",
+            "maxLength": 64,
+            "title": "Font En",
+            "type": "string"
+          },
+          "footer_distance_mm": {
+            "default": 20,
+            "maximum": 40.0,
+            "minimum": 10.0,
+            "title": "Footer Distance Mm",
+            "type": "number"
+          },
           "header_background_key": {
             "anyOf": [
               {
@@ -1045,6 +1063,13 @@
               }
             ],
             "title": "Header Background Key"
+          },
+          "header_distance_mm": {
+            "default": 20,
+            "maximum": 40.0,
+            "minimum": 10.0,
+            "title": "Header Distance Mm",
+            "type": "number"
           },
           "header_text": {
             "anyOf": [
@@ -1066,13 +1091,18 @@
             "title": "Image Frame Enabled",
             "type": "boolean"
           },
+          "include_score_index": {
+            "default": true,
+            "title": "Include Score Index",
+            "type": "boolean"
+          },
           "include_static_toc": {
             "default": true,
             "title": "Include Static Toc",
             "type": "boolean"
           },
           "line_height": {
-            "default": 1.5,
+            "default": 1.25,
             "maximum": 3.0,
             "minimum": 1.0,
             "title": "Line Height",
@@ -1142,6 +1172,15 @@
             "default": true,
             "title": "Page Numbers",
             "type": "boolean"
+          },
+          "paper_size": {
+            "default": "a4",
+            "enum": [
+              "a4",
+              "letter"
+            ],
+            "title": "Paper Size",
+            "type": "string"
           },
           "profile": {
             "$ref": "#/components/schemas/ExportProfile",

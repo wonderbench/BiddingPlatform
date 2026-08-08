@@ -1,4 +1,4 @@
-"""将项目标题、目录顺序与章节 Markdown 组装为 DOCX。"""
+"""将项目标题、目录顺序与章节 Markdown 组装为正式标书 DOCX。"""
 
 from __future__ import annotations
 
@@ -10,16 +10,17 @@ from pathlib import Path
 from typing import Any
 
 from docx import Document
+from docx.enum.section import WD_SECTION
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK, WD_LINE_SPACING
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Inches, Mm, Pt, RGBColor
+from docx.shared import Inches, Mm, Pt, RGBColor, Twips
 
 logger = logging.getLogger(__name__)
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _UL_RE = re.compile(r"^[-*]\s+(.*)$")
-_OL_RE = re.compile(r"^\d+\.\s+(.*)$")
+_OL_RE = re.compile(r"^(\d+)\.\s+(.*)$")
 _INLINE_RE = re.compile(r"(\*\*[^*]+\*\*|\*[^*]+\*)")
 _IMAGE_LINE_RE = re.compile(r"^!\[([^\]]*)\]\(([^)\s]+)\)\s*$")
 _TABLE_ROW_RE = re.compile(r"^\|(.+)\|\s*$")
@@ -35,6 +36,11 @@ ImagePathResolver = Callable[[str], Path | None]
 
 _next_bookmark_id = 0
 
+# A4 / Letter（EMU）；python-docx 默认 Letter，须显式改写
+_PAPER_TWIPS = {
+    "a4": (11906, 16838),  # 210mm × 297mm
+    "letter": (12240, 15840),
+}
 
 _ALIGN_MAP = {
     "left": WD_ALIGN_PARAGRAPH.LEFT,
@@ -42,26 +48,23 @@ _ALIGN_MAP = {
     "right": WD_ALIGN_PARAGRAPH.RIGHT,
 }
 
-_TOC_LEADER = {
-    "dots": " …… ",
-    "none": " ",
-    "dash": " ---- ",
-}
-
 
 @dataclass(frozen=True)
 class DocxExportOptions:
     """integrations 侧排版参数（与域 DTO 解耦，避免反向依赖）。"""
 
+    paper_size: str = "a4"
     font_cn: str = "宋体"
+    font_en: str = "Times New Roman"
     body_font_size_pt: float = 12
-    line_height: float = 1.5
-    # 旧单边距字段保留；实际写入以四边为准
+    line_height: float = 1.25
     margin_mm: float = 25
     margin_top_mm: float = 25
     margin_bottom_mm: float = 25
     margin_left_mm: float = 25
     margin_right_mm: float = 25
+    header_distance_mm: float = 20
+    footer_distance_mm: float = 20
     page_numbers: bool = True
     page_number_align: str = "center"
     page_number_format: str = "numeric"
@@ -71,14 +74,18 @@ class DocxExportOptions:
     header_text: str | None = None
     blind_mode: bool = False
     # (font_cn, size_pt, align) — h1/h2/h3
-    heading_h1: tuple[str, float, str] = ("宋体", 16.0, "center")
-    heading_h2: tuple[str, float, str] = ("宋体", 14.0, "left")
-    heading_h3: tuple[str, float, str] = ("宋体", 12.0, "left")
+    heading_h1: tuple[str, float, str] = ("黑体", 14.0, "center")
+    heading_h2: tuple[str, float, str] = ("黑体", 12.0, "left")
+    heading_h3: tuple[str, float, str] = ("黑体", 12.0, "left")
     table_outer_border_pt: float = 0.5
     table_inner_border_pt: float = 0.5
     table_header_fill: str | None = None
     table_odd_row_fill: str | None = None
     table_even_row_fill: str | None = None
+    table_font_size_pt: float = 10.5
+    include_score_index: bool = True
+    chapter_section_break: bool = True
+    cover_enabled: bool = False
 
 
 def _outline_bookmark_name(node_id: str) -> str:
@@ -97,20 +104,35 @@ def _reset_bookmark_ids() -> None:
     _next_bookmark_id = 0
 
 
-def _set_run_eastasia_font(run, font_name: str) -> None:
-    run.font.name = font_name
+def _set_run_fonts(run, font_cn: str, font_en: str, size_pt: float | None = None) -> None:
+    run.font.name = font_en
+    if size_pt is not None:
+        run.font.size = Pt(size_pt)
     r_pr = run._element.get_or_add_rPr()
     r_fonts = r_pr.get_or_add_rFonts()
-    r_fonts.set(qn("w:eastAsia"), font_name)
+    r_fonts.set(qn("w:ascii"), font_en)
+    r_fonts.set(qn("w:hAnsi"), font_en)
+    r_fonts.set(qn("w:eastAsia"), font_cn)
 
 
-def _set_style_eastasia_font(style, font_name: str, size_pt: float | None = None) -> None:
-    style.font.name = font_name
+def _set_style_fonts(
+    style,
+    font_cn: str,
+    font_en: str,
+    size_pt: float | None = None,
+    *,
+    color_black: bool = True,
+) -> None:
+    style.font.name = font_en
     if size_pt is not None:
         style.font.size = Pt(size_pt)
+    if color_black:
+        style.font.color.rgb = RGBColor(0, 0, 0)
     r_pr = style._element.get_or_add_rPr()
     r_fonts = r_pr.get_or_add_rFonts()
-    r_fonts.set(qn("w:eastAsia"), font_name)
+    r_fonts.set(qn("w:ascii"), font_en)
+    r_fonts.set(qn("w:hAnsi"), font_en)
+    r_fonts.set(qn("w:eastAsia"), font_cn)
 
 
 def _add_bookmark_to_paragraph(paragraph, bookmark_name: str) -> None:
@@ -159,13 +181,19 @@ def _add_page_number_field(paragraph) -> None:
     _add_field(paragraph, " PAGE ", "1")
 
 
-def _add_inline_runs(paragraph, text: str, *, font_cn: str | None = None) -> None:
+def _add_inline_runs(
+    paragraph,
+    text: str,
+    *,
+    font_cn: str,
+    font_en: str,
+    size_pt: float | None = None,
+) -> None:
     pos = 0
     for match in _INLINE_RE.finditer(text):
         if match.start() > pos:
             run = paragraph.add_run(text[pos : match.start()])
-            if font_cn:
-                _set_run_eastasia_font(run, font_cn)
+            _set_run_fonts(run, font_cn, font_en, size_pt)
         token = match.group(0)
         if token.startswith("**") and token.endswith("**"):
             run = paragraph.add_run(token[2:-2])
@@ -175,24 +203,30 @@ def _add_inline_runs(paragraph, text: str, *, font_cn: str | None = None) -> Non
             run.italic = True
         else:
             run = paragraph.add_run(token)
-        if font_cn:
-            _set_run_eastasia_font(run, font_cn)
+        _set_run_fonts(run, font_cn, font_en, size_pt)
         pos = match.end()
     if pos < len(text):
         run = paragraph.add_run(text[pos:])
-        if font_cn:
-            _set_run_eastasia_font(run, font_cn)
+        _set_run_fonts(run, font_cn, font_en, size_pt)
 
 
-def _add_paragraph_with_inline(
-    doc: Document,
-    text: str,
-    style: str | None = None,
-    *,
-    font_cn: str | None = None,
-) -> None:
-    para = doc.add_paragraph(style=style)
-    _add_inline_runs(para, text, font_cn=font_cn)
+def _apply_body_paragraph_format(para, options: DocxExportOptions) -> None:
+    pf = para.paragraph_format
+    pf.line_spacing_rule = WD_LINE_SPACING.MULTIPLE
+    pf.line_spacing = options.line_height
+    pf.space_before = Pt(0)
+    pf.space_after = Pt(0)
+    pf.first_line_indent = Pt(options.body_font_size_pt * 2)
+
+
+def _apply_list_paragraph_format(para, options: DocxExportOptions) -> None:
+    pf = para.paragraph_format
+    pf.line_spacing_rule = WD_LINE_SPACING.MULTIPLE
+    pf.line_spacing = options.line_height
+    pf.space_before = Pt(0)
+    pf.space_after = Pt(0)
+    pf.first_line_indent = Pt(0)
+    pf.left_indent = Pt(options.body_font_size_pt * 2)
 
 
 def _try_add_picture(
@@ -201,6 +235,7 @@ def _try_add_picture(
     alt: str,
     *,
     resolve_image: ImagePathResolver | None,
+    options: DocxExportOptions,
 ) -> bool:
     if resolve_image is None:
         return False
@@ -216,6 +251,7 @@ def _try_add_picture(
         cap = doc.add_paragraph()
         run = cap.add_run(alt.strip())
         run.italic = True
+        _set_run_fonts(run, options.font_cn, options.font_en, options.body_font_size_pt)
     return True
 
 
@@ -254,7 +290,6 @@ def _shade_cell(cell, hex_color: str) -> None:
 def _border_el(edge: str, pt: float) -> OxmlElement:
     el = OxmlElement(f"w:{edge}")
     el.set(qn("w:val"), "single")
-    # OOXML sz 单位为 1/8 pt
     el.set(qn("w:sz"), str(max(1, int(round(pt * 8)))))
     el.set(qn("w:space"), "0")
     el.set(qn("w:color"), "000000")
@@ -279,6 +314,31 @@ def _set_cell_borders(
     borders.append(_border_el("bottom", bottom_pt))
     borders.append(_border_el("right", right_pt))
     tc_pr.append(borders)
+
+
+def _set_table_fixed_layout(table, widths_twips: list[int]) -> None:
+    """关闭自动均分，按 twips 定列宽。"""
+    tbl = table._tbl
+    tbl_pr = tbl.tblPr if tbl.tblPr is not None else OxmlElement("w:tblPr")
+    if tbl.tblPr is None:
+        tbl.insert(0, tbl_pr)
+    layout = tbl_pr.find(qn("w:tblLayout"))
+    if layout is None:
+        layout = OxmlElement("w:tblLayout")
+        tbl_pr.append(layout)
+    layout.set(qn("w:type"), "fixed")
+    for row in table.rows:
+        for idx, cell in enumerate(row.cells):
+            if idx >= len(widths_twips):
+                break
+            cell.width = Twips(widths_twips[idx])
+
+
+def _set_repeat_header_row(row) -> None:
+    tr = row._tr
+    tr_pr = tr.get_or_add_trPr()
+    if tr_pr.find(qn("w:tblHeader")) is None:
+        tr_pr.append(OxmlElement("w:tblHeader"))
 
 
 def _row_fill(options: DocxExportOptions, r_idx: int) -> str | None:
@@ -310,7 +370,13 @@ def _add_markdown_table(
             cell = table.rows[r_idx].cells[c_idx]
             cell.text = ""
             para = cell.paragraphs[0]
-            _add_inline_runs(para, text, font_cn=options.font_cn)
+            _add_inline_runs(
+                para,
+                text,
+                font_cn=options.font_cn,
+                font_en=options.font_en,
+                size_pt=options.table_font_size_pt,
+            )
             _set_cell_borders(
                 cell,
                 top_pt=outer if r_idx == 0 else inner,
@@ -321,9 +387,10 @@ def _add_markdown_table(
             fill = _row_fill(options, r_idx)
             if fill:
                 _shade_cell(cell, fill)
-            if r_idx == 0 and options.table_header_fill:
+            if r_idx == 0:
                 for run in para.runs:
                     run.bold = True
+    _set_repeat_header_row(table.rows[0])
 
 
 def _is_block_boundary(stripped: str) -> bool:
@@ -335,6 +402,20 @@ def _is_block_boundary(stripped: str) -> bool:
         or _IMAGE_LINE_RE.match(stripped)
         or _TABLE_ROW_RE.match(stripped)
     )
+
+
+def _add_md_heading(doc: Document, title: str, level: int, *, options: DocxExportOptions) -> None:
+    """正文内 ATX：1–3 用 Heading；4 级及以下按正文加粗（不用标题命令）。"""
+    if level <= 3:
+        para = doc.add_heading(title, level=level)
+        _ensure_heading_keep(para)
+        return
+    para = doc.add_paragraph()
+    run = para.add_run(title)
+    run.bold = True
+    _set_run_fonts(run, "黑体", options.font_en, options.body_font_size_pt)
+    _apply_list_paragraph_format(para, options)
+    _ensure_heading_keep(para)
 
 
 def _add_body_block(
@@ -361,7 +442,7 @@ def _add_body_block(
         if heading:
             level = min(len(heading.group(1)), 9)
             title = heading.group(2).strip()
-            doc.add_heading(title, level=level)
+            _add_md_heading(doc, title, level, options=options)
             i += 1
             continue
 
@@ -369,26 +450,47 @@ def _add_body_block(
         if image:
             alt = image.group(1)
             url = image.group(2).strip()
-            if not _try_add_picture(doc, url, alt, resolve_image=resolve_image):
+            if not _try_add_picture(
+                doc, url, alt, resolve_image=resolve_image, options=options
+            ):
                 label = alt.strip() or url
-                _add_paragraph_with_inline(
-                    doc, f"[图片：{label}]", font_cn=options.font_cn
+                para = doc.add_paragraph()
+                _apply_body_paragraph_format(para, options)
+                _add_inline_runs(
+                    para,
+                    f"[图片：{label}]",
+                    font_cn=options.font_cn,
+                    font_en=options.font_en,
+                    size_pt=options.body_font_size_pt,
                 )
             i += 1
             continue
 
         ul = _UL_RE.match(stripped)
         if ul:
-            _add_paragraph_with_inline(
-                doc, ul.group(1).strip(), style="List Bullet", font_cn=options.font_cn
+            para = doc.add_paragraph()
+            _apply_list_paragraph_format(para, options)
+            _add_inline_runs(
+                para,
+                f"• {ul.group(1).strip()}",
+                font_cn=options.font_cn,
+                font_en=options.font_en,
+                size_pt=options.body_font_size_pt,
             )
             i += 1
             continue
 
         ol = _OL_RE.match(stripped)
         if ol:
-            _add_paragraph_with_inline(
-                doc, ol.group(1).strip(), style="List Number", font_cn=options.font_cn
+            # 保留 Markdown 源编号，避免全文共用 List Number 累加
+            para = doc.add_paragraph()
+            _apply_list_paragraph_format(para, options)
+            _add_inline_runs(
+                para,
+                f"{ol.group(1)}. {ol.group(2).strip()}",
+                font_cn=options.font_cn,
+                font_en=options.font_en,
+                size_pt=options.body_font_size_pt,
             )
             i += 1
             continue
@@ -403,14 +505,17 @@ def _add_body_block(
             i += 1
 
         para = doc.add_paragraph()
-        pf = para.paragraph_format
-        pf.line_spacing_rule = WD_LINE_SPACING.MULTIPLE
-        pf.line_spacing = options.line_height
-        pf.first_line_indent = Pt(options.body_font_size_pt * 2)
+        _apply_body_paragraph_format(para, options)
         for idx, pline in enumerate(para_lines):
             if idx > 0:
                 para.add_run().add_break(WD_BREAK.LINE)
-            _add_inline_runs(para, pline, font_cn=options.font_cn)
+            _add_inline_runs(
+                para,
+                pline,
+                font_cn=options.font_cn,
+                font_en=options.font_en,
+                size_pt=options.body_font_size_pt,
+            )
 
 
 def _add_body_paragraphs(
@@ -456,20 +561,105 @@ def _strip_leading_duplicate_heading(content_md: str, section_title: str) -> str
 
 
 def _sanitize_blind_text(text: str) -> str:
-    # 与预检 scan_blind_risks 对齐：企业称谓 + 常见身份关键词一并隐去
     out = _BLIND_ORG_RE.sub("【已隐去】", text)
     return _BLIND_HINT_RE.sub("【已隐去】", out)
 
 
-def _apply_heading_level_style(style, font_cn: str, size_pt: float, align: str) -> None:
-    _set_style_eastasia_font(style, font_cn, size_pt)
+def _ensure_heading_keep(para) -> None:
+    """标题与随后正文同页，减轻「题序落在页末」孤行。"""
+    para.paragraph_format.keep_with_next = True
+    para.paragraph_format.widow_control = True
+
+
+def _apply_heading_level_style(
+    style,
+    font_cn: str,
+    font_en: str,
+    size_pt: float,
+    align: str,
+) -> None:
+    _set_style_fonts(style, font_cn, font_en, size_pt, color_black=True)
+    style.font.bold = True
     style.paragraph_format.alignment = _ALIGN_MAP.get(align, WD_ALIGN_PARAGRAPH.LEFT)
+    style.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
+    # 段前/段后各 0.5 行 ≈ 0.5 × 字号
+    half = Pt(size_pt * 0.5)
+    style.paragraph_format.space_before = half
+    style.paragraph_format.space_after = half
+    style.paragraph_format.keep_with_next = True
+
+
+def _configure_section_page(section, options: DocxExportOptions) -> None:
+    w_tw, h_tw = _PAPER_TWIPS.get(options.paper_size, _PAPER_TWIPS["a4"])
+    section.page_width = Twips(w_tw)
+    section.page_height = Twips(h_tw)
+    section.top_margin = Mm(options.margin_top_mm)
+    section.bottom_margin = Mm(options.margin_bottom_mm)
+    section.left_margin = Mm(options.margin_left_mm)
+    section.right_margin = Mm(options.margin_right_mm)
+    section.header_distance = Mm(options.header_distance_mm)
+    section.footer_distance = Mm(options.footer_distance_mm)
+
+
+def _write_footer_page_number(section, options: DocxExportOptions, *, link_previous: bool) -> None:
+    footer = section.footer
+    footer.is_linked_to_previous = link_previous
+    if link_previous:
+        return
+    footer_para = footer.paragraphs[0]
+    footer_para.text = ""
+    footer_para.alignment = _ALIGN_MAP.get(
+        options.page_number_align, WD_ALIGN_PARAGRAPH.CENTER
+    )
+    if not options.page_numbers:
+        return
+    if options.page_number_format == "cn_page":
+        prefix = footer_para.add_run("第")
+        _set_run_fonts(prefix, options.font_cn, options.font_en, 9)
+        _add_page_number_field(footer_para)
+        suffix = footer_para.add_run("页")
+        _set_run_fonts(suffix, options.font_cn, options.font_en, 9)
+    else:
+        _add_page_number_field(footer_para)
+    for run in footer_para.runs:
+        _set_run_fonts(run, options.font_cn, options.font_en, 9)
+
+
+def _write_section_header(
+    section,
+    text: str | None,
+    options: DocxExportOptions,
+    *,
+    link_previous: bool,
+) -> None:
+    header = section.header
+    header.is_linked_to_previous = link_previous
+    if link_previous:
+        return
+    header_para = header.paragraphs[0]
+    header_para.text = ""
+    header_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    content = (text or "").strip()
+    if options.blind_mode:
+        content = ""
+    elif not content and options.header_text:
+        content = options.header_text.strip()
+    if content:
+        run = header_para.add_run(content)
+        # 页眉：宋体小5号
+        _set_run_fonts(run, options.font_cn, options.font_en, 9)
 
 
 def _apply_document_styles(doc: Document, options: DocxExportOptions) -> None:
     font = options.font_cn
+    font_en = options.font_en
     body_pt = options.body_font_size_pt
-    _set_style_eastasia_font(doc.styles["Normal"], font, body_pt)
+    _set_style_fonts(doc.styles["Normal"], font, font_en, body_pt, color_black=True)
+    normal_pf = doc.styles["Normal"].paragraph_format
+    normal_pf.line_spacing_rule = WD_LINE_SPACING.MULTIPLE
+    normal_pf.line_spacing = options.line_height
+    normal_pf.space_before = Pt(0)
+    normal_pf.space_after = Pt(0)
 
     for style_name, heading in (
         ("Heading 1", options.heading_h1),
@@ -477,102 +667,98 @@ def _apply_document_styles(doc: Document, options: DocxExportOptions) -> None:
         ("Heading 3", options.heading_h3),
     ):
         if style_name in doc.styles:
-            _apply_heading_level_style(doc.styles[style_name], heading[0], heading[1], heading[2])
+            _apply_heading_level_style(
+                doc.styles[style_name], heading[0], font_en, heading[1], heading[2]
+            )
 
-    if options.blind_mode:
-        for style_name in ("Normal", "Heading 1", "Heading 2", "Heading 3"):
-            if style_name in doc.styles:
-                doc.styles[style_name].font.color.rgb = RGBColor(0, 0, 0)
+    # Title / H4+：黑色正式样式，避免主题蓝
+    if "Title" in doc.styles:
+        _set_style_fonts(doc.styles["Title"], "黑体", font_en, 16, color_black=True)
+        doc.styles["Title"].font.bold = True
+    for style_name, size in (("Heading 4", body_pt), ("Heading 5", body_pt)):
+        if style_name in doc.styles:
+            _set_style_fonts(doc.styles[style_name], "黑体", font_en, size, color_black=True)
 
     section = doc.sections[0]
-    section.top_margin = Mm(options.margin_top_mm)
-    section.bottom_margin = Mm(options.margin_bottom_mm)
-    section.left_margin = Mm(options.margin_left_mm)
-    section.right_margin = Mm(options.margin_right_mm)
+    _configure_section_page(section, options)
+    _write_section_header(section, options.header_text, options, link_previous=False)
+    _write_footer_page_number(section, options, link_previous=False)
 
-    # 暗标强制清空页眉；明标可写简短页眉文案
-    header = section.header
-    header.is_linked_to_previous = False
-    header_para = header.paragraphs[0]
-    header_para.text = ""
-    if options.header_text and not options.blind_mode:
-        run = header_para.add_run(options.header_text.strip())
-        _set_run_eastasia_font(run, font)
-        run.font.size = Pt(9)
 
-    footer = section.footer
-    footer.is_linked_to_previous = False
-    footer_para = footer.paragraphs[0]
-    footer_para.text = ""
-    footer_para.alignment = _ALIGN_MAP.get(
-        options.page_number_align, WD_ALIGN_PARAGRAPH.CENTER
+def _add_toc_field(doc: Document, *, options: DocxExportOptions) -> None:
+    """插入可更新 TOC 域；Word 打开后需「更新域」生成页码。"""
+    title = doc.add_heading("目录", level=1)
+    _ensure_heading_keep(title)
+    para = doc.add_paragraph()
+    # \\o 大纲级别；\\h 超链接；\\z 隐藏页码于 web；\\u 使用大纲级别
+    _add_field(
+        para,
+        f' TOC \\o "1-{options.toc_max_level}" \\h \\z \\u ',
+        "（请在 Word 中右键目录 → 更新域）",
     )
-    if options.page_numbers:
-        if options.page_number_format == "cn_page":
-            prefix = footer_para.add_run("第")
-            _set_run_eastasia_font(prefix, font)
-            prefix.font.size = Pt(9)
-            _add_page_number_field(footer_para)
-            suffix = footer_para.add_run("页")
-            _set_run_eastasia_font(suffix, font)
-            suffix.font.size = Pt(9)
-        else:
-            _add_page_number_field(footer_para)
-        for run in footer_para.runs:
-            _set_run_eastasia_font(run, font)
-            run.font.size = Pt(9)
+    for run in para.runs:
+        _set_run_fonts(run, options.font_cn, options.font_en, options.body_font_size_pt)
 
 
-def _add_static_toc(doc: Document, sections: list[tuple[Any, ...]], *, options: DocxExportOptions) -> None:
-    doc.add_heading("目录", level=1)
-    leader = _TOC_LEADER.get(options.toc_leader, _TOC_LEADER["dots"])
-    for entry in sections:
-        level, title, _content, _node_id = _unpack_section(entry)
-        if level > options.toc_max_level:
-            continue
-        title_text = title.strip() or "未命名"
-        if options.blind_mode:
-            title_text = _sanitize_blind_text(title_text)
-        indent = "　" * max(level - 1, 0)
-        para = doc.add_paragraph()
-        run = para.add_run(f"{indent}{title_text}")
-        _set_run_eastasia_font(run, options.font_cn)
-        run.font.size = Pt(options.body_font_size_pt)
-        # 静态页码占位；正式页码在 Word 打开后由正文书签/页脚体现
-        dots = para.add_run(leader)
-        _set_run_eastasia_font(dots, options.font_cn)
-        page = para.add_run("—")
-        _set_run_eastasia_font(page, options.font_cn)
-
-
-def _add_score_index_table(doc: Document, rows: list[dict[str, Any]], *, blind_mode: bool) -> None:
-    doc.add_heading("评分响应索引表", level=1)
+def _add_score_index_table(
+    doc: Document,
+    rows: list[dict[str, Any]],
+    *,
+    options: DocxExportOptions,
+) -> None:
+    heading = doc.add_heading("评分响应索引表", level=1)
+    _ensure_heading_keep(heading)
     table = doc.add_table(rows=1 + len(rows), cols=4)
     table.style = "Table Grid"
     headers = ("评分项", "分值", "响应章节", "页码")
+    # 可用版心约 160mm → 比例 42/10/38/10
+    usable = 160 * 56.7  # mm→twips 近似
+    widths = [int(usable * r) for r in (0.42, 0.10, 0.38, 0.10)]
+    _set_table_fixed_layout(table, widths)
+    _set_repeat_header_row(table.rows[0])
+
     for col, label in enumerate(headers):
-        table.rows[0].cells[col].text = label
+        cell = table.rows[0].cells[col]
+        cell.text = ""
+        para = cell.paragraphs[0]
+        run = para.add_run(label)
+        run.bold = True
+        _set_run_fonts(run, options.font_cn, options.font_en, options.table_font_size_pt)
+        if options.table_header_fill:
+            _shade_cell(cell, options.table_header_fill)
+        else:
+            _shade_cell(cell, "D9E2F3")
 
     for row_idx, row in enumerate(rows, start=1):
         name = str(row.get("name") or "")
         points = str(row.get("points") or "")
         chapters = str(row.get("chapters") or "")
         bookmark = row.get("bookmark")
-        if blind_mode:
+        if options.blind_mode:
             name = _sanitize_blind_text(name)
             chapters = _sanitize_blind_text(chapters)
 
         cells = table.rows[row_idx].cells
-        cells[0].text = name
-        cells[1].text = points
-        cells[2].text = chapters
+        for col, text in enumerate((name, points, chapters)):
+            cells[col].text = ""
+            para = cells[col].paragraphs[0]
+            _add_inline_runs(
+                para,
+                text,
+                font_cn=options.font_cn,
+                font_en=options.font_en,
+                size_pt=options.table_font_size_pt,
+            )
         page_cell = cells[3]
         page_cell.text = ""
         para = page_cell.paragraphs[0]
         if bookmark:
             _add_pageref_field(para, str(bookmark))
         else:
-            para.add_run("—")
+            run = para.add_run("—")
+            _set_run_fonts(run, options.font_cn, options.font_en, options.table_font_size_pt)
+        for run in para.runs:
+            _set_run_fonts(run, options.font_cn, options.font_en, options.table_font_size_pt)
 
 
 def _unpack_section(entry: tuple[Any, ...]) -> tuple[int, str, str | None, str | None]:
@@ -581,6 +767,14 @@ def _unpack_section(entry: tuple[Any, ...]) -> tuple[int, str, str | None, str |
         return int(level), str(title), content_md, (str(node_id) if node_id else None)
     level, title, content_md = entry[0], entry[1], entry[2]
     return int(level), str(title), content_md, None
+
+
+def _start_chapter_section(doc: Document, chapter_title: str, options: DocxExportOptions) -> None:
+    """一级章另起一节：页眉=章名（暗标空），页脚链接前节以续页码。"""
+    section = doc.add_section(WD_SECTION.NEW_PAGE)
+    _configure_section_page(section, options)
+    _write_section_header(section, chapter_title, options, link_previous=False)
+    _write_footer_page_number(section, options, link_previous=True)
 
 
 def build_project_docx(
@@ -595,9 +789,10 @@ def build_project_docx(
     """sections: (outline_level, title, optional content_md[, optional outline_node_id])."""
     opts = options or DocxExportOptions(blind_mode=blind_mode)
     if blind_mode:
-        # 兼容旧调用：仅传 blind_mode；保留其余字段，强制清表填色与页眉
         opts = DocxExportOptions(
+            paper_size=opts.paper_size,
             font_cn=opts.font_cn,
+            font_en=opts.font_en,
             body_font_size_pt=opts.body_font_size_pt,
             line_height=opts.line_height,
             margin_mm=opts.margin_mm,
@@ -605,6 +800,8 @@ def build_project_docx(
             margin_bottom_mm=opts.margin_bottom_mm,
             margin_left_mm=opts.margin_left_mm,
             margin_right_mm=opts.margin_right_mm,
+            header_distance_mm=opts.header_distance_mm,
+            footer_distance_mm=opts.footer_distance_mm,
             page_numbers=opts.page_numbers,
             page_number_align=opts.page_number_align,
             page_number_format=opts.page_number_format,
@@ -621,34 +818,69 @@ def build_project_docx(
             table_header_fill=None,
             table_odd_row_fill=None,
             table_even_row_fill=None,
+            table_font_size_pt=opts.table_font_size_pt,
+            include_score_index=opts.include_score_index,
+            chapter_section_break=False,
+            cover_enabled=opts.cover_enabled,
         )
 
     _reset_bookmark_ids()
     doc = Document()
     _apply_document_styles(doc, opts)
 
-    if opts.blind_mode:
-        doc.add_heading("投标文件", level=0)
-    else:
-        doc.add_heading(project_title.strip() or "投标文件", level=0)
+    if opts.cover_enabled:
+        if opts.blind_mode:
+            doc.add_heading("投标文件", level=0)
+        else:
+            doc.add_heading(project_title.strip() or "投标文件", level=0)
+        if not opts.chapter_section_break:
+            doc.add_page_break()
 
     if opts.include_static_toc:
-        _add_static_toc(doc, list(sections), options=opts)
+        _add_toc_field(doc, options=opts)
+        if not opts.chapter_section_break:
+            doc.add_page_break()
 
     if score_index_rows:
-        _add_score_index_table(doc, score_index_rows, blind_mode=opts.blind_mode)
+        # 目录与索引同属前节时，索引前仍需分页
+        if opts.include_static_toc or opts.cover_enabled:
+            doc.add_page_break()
+        _add_score_index_table(doc, score_index_rows, options=opts)
+        if not opts.chapter_section_break:
+            doc.add_page_break()
 
+    front_matter = bool(opts.cover_enabled or opts.include_static_toc or score_index_rows)
+    started_body_section = False
     for entry in sections:
         level, title, content_md, node_id = _unpack_section(entry)
         heading_level = min(max(level, 1), 9)
         heading_text = title.strip() or "未命名"
         if opts.blind_mode:
             heading_text = _sanitize_blind_text(heading_text)
-        heading_para = doc.add_heading(heading_text, level=heading_level)
+
+        if opts.chapter_section_break and heading_level == 1:
+            if started_body_section or front_matter:
+                _start_chapter_section(doc, heading_text, opts)
+            else:
+                _write_section_header(
+                    doc.sections[0], heading_text, opts, link_previous=False
+                )
+            started_body_section = True
+        elif heading_level == 1:
+            started_body_section = True
+
+        if heading_level <= 3:
+            heading_para = doc.add_heading(heading_text, level=heading_level)
+        else:
+            heading_para = doc.add_paragraph()
+            run = heading_para.add_run(heading_text)
+            run.bold = True
+            _set_run_fonts(run, "黑体", opts.font_en, opts.body_font_size_pt)
+            _ensure_heading_keep(heading_para)
+        _ensure_heading_keep(heading_para)
         if node_id:
             _add_bookmark_to_paragraph(heading_para, _outline_bookmark_name(node_id))
         if content_md:
-            # 目录节点已写 Word 标题；剥正文开篇同名 ATX，避免连续重复
             deduped = _strip_leading_duplicate_heading(content_md, heading_text)
             body = _sanitize_blind_text(deduped) if opts.blind_mode else deduped
             _add_body_paragraphs(

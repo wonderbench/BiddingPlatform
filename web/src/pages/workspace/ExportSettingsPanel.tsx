@@ -215,8 +215,9 @@ export function ExportSettingsPanel({
                 </Form.Item>
                 <Form.Item label="行距">
                   <Select
-                    value={options.line_height ?? 1.5}
+                    value={options.line_height ?? 1.25}
                     options={[
+                      { value: 1.25, label: '1.25 倍' },
                       { value: 1.5, label: '1.5 倍' },
                       { value: 1.0, label: '单倍' },
                       { value: 2.0, label: '2 倍' },
@@ -238,10 +239,19 @@ export function ExportSettingsPanel({
 
           {segment === 'toc' ? (
             <>
-              <Form.Item label="静态目录页">
+              <Form.Item
+                label="自动目录"
+                extra="插入 Word TOC 域；正式交稿前请在 Word 中右键更新域"
+              >
                 <Switch
                   checked={options.include_static_toc !== false}
                   onChange={(include_static_toc) => onPatchOptions({ include_static_toc })}
+                />
+              </Form.Item>
+              <Form.Item label="评分响应索引">
+                <Switch
+                  checked={options.include_score_index !== false}
+                  onChange={(include_score_index) => onPatchOptions({ include_score_index })}
                 />
               </Form.Item>
               <div className={styles.fieldGrid}>
@@ -272,6 +282,41 @@ export function ExportSettingsPanel({
           {segment === 'page' ? (
             <>
               <div className={styles.fieldGrid}>
+                <Form.Item label="纸型">
+                  <Select
+                    value={options.paper_size ?? 'a4'}
+                    options={[
+                      { value: 'a4', label: 'A4' },
+                      { value: 'letter', label: 'Letter' },
+                    ]}
+                    onChange={(paper_size) => onPatchOptions({ paper_size })}
+                  />
+                </Form.Item>
+                <Form.Item label="按章分节">
+                  <Switch
+                    checked={options.chapter_section_break !== false}
+                    disabled={blind}
+                    onChange={(chapter_section_break) => onPatchOptions({ chapter_section_break })}
+                  />
+                </Form.Item>
+                <Form.Item label="页眉距边(mm)">
+                  <InputNumber
+                    min={10}
+                    max={40}
+                    style={{ width: '100%' }}
+                    value={options.header_distance_mm ?? 20}
+                    onChange={(v) => onPatchOptions({ header_distance_mm: Number(v) || 20 })}
+                  />
+                </Form.Item>
+                <Form.Item label="页脚距边(mm)">
+                  <InputNumber
+                    min={10}
+                    max={40}
+                    style={{ width: '100%' }}
+                    value={options.footer_distance_mm ?? 20}
+                    onChange={(v) => onPatchOptions({ footer_distance_mm: Number(v) || 20 })}
+                  />
+                </Form.Item>
                 <Form.Item label="上边距(mm)">
                   <InputNumber
                     min={10}
@@ -311,7 +356,7 @@ export function ExportSettingsPanel({
               </div>
               <Form.Item label="页眉文案">
                 <Input
-                  placeholder={blind ? '暗标模式已禁用页眉' : '可选'}
+                  placeholder={blind ? '暗标模式已禁用页眉' : '可选；按章分节时优先用章标题'}
                   disabled={blind}
                   value={options.header_text ?? ''}
                   onChange={(e) => onPatchOptions({ header_text: e.target.value || null })}
@@ -427,8 +472,11 @@ export function ExportSettingsPanel({
               children: (
                 <ul className={styles.comingList}>
                   <li>
-                    <Switch disabled checked={false} /> 封面墙{' '}
-                    <Typography.Text type="secondary">即将完善</Typography.Text>
+                    <Switch
+                      checked={options.cover_enabled === true}
+                      onChange={(cover_enabled) => onPatchOptions({ cover_enabled })}
+                    />{' '}
+                    项目名封面页
                   </li>
                   <li>
                     <Switch disabled checked={false} /> 页眉背景图{' '}

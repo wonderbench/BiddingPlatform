@@ -6,6 +6,21 @@ from app.domains.export.options import options_from_payload, resolve_export_opti
 from app.domains.export.schemas import ExportOptions, ExportStartRequest
 
 
+def test_resolve_formal_defaults() -> None:
+    opts = resolve_export_options(ExportStartRequest())
+    assert opts.paper_size == "a4"
+    assert opts.line_height == 1.25
+    assert opts.header_distance_mm == 20
+    assert opts.footer_distance_mm == 20
+    assert opts.font_en == "Times New Roman"
+    assert opts.include_score_index is True
+    assert opts.chapter_section_break is True
+    assert opts.cover_enabled is False
+    assert opts.heading_styles.h1.font_cn == "黑体"
+    assert opts.heading_styles.h1.size_pt == 14
+    assert opts.heading_styles.h1.align == "center"
+
+
 def test_resolve_forces_blind_when_profile_blind() -> None:
     opts = resolve_export_options(
         ExportStartRequest(
