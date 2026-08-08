@@ -16,6 +16,7 @@ class GalleryUpdateRequest(BaseModel):
 class GalleryPublic(BaseModel):
     id: str
     name: str
+    scope: str
     owner_nickname: str | None
     created_at: datetime
     updated_at: datetime
@@ -28,4 +29,5 @@ class GalleryImagePublic(BaseModel):
     url: str
     size: int
     status: str
+    category: str | None
     created_at: datetime

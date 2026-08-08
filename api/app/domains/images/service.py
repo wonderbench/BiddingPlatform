@@ -14,7 +14,7 @@ from app.domains.auth.errors import ViewerWriteForbiddenError
 from app.domains.auth.models import User
 from app.domains.auth.repository import UserRepository
 from app.domains.images.access import assert_gallery_access, assert_gallery_image_access
-from app.domains.images.enums import GalleryImageStatus
+from app.domains.images.enums import GalleryImageStatus, GalleryScope
 from app.domains.images.errors import GalleryImageNotFoundError, GalleryUploadError
 from app.domains.images.models import GalleryImage, ImageGallery
 from app.domains.images.repository import ImageGalleryRepository
@@ -57,6 +57,7 @@ class ImageGalleryService:
             id=str(uuid4()),
             user_id=user.id,
             name=name,
+            scope=GalleryScope.USER.value,
         )
         self._repo.add_gallery(row)
         self._db.commit()
@@ -83,9 +84,16 @@ class ImageGalleryService:
         self._repo.delete_gallery(row)
         self._db.commit()
 
-    def list_images(self, user: User, gallery_id: str) -> list[GalleryImagePublic]:
+    def list_images(
+        self,
+        user: User,
+        gallery_id: str,
+        *,
+        q: str | None = None,
+        category: str | None = None,
+    ) -> list[GalleryImagePublic]:
         assert_gallery_access(self._db, user, gallery_id, write=False)
-        rows = self._repo.list_images_for_gallery(gallery_id)
+        rows = self._repo.list_images_for_gallery(gallery_id, q=q, category=category)
         return [self._image_to_public(row) for row in rows]
 
     def upload_image(
@@ -110,7 +118,9 @@ class ImageGalleryService:
 
         image_id = str(uuid4())
         safe_name = self._safe_filename(filename)
-        rel_path = f"galleries/{gallery.user_id}/{gallery_id}/{image_id}_{safe_name}"
+        # 用户图仍按 owner/gallery 分目录；系统图走 seed，不经此路径
+        owner_id = gallery.user_id or user.id
+        rel_path = f"galleries/{owner_id}/{gallery_id}/{image_id}_{safe_name}"
         abs_path = self._files_root / rel_path
 
         tmp_dir = self._files_root / "tmp"
@@ -132,10 +142,11 @@ class ImageGalleryService:
             id=image_id,
             gallery_id=gallery_id,
             user_id=gallery.user_id,
-            name=Path(filename).name[:512],
+            name=Path(filename).stem[:512] or Path(filename).name[:512],
             path=rel_path,
             size=len(content),
             status=status,
+            category=None,
         )
         try:
             self._repo.add_image(row)
@@ -168,14 +179,21 @@ class ImageGalleryService:
             ".webp": "image/webp",
             ".gif": "image/gif",
         }.get(ext, "application/octet-stream")
-        return abs_path, row.name, media
+        # 下载文件名带后缀，便于本地保存
+        download_name = row.name if Path(row.name).suffix else f"{row.name}{ext}"
+        return abs_path, download_name, media
 
     def _gallery_to_public(self, row: ImageGallery) -> GalleryPublic:
-        owner = self._users.get_by_id(row.user_id)
-        nickname = owner.nickname if owner else None
+        nickname: str | None = None
+        if row.user_id:
+            owner = self._users.get_by_id(row.user_id)
+            nickname = owner.nickname if owner else None
+        elif row.scope == GalleryScope.SYSTEM.value:
+            nickname = "系统"
         return GalleryPublic(
             id=row.id,
             name=row.name,
+            scope=row.scope,
             owner_nickname=nickname,
             created_at=row.created_at,
             updated_at=row.updated_at,
@@ -191,6 +209,7 @@ class ImageGalleryService:
             url=url,
             size=row.size,
             status=row.status,
+            category=row.category,
             created_at=row.created_at,
         )
 

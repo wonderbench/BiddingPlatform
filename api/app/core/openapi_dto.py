@@ -20,6 +20,7 @@ from app.domains.audit.schemas import (
 from app.domains.auth.schemas import TokenData, UserPublic
 from app.domains.chapters.schemas import ChapterListPublic, ChapterPublic, WriteAssistResponse
 from app.domains.export.schemas import ExportPublic
+from app.domains.images.schemas import GalleryImagePublic, GalleryPublic
 from app.domains.jobs.schemas import JobPublic
 from app.domains.knowledge.schemas import KnowledgeItemPublic
 from app.domains.outline.schemas import OutlineConfirmResponse, OutlineNodePublic, OutlineTreePublic
@@ -43,6 +44,8 @@ PUBLIC_DTO_MODELS: tuple[type[BaseModel], ...] = (
     ParseResultPublic,
     PlanPublic,
     KnowledgeItemPublic,
+    GalleryPublic,
+    GalleryImagePublic,
     AuditProjectPublic,
     AuditFindingPublic,
     AuditReportPublic,

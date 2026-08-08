@@ -70,6 +70,19 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     except Exception:
         logger.exception("启动时系统知识库扫描失败")
 
+    # 系统图库目录 + 启动扫描注册（失败不阻断服务）
+    image_system_dir = Path(settings.FILES_ROOT) / "galleries" / "_system"
+    image_system_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        from app.domains.images.seed import scan_and_register_system_gallery
+
+        SessionLocal = get_session_factory()
+        with SessionLocal() as session:
+            scan_and_register_system_gallery(session)
+            session.commit()
+    except Exception:
+        logger.exception("启动时系统图库扫描失败")
+
     yield
 
 

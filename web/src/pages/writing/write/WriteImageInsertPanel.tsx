@@ -33,13 +33,25 @@ export function WriteImageInsertPanel({
       setLoading(true);
       try {
         const galleries = await listGalleries();
-        const first = galleries[0];
-        if (!first) {
+        if (galleries.length === 0) {
           if (!cancelled) setImages([]);
           return;
         }
-        const imgs = await listGalleryImages(first.id);
-        if (!cancelled) setImages(imgs.filter((i) => i.status === 'ready'));
+        // 合并系统图库 + 个人图库；优先服务端名称检索
+        const q = activeKw?.trim() || undefined;
+        const batches = await Promise.all(
+          galleries.map((g) => listGalleryImages(g.id, q ? { q } : undefined)),
+        );
+        const merged: GalleryImagePublic[] = [];
+        const seen = new Set<string>();
+        for (const batch of batches) {
+          for (const img of batch) {
+            if (img.status !== 'ready' || seen.has(img.id)) continue;
+            seen.add(img.id);
+            merged.push(img);
+          }
+        }
+        if (!cancelled) setImages(merged);
       } catch (e) {
         if (!cancelled) {
           setImages([]);
@@ -52,12 +64,9 @@ export function WriteImageInsertPanel({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [activeKw]);
 
-  const filtered = activeKw
-    ? images.filter((img) => img.name.includes(activeKw) || activeKw.includes(img.name.slice(0, 4)))
-    : images;
-  const showList = filtered.length > 0 ? filtered : images;
+  const showList = images;
 
   return (
     <div className={styles.imageFloat} aria-label="插入图片">
@@ -82,7 +91,7 @@ export function WriteImageInsertPanel({
           </div>
         </div>
         <div className={styles.imageGalleryHead}>
-          <span>个人图库</span>
+          <span>图库（系统 + 个人）</span>
           <Link to="/assets/images">管理</Link>
         </div>
         <div className={styles.imageGalleryBody}>
@@ -95,7 +104,8 @@ export function WriteImageInsertPanel({
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               description={
                 <span>
-                  暂无图片，请先到 <Link to="/assets/images">图片库</Link> 上传
+                  {activeKw ? `未找到与「${activeKw}」匹配的图片，` : '暂无图片，'}
+                  请先到 <Link to="/assets/images">图片库</Link> 查看
                 </span>
               }
             />
@@ -106,7 +116,7 @@ export function WriteImageInsertPanel({
                   key={img.id}
                   type="button"
                   className={styles.imageThumb}
-                  title={img.name}
+                  title={img.category ? `${img.name}（${img.category}）` : img.name}
                   onClick={() => onInsert(img)}
                 >
                   <AuthImage src={img.url} alt={img.name} />
