@@ -13,7 +13,10 @@ import { countContentChars } from '../../../utils/outlineTreeOps';
 import styles from './WritePage.module.css';
 
 export type WriteTreeHandlers = {
+  /** 打开正文编辑抽屉（叶标题 / 操作→编辑正文） */
   onOpenLeaf: (nodeId: string) => void;
+  /** 打开段落设置弹窗（设置按钮） */
+  onOpenSettings: (nodeId: string) => void;
   onGenerateLeaf: (nodeId: string) => void;
   onBatchBranch: (nodeId: string) => void;
   writing: boolean;
@@ -77,15 +80,13 @@ function mapWriteTree(
             </>
           ) : null}
           <div className={styles.rowActions}>
-            <Tooltip title={isLeaf ? '编辑本段' : '展开后按叶生成'}>
+            <Tooltip title="段落设置">
               <Button
                 type="text"
                 size="small"
                 icon={<SettingOutlined />}
-                disabled={handlers.writing || (!isLeaf && !node.children?.length)}
-                onClick={() => {
-                  if (isLeaf) handlers.onOpenLeaf(node.id);
-                }}
+                disabled={handlers.writing}
+                onClick={() => handlers.onOpenSettings(node.id)}
               >
                 设置
               </Button>
@@ -127,7 +128,7 @@ function mapWriteTree(
                 disabled={handlers.writing || chapter?.status === 'generating'}
                 onClick={() => handlers.onGenerateLeaf(node.id)}
               >
-                生成本段
+                {actual > 0 ? '重写本段' : '生成本段'}
               </Button>
             ) : (
               <Button

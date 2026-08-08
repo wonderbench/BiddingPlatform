@@ -13,12 +13,13 @@ import {
   ApiError,
   fetchProject,
   flattenOutlineNodes,
+  getJob,
   getOutline,
   getParseResult,
   listChapters,
   listKnowledge,
-  pollJobUntilDone,
   rewriteChapter,
+  saveOutline,
   waitJobTerminalViaSse,
   writeChapters,
   type ChapterPublic,
@@ -42,13 +43,32 @@ import {
 import { coerceScoreItems, type ScoreItem } from '../../utils/scoreItems';
 import { WriteBodyTree } from './write/WriteBodyTree';
 import { WriteChapterDrawer } from './write/WriteChapterDrawer';
+import {
+  WriteParagraphSettingsModal,
+  type WriteParagraphSettingsSave,
+} from './write/WriteParagraphSettingsModal';
 import styles from './write/WritePage.module.css';
 import { WriteStatsBar } from './write/WriteStatsBar';
+import {
+  applyBranchSettingsToLeaves,
+  collectDescendantLeafIds,
+  loadWriteMetaMap,
+  saveWriteMetaMap,
+  updateNodeInTree,
+  type NodeWriteMeta,
+} from './write/writeMeta';
 
 function isChapterDone(c: ChapterPublic | undefined): boolean {
   if (!c) return false;
   if (c.status === 'done' || c.status === 'draft') return true;
   return countContentChars(c.content_md) > 0;
+}
+
+function isAbortError(e: unknown): boolean {
+  return (
+    (e instanceof DOMException && e.name === 'AbortError') ||
+    (e instanceof Error && (e.name === 'AbortError' || e.message === 'ABORTED'))
+  );
 }
 
 export function WritingWritePage() {
@@ -60,12 +80,17 @@ export function WritingWritePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [writing, setWriting] = useState(false);
+  const [hadBatchRun, setHadBatchRun] = useState(false);
   const [expandedKeys, setExpandedKeys] = useState<Key[]>([]);
   const [scoreItems, setScoreItems] = useState<ScoreItem[]>([]);
   const [knowledgeIds, setKnowledgeIds] = useState<string[]>([]);
   const [knowledgeOptions, setKnowledgeOptions] = useState<KnowledgeItemPublic[]>([]);
   const [drawerNodeId, setDrawerNodeId] = useState<string | null>(null);
+  const [settingsNodeId, setSettingsNodeId] = useState<string | null>(null);
+  const [writeMeta, setWriteMeta] = useState<Map<string, NodeWriteMeta>>(() => new Map());
+  const [settingsSaving, setSettingsSaving] = useState(false);
   const activeIdRef = useRef<string | null>(null);
+  const waitAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     activeIdRef.current = drawerNodeId;
@@ -94,6 +119,7 @@ export function WritingWritePage() {
       setKnowledgeIds(project.knowledge_ids ?? []);
       setKnowledgeOptions(kb.filter((it) => it.status === 'ready'));
       setExpandedKeys(flattenOutlineNodes(outline.nodes).map((n) => n.id));
+      setWriteMeta(loadWriteMetaMap(id));
       try {
         const parse = await getParseResult(id);
         setScoreItems(coerceScoreItems(parse.scores));
@@ -113,38 +139,80 @@ export function WritingWritePage() {
 
   const waitWriteJobWithPoll = useCallback(
     async (jobId: string, timeoutMs: number): Promise<JobPublic> => {
+      const ac = new AbortController();
+      waitAbortRef.current = ac;
       const refreshChapters = () => {
-        if (!id) return;
+        if (!id || ac.signal.aborted) return;
         void listChapters(id)
-          .then((data) => setChapters(data.chapters))
+          .then((data) => {
+            if (!ac.signal.aborted) setChapters(data.chapters);
+          })
           .catch(() => {
             /* 轮询失败忽略 */
           });
       };
       const timer = window.setInterval(refreshChapters, 400);
+
+      const abortPromise = new Promise<never>((_, reject) => {
+        const onAbort = () => {
+          reject(new DOMException('Aborted', 'AbortError'));
+        };
+        if (ac.signal.aborted) onAbort();
+        else ac.signal.addEventListener('abort', onAbort, { once: true });
+      });
+
       try {
         try {
-          const viaSse = await waitJobTerminalViaSse(jobId, {
-            timeoutMs,
-            onUpdate: () => refreshChapters(),
-          });
+          const viaSse = await Promise.race([
+            waitJobTerminalViaSse(jobId, {
+              timeoutMs,
+              onUpdate: () => refreshChapters(),
+            }),
+            abortPromise,
+          ]);
           if (viaSse.status === 'succeeded' || viaSse.status === 'failed') {
             return viaSse;
           }
-        } catch {
+        } catch (e) {
+          if (isAbortError(e)) throw e;
           /* SSE 不可用时回退轮询 */
         }
-        return await pollJobUntilDone(jobId, {
-          intervalMs: 400,
-          timeoutMs,
-          onUpdate: () => refreshChapters(),
-        });
+        if (ac.signal.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        // 带 abort 检查的轮询（不改共享 poll 签名）
+        const intervalMs = 400;
+        const started = Date.now();
+        for (;;) {
+          if (ac.signal.aborted) {
+            throw new DOMException('Aborted', 'AbortError');
+          }
+          const job = await getJob(jobId);
+          if (!ac.signal.aborted) refreshChapters();
+          if (job.status === 'succeeded' || job.status === 'failed') return job;
+          if (Date.now() - started > timeoutMs) {
+            throw new ApiError('任务超时，请稍后重试或改用手动编辑保存', 40810, 408);
+          }
+          await Promise.race([
+            new Promise<void>((r) => window.setTimeout(r, intervalMs)),
+            abortPromise,
+          ]);
+        }
       } finally {
         window.clearInterval(timer);
+        if (waitAbortRef.current === ac) waitAbortRef.current = null;
       }
     },
     [id],
   );
+
+  const stopWaiting = () => {
+    waitAbortRef.current?.abort();
+    setHadBatchRun(true);
+    setWriting(false);
+    message.info('已停止等待生成结果');
+    if (id) void listChapters(id).then((data) => setChapters(data.chapters)).catch(() => undefined);
+  };
 
   const leaves = useMemo(() => collectLeafNodes(tree), [tree]);
 
@@ -171,6 +239,20 @@ export function WritingWritePage() {
     };
   }, [tree, leaves, chapterByNode]);
 
+  const showContinue =
+    !writing &&
+    hadBatchRun &&
+    stats.leafCount > 0 &&
+    stats.doneLeafCount < stats.leafCount;
+
+  const keysToShowLevel = useCallback(
+    (maxVisibleLevel: number) =>
+      flattenOutlineNodes(tree)
+        .filter((n) => n.level < maxVisibleLevel)
+        .map((n) => n.id),
+    [tree],
+  );
+
   const drawerChapter = drawerNodeId ? chapterByNode.get(drawerNodeId) ?? null : null;
   const drawerScores = useMemo(() => {
     if (!drawerNodeId) return [] as ScoreItem[];
@@ -178,9 +260,23 @@ export function WritingWritePage() {
     return resolveScoresByRefs(scoreItems, node?.score_refs);
   }, [drawerNodeId, tree, scoreItems]);
 
+  const settingsNode = settingsNodeId ? findOutlineNode(tree, settingsNodeId) : null;
+  const settingsIsLeaf = Boolean(settingsNode && !settingsNode.children?.length);
+  const settingsInitialMeta = useMemo(() => {
+    if (!settingsNode) return null;
+    if (settingsIsLeaf) return writeMeta.get(settingsNode.id) ?? null;
+    const firstLeafId = collectDescendantLeafIds(settingsNode)[0];
+    return (
+      (firstLeafId ? writeMeta.get(firstLeafId) : null) ??
+      writeMeta.get(settingsNode.id) ??
+      null
+    );
+  }, [settingsNode, settingsIsLeaf, writeMeta]);
+
   const runWriteJob = async (nodeIds?: string[]) => {
     if (!id) return;
     setWriting(true);
+    setHadBatchRun(true);
     try {
       const { job_id } = await writeChapters(id, nodeIds ? { node_ids: nodeIds } : {});
       const job = await waitWriteJobWithPoll(job_id, 300_000);
@@ -191,6 +287,7 @@ export function WritingWritePage() {
       }
       await load();
     } catch (e) {
+      if (isAbortError(e)) return;
       message.error(e instanceof ApiError ? e.message : '编写失败');
     } finally {
       setWriting(false);
@@ -199,7 +296,7 @@ export function WritingWritePage() {
 
   const startBatchAll = () => {
     Modal.confirm({
-      title: '批量生成',
+      title: showContinue ? '继续生成' : '批量生成',
       content: '将为未完成的正文节点生成内容，已有正文默认跳过。确认开始？',
       onOk: () => runWriteJob(),
     });
@@ -221,6 +318,7 @@ export function WritingWritePage() {
     const chapter = chapterByNode.get(nodeId);
     if (chapter && isChapterDone(chapter)) {
       setWriting(true);
+      setHadBatchRun(true);
       try {
         const { job_id } = await rewriteChapter(id, chapter.id);
         const job = await waitWriteJobWithPoll(job_id, 180_000);
@@ -231,6 +329,7 @@ export function WritingWritePage() {
         }
         await load();
       } catch (e) {
+        if (isAbortError(e)) return;
         message.error(e instanceof ApiError ? e.message : '生成本段失败');
       } finally {
         setWriting(false);
@@ -243,6 +342,7 @@ export function WritingWritePage() {
   const rewriteDrawer = async () => {
     if (!id || !drawerChapter) return;
     setWriting(true);
+    setHadBatchRun(true);
     try {
       const { job_id } = await rewriteChapter(id, drawerChapter.id);
       const job = await waitWriteJobWithPoll(job_id, 180_000);
@@ -253,9 +353,56 @@ export function WritingWritePage() {
       }
       await load();
     } catch (e) {
+      if (isAbortError(e)) return;
       message.error(e instanceof ApiError ? e.message : '重写失败');
     } finally {
       setWriting(false);
+    }
+  };
+
+  const onSaveSettings = async (payload: WriteParagraphSettingsSave) => {
+    if (!id) return;
+    setSettingsSaving(true);
+    try {
+      let nextTree: OutlineNodePublic[];
+      const nextMeta = new Map(writeMeta);
+
+      if (payload.isLeaf) {
+        nextTree = updateNodeInTree(tree, payload.nodeId, {
+          title: payload.title,
+          target_words: payload.targetWords,
+        });
+        nextMeta.set(payload.nodeId, payload.meta);
+      } else {
+        const branch = findOutlineNode(tree, payload.nodeId);
+        nextTree = applyBranchSettingsToLeaves(
+          tree,
+          payload.nodeId,
+          payload.title,
+          payload.targetWords,
+        );
+        if (branch) {
+          // 枝设置批量落到子叶；保留各叶已有编写方向
+          for (const leafId of collectDescendantLeafIds(branch)) {
+            const prev = nextMeta.get(leafId);
+            nextMeta.set(leafId, {
+              ...payload.meta,
+              direction: prev?.direction ?? '',
+            });
+          }
+        }
+      }
+
+      await saveOutline(id, { nodes: flattenOutlineNodes(nextTree) });
+      setTree(nextTree);
+      setWriteMeta(nextMeta);
+      saveWriteMetaMap(id, nextMeta);
+      setSettingsNodeId(null);
+      message.success('设置已保存');
+    } catch (e) {
+      message.error(e instanceof ApiError ? e.message : '保存设置失败');
+    } finally {
+      setSettingsSaving(false);
     }
   };
 
@@ -306,16 +453,21 @@ export function WritingWritePage() {
             </Dropdown>
           }
           center={
-            <Button
-              type="primary"
-              size="large"
-              icon={<ThunderboltOutlined />}
-              loading={writing}
-              disabled={leaves.length === 0}
-              onClick={startBatchAll}
-            >
-              批量生成
-            </Button>
+            writing ? (
+              <Button danger size="large" onClick={stopWaiting}>
+                终止
+              </Button>
+            ) : (
+              <Button
+                type="primary"
+                size="large"
+                icon={<ThunderboltOutlined />}
+                disabled={leaves.length === 0}
+                onClick={startBatchAll}
+              >
+                {showContinue ? '继续生成' : '批量生成'}
+              </Button>
+            )
           }
           right={
             <Button type="primary" onClick={() => navigate(`/bids/${id}/export`)}>
@@ -336,14 +488,24 @@ export function WritingWritePage() {
                   items: [
                     {
                       key: 'expand',
-                      label: '全部展开',
+                      label: '展示全部',
                       onClick: () =>
                         setExpandedKeys(flattenOutlineNodes(tree).map((n) => n.id)),
                     },
                     {
                       key: 'collapse',
-                      label: '全部收起',
+                      label: '折叠全部',
                       onClick: () => setExpandedKeys([]),
+                    },
+                    {
+                      key: 'l2',
+                      label: '展示二级',
+                      onClick: () => setExpandedKeys(keysToShowLevel(2)),
+                    },
+                    {
+                      key: 'l3',
+                      label: '展示三级',
+                      onClick: () => setExpandedKeys(keysToShowLevel(3)),
                     },
                   ],
                 }}
@@ -383,6 +545,7 @@ export function WritingWritePage() {
               onExpand={(keys) => setExpandedKeys(keys as Key[])}
               handlers={{
                 onOpenLeaf: (nodeId) => setDrawerNodeId(nodeId),
+                onOpenSettings: (nodeId) => setSettingsNodeId(nodeId),
                 onGenerateLeaf: (nodeId) => void generateLeaf(nodeId),
                 onBatchBranch: startBatchBranch,
                 writing,
@@ -406,6 +569,17 @@ export function WritingWritePage() {
         }}
         onRewrite={() => void rewriteDrawer()}
         onKnowledgeChange={setKnowledgeIds}
+      />
+
+      <WriteParagraphSettingsModal
+        open={Boolean(settingsNode)}
+        node={settingsNode}
+        isLeaf={settingsIsLeaf}
+        initialMeta={settingsInitialMeta}
+        knowledgeOptions={knowledgeOptions}
+        confirmLoading={settingsSaving}
+        onCancel={() => setSettingsNodeId(null)}
+        onSave={(payload) => void onSaveSettings(payload)}
       />
     </WritingShell>
   );
