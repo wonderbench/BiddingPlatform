@@ -53,7 +53,9 @@ import {
   applyBranchSettingsToLeaves,
   collectDescendantLeafIds,
   loadWriteMetaMap,
+  mergeWriteMetaOntoTree,
   saveWriteMetaMap,
+  seedWriteMetaFromTree,
   updateNodeInTree,
   type NodeWriteMeta,
 } from './write/writeMeta';
@@ -118,7 +120,8 @@ export function WritingWritePage() {
       setKnowledgeIds(project.knowledge_ids ?? []);
       setKnowledgeOptions(kb.filter((it) => it.status === 'ready'));
       setExpandedKeys(flattenOutlineNodes(outline.nodes).map((n) => n.id));
-      setWriteMeta(loadWriteMetaMap(id));
+      // 库字段优先；sessionStorage 仅补缺
+      setWriteMeta(seedWriteMetaFromTree(outline.nodes, loadWriteMetaMap(id)));
       try {
         const parse = await getParseResult(id);
         setScoreItems(coerceScoreItems(parse.scores));
@@ -406,8 +409,9 @@ export function WritingWritePage() {
         }
       }
 
-      await saveOutline(id, { nodes: flattenOutlineNodes(nextTree) });
-      setTree(nextTree);
+      const treeWithMeta = mergeWriteMetaOntoTree(nextTree, nextMeta);
+      await saveOutline(id, { nodes: flattenOutlineNodes(treeWithMeta) });
+      setTree(treeWithMeta);
       setWriteMeta(nextMeta);
       saveWriteMetaMap(id, nextMeta);
       setSettingsNodeId(null);

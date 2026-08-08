@@ -854,6 +854,8 @@ export function saveOutline(
       target_words?: number;
       sort?: number;
       score_refs?: string[] | null;
+      word_length_basis?: string | null;
+      write_meta?: Record<string, unknown> | null;
     }>;
   },
 ): Promise<OutlineTreePublic> {
@@ -895,6 +897,7 @@ export function flattenOutlineNodes(
   sort: number;
   score_refs?: string[] | null;
   word_length_basis?: string | null;
+  write_meta?: Record<string, unknown> | null;
 }> {
   const out: Array<{
     id: string;
@@ -905,6 +908,7 @@ export function flattenOutlineNodes(
     sort: number;
     score_refs?: string[] | null;
     word_length_basis?: string | null;
+    write_meta?: Record<string, unknown> | null;
   }> = [];
   nodes.forEach((node, idx) => {
     out.push({
@@ -917,6 +921,7 @@ export function flattenOutlineNodes(
       // 保留 AI/手填评分映射，避免目录页保存时被静默清空
       score_refs: node.score_refs ?? null,
       word_length_basis: node.word_length_basis ?? null,
+      write_meta: node.write_meta ?? null,
     });
     if (node.children?.length) {
       out.push(...flattenOutlineNodes(node.children, node.id));
