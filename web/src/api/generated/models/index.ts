@@ -121,6 +121,7 @@ export * from './listActivitiesApiV1AdminActivitiesGetParams';
 export * from './listAuditFindingsApiV1AuditProjectsProjectIdFindingsGet200';
 export * from './listAuditProjectsApiV1AuditProjectsGet200';
 export * from './listChaptersApiV1ProjectsProjectIdChaptersGet200';
+export * from './listChaptersApiV1ProjectsProjectIdChaptersGetParams';
 export * from './listGalleriesApiV1ImagesGalleriesGet200';
 export * from './listGalleryImagesApiV1ImagesGalleriesGalleryIdImagesGet200';
 export * from './listGalleryImagesApiV1ImagesGalleriesGalleryIdImagesGetParams';

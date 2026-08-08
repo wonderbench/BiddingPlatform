@@ -12,10 +12,17 @@ from app.domains.jobs.enums import JobStatus
 from app.domains.jobs.errors import JobNotFoundError
 from app.domains.jobs.service import JobService
 
-_TERMINAL = frozenset({JobStatus.SUCCEEDED.value, JobStatus.FAILED.value})
+_TERMINAL = frozenset(
+    {
+        JobStatus.SUCCEEDED.value,
+        JobStatus.FAILED.value,
+        JobStatus.CANCELLED.value,
+    }
+)
 # 流式中间 result 也要尽快推到前端；过长会掩盖 token/段落落库
 _POLL_INTERVAL_SEC = 0.3
-_MAX_WAIT_SEC = 600.0
+# 正文批量撰写可达数十分钟；与前端长 Job 等待对齐
+_MAX_WAIT_SEC = 7200.0
 
 
 def iter_job_status_events(db: Session, user_id: str, job_id: str) -> Iterator[str]:

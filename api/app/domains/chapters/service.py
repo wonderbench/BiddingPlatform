@@ -100,16 +100,26 @@ class ChapterService:
         leaves = leaf_outline_nodes(flat)
         self._chapters.ensure_for_leaves(project_id, leaves)
 
-    def _to_public(self, chapter: Chapter, titles: dict[str, str]) -> ChapterPublic:
+    def _to_public(
+        self,
+        chapter: Chapter,
+        titles: dict[str, str],
+        *,
+        summary: bool = False,
+    ) -> ChapterPublic:
+        raw = chapter.content_md or ""
+        content_chars = len("".join(raw.split()))
         return ChapterPublic(
             id=chapter.id,
             project_id=chapter.project_id,
             outline_node_id=chapter.outline_node_id,
             title=titles.get(chapter.outline_node_id, "未命名章节"),
-            content_md=chapter.content_md,
+            # 进度轮询可省略正文，避免长任务反复传输全文
+            content_md="" if summary else raw,
+            content_chars=content_chars,
             status=chapter.status,
             model_used=chapter.model_used,
-            knowledge_hits=_parse_knowledge_hits(chapter.knowledge_hits_json),
+            knowledge_hits=[] if summary else _parse_knowledge_hits(chapter.knowledge_hits_json),
             version=chapter.version,
             updated_at=chapter.updated_at,
         )
@@ -148,7 +158,13 @@ class ChapterService:
                 if chapter is not None and chapter.outline_node_id in target_node_ids:
                     raise ChapterBusyError()
 
-    def list_chapters(self, user: User, project_id: str) -> ChapterListPublic:
+    def list_chapters(
+        self,
+        user: User,
+        project_id: str,
+        *,
+        summary: bool = False,
+    ) -> ChapterListPublic:
         # GET 只读：viewer 可读；不隐式 ensure_chapters / commit（章节由 confirm/worker 写路径创建）
         assert_project_access(self._db, user, project_id, write=False)
         flat = self._outline.list_flat(project_id)
@@ -158,7 +174,8 @@ class ChapterService:
         rows.sort(key=lambda c: sort_key.get(c.outline_node_id, (9999, 99)))
         return ChapterListPublic(
             project_id=project_id,
-            chapters=[self._to_public(c, titles) for c in rows],
+            chapters=[self._to_public(c, titles, summary=summary) for c in rows],
+            summary=summary,
         )
 
     def patch_chapter(

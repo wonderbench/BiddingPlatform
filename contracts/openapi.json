@@ -715,6 +715,11 @@
           "project_id": {
             "title": "Project Id",
             "type": "string"
+          },
+          "summary": {
+            "default": false,
+            "title": "Summary",
+            "type": "boolean"
           }
         },
         "required": [
@@ -766,6 +771,11 @@
       },
       "ChapterPublic": {
         "properties": {
+          "content_chars": {
+            "default": 0,
+            "title": "Content Chars",
+            "type": "integer"
+          },
           "content_md": {
             "title": "Content Md",
             "type": "string"
@@ -7341,6 +7351,16 @@
             "schema": {
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "summary",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Summary",
+              "type": "boolean"
             }
           }
         ],

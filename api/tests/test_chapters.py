@@ -508,3 +508,108 @@ def test_image_keywords_mocked_llm(
     keywords = resp.json()["data"]["keywords"]
     assert "维卡仪" in keywords
     assert len(keywords) >= 3
+
+
+def test_handle_write_chapters_persists_model_used_after_refresh(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """回归：版本校验 db.refresh 不得冲掉 model_used / knowledge_hits_json。"""
+    from uuid import uuid4
+
+    from app.domains.chapters.handlers import handle_write_chapters
+    from app.domains.jobs.enums import JobStatus, JobType
+    from app.domains.jobs.models import Job
+
+    def fake_stream(**kwargs: object) -> LlmResult:
+        on_delta = kwargs.get("on_delta")
+        content = "本节写养护质量保障措施与过程检查。"
+        if callable(on_delta):
+            on_delta(content)
+        return LlmResult(
+            content=content,
+            usage=LlmUsage(prompt_tokens=2, completion_tokens=4, total_tokens=6),
+        )
+
+    monkeypatch.setattr(openai_compat, "chat_stream", fake_stream)
+    monkeypatch.setattr(
+        "app.domains.chapters.handlers.resolve_llm_for_user",
+        lambda *args, **kwargs: ResolvedLlm(
+            model_ref="prov:model-write",
+            model_id="deepseek-v4-flash",
+            base_url="https://api.deepseek.com",
+            api_key="sk-test",
+            protocol="openai",
+        ),
+    )
+    monkeypatch.setattr(
+        "app.domains.chapters.handlers.assert_can_publish",
+        lambda *args, **kwargs: None,
+    )
+
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id, _parent_id, leaf_id = _seed_outline_leaves(client, headers)
+
+    SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
+    session: Session = SessionLocal()
+    try:
+        user = session.query(User).filter(User.username == "worker_chapters").one()
+        chapter = session.query(Chapter).filter(Chapter.outline_node_id == leaf_id).one()
+        assert chapter.model_used is None
+        job = Job(
+            id=str(uuid4()),
+            type=JobType.WRITE_CHAPTERS.value,
+            project_id=project_id,
+            user_id=user.id,
+            payload_json='{"node_ids":["' + leaf_id + '"]}',
+            status=JobStatus.RUNNING.value,
+            attempts=1,
+            lease_owner="test-worker",
+            claim_generation=1,
+        )
+        session.add(job)
+        session.commit()
+
+        result = handle_write_chapters(session, job)
+        session.commit()
+
+        assert result["written"] == 1
+        session.refresh(chapter)
+        assert chapter.model_used == "prov:model-write"
+        assert (chapter.content_md or "").startswith("本节写养护")
+        assert chapter.status == "draft"
+    finally:
+        session.close()
+
+
+def test_list_chapters_summary_omits_content_body(client: TestClient) -> None:
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id, _parent_id, _leaf_id = _seed_outline_leaves(client, headers)
+    listed = client.get(f"/api/v1/projects/{project_id}/chapters", headers=headers)
+    chapter_id = listed.json()["data"]["chapters"][0]["id"]
+    body = "质量保障措施正文若干字"
+    client.patch(
+        f"/api/v1/projects/{project_id}/chapters/{chapter_id}",
+        headers=headers,
+        json={"content_md": body},
+    )
+
+    full = client.get(f"/api/v1/projects/{project_id}/chapters", headers=headers)
+    assert full.status_code == 200
+    full_row = full.json()["data"]["chapters"][0]
+    assert full_row["content_md"] == body
+    assert full_row["content_chars"] == len("".join(body.split()))
+    assert full.json()["data"].get("summary") is False
+
+    summary = client.get(
+        f"/api/v1/projects/{project_id}/chapters",
+        headers=headers,
+        params={"summary": True},
+    )
+    assert summary.status_code == 200
+    data = summary.json()["data"]
+    assert data["summary"] is True
+    row = data["chapters"][0]
+    assert row["content_md"] == ""
+    assert row["content_chars"] == full_row["content_chars"]
+    assert row["status"] == full_row["status"]

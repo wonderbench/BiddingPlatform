@@ -7,6 +7,7 @@
 import type { KnowledgeHitRef } from './knowledgeHitRef';
 
 export interface ChapterPublic {
+  content_chars?: number;
   content_md: string;
   id: string;
   knowledge_hits?: KnowledgeHitRef[];

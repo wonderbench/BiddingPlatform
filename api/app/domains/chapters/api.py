@@ -23,10 +23,11 @@ router = APIRouter(prefix="/projects", tags=["chapters"])
 @router.get("/{project_id}/chapters")
 def list_chapters(
     project_id: str,
+    summary: bool = False,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = ChapterService(db).list_chapters(user, project_id)
+    data = ChapterService(db).list_chapters(user, project_id, summary=summary)
     return success(data=data.model_dump(mode="json"))
 
 

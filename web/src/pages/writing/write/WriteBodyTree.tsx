@@ -91,7 +91,10 @@ function mapWriteTree(
   return nodes.map((node) => {
     const isLeaf = !node.children?.length;
     const chapter = chapterByNode.get(node.id);
-    const actual = countContentChars(chapter?.content_md);
+    const actual =
+      typeof chapter?.content_chars === 'number' && chapter.content_chars > 0
+        ? chapter.content_chars
+        : countContentChars(chapter?.content_md);
     const target = node.target_words || 0;
     const basis = (node.word_length_basis || '').trim();
     const isActive = Boolean(activeNodeId && node.id === activeNodeId);

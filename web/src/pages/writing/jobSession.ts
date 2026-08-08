@@ -91,3 +91,33 @@ export function jobOutcome(job: JobPublic): string | null {
   const o = (job.result as { outcome?: unknown } | null | undefined)?.outcome;
   return typeof o === 'string' ? o : null;
 }
+
+/** 正文 Job 字数超限告警文案；无超限返回 null。 */
+export function jobLengthOvershootWarning(job: JobPublic): string | null {
+  const result = job.result as
+    | {
+        length_overshoot_ratio?: unknown;
+        length_exceed_count?: unknown;
+        length_target_total?: unknown;
+        length_actual_total?: unknown;
+        length_leaf_count?: unknown;
+      }
+    | null
+    | undefined;
+  if (!result) return null;
+  const ratio = Number(result.length_overshoot_ratio);
+  const exceed = Number(result.length_exceed_count);
+  const target = Number(result.length_target_total);
+  const actual = Number(result.length_actual_total);
+  const leaves = Number(result.length_leaf_count);
+  if (!Number.isFinite(ratio) || ratio <= 0.05) return null;
+  if (!Number.isFinite(exceed) || exceed <= 0) return null;
+  const pct = Math.round(ratio * 1000) / 10;
+  const leafPart =
+    Number.isFinite(leaves) && leaves > 0 ? `${exceed}/${leaves} 节超各自目标` : `${exceed} 节超目标`;
+  const sizePart =
+    Number.isFinite(target) && target > 0 && Number.isFinite(actual)
+      ? `，合计约 ${actual.toLocaleString()} / ${target.toLocaleString()} 字（+${pct}%）`
+      : `（整体 +${pct}%）`;
+  return `正文偏长：${leafPart}${sizePart}。可人工精简或按节重写。`;
+}
