@@ -1,4 +1,4 @@
-import { message } from 'antd';
+import type { MessageInstance } from 'antd/es/message/interface';
 import {
   ApiError,
   flattenOutlineNodes,
@@ -38,6 +38,8 @@ type Deps = {
   load: () => Promise<void>;
   isAbortError: (e: unknown) => boolean;
   setWriting: (v: boolean) => void;
+  /** 由页面 App.useApp() 注入，避免静态 message 丢失主题上下文 */
+  message: MessageInstance;
 };
 
 /** 落库 write_meta；rewrite 模式下再触发 write/rewrite Job */
@@ -59,6 +61,7 @@ export async function saveWriteSettingsAndMaybeRewrite(
     load,
     isAbortError,
     setWriting,
+    message,
   } = deps;
 
   let nextTree: OutlineNodePublic[];

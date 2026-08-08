@@ -532,6 +532,7 @@ export function WritingWritePage() {
         load,
         isAbortError,
         setWriting,
+        message,
       });
       setSettingsNodeId(null);
       setSettingsMode('edit');
