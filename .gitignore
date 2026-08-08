@@ -68,3 +68,7 @@ logs/
 *.log
 tmp/
 .temp/
+
+# 导出/竞品勘查临时截图与脚本（结论进正式 docs，不入库）
+docs/_survey_*/
+docs/_review_*/
