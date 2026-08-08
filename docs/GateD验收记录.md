@@ -19,8 +19,17 @@
 ## 命令
 
 ```bash
-cd api && uv run pytest evals/ tests/test_chapters.py -q
+cd api && uv run pytest -q
+# 合入后回归修复验证：209 passed（含 stream mock 指向 openai_compat.get_http_client、
+# score_coverage 先 json.loads 再 normalize）
 ```
+
+## 合入后回归（已修）
+
+| 项 | 说明 |
+|---|---|
+| `test_openai_compat_stream` | 须 mock `openai_compat.get_http_client`（非 `http_pool` 模块属性） |
+| `test_gen_outline_job_persists_score_refs` | `scores_json` 入库为字符串，覆盖率计算前需 `json.loads` |
 
 ## 未纳入（刻意）
 
