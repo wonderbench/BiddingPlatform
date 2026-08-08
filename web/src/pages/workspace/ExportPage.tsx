@@ -1,49 +1,152 @@
 import {
   Alert,
   Button,
+  Checkbox,
+  Collapse,
   Form,
   Input,
   InputNumber,
-  Radio,
   Select,
   Switch,
   Table,
   Typography,
   message,
 } from 'antd';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ApiError,
   confirmWrite,
   createAuditFromWriting,
   downloadExportFile,
+  fetchProject,
+  getExportPreflight,
+  getExportPrefs,
+  listProjectExports,
   pollExportUntilDone,
   startProjectExport,
+  updateExportPrefs,
   waitJobTerminalViaSse,
+  type ExportOptions,
+  type ExportPreflightPublic,
+  type ExportProfile,
+  type ExportPublic,
 } from '../../api/client';
 import { StickyActions } from '../../components/StickyActions';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
+import styles from './ExportPage.module.css';
 
-type HistoryRow = {
-  key: string;
-  time: string;
-  template: string;
-  name: string;
-  exportId: string;
-  status: string;
+const PROFILE_META: Record<
+  ExportProfile,
+  { title: string; desc: string; defaults: ExportOptions }
+> = {
+  normal: {
+    title: '普通明标',
+    desc: '标准标题层级、目录与页码',
+    defaults: {
+      profile: 'normal',
+      font_cn: '宋体',
+      body_font_size_pt: 12,
+      line_height: 1.5,
+      margin_mm: 25,
+      page_numbers: true,
+      include_static_toc: true,
+      header_text: null,
+      blind_mode: false,
+    },
+  },
+  table: {
+    title: '表格强化',
+    desc: '表头浅底、略收紧正文字号',
+    defaults: {
+      profile: 'table',
+      font_cn: '宋体',
+      body_font_size_pt: 10.5,
+      line_height: 1.5,
+      margin_mm: 25,
+      page_numbers: true,
+      include_static_toc: true,
+      header_text: null,
+      blind_mode: false,
+    },
+  },
+  blind: {
+    title: '暗标',
+    desc: '去企业称谓、清空页眉、统一字体',
+    defaults: {
+      profile: 'blind',
+      font_cn: '宋体',
+      body_font_size_pt: 12,
+      line_height: 1.5,
+      margin_mm: 25,
+      page_numbers: true,
+      include_static_toc: true,
+      header_text: null,
+      blind_mode: true,
+    },
+  },
 };
+
+function profileLabel(profile?: string | null, blind?: boolean): string {
+  if (profile === 'blind' || blind) return '暗标';
+  if (profile === 'table') return '表格强化';
+  return '普通明标';
+}
 
 export function ExportPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const [exporting, setExporting] = useState(false);
   const [startingAudit, setStartingAudit] = useState(false);
-  const [blindMode, setBlindMode] = useState(false);
-  const [history, setHistory] = useState<HistoryRow[]>([]);
+  const [savingPrefs, setSavingPrefs] = useState(false);
+  const [options, setOptions] = useState<ExportOptions>(PROFILE_META.normal.defaults);
+  const [history, setHistory] = useState<ExportPublic[]>([]);
+  const [preflight, setPreflight] = useState<ExportPreflightPublic | null>(null);
+  const [projectTitle, setProjectTitle] = useState('');
+  const [saveAsPrefs, setSaveAsPrefs] = useState(true);
+
+  const profile = (options.profile ?? 'normal') as ExportProfile;
+
+  const applyProfile = useCallback((next: ExportProfile) => {
+    setOptions((prev) => ({
+      ...PROFILE_META[next].defaults,
+      // 切换预设时保留用户已调的边距/行距等高级项
+      margin_mm: prev.margin_mm ?? PROFILE_META[next].defaults.margin_mm,
+      line_height: prev.line_height ?? PROFILE_META[next].defaults.line_height,
+      page_numbers: prev.page_numbers ?? true,
+      include_static_toc:
+        next === 'blind'
+          ? PROFILE_META.blind.defaults.include_static_toc
+          : (prev.include_static_toc ?? true),
+    }));
+  }, []);
+
+  const reloadMeta = useCallback(async () => {
+    if (!id) return;
+    const [prefs, list, gate, project] = await Promise.all([
+      getExportPrefs(id),
+      listProjectExports(id),
+      getExportPreflight(id),
+      fetchProject(id),
+    ]);
+    setOptions({ ...PROFILE_META.normal.defaults, ...prefs.options });
+    setHistory(list.items);
+    setPreflight(gate);
+    setProjectTitle(project.title || '');
+  }, [id]);
+
+  useEffect(() => {
+    void reloadMeta().catch((err) => {
+      message.error(err instanceof ApiError ? err.message : '加载导出信息失败');
+    });
+  }, [reloadMeta]);
 
   const startExport = useCallback(async () => {
     if (!id) return;
+    if (preflight && !preflight.can_export) {
+      message.warning('请先完成目录与至少一个章节正文');
+      return;
+    }
     setExporting(true);
     try {
       try {
@@ -54,39 +157,46 @@ export function ExportPage() {
         }
       }
       const { export_id: exportId, job_id: jobId } = await startProjectExport(id, {
-        blind_mode: blindMode,
+        options,
+        blind_mode: Boolean(options.blind_mode || options.profile === 'blind'),
+        save_as_prefs: saveAsPrefs,
       });
-      message.info('正在生成 DOCX，请稍候…');
+      message.info('正在生成 DOCX…');
       try {
         await waitJobTerminalViaSse(jobId);
       } catch {
-        /* 回退轮询导出记录 */
+        /* 回退轮询 */
       }
       const result = await pollExportUntilDone(exportId);
       if (result.status === 'failed') {
         message.error(result.error || '导出失败');
         return;
       }
-      const stamp = new Date().toLocaleString('zh-CN', { hour12: false });
-      setHistory((prev) => [
-        {
-          key: exportId,
-          time: stamp,
-          template: blindMode ? '暗标模板' : '普通模板',
-          name: `技术标_${exportId.slice(0, 8)}.docx`,
-          exportId,
-          status: result.status,
-        },
-        ...prev,
-      ]);
       message.success('导出完成，可点击下载');
+      const list = await listProjectExports(id);
+      setHistory(list.items);
+      const gate = await getExportPreflight(id);
+      setPreflight(gate);
     } catch (err) {
-      const text = err instanceof ApiError ? err.message : '导出失败';
-      message.error(text);
+      message.error(err instanceof ApiError ? err.message : '导出失败');
     } finally {
       setExporting(false);
     }
-  }, [id, blindMode]);
+  }, [id, options, preflight, saveAsPrefs]);
+
+  const savePrefsOnly = useCallback(async () => {
+    if (!id) return;
+    setSavingPrefs(true);
+    try {
+      const saved = await updateExportPrefs(id, options);
+      setOptions({ ...PROFILE_META.normal.defaults, ...saved.options });
+      message.success('已保存导出偏好');
+    } catch (err) {
+      message.error(err instanceof ApiError ? err.message : '保存失败');
+    } finally {
+      setSavingPrefs(false);
+    }
+  }, [id, options]);
 
   const startAudit = useCallback(async () => {
     if (!id) return;
@@ -102,13 +212,17 @@ export function ExportPage() {
     }
   }, [id, navigate]);
 
-  const onDownload = useCallback(async (row: HistoryRow) => {
+  const onDownload = useCallback(async (row: ExportPublic) => {
     try {
-      await downloadExportFile(row.exportId, row.name);
+      await downloadExportFile(row.id, `${projectTitle || '投标文件'}.docx`);
     } catch (err) {
       message.error(err instanceof ApiError ? err.message : '下载失败');
     }
-  }, []);
+  }, [projectTitle]);
+
+  const patchOptions = (patch: Partial<ExportOptions>) => {
+    setOptions((prev) => ({ ...prev, ...patch }));
+  };
 
   return (
     <div className="workspace-page">
@@ -120,76 +234,147 @@ export function ExportPage() {
             <div className="section-title" style={{ marginBottom: 16 }}>
               导出配置
             </div>
-            <Form
-              layout="vertical"
-              initialValues={{
-                format: 'docx',
-                template: '普通模板',
-                font_cn: '宋体',
-                font_size: 14,
-                line_height: '1.5',
-                include_static_toc: false,
-                header_on: false,
-              }}
-            >
-              <Form.Item name="format" label="格式">
-                <Radio.Group>
-                  <Radio value="docx">DOCX</Radio>
-                  <Radio value="pdf" disabled>
-                    PDF（即将推出）
-                  </Radio>
-                </Radio.Group>
-              </Form.Item>
-              <Form.Item name="template" label="样式模板">
-                <Select options={[{ value: '普通模板', label: '普通模板' }]} disabled />
-              </Form.Item>
-              <Alert
-                type="info"
-                showIcon
-                style={{ marginBottom: 16 }}
-                message="当前导出按目录层级生成 Word 标题，正文取自已保存章节 Markdown（空段以标题占位）。"
-              />
-              <div className="form-grid-2">
-                <Form.Item name="font_cn" label="中文字体">
-                  <Select
-                    disabled
-                    options={['宋体', '黑体', '仿宋', '楷体'].map((v) => ({ value: v, label: v }))}
-                  />
-                </Form.Item>
-                <Form.Item name="font_size" label="字号">
-                  <Select disabled options={[12, 14, 16].map((v) => ({ value: v, label: String(v) }))} />
-                </Form.Item>
-                <Form.Item name="line_height" label="行距">
-                  <Select
-                    disabled
-                    options={[
-                      { value: '1.5', label: '1.5 倍' },
-                      { value: 'fixed', label: '固定值' },
-                    ]}
-                  />
-                </Form.Item>
-                <Form.Item name="margin" label="页边距(mm)">
-                  <InputNumber min={10} max={40} defaultValue={25} style={{ width: '100%' }} disabled />
-                </Form.Item>
+
+            <div className={styles.presetGrid}>
+              {(Object.keys(PROFILE_META) as ExportProfile[]).map((key) => {
+                const meta = PROFILE_META[key];
+                const active = profile === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`${styles.presetCard} ${active ? styles.presetCardActive : ''}`}
+                    onClick={() => applyProfile(key)}
+                  >
+                    <div className={styles.presetTitle}>{meta.title}</div>
+                    <div className={styles.presetDesc}>{meta.desc}</div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {preflight ? (
+              <div className={styles.checkList}>
+                <Typography.Text strong>导出前检查</Typography.Text>
+                <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+                  {preflight.checks.map((c) => (
+                    <li key={c.id}>
+                      <Typography.Text type={c.ok ? undefined : 'danger'}>
+                        {c.ok ? '✓' : '✗'} {c.message}
+                      </Typography.Text>
+                    </li>
+                  ))}
+                </ul>
+                {profile === 'blind' && (preflight.blind_hits?.length ?? 0) > 0 ? (
+                  <div className={styles.blindHits}>
+                    暗标提示：正文/目录仍可能含「{(preflight.blind_hits ?? []).slice(0, 5).join('、')}」
+                    {(preflight.blind_hits?.length ?? 0) > 5 ? '…' : ''}，导出会尝试隐去企业称谓。
+                  </div>
+                ) : null}
               </div>
-              <Form.Item name="header_on" label="页眉页脚" valuePropName="checked">
-                <Switch disabled />
-              </Form.Item>
-              <Form.Item name="header_text">
-                <Input placeholder="页眉文案" disabled />
-              </Form.Item>
-              <Form.Item name="include_static_toc" label="静态目录页" valuePropName="checked">
-                <Switch disabled />
-              </Form.Item>
+            ) : null}
 
-              <Form.Item label="暗标模式" tooltip="隐藏主标题中的项目名并弱化正文中的企业称谓">
-                <Switch checked={blindMode} onChange={setBlindMode} />
-              </Form.Item>
+            <Collapse
+              size="small"
+              items={[
+                {
+                  key: 'advanced',
+                  label: '高级排版',
+                  children: (
+                    <Form layout="vertical" size="small">
+                      <div className="form-grid-2">
+                        <Form.Item label="中文字体">
+                          <Select
+                            value={options.font_cn ?? '宋体'}
+                            disabled={profile === 'blind'}
+                            options={['宋体', '黑体', '仿宋', '楷体'].map((v) => ({
+                              value: v,
+                              label: v,
+                            }))}
+                            onChange={(font_cn) => patchOptions({ font_cn })}
+                          />
+                        </Form.Item>
+                        <Form.Item label="正文字号(pt)">
+                          <Select
+                            value={options.body_font_size_pt ?? 12}
+                            disabled={profile === 'blind'}
+                            options={[10.5, 12, 14, 16].map((v) => ({
+                              value: v,
+                              label: String(v),
+                            }))}
+                            onChange={(body_font_size_pt) => patchOptions({ body_font_size_pt })}
+                          />
+                        </Form.Item>
+                        <Form.Item label="行距">
+                          <Select
+                            value={options.line_height ?? 1.5}
+                            options={[
+                              { value: 1.5, label: '1.5 倍' },
+                              { value: 1.0, label: '单倍' },
+                              { value: 2.0, label: '2 倍' },
+                            ]}
+                            onChange={(line_height) => patchOptions({ line_height })}
+                          />
+                        </Form.Item>
+                        <Form.Item label="页边距(mm)">
+                          <InputNumber
+                            min={10}
+                            max={40}
+                            style={{ width: '100%' }}
+                            value={options.margin_mm ?? 25}
+                            onChange={(v) => patchOptions({ margin_mm: Number(v) || 25 })}
+                          />
+                        </Form.Item>
+                      </div>
+                      <Form.Item label="页码">
+                        <Switch
+                          checked={options.page_numbers !== false}
+                          onChange={(page_numbers) => patchOptions({ page_numbers })}
+                        />
+                      </Form.Item>
+                      <Form.Item label="静态目录页">
+                        <Switch
+                          checked={options.include_static_toc !== false}
+                          onChange={(include_static_toc) => patchOptions({ include_static_toc })}
+                        />
+                      </Form.Item>
+                      <Form.Item label="页眉文案">
+                        <Input
+                          placeholder={profile === 'blind' ? '暗标模式已禁用页眉' : '可选'}
+                          disabled={profile === 'blind'}
+                          value={options.header_text ?? ''}
+                          onChange={(e) =>
+                            patchOptions({ header_text: e.target.value || null })
+                          }
+                        />
+                      </Form.Item>
+                    </Form>
+                  ),
+                },
+              ]}
+            />
 
-              <Button type="primary" block style={{ marginTop: 24 }} loading={exporting} onClick={startExport}>
-                开始导出
-              </Button>
-            </Form>
+            <Checkbox
+              style={{ marginTop: 12 }}
+              checked={saveAsPrefs}
+              onChange={(e) => setSaveAsPrefs(e.target.checked)}
+            >
+              导出时保存为项目偏好
+            </Checkbox>
+
+            <Button
+              type="primary"
+              block
+              style={{ marginTop: 16 }}
+              loading={exporting}
+              disabled={Boolean(preflight && !preflight.can_export)}
+              onClick={() => void startExport()}
+            >
+              开始导出
+            </Button>
+            <Button block style={{ marginTop: 8 }} loading={savingPrefs} onClick={() => void savePrefsOnly()}>
+              仅保存偏好
+            </Button>
           </div>
 
           <div className="card panel">
@@ -198,38 +383,90 @@ export function ExportPage() {
             </div>
             <div className="export-preview">
               <div className="export-preview-page">
-                <Typography.Title level={4}>封面</Typography.Title>
-                <Typography.Paragraph>导出文件将使用项目标题作为文档主标题。</Typography.Paragraph>
+                <Typography.Title level={5}>封面</Typography.Title>
+                <Typography.Paragraph>
+                  {profile === 'blind' ? '投标文件' : projectTitle || '项目标题'}
+                </Typography.Paragraph>
+                <Typography.Paragraph type="secondary">
+                  {profileLabel(profile)} · {options.font_cn}/{options.body_font_size_pt}pt
+                </Typography.Paragraph>
               </div>
               <div className="export-preview-page">
-                <Typography.Title level={5}>目录与正文</Typography.Title>
+                <Typography.Title level={5}>目录</Typography.Title>
                 <Typography.Paragraph type="secondary">
-                  按已确认目录顺序输出各级标题；有正文的叶子章节追加段落。
+                  {options.include_static_toc === false
+                    ? '本次不生成静态目录页'
+                    : '按已确认目录输出静态目录'}
+                </Typography.Paragraph>
+              </div>
+              <div className="export-preview-page">
+                <Typography.Title level={5}>正文</Typography.Title>
+                <Typography.Paragraph type="secondary">
+                  叶子章节 Markdown → 段落/列表/表格/图片；页边距 {options.margin_mm}mm
+                </Typography.Paragraph>
+              </div>
+              <div className="export-preview-page">
+                <Typography.Title level={5}>页眉页脚</Typography.Title>
+                <Typography.Paragraph type="secondary">
+                  {profile === 'blind'
+                    ? '暗标：无页眉文案'
+                    : options.header_text
+                      ? `页眉：${options.header_text}`
+                      : '无页眉'}
+                  {' · '}
+                  {options.page_numbers === false ? '无页码' : '页脚页码'}
                 </Typography.Paragraph>
               </div>
             </div>
 
+            {preflight && !preflight.can_export ? (
+              <Alert
+                style={{ marginTop: 16 }}
+                type="warning"
+                showIcon
+                message="暂不可导出，请先完成目录与正文"
+              />
+            ) : null}
+
             <div className="section-title" style={{ margin: '24px 0 12px' }}>
-              导出历史（本次会话）
+              导出历史
             </div>
             <Table
               size="small"
               pagination={false}
-              rowKey="key"
+              rowKey="id"
               locale={{ emptyText: '尚无导出记录' }}
               dataSource={history}
               columns={[
-                { title: '时间', dataIndex: 'time', width: 160 },
-                { title: '模板', dataIndex: 'template', width: 120 },
-                { title: '文件', dataIndex: 'name' },
+                {
+                  title: '时间',
+                  dataIndex: 'created_at',
+                  width: 170,
+                  render: (v: string) =>
+                    new Date(v).toLocaleString('zh-CN', { hour12: false }),
+                },
+                {
+                  title: '预设',
+                  width: 100,
+                  render: (_: unknown, row: ExportPublic) =>
+                    profileLabel(row.profile, row.blind_mode),
+                },
+                {
+                  title: '状态',
+                  dataIndex: 'status',
+                  width: 90,
+                },
                 {
                   title: '操作',
                   width: 80,
-                  render: (_value, row) => (
-                    <Button type="link" style={{ padding: 0 }} onClick={() => onDownload(row)}>
-                      下载
-                    </Button>
-                  ),
+                  render: (_: unknown, row: ExportPublic) =>
+                    row.download_ready ? (
+                      <Button type="link" style={{ padding: 0 }} onClick={() => void onDownload(row)}>
+                        下载
+                      </Button>
+                    ) : (
+                      '—'
+                    ),
                 },
               ]}
             />

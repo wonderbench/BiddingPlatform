@@ -25,6 +25,8 @@ class Project(Base):
     parse_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
     # 项目显式引用的知识库条目 id 列表（JSON 数组）
     knowledge_ids_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 导出页偏好（ExportOptions JSON），刷新后回填
+    export_prefs_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

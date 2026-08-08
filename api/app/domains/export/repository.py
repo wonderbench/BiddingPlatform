@@ -23,3 +23,12 @@ class ExportRepository:
             Export.project_id == project_id,
         )
         return self._db.scalars(stmt).first()
+
+    def list_by_project(self, project_id: str, *, limit: int = 50) -> list[Export]:
+        stmt = (
+            select(Export)
+            .where(Export.project_id == project_id)
+            .order_by(Export.created_at.desc())
+            .limit(limit)
+        )
+        return list(self._db.scalars(stmt).all())

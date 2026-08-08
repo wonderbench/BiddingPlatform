@@ -1,0 +1,41 @@
+.presetGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-3, 12px);
+  margin-bottom: var(--space-4, 16px);
+}
+
+.presetCard {
+  border: 1px solid var(--color-border, #d9d9d9);
+  border-radius: var(--radius-md, 8px);
+  padding: var(--space-3, 12px);
+  cursor: pointer;
+  background: var(--color-bg-elevated, #fff);
+  text-align: left;
+}
+
+.presetCardActive {
+  border-color: var(--color-primary, #1677ff);
+  box-shadow: 0 0 0 1px var(--color-primary, #1677ff);
+}
+
+.presetTitle {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.presetDesc {
+  color: var(--color-text-secondary, #666);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.checkList {
+  margin-bottom: var(--space-4, 16px);
+}
+
+.blindHits {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--color-warning, #d48806);
+}

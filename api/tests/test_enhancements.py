@@ -164,6 +164,8 @@ def test_export_accepts_blind_mode_flag(client: TestClient, db_session: Session)
     assert job is not None
     payload = json.loads(job.payload_json or "{}")
     assert payload.get("blind_mode") is True
+    assert payload.get("options", {}).get("blind_mode") is True
+    assert payload.get("options", {}).get("profile") == "blind"
 
 
 def test_job_sse_streams_until_terminal(client: TestClient, db_session: Session) -> None:

@@ -11,8 +11,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.domains.chapters.repository import ChapterRepository
-from app.domains.export.enums import ExportStatus
+from app.domains.export.enums import ExportProfile, ExportStatus
 from app.domains.export.models import Export
+from app.domains.export.options import options_from_payload
 from app.domains.export.score_index import build_score_index_rows, load_scores_from_parse_row
 from app.domains.export.service import ExportService
 from app.domains.images.models import GalleryImage
@@ -20,7 +21,7 @@ from app.domains.jobs.models import Job
 from app.domains.outline.repository import OutlineRepository
 from app.domains.parse.models import ParseResult
 from app.domains.projects.models import Project
-from app.integrations.docx_export import build_project_docx, save_docx
+from app.integrations.docx_export import DocxExportOptions, build_project_docx, save_docx
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,21 @@ def _make_gallery_image_resolver(db: Session, files_root: Path):
         return path if path.is_file() else None
 
     return resolve
+
+
+def _to_docx_options(payload: dict) -> DocxExportOptions:
+    options = options_from_payload(payload)
+    return DocxExportOptions(
+        font_cn=options.font_cn,
+        body_font_size_pt=options.body_font_size_pt,
+        line_height=options.line_height,
+        margin_mm=options.margin_mm,
+        page_numbers=options.page_numbers,
+        include_static_toc=options.include_static_toc,
+        header_text=options.header_text,
+        blind_mode=options.blind_mode,
+        emphasize_tables=options.profile == ExportProfile.TABLE,
+    )
 
 
 def handle_export_docx(db: Session, job: Job) -> dict:
@@ -96,7 +112,7 @@ def handle_export_docx(db: Session, job: Job) -> dict:
             db.commit()
             raise ExportJobError("没有可导出的章节正文")
 
-        blind_mode = bool(payload.get("blind_mode"))
+        docx_options = _to_docx_options(payload)
 
         sections: list[tuple[int, str, str | None, str]] = []
         for node in flat:
@@ -120,15 +136,21 @@ def handle_export_docx(db: Session, job: Job) -> dict:
         doc = build_project_docx(
             project.title,
             sections,
-            blind_mode=blind_mode,
+            blind_mode=docx_options.blind_mode,
             score_index_rows=score_index_rows,
             resolve_image=_make_gallery_image_resolver(db, files_root),
+            options=docx_options,
         )
         out_path = ExportService.export_file_path(project_id, export_id)
         save_docx(doc, out_path)
 
         export_row.path = str(out_path)
         export_row.status = ExportStatus.SUCCEEDED.value
+        # 回写规范化后的 options，便于历史列表展示
+        export_row.options_json = json.dumps(
+            options_from_payload(payload).model_dump(mode="json"),
+            ensure_ascii=False,
+        )
         db.commit()
 
         logger.info("export_docx succeeded project=%s export=%s path=%s", project_id, export_id, out_path)

@@ -819,8 +819,184 @@
         "title": "EnterpriseProfileUpdateRequest",
         "type": "object"
       },
+      "ExportCheckItem": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "ok",
+          "message"
+        ],
+        "title": "ExportCheckItem",
+        "type": "object"
+      },
+      "ExportListPublic": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExportPublic"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ExportListPublic",
+        "type": "object"
+      },
+      "ExportOptions": {
+        "description": "写入 DOCX 的排版选项；由预设灌默认值，可被高级项覆盖。",
+        "properties": {
+          "blind_mode": {
+            "default": false,
+            "title": "Blind Mode",
+            "type": "boolean"
+          },
+          "body_font_size_pt": {
+            "default": 12,
+            "maximum": 42.0,
+            "minimum": 9.0,
+            "title": "Body Font Size Pt",
+            "type": "number"
+          },
+          "font_cn": {
+            "default": "宋体",
+            "enum": [
+              "宋体",
+              "黑体",
+              "仿宋",
+              "楷体"
+            ],
+            "title": "Font Cn",
+            "type": "string"
+          },
+          "header_text": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Header Text"
+          },
+          "include_static_toc": {
+            "default": true,
+            "title": "Include Static Toc",
+            "type": "boolean"
+          },
+          "line_height": {
+            "default": 1.5,
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Line Height",
+            "type": "number"
+          },
+          "margin_mm": {
+            "default": 25,
+            "maximum": 40.0,
+            "minimum": 10.0,
+            "title": "Margin Mm",
+            "type": "number"
+          },
+          "page_numbers": {
+            "default": true,
+            "title": "Page Numbers",
+            "type": "boolean"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ExportProfile",
+            "default": "normal"
+          }
+        },
+        "title": "ExportOptions",
+        "type": "object"
+      },
+      "ExportPreflightPublic": {
+        "properties": {
+          "blind_hits": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blind Hits",
+            "type": "array"
+          },
+          "can_export": {
+            "default": true,
+            "title": "Can Export",
+            "type": "boolean"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ExportCheckItem"
+            },
+            "title": "Checks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "checks"
+        ],
+        "title": "ExportPreflightPublic",
+        "type": "object"
+      },
+      "ExportPrefsPublic": {
+        "properties": {
+          "options": {
+            "$ref": "#/components/schemas/ExportOptions"
+          }
+        },
+        "required": [
+          "options"
+        ],
+        "title": "ExportPrefsPublic",
+        "type": "object"
+      },
+      "ExportPrefsUpdateRequest": {
+        "properties": {
+          "options": {
+            "$ref": "#/components/schemas/ExportOptions"
+          }
+        },
+        "required": [
+          "options"
+        ],
+        "title": "ExportPrefsUpdateRequest",
+        "type": "object"
+      },
+      "ExportProfile": {
+        "description": "导出样式预设：普通明标 / 表格强化 / 暗标。",
+        "enum": [
+          "normal",
+          "table",
+          "blind"
+        ],
+        "title": "ExportProfile",
+        "type": "string"
+      },
       "ExportPublic": {
         "properties": {
+          "blind_mode": {
+            "default": false,
+            "title": "Blind Mode",
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -847,6 +1023,17 @@
             "title": "Id",
             "type": "string"
           },
+          "options": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportOptions"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "path": {
             "anyOf": [
               {
@@ -858,6 +1045,18 @@
             ],
             "default": null,
             "title": "Path"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
           },
           "project_id": {
             "title": "Project Id",
@@ -879,10 +1078,26 @@
         "type": "object"
       },
       "ExportStartRequest": {
+        "description": "启动导出。options 优先；blind_mode 保留兼容旧前端。",
         "properties": {
           "blind_mode": {
             "default": false,
             "title": "Blind Mode",
+            "type": "boolean"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportOptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "save_as_prefs": {
+            "default": false,
+            "title": "Save As Prefs",
             "type": "boolean"
           }
         },
@@ -6601,6 +6816,210 @@
           }
         ],
         "summary": "Start Project Export",
+        "tags": [
+          "export"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/export/preflight": {
+      "get": {
+        "operationId": "export_preflight_api_v1_projects__project_id__export_preflight_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Export Preflight Api V1 Projects  Project Id  Export Preflight Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Export Preflight",
+        "tags": [
+          "export"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/export/prefs": {
+      "get": {
+        "operationId": "get_export_prefs_api_v1_projects__project_id__export_prefs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Export Prefs Api V1 Projects  Project Id  Export Prefs Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Export Prefs",
+        "tags": [
+          "export"
+        ]
+      },
+      "put": {
+        "operationId": "update_export_prefs_api_v1_projects__project_id__export_prefs_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportPrefsUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Update Export Prefs Api V1 Projects  Project Id  Export Prefs Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Export Prefs",
+        "tags": [
+          "export"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/exports": {
+      "get": {
+        "operationId": "list_project_exports_api_v1_projects__project_id__exports_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Project Exports Api V1 Projects  Project Id  Exports Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Project Exports",
         "tags": [
           "export"
         ]
