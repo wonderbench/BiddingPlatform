@@ -77,7 +77,9 @@ def _to_docx_options(payload: dict) -> DocxExportOptions:
         options.margin_mm if options.margin_mm is not None else options.margin_top_mm
     )
     return DocxExportOptions(
+        paper_size=options.paper_size,
         font_cn=options.font_cn,
+        font_en=options.font_en,
         body_font_size_pt=options.body_font_size_pt,
         line_height=options.line_height,
         margin_mm=margin_legacy,
@@ -85,6 +87,8 @@ def _to_docx_options(payload: dict) -> DocxExportOptions:
         margin_bottom_mm=options.margin_bottom_mm,
         margin_left_mm=options.margin_left_mm,
         margin_right_mm=options.margin_right_mm,
+        header_distance_mm=options.header_distance_mm,
+        footer_distance_mm=options.footer_distance_mm,
         page_numbers=options.page_numbers,
         page_number_align=options.page_number_align,
         page_number_format=options.page_number_format,
@@ -101,6 +105,9 @@ def _to_docx_options(payload: dict) -> DocxExportOptions:
         table_header_fill=ts.header_fill,
         table_odd_row_fill=ts.odd_row_fill,
         table_even_row_fill=ts.even_row_fill,
+        include_score_index=options.include_score_index,
+        chapter_section_break=options.chapter_section_break,
+        cover_enabled=options.cover_enabled,
     )
 
 
@@ -158,13 +165,15 @@ def handle_export_docx(db: Session, job: Job) -> dict:
 
         parse_row = db.get(ParseResult, project_id)
         raw_scores = load_scores_from_parse_row(parse_row)
-        score_index_rows = build_score_index_rows(
-            raw_scores,
-            flat,
-            load_score_refs=OutlineRepository.loads_score_refs,
-        )
-        if not score_index_rows:
-            score_index_rows = None
+        score_index_rows = None
+        if docx_options.include_score_index:
+            score_index_rows = build_score_index_rows(
+                raw_scores,
+                flat,
+                load_score_refs=OutlineRepository.loads_score_refs,
+            )
+            if not score_index_rows:
+                score_index_rows = None
 
         actor = db.get(User, user_id)
         if actor is None:

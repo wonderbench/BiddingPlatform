@@ -24,10 +24,12 @@ _BLIND_HINT_RE = re.compile(
 
 
 def _default_heading_styles(body_pt: float, font_cn: str) -> HeadingStylesOptions:
+    # 正式标书：章黑体4号居中；节/条黑体小4；缺省字体用黑体而非正文宋体
+    _ = body_pt, font_cn
     return HeadingStylesOptions(
-        h1=HeadingStyleOptions(font_cn=font_cn, size_pt=max(body_pt + 4, 16), align="center"),
-        h2=HeadingStyleOptions(font_cn=font_cn, size_pt=max(body_pt + 2, 14), align="left"),
-        h3=HeadingStyleOptions(font_cn=font_cn, size_pt=max(body_pt + 1, 12), align="left"),
+        h1=HeadingStyleOptions(font_cn="黑体", size_pt=14, align="center"),
+        h2=HeadingStyleOptions(font_cn="黑体", size_pt=12, align="left"),
+        h3=HeadingStyleOptions(font_cn="黑体", size_pt=12, align="left"),
     )
 
 
@@ -64,10 +66,12 @@ def resolve_export_options(body: ExportStartRequest | None) -> ExportOptions:
             even_row_fill=None,
         )
         base.heading_styles = HeadingStylesOptions(
-            h1=HeadingStyleOptions(font_cn="宋体", size_pt=14, align="left"),
-            h2=HeadingStyleOptions(font_cn="宋体", size_pt=12, align="left"),
-            h3=HeadingStyleOptions(font_cn="宋体", size_pt=12, align="left"),
+            h1=HeadingStyleOptions(font_cn="黑体", size_pt=14, align="left"),
+            h2=HeadingStyleOptions(font_cn="黑体", size_pt=12, align="left"),
+            h3=HeadingStyleOptions(font_cn="黑体", size_pt=12, align="left"),
         )
+        # 暗标：不分章页眉（避免暴露结构外的标识时仍保留分节但不写章名）
+        base.chapter_section_break = False
     elif base.profile == ExportProfile.TABLE:
         base.include_static_toc = True
         if base.body_font_size_pt == 12:

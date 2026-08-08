@@ -2,10 +2,11 @@ import type { ExportOptions, ExportProfile } from '../../api/client';
 import type { HeadingStylesOptions } from '../../api/generated/models/headingStylesOptions';
 import type { TableStyleOptions } from '../../api/generated/models/tableStyleOptions';
 
+/** 正式标书默认：章黑体4号居中；节/条黑体小4居左 */
 const DEFAULT_HEADING_STYLES: HeadingStylesOptions = {
-  h1: { font_cn: null, size_pt: 16, align: 'center' },
-  h2: { font_cn: null, size_pt: 14, align: 'left' },
-  h3: { font_cn: null, size_pt: 12, align: 'left' },
+  h1: { font_cn: '黑体', size_pt: 14, align: 'center' },
+  h2: { font_cn: '黑体', size_pt: 12, align: 'left' },
+  h3: { font_cn: '黑体', size_pt: 12, align: 'left' },
 };
 
 const NEUTRAL_TABLE_STYLE: TableStyleOptions = {
@@ -30,14 +31,18 @@ function baseOptions(
 ): ExportOptions {
   return {
     profile,
+    paper_size: 'a4',
     font_cn: '宋体',
+    font_en: 'Times New Roman',
     body_font_size_pt: 12,
-    line_height: 1.5,
+    line_height: 1.25,
     margin_mm: 25,
     margin_top_mm: 25,
     margin_bottom_mm: 25,
     margin_left_mm: 25,
     margin_right_mm: 25,
+    header_distance_mm: 20,
+    footer_distance_mm: 20,
     page_numbers: true,
     page_number_align: 'center',
     page_number_format: 'numeric',
@@ -47,6 +52,8 @@ function baseOptions(
     header_text: null,
     heading_styles: { ...DEFAULT_HEADING_STYLES },
     table_style: { ...NEUTRAL_TABLE_STYLE },
+    include_score_index: true,
+    chapter_section_break: true,
     cover_enabled: false,
     image_frame_enabled: false,
     header_background_key: null,
@@ -61,7 +68,7 @@ export const PROFILE_META: Record<
 > = {
   normal: {
     title: '普通明标',
-    desc: '标准标题层级、目录与页码',
+    desc: 'A4 正式版式、自动目录与按章分节',
     defaults: baseOptions('normal'),
   },
   table: {
@@ -78,6 +85,7 @@ export const PROFILE_META: Record<
     defaults: baseOptions('blind', {
       blind_mode: true,
       header_text: null,
+      chapter_section_break: false,
       table_style: { ...NEUTRAL_TABLE_STYLE },
     }),
   },
