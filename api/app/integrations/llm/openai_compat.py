@@ -39,8 +39,13 @@ def chat(
     timeout_sec: float = 120.0,
     temperature: float = 0.4,
     max_tokens: int | None = None,
+    response_format: dict | None = None,
 ) -> LlmResult:
-    """非流式对话，返回 assistant 文本与 token 用量（缺失时记 0）。"""
+    """非流式对话，返回 assistant 文本与 token 用量（缺失时记 0）。
+
+    response_format：可选透传（如 json_schema）。部分兼容网关不支持时会 400；
+    调用方若需回退，可捕获后去掉 response_format 重试（本层不自动吞语义）。
+    """
     url = f"{_normalize_base_url(base_url)}/chat/completions"
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -54,6 +59,8 @@ def chat(
     }
     if max_tokens is not None and max_tokens > 0:
         body["max_tokens"] = int(max_tokens)
+    if response_format is not None:
+        body["response_format"] = response_format
 
     client = get_http_client()
     t0 = time.monotonic()
@@ -117,9 +124,13 @@ def chat_stream(
     timeout_sec: float = 120.0,
     temperature: float = 0.4,
     max_tokens: int | None = None,
+    response_format: dict | None = None,
     on_delta: Callable[[str], None] | None = None,
 ) -> LlmResult:
-    """流式对话：累积正文并回调 on_delta(accumulated)，返回最终 LlmResult。"""
+    """流式对话：累积正文并回调 on_delta(accumulated)，返回最终 LlmResult。
+
+    response_format 透传规则同 chat()：不支持时由调用方决定是否去字段重试。
+    """
     url = f"{_normalize_base_url(base_url)}/chat/completions"
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -134,6 +145,8 @@ def chat_stream(
     }
     if max_tokens is not None and max_tokens > 0:
         body["max_tokens"] = int(max_tokens)
+    if response_format is not None:
+        body["response_format"] = response_format
 
     accumulated = ""
     usage = LlmUsage(prompt_tokens=0, completion_tokens=0, total_tokens=0)

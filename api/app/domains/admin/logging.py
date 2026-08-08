@@ -68,6 +68,14 @@ def record_usage(
     prompt_version: str | None = None,
     retries: int = 0,
     fallback: str | None = None,
+    rendered_prompt_hash: str | None = None,
+    industry_profile: str | None = None,
+    input_chars: int | None = None,
+    output_chars: int | None = None,
+    requested_max_tokens: int | None = None,
+    finish_reason: str | None = None,
+    validation_status: str | None = None,
+    context_truncated: bool | None = None,
 ) -> None:
     try:
         with db.begin_nested():
@@ -93,6 +101,14 @@ def record_usage(
                     prompt_version=prompt_version,
                     retries=int(retries or 0),
                     fallback=fallback,
+                    rendered_prompt_hash=rendered_prompt_hash,
+                    industry_profile=industry_profile,
+                    input_chars=input_chars,
+                    output_chars=output_chars,
+                    requested_max_tokens=requested_max_tokens,
+                    finish_reason=finish_reason,
+                    validation_status=validation_status,
+                    context_truncated=context_truncated,
                 )
             )
     except Exception:

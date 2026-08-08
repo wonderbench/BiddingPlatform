@@ -237,6 +237,15 @@ class ChapterService:
             job_payload["force"] = True
         if payload.model_ref:
             job_payload["model_ref"] = payload.model_ref.strip()
+        from app.domains.projects.models import Project
+        from app.integrations.llm.prompts import build_prompt_snapshot
+
+        project = self._db.get(Project, project_id)
+        job_payload["prompt_snapshot"] = build_prompt_snapshot(
+            "chapter.write",
+            biz_type=getattr(project, "biz_type", None) if project else None,
+            biz_subtype=getattr(project, "biz_subtype", None) if project else None,
+        )
         payload_json = json.dumps(job_payload, ensure_ascii=False)
 
         # 同 payload 未结束 Job 仍复用，避免双击误报 NODE_BUSY
@@ -277,6 +286,15 @@ class ChapterService:
         job_payload: dict[str, object] = {"chapter_id": chapter_id}
         if payload and payload.model_ref:
             job_payload["model_ref"] = payload.model_ref.strip()
+        from app.domains.projects.models import Project
+        from app.integrations.llm.prompts import build_prompt_snapshot
+
+        project = self._db.get(Project, project_id)
+        job_payload["prompt_snapshot"] = build_prompt_snapshot(
+            "chapter.rewrite",
+            biz_type=getattr(project, "biz_type", None) if project else None,
+            biz_subtype=getattr(project, "biz_subtype", None) if project else None,
+        )
         payload_json = json.dumps(job_payload, ensure_ascii=False)
         existing = self._job_repo.find_active(
             job_type=JobType.REWRITE_CHAPTER.value,

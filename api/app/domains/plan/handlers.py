@@ -21,9 +21,9 @@ from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.integrations.llm.credentials import resolve_llm_for_user
 from app.integrations.llm import openai_compat
-from app.integrations.llm.prompts import get_prompt
+from app.integrations.llm.prompts import render_plan_generate
 from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
-from app.integrations.llm.base import ChatMessage, LlmError
+from app.integrations.llm.base import LlmError
 
 logger = logging.getLogger(__name__)
 
@@ -112,11 +112,8 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         db.commit()
 
     context = build_parse_context(db, project_id, purpose="plan")
-    plan_spec = get_prompt("plan.generate")
-    messages = [
-        ChatMessage(role="system", content=plan_spec.system),
-        ChatMessage(role="user", content=plan_user_prompt(context)),
-    ]
+    rendered = render_plan_generate(user_content=plan_user_prompt(context))
+    messages = list(rendered.messages)
 
     last_commit_len = 0
     last_commit_at = 0.0  # 迫使首包立刻落库
@@ -151,6 +148,8 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
+            temperature=rendered.temperature,
+            max_tokens=rendered.max_tokens,
             on_delta=_commit_partial,
         )
         content = llm_out.content
@@ -167,6 +166,12 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
             operation="gen_plan",
             status="failed",
             error_code="llm_error",
+            prompt_key=rendered.key,
+            prompt_version=rendered.version,
+            rendered_prompt_hash=rendered.prompt_hash,
+            input_chars=rendered.input_chars,
+            requested_max_tokens=rendered.max_tokens,
+            context_truncated=rendered.context_truncated,
         )
         # 失败：恢复正式稿，清除 draft
         failed = db.get(WritingPlan, project_id)
@@ -235,6 +240,17 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         completion_tokens=llm_out.usage.completion_tokens,
         total_tokens=llm_out.usage.total_tokens,
         status="succeeded",
+        duration_ms=llm_out.duration_ms,
+        ttft_ms=llm_out.ttft_ms,
+        prompt_key=rendered.key,
+        prompt_version=rendered.version,
+        rendered_prompt_hash=rendered.prompt_hash,
+        input_chars=rendered.input_chars,
+        output_chars=len(content or ""),
+        requested_max_tokens=rendered.max_tokens,
+        finish_reason=llm_out.finish_reason,
+        context_truncated=rendered.context_truncated,
+        retries=llm_out.retries,
     )
 
     final = db.get(WritingPlan, project_id) or WritingPlan(project_id=project_id)
@@ -250,9 +266,9 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         failed=False,
         draft_md=None,
         prior_content_md=None,
-        prompt_key=plan_spec.key,
-        prompt_version=plan_spec.version,
-        prompt_hash=plan_spec.content_hash,
+        prompt_key=rendered.key,
+        prompt_version=rendered.version,
+        prompt_hash=rendered.prompt_hash,
     )
     # _merge_meta 会写入 null 键；显式去掉恢复字段
     try:
