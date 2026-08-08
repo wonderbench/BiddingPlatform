@@ -2815,17 +2815,6 @@
         "title": "ParseStartRequest",
         "type": "object"
       },
-      "ParseStatus": {
-        "enum": [
-          "pending",
-          "running",
-          "succeeded",
-          "failed",
-          "manual"
-        ],
-        "title": "ParseStatus",
-        "type": "string"
-      },
       "PasswordChangeRequest": {
         "properties": {
           "new_password": {
@@ -3079,6 +3068,7 @@
         "type": "object"
       },
       "ProjectCreateRequest": {
+        "description": "通用创建不含工作流字段；步骤仅由解析/规划/目录/正文确认用例推进。",
         "properties": {
           "appellation": {
             "anyOf": [
@@ -3097,10 +3087,6 @@
             "maxLength": 32,
             "title": "Biz Type",
             "type": "string"
-          },
-          "current_step": {
-            "$ref": "#/components/schemas/ProjectStep",
-            "default": "draft"
           },
           "knowledge_ids": {
             "items": {
@@ -3193,19 +3179,8 @@
         "title": "ProjectPublic",
         "type": "object"
       },
-      "ProjectStep": {
-        "enum": [
-          "draft",
-          "extract",
-          "plan",
-          "outline",
-          "write",
-          "export"
-        ],
-        "title": "ProjectStep",
-        "type": "string"
-      },
       "ProjectUpdateRequest": {
+        "description": "通用 PATCH 不含 current_step / parse_status，防止客户端跳步。",
         "properties": {
           "appellation": {
             "anyOf": [
@@ -3231,16 +3206,6 @@
             ],
             "title": "Biz Type"
           },
-          "current_step": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProjectStep"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "knowledge_ids": {
             "anyOf": [
               {
@@ -3254,16 +3219,6 @@
               }
             ],
             "title": "Knowledge Ids"
-          },
-          "parse_status": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ParseStatus"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "title": {
             "anyOf": [

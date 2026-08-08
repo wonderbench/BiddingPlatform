@@ -10,13 +10,15 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.domains.auth.models import User
 from app.domains.chapters.repository import ChapterRepository
 from app.domains.export.enums import ExportStatus
 from app.domains.export.models import Export
 from app.domains.export.options import options_from_payload
 from app.domains.export.score_index import build_score_index_rows, load_scores_from_parse_row
 from app.domains.export.service import ExportService
-from app.domains.images.models import GalleryImage
+from app.domains.images.access import assert_gallery_image_access
+from app.domains.images.errors import GalleryImageNotFoundError, GalleryNotFoundError
 from app.domains.jobs.models import Job
 from app.domains.outline.repository import OutlineRepository
 from app.domains.parse.models import ParseResult
@@ -39,15 +41,19 @@ def _fail_export(export_row: Export, message: str) -> None:
     export_row.error = message
 
 
-def _make_gallery_image_resolver(db: Session, files_root: Path):
-    """将正文中的图库鉴权 URL 解析为本地文件路径。"""
+def _make_gallery_image_resolver(db: Session, files_root: Path, user: User):
+    """将正文中的图库鉴权 URL 解析为本地文件路径；须通过图库可见性断言。"""
 
     def resolve(url: str) -> Path | None:
         match = _GALLERY_FILE_RE.search(url or "")
         if not match:
             return None
-        row = db.get(GalleryImage, match.group(1))
-        if row is None or not (row.path or "").strip():
+        try:
+            # 复用图库 access：禁止把他人私有图嵌入导出 DOCX
+            row = assert_gallery_image_access(db, user, match.group(1), write=False)
+        except (GalleryImageNotFoundError, GalleryNotFoundError):
+            return None
+        if not (row.path or "").strip():
             return None
         path = files_root / row.path
         return path if path.is_file() else None
@@ -160,13 +166,19 @@ def handle_export_docx(db: Session, job: Job) -> dict:
         if not score_index_rows:
             score_index_rows = None
 
+        actor = db.get(User, user_id)
+        if actor is None:
+            _fail_export(export_row, "导出用户不存在")
+            db.commit()
+            raise ExportJobError("导出用户不存在")
+
         files_root = Path(get_settings().FILES_ROOT)
         doc = build_project_docx(
             project.title,
             sections,
             blind_mode=docx_options.blind_mode,
             score_index_rows=score_index_rows,
-            resolve_image=_make_gallery_image_resolver(db, files_root),
+            resolve_image=_make_gallery_image_resolver(db, files_root, actor),
             options=docx_options,
         )
         out_path = ExportService.export_file_path(project_id, export_id)

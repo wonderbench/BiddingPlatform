@@ -29,9 +29,59 @@ class OutlineRepository:
         return row
 
     def replace_all(self, project_id: str, nodes: list[OutlineNode]) -> None:
-        self._db.execute(delete(OutlineNode).where(OutlineNode.project_id == project_id))
+        """兼容旧调用：无正文冲突时按稳定 id upsert；有正文的删除目标会抛 409。"""
+        self.upsert_tree(project_id, nodes, allow_delete_with_chapters=False)
+
+    def upsert_tree(
+        self,
+        project_id: str,
+        nodes: list[OutlineNode],
+        *,
+        allow_delete_with_chapters: bool = False,
+    ) -> None:
+        """按 node.id 更新/插入；仅删除不在新树中的节点。
+
+        若待删节点挂有章节正文且未显式允许，抛 OutlineNodeDeleteBlockedError，
+        避免 CASCADE 误删正式稿。
+        """
+        from app.domains.chapters.models import Chapter
+        from app.domains.outline.errors import OutlineNodeDeleteBlockedError
+
+        existing = {n.id: n for n in self.list_flat(project_id)}
+        incoming_ids = {n.id for n in nodes}
+        to_delete = [nid for nid in existing if nid not in incoming_ids]
+
+        if to_delete:
+            chapters = list(
+                self._db.scalars(
+                    select(Chapter).where(
+                        Chapter.project_id == project_id,
+                        Chapter.outline_node_id.in_(to_delete),
+                    )
+                ).all()
+            )
+            blocked = [c.outline_node_id for c in chapters if (c.content_md or "").strip()]
+            if blocked and not allow_delete_with_chapters:
+                raise OutlineNodeDeleteBlockedError(
+                    f"以下目录节点仍有正文，禁止删除：{', '.join(blocked[:5])}"
+                    + ("…" if len(blocked) > 5 else "")
+                )
+            self._db.execute(delete(OutlineNode).where(OutlineNode.id.in_(to_delete)))
+
         for node in nodes:
-            self._db.add(node)
+            old = existing.get(node.id)
+            if old is None:
+                self._db.add(node)
+                continue
+            # 原地更新，保留同一主键，章节外键不受影响
+            old.parent_id = node.parent_id
+            old.title = node.title
+            old.level = node.level
+            old.target_words = node.target_words
+            old.word_length_basis = node.word_length_basis
+            old.sort = node.sort
+            old.score_refs_json = node.score_refs_json
+            old.write_meta_json = node.write_meta_json
         self._db.flush()
 
     def list_directions(self, project_id: str) -> list[OutlineDirection]:

@@ -31,9 +31,7 @@ def extract_plain_text(file_path: Path, original_name: str) -> str:
             return truncate_for_llm(text)
         return _stub_message(ext, original_name)
 
-    if ext in {".doc", ".pdf"}:
-        return _stub_message(ext, original_name)
-
+    # .doc/.pdf 已在上传门禁拒绝；此处仅兜底占位
     return _stub_message(ext or "unknown", original_name)
 
 

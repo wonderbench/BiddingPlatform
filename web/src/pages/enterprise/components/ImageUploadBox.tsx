@@ -3,6 +3,7 @@ import { Upload, message } from 'antd';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { ApiError, uploadEnterpriseAsset } from '../../../api/client';
+import { AuthImage } from '../../../components/AuthImage';
 
 interface ImageUploadBoxProps {
   label?: string;
@@ -88,7 +89,8 @@ export function ImageUploadBox({
                   <span>已上传 PDF</span>
                 </div>
               ) : (
-                <img src={value} alt={label || '附件'} className="ent-upload-preview" />
+                // 企业附件下载需 Bearer，不可用原生 img 直链
+                <AuthImage src={value} alt={label || '附件'} className="ent-upload-preview" />
               )
             ) : (
               <div className="ent-upload-placeholder">

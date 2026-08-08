@@ -11,7 +11,7 @@ export function PlaceholderPage({ title }: PlaceholderPageProps) {
         <h1 className="page-title">{title}</h1>
       </div>
       <div className="card">
-        <Empty description="内容建设中" />
+        <Empty description="规划中（本期未纳入 P0）" />
       </div>
     </div>
   );

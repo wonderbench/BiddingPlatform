@@ -304,7 +304,17 @@ export function WritingWritePage() {
       if (job.status === 'failed') {
         message.error(job.error || '编写失败');
       } else {
-        message.success('编写完成');
+        const errors = Array.isArray((job.result as { errors?: unknown } | null | undefined)?.errors)
+          ? ((job.result as { errors: unknown[] }).errors.filter((e) => typeof e === 'string') as string[])
+          : [];
+        // 批量部分失败时 Job 仍可能 succeeded，须展示 errors 而非笼统成功
+        if (errors.length > 0) {
+          const preview = errors.slice(0, 3).join('；');
+          const more = errors.length > 3 ? `等 ${errors.length} 处` : '';
+          message.warning(`部分章节未生成成功：${preview}${more}`);
+        } else {
+          message.success('编写完成');
+        }
       }
       await load();
     } catch (e) {

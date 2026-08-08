@@ -73,7 +73,7 @@ def test_upload_pdf_parse_ready_and_fts(
         session.add(
             MineruSettings(
                 id=MINERU_SYSTEM_ID,
-                token_enc=encrypt_secret("tok-test", settings.SECRET_KEY),
+                token_enc=encrypt_secret("tok-test", settings.credential_encryption_key),
                 model_version="pipeline",
             )
         )

@@ -9,7 +9,13 @@ from app.core.crypto import decrypt_secret, encrypt_secret, mask_secret
 from app.domains.admin.logging import record_activity
 from app.domains.auth.enums import UserRole
 from app.domains.auth.models import User
-from app.domains.settings_ai.errors import ConnectionTestError, ModelNotFoundError, ProviderNotFoundError
+from app.domains.settings_ai.enums import ProviderProtocol
+from app.domains.settings_ai.errors import (
+    ConnectionTestError,
+    ModelNotFoundError,
+    ProviderNotFoundError,
+    UnsupportedProviderProtocolError,
+)
 from app.domains.settings_ai.models import MINERU_SYSTEM_ID, AiProvider, AiProviderModel, MineruSettings, UserAiDefaults
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.settings_ai.schemas import (
@@ -44,8 +50,17 @@ class SettingsAiService:
             return [self._to_provider_public(p) for p in providers]
         return [self._to_provider_worker_public(p) for p in providers]
 
+    def _reject_unsupported_protocol(self, protocol: ProviderProtocol | str) -> None:
+        # 生成链路仅 OpenAI 兼容；拒绝 Anthropic 以免「保存成功、生成必败」
+        value = protocol.value if isinstance(protocol, ProviderProtocol) else str(protocol)
+        if value != ProviderProtocol.OPENAI.value:
+            raise UnsupportedProviderProtocolError(
+                "当前仅支持 OpenAI 兼容协议，请改用 DeepSeek/Kimi 等兼容端点"
+            )
+
     def create_provider(self, user: User, payload: ProviderCreateRequest) -> ProviderPublic:
-        enc = encrypt_secret(payload.api_key, self._settings.SECRET_KEY)
+        self._reject_unsupported_protocol(payload.protocol)
+        enc = encrypt_secret(payload.api_key, self._settings.credential_encryption_key)
         provider = AiProvider(
             id=str(uuid4()),
             user_id=None,
@@ -78,14 +93,15 @@ class SettingsAiService:
     ) -> ProviderPublic:
         provider = self._require_provider(provider_id)
         data = payload.model_dump(exclude_unset=True)
+        if "protocol" in data and data["protocol"] is not None:
+            self._reject_unsupported_protocol(data["protocol"])
+            provider.protocol = data["protocol"].value
         if "name" in data and data["name"] is not None:
             provider.name = data["name"].strip()
-        if "protocol" in data and data["protocol"] is not None:
-            provider.protocol = data["protocol"].value
         if "base_url" in data and data["base_url"] is not None:
             provider.base_url = data["base_url"].strip()
         if "api_key" in data and data["api_key"] is not None:
-            provider.api_key_enc = encrypt_secret(data["api_key"], self._settings.SECRET_KEY)
+            provider.api_key_enc = encrypt_secret(data["api_key"], self._settings.credential_encryption_key)
         if "enabled" in data and data["enabled"] is not None:
             provider.enabled = data["enabled"]
         self._db.commit()
@@ -120,7 +136,7 @@ class SettingsAiService:
 
     async def test_provider_connection(self, user: User, provider_id: str) -> ConnectionTestResult:
         provider = self._require_provider(provider_id)
-        api_key = decrypt_secret(provider.api_key_enc, self._settings.SECRET_KEY)
+        api_key = decrypt_secret(provider.api_key_enc, self._settings.credential_encryption_key)
         ok, message, latency_ms = await test_llm_connection(
             provider.protocol,
             provider.base_url,
@@ -207,6 +223,10 @@ class SettingsAiService:
             write = data["write_model"]
         if "rewrite_model" in data:
             rewrite = data["rewrite_model"]
+        # 写入前校验引用存在，避免悬空默认导致生成阶段才失败
+        self._assert_default_model_ref(plan)
+        self._assert_default_model_ref(write)
+        self._assert_default_model_ref(rewrite)
         row = UserAiDefaults(
             user_id=user.id,
             plan_model_ref=plan,
@@ -226,7 +246,7 @@ class SettingsAiService:
         if user.role == UserRole.ADMIN.value:
             if row is None:
                 return MineruSettingsPublic(token_hint="", model_version="pipeline")
-            plain = decrypt_secret(row.token_enc, self._settings.SECRET_KEY)
+            plain = decrypt_secret(row.token_enc, self._settings.credential_encryption_key)
             return MineruSettingsPublic(
                 token_hint=mask_secret(plain),
                 model_version=row.model_version,
@@ -249,11 +269,11 @@ class SettingsAiService:
         else:
             if payload.token is None:
                 raise ConnectionTestError(message="首次保存需提供 MinerU Token")
-            token_enc = encrypt_secret(payload.token, self._settings.SECRET_KEY)
+            token_enc = encrypt_secret(payload.token, self._settings.credential_encryption_key)
             model_version = payload.model_version or "pipeline"
 
         if payload.token is not None:
-            token_enc = encrypt_secret(payload.token, self._settings.SECRET_KEY)
+            token_enc = encrypt_secret(payload.token, self._settings.credential_encryption_key)
         if payload.model_version is not None:
             model_version = payload.model_version.strip()
 
@@ -265,7 +285,7 @@ class SettingsAiService:
         )
         saved = self._repo.upsert_mineru(row)
         self._db.commit()
-        plain = decrypt_secret(saved.token_enc, self._settings.SECRET_KEY)
+        plain = decrypt_secret(saved.token_enc, self._settings.credential_encryption_key)
         record_activity(
             self._db,
             actor_user_id=user.id,
@@ -287,7 +307,7 @@ class SettingsAiService:
             row = self._repo.get_mineru()
             if row is None:
                 raise ConnectionTestError(message="请先保存 MinerU Token")
-            token = decrypt_secret(row.token_enc, self._settings.SECRET_KEY)
+            token = decrypt_secret(row.token_enc, self._settings.credential_encryption_key)
 
         ok, message, latency_ms = await test_mineru_token(token)
         if not ok:
@@ -306,8 +326,21 @@ class SettingsAiService:
             raise ModelNotFoundError()
         return model
 
+    def _assert_default_model_ref(self, ref: str | None) -> None:
+        """空值可清空；非空须为 provider_id:model_row_id 且行存在。"""
+        if ref is None:
+            return
+        text = str(ref).strip()
+        if not text:
+            return
+        parts = text.split(":", 1)
+        if len(parts) != 2 or not parts[0] or not parts[1]:
+            raise ModelNotFoundError()
+        if self._repo.get_model(parts[1], parts[0]) is None:
+            raise ModelNotFoundError()
+
     def _to_provider_public(self, provider: AiProvider) -> ProviderPublic:
-        plain_key = decrypt_secret(provider.api_key_enc, self._settings.SECRET_KEY)
+        plain_key = decrypt_secret(provider.api_key_enc, self._settings.credential_encryption_key)
         models = self._repo.list_models_for_provider(provider.id)
         return ProviderPublic(
             id=provider.id,

@@ -85,10 +85,9 @@ class ChapterService:
         self._job_repo = JobRepository(db)
 
     def _assert_write_gate(self, user: User, project_id: str) -> None:
+        """撰写写路径门禁：须已确认目录进入 WRITE/EXPORT；不可仅凭目录行存在绕过。"""
         project = assert_project_access(self._db, user, project_id, write=True)
         if project.current_step in (ProjectStep.WRITE.value, ProjectStep.EXPORT.value):
-            return
-        if self._outline.list_flat(project_id):
             return
         raise ChapterBlockedError()
 
@@ -148,15 +147,13 @@ class ChapterService:
                     raise ChapterBusyError()
 
     def list_chapters(self, user: User, project_id: str) -> ChapterListPublic:
+        # GET 只读：viewer 可读；不隐式 ensure_chapters / commit（章节由 confirm/worker 写路径创建）
         assert_project_access(self._db, user, project_id, write=False)
-        self._assert_write_gate(user, project_id)
-        self.ensure_chapters_for_project(project_id)
         flat = self._outline.list_flat(project_id)
         titles = {n.id: n.title for n in flat}
         rows = self._chapters.list_for_project(project_id)
         sort_key = {n.id: (n.sort, n.level) for n in flat}
         rows.sort(key=lambda c: sort_key.get(c.outline_node_id, (9999, 99)))
-        self._db.commit()
         return ChapterListPublic(
             project_id=project_id,
             chapters=[self._to_public(c, titles) for c in rows],

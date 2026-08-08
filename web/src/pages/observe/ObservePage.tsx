@@ -50,7 +50,14 @@ export function ObservePage() {
     const succeeded = jobs
       .filter((r) => r.status === 'succeeded')
       .reduce((s, r) => s + r.count, 0);
-    const successRate = jobRows > 0 ? Math.round((succeeded / jobRows) * 100) : 0;
+    // 成功率仅相对已结束任务，不含 pending/running
+    const ended = jobs
+      .filter(
+        (r) =>
+          r.status === 'succeeded' || r.status === 'failed' || r.status === 'cancelled',
+      )
+      .reduce((s, r) => s + r.count, 0);
+    const successRate = ended > 0 ? Math.round((succeeded / ended) * 100) : 0;
     return { jobCount, llmCalls, tokens, activeUsers, jobRows, successRate };
   }, [usage, jobs]);
 

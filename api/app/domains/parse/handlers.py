@@ -340,7 +340,7 @@ def handle_parse_mineru(db: Session, job: Job) -> dict:
         )
 
     try:
-        token = decrypt_secret(mineru_row.token_enc, settings.SECRET_KEY)
+        token = decrypt_secret(mineru_row.token_enc, settings.credential_encryption_key)
     except Exception as exc:  # noqa: BLE001 — 解密失败转为可读错误
         raise ParseJobError("MinerU Token 解密失败，请重新保存 Token") from exc
 

@@ -6,10 +6,6 @@ export interface BidProject {
   title: string;
   bizType: BizType;
   stage: BidStage;
-  progress: number;
-  chapterDone: number;
-  chapterTotal: number;
-  wordCount: number;
   updatedAt: string;
 }
 

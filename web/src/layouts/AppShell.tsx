@@ -10,7 +10,6 @@ import {
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   MoonOutlined,
-  NotificationOutlined,
   PictureOutlined,
   SettingOutlined,
   SunOutlined,
@@ -22,7 +21,6 @@ import { useMemo } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import logo from '../assets/logo.png';
 import { clearStoredToken } from '../api/client';
-import { AiAssistantFab } from '../components/AiAssistantFab';
 import { useUserAvatar } from '../hooks/useUserAvatar';
 import { useAuth } from '../contexts/AuthContext';
 import { AppSiderProvider, useAppSider } from '../contexts/AppSiderContext';
@@ -56,7 +54,7 @@ function AppShellInner() {
       items.push(
         { key: '/assets/knowledge', icon: <BookOutlined />, label: '知识库' },
         { key: '/assets/images', icon: <PictureOutlined />, label: '图片库' },
-        { key: '/assets/tenders', icon: <NotificationOutlined />, label: '招标讯息' },
+        // 招标讯息仍为壳：侧栏隐藏，避免成功式演示误导
         { key: '/assets/qualifications', icon: <IdcardOutlined />, label: '企业信息' },
         { key: '/audit', icon: <AuditOutlined />, label: '标书审核' },
       );
@@ -210,7 +208,6 @@ function AppShellInner() {
           <Outlet />
         </Content>
       </Layout>
-      <AiAssistantFab />
     </Layout>
   );
 }

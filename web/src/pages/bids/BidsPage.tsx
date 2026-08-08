@@ -48,10 +48,6 @@ function toBidProject(p: ProjectPublic): BidProject {
     title: p.title,
     bizType: mapBizType(p.biz_type),
     stage: mapStep(p.current_step),
-    progress: 0,
-    chapterDone: 0,
-    chapterTotal: 0,
-    wordCount: 0,
     updatedAt: p.updated_at,
   };
 }
@@ -106,18 +102,6 @@ export function BidsPage() {
       dataIndex: 'stage',
       width: 90,
       render: (s: BidStage) => <StageTag stage={s} />,
-    },
-    {
-      title: '章节进度',
-      width: 110,
-      render: (_: unknown, row: BidProject) =>
-        row.chapterTotal ? `${row.chapterDone}/${row.chapterTotal}` : '—',
-    },
-    {
-      title: '字数',
-      dataIndex: 'wordCount',
-      width: 100,
-      render: (n: number) => (n ? n.toLocaleString() : '—'),
     },
     {
       title: '更新时间',

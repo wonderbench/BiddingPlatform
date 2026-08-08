@@ -173,11 +173,15 @@ export function BidAuditPage() {
       mergeProject(uploaded);
       setSelectedId(uploaded.id);
       if (uploaded.extract_job_id) {
-        await pollJobUntilDone(uploaded.extract_job_id, { timeoutMs: 300_000 });
+        const job = await pollJobUntilDone(uploaded.extract_job_id, { timeoutMs: 300_000 });
         const parsed = await getAuditProject(uploaded.id);
         mergeProject(parsed);
         setCreateOpen(false);
-        message.success({ content: '招标信息解析完成，请确认检查框架', key: 'parse' });
+        if (job.status === 'failed') {
+          message.error({ content: job.error || '招标信息解析失败', key: 'parse' });
+        } else {
+          message.success({ content: '招标信息解析完成，请确认检查框架', key: 'parse' });
+        }
       } else {
         setCreateOpen(false);
         message.success({ content: '招标信息已上传', key: 'parse' });
@@ -240,11 +244,19 @@ export function BidAuditPage() {
       const started = await runAuditCheck(id);
       mergeProject(started);
       if (started.check_job_id) {
-        await pollJobUntilDone(started.check_job_id, { timeoutMs: 300_000 });
+        const job = await pollJobUntilDone(started.check_job_id, { timeoutMs: 300_000 });
+        const done = await getAuditProject(id);
+        mergeProject(done);
+        if (job.status === 'failed') {
+          message.error({ content: job.error || '质检失败', key: 'check' });
+        } else {
+          message.success({ content: '质检报告已生成', key: 'check' });
+        }
+      } else {
+        const done = await getAuditProject(id);
+        mergeProject(done);
+        message.success({ content: '质检报告已生成', key: 'check' });
       }
-      const done = await getAuditProject(id);
-      mergeProject(done);
-      message.success({ content: '质检报告已生成', key: 'check' });
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '质检失败';
       message.error({ content: msg, key: 'check' });
@@ -584,7 +596,7 @@ export function BidAuditPage() {
         width={560}
       >
         <Upload.Dragger
-          accept=".doc,.docx,.pdf,.txt"
+          accept=".docx,.txt,.md,.markdown"
           maxCount={1}
           showUploadList={false}
           beforeUpload={(file) => {
@@ -603,7 +615,7 @@ export function BidAuditPage() {
           <p className="audit-upload-title">
             {pendingFile ? pendingFile.name : '将文件拖拽至此区域，或点击添加'}
           </p>
-          <p className="audit-upload-hint">支持 .docx、.pdf、.txt，仅 1 个文件，最大 50MB</p>
+          <p className="audit-upload-hint">支持 .docx、.txt、.md，仅 1 个文件，最大 50MB</p>
         </Upload.Dragger>
       </Modal>
 
@@ -644,7 +656,7 @@ export function BidAuditPage() {
           </div>
         </div>
         <Upload.Dragger
-          accept=".doc,.docx,.pdf,.txt"
+          accept=".docx,.txt,.md,.markdown"
           maxCount={1}
           showUploadList={false}
           beforeUpload={(file) => {
@@ -663,7 +675,7 @@ export function BidAuditPage() {
           <p className="audit-upload-title">
             {pendingBidFile ? pendingBidFile.name : '将投标文件拖拽至此区域，或点击添加'}
           </p>
-          <p className="audit-upload-hint">支持 .docx、.pdf、.txt，仅 1 个文件，最大 50MB</p>
+          <p className="audit-upload-hint">支持 .docx、.txt、.md，仅 1 个文件，最大 50MB</p>
         </Upload.Dragger>
       </Modal>
 

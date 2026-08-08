@@ -7,10 +7,13 @@ services:
       - ./data:/data
     environment:
       APP_ENV: dev
+      # 仅本地开发；生产 profile 必须注入随机 SECRET_KEY 与独立 CREDENTIAL_ENCRYPTION_KEY
       SECRET_KEY: dev-only-change-me-bidding-platform-32b
+      CREDENTIAL_ENCRYPTION_KEY: ""
       SQLITE_PATH: /data/sqlite/bid.db
       FILES_ROOT: /data/files
       CORS_ORIGINS: http://localhost:5173,http://localhost:8080
+      ALLOW_DEMO_SEED_USERS: "true"
     command: uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
 
   worker:
@@ -20,8 +23,10 @@ services:
     environment:
       APP_ENV: dev
       SECRET_KEY: dev-only-change-me-bidding-platform-32b
+      CREDENTIAL_ENCRYPTION_KEY: ""
       SQLITE_PATH: /data/sqlite/bid.db
       FILES_ROOT: /data/files
+      ALLOW_DEMO_SEED_USERS: "true"
       JOB_WORKER_PROCESSES: "2"
       JOB_WORKER_IDLE_SLEEP_SEC: "0.2"
     command: uv run python -m app.worker

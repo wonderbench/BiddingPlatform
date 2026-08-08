@@ -30,6 +30,9 @@ import app.domains.sources.models  # noqa: F401
 def _lifespan_schema_db(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     db_path = tmp_path / "schema.db"
     monkeypatch.setenv("SQLITE_PATH", str(db_path))
+    # 测试用 Base.metadata.create_all，无 alembic_version；关闭启动 revision 门禁
+    monkeypatch.setenv("SCHEMA_REVISION_CHECK", "false")
+    monkeypatch.setenv("APP_ENV", "test")
     if not (tmp_path / "files").exists():
         monkeypatch.setenv("FILES_ROOT", str(tmp_path / "files"))
     get_settings.cache_clear()

@@ -89,10 +89,23 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         db.commit()
     else:
         existing.model_ref = resolved.model_ref
-        # 保留目录偏好等 meta，仅刷新 generating
-        existing.meta_json = _merge_meta(existing.meta_json, generating=True, failed=False)
-        # 重新生成时清空旧稿，避免旧文与流式片段交错
-        existing.content_md = ""
+        # 保留正式稿与 prior；流式过程写入 draft 预览字段，成功后再发布
+        prior = ""
+        try:
+            meta0 = json.loads(existing.meta_json or "{}")
+            if isinstance(meta0, dict) and isinstance(meta0.get("prior_content_md"), str):
+                prior = meta0["prior_content_md"]
+        except json.JSONDecodeError:
+            prior = ""
+        if not prior:
+            prior = existing.content_md or ""
+        existing.meta_json = _merge_meta(
+            existing.meta_json,
+            generating=True,
+            failed=False,
+            prior_content_md=prior,
+            draft_md="",
+        )
         existing.confirmed = False
         db.commit()
 
@@ -121,8 +134,10 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         current = db.get(WritingPlan, project_id)
         if current is None:
             return
-        current.content_md = accumulated
-        current.meta_json = _merge_meta(current.meta_json, generating=True)
+        # 流式只写 draft_md，正式 content_md 保持不变直至成功发布
+        current.meta_json = _merge_meta(
+            current.meta_json, generating=True, draft_md=accumulated
+        )
         db.commit()
         last_commit_len = len(accumulated)
         last_commit_at = now
@@ -150,10 +165,24 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
             status="failed",
             error_code="llm_error",
         )
-        # 保留已落库片段，去掉 generating 标记
+        # 失败：恢复正式稿，清除 draft
         failed = db.get(WritingPlan, project_id)
         if failed is not None:
-            failed.meta_json = _merge_meta(failed.meta_json, generating=False, failed=True)
+            meta = {}
+            try:
+                parsed = json.loads(failed.meta_json or "{}")
+                if isinstance(parsed, dict):
+                    meta = parsed
+            except json.JSONDecodeError:
+                meta = {}
+            prior = meta.get("prior_content_md")
+            if isinstance(prior, str):
+                failed.content_md = prior
+            meta.pop("draft_md", None)
+            meta.pop("prior_content_md", None)
+            meta["generating"] = False
+            meta["failed"] = True
+            failed.meta_json = json.dumps(meta, ensure_ascii=False)
             db.commit()
         raise PlanJobError(exc.message) from exc
 
@@ -184,7 +213,18 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         truncated=truncated,
         safety_limit=PLAN_SAFETY_LIMIT,
         failed=False,
+        draft_md=None,
+        prior_content_md=None,
     )
+    # _merge_meta 会写入 null 键；显式去掉恢复字段
+    try:
+        cleaned = json.loads(final.meta_json or "{}")
+        if isinstance(cleaned, dict):
+            cleaned.pop("draft_md", None)
+            cleaned.pop("prior_content_md", None)
+            final.meta_json = json.dumps(cleaned, ensure_ascii=False)
+    except json.JSONDecodeError:
+        pass
     repo.upsert(final)
     db.commit()
 

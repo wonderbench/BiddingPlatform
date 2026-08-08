@@ -244,7 +244,7 @@ def handle_parse_knowledge(db: Session, job: Job) -> dict:
                 "未配置 MinerU Token。请到「AI 设置」填写 Token，或改用 Markdown/Word 上传。"
             )
         try:
-            token = decrypt_secret(mineru_row.token_enc, settings.SECRET_KEY)
+            token = decrypt_secret(mineru_row.token_enc, settings.credential_encryption_key)
         except Exception as exc:  # noqa: BLE001
             item.status = KnowledgeStatus.FAILED.value
             db.commit()

@@ -131,3 +131,15 @@ def test_mineru_settings_masked(client: TestClient, db_session: Session) -> None
     )
     assert got.json()["data"]["token_hint"] == "****xy99"
     assert fake_token not in str(got.json())
+
+
+def test_defaults_reject_dangling_model_ref(client: TestClient, db_session: Session) -> None:
+    """P2-02：默认模型悬空引用在保存时拒绝。"""
+    token = _admin_token(client, db_session, "defaults_dangling")
+    bad = client.put(
+        "/api/v1/settings/defaults",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"plan_model": "missing-provider:missing-model"},
+    )
+    assert bad.status_code == 404
+    assert bad.json()["code"] == 40403

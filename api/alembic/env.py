@@ -32,6 +32,9 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 settings = get_settings()
+# 允许进程启动前通过环境变量覆盖 SQLITE_PATH（如升级业务库）
+get_settings.cache_clear()
+settings = get_settings()
 config.set_main_option("sqlalchemy.url", settings.sqlite_url)
 
 
