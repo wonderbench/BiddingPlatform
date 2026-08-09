@@ -269,18 +269,30 @@ def build_directions_prompt_inputs(
     chapters: list[tuple[str, str]],
     plan_text: str,
 ) -> DirectionsPromptInputs:
-    """chapters=[(chapter_id, title), ...]。"""
+    """chapters=[(chapter_id, title), ...]。
+
+    每章附带 ChapterContextPack 短文；不再把 plan_text[:2000] 作为共享规划摘录。
+    """
+    from app.domains.plan.chapter_context import (
+        build_chapter_context_pack,
+        format_chapter_context_compact,
+        infer_project_role,
+    )
+
     biz = load_project_biz(db, project_id)
     row = db.get(ParseResult, project_id)
     hard = "（无）"
     tender = "（无）"
     boq = ""
     req_block = ""
+    project_role = "其他"
+    overview: dict = {}
     if row is not None:
-        overview = _loads(row.overview_json, {})
+        overview_raw = _loads(row.overview_json, {})
+        overview = overview_raw if isinstance(overview_raw, dict) else {}
         title = None
         summary = None
-        if isinstance(overview, dict):
+        if overview:
             raw_title = overview.get("title") or overview.get("name")
             title = str(raw_title).strip() if raw_title else None
             summary = str(overview.get("summary") or "") or None
@@ -293,6 +305,17 @@ def build_directions_prompt_inputs(
                 max_chars=2200,
             )
         md_excerpt, md_full = _read_md_excerpt(row, md_limit=1800)
+        from app.domains.parse.evidence_pack import collect_evidence_regions
+
+        regions = collect_evidence_regions(md_full or md_excerpt or "")
+        project = db.get(Project, project_id)
+        role_title = (project.title if project else None) or title or ""
+        project_role = infer_project_role(
+            project_title=role_title,
+            overview=overview,
+            md_excerpt=md_excerpt or "",
+            evidence_regions=regions,
+        )
         boq_excerpt = str(row.boq_text)[:2500] if getattr(row, "boq_text", None) else None
         facts = extract_hard_facts(
             title=title,
@@ -307,7 +330,18 @@ def build_directions_prompt_inputs(
 
     chapter_lines = []
     for cid, title in chapters:
-        chapter_lines.append(f"- id={cid}｜{title}")
+        pack = build_chapter_context_pack(
+            db,
+            project_id,
+            chapter_title=title,
+            plan_text=plan_text or "",
+            project_role=project_role,
+        )
+        compact = format_chapter_context_compact(pack)
+        if compact:
+            chapter_lines.append(f"- id={cid}｜{title}\n  {compact.replace(chr(10), chr(10) + '  ')}")
+        else:
+            chapter_lines.append(f"- id={cid}｜{title}")
     chapters_payload = "\n".join(chapter_lines)
 
     named, truncated = assemble_named_blocks(
@@ -329,7 +363,8 @@ def build_directions_prompt_inputs(
         )
         if x
     )
-    plan_excerpt = (plan_text or "（尚无写作规划）")[:2000]
+    # 全局仅保留角色元信息；章级规划节已写入 chapters_payload
+    plan_excerpt = f"项目角色：{project_role}" if project_role else "（章级规划节见各章上下文）"
     return DirectionsPromptInputs(
         chapters_payload=chapters_payload,
         plan_excerpt=plan_excerpt,
@@ -347,7 +382,17 @@ def build_outline_prompt_inputs(
     plan_text: str,
     directions_block: str | None,
     catalog_chapters: list[str] | None = None,
+    chapter_title: str | None = None,
 ) -> OutlinePromptInputs:
+    """装配目录 Prompt 输入。
+
+    chapter_title 非空时为单章/分批模式：plan_excerpt 与 hard_facts
+    优先注入该章 ChapterContextPack，避免共用 plan[:2000]。
+    """
+    from app.domains.plan.chapter_context import (
+        build_chapter_context_pack,
+        format_chapter_context_compact,
+    )
     from app.domains.plan.context import load_catalog_basis
 
     biz = load_project_biz(db, project_id)
@@ -357,6 +402,8 @@ def build_outline_prompt_inputs(
     scores: Any = []
     hard = "（无）"
     req_block = ""
+    chapter_pack_text = ""
+    plan_for_prompt = (plan_text or "")[:2500]
     if row is not None:
         scores = _loads(row.scores_json, [])
         overview = _loads(row.overview_json, {})
@@ -382,6 +429,27 @@ def build_outline_prompt_inputs(
         )
         hard = format_hard_facts_block(facts)
 
+    if chapter_title and str(chapter_title).strip():
+        pack = build_chapter_context_pack(
+            db,
+            project_id,
+            chapter_title=str(chapter_title).strip(),
+            plan_text=plan_text or "",
+        )
+        chapter_pack_text = format_chapter_context_compact(pack)
+        # 单章：规划节优先；无匹配则留空元信息，不回退全文头 2000
+        plan_section = str(pack.get("plan_section") or "").strip()
+        plan_for_prompt = plan_section or (
+            f"项目角色：{pack.get('project_role') or '其他'}｜"
+            f"对象：{pack.get('work_object') or '其他'}"
+        )
+        pack_hard = str(pack.get("hard_facts") or "").strip()
+        pack_req = str(pack.get("requirements") or "").strip()
+        pack_score = str(pack.get("score_details") or "").strip()
+        bits = [x for x in (chapter_pack_text, pack_hard, pack_req, pack_score) if x]
+        if bits:
+            hard = "\n\n".join(bits)
+
     score_index = format_score_short_index(scores, limit=500) or "（无）"
     allowlist = {str(x["id"]) for x in normalize_score_items(scores)}
     chapters = [c for c in (catalog_chapters or catalog or []) if str(c).strip()]
@@ -391,9 +459,9 @@ def build_outline_prompt_inputs(
         [
             ("catalog_basis", catalog_block, 1),
             ("directions", directions_block or "（无）", 2),
-            ("requirements", req_block, 3),
+            ("requirements", req_block if not chapter_title else "", 3),
             ("score_catalog", score_index, 4),
-            ("plan_excerpt", (plan_text or "")[:2500], 5),
+            ("plan_excerpt", plan_for_prompt, 5),
             ("hard_facts", hard, 6),
         ],
         budget=OUTLINE_CONTEXT_BUDGET,

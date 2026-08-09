@@ -2,6 +2,9 @@
 
 计价 BOQ 仍走 boq/boq_items，只是工程项目的一种投影。
 本模块承载范围摘要与需求项，供 Step1 展示与 Step2–4 Prompt 统一消费。
+
+工程标优先使用 work_object（路面/桥梁/组织设计等）描述工作对象；
+subject_type（services/works/goods）仅作历史兼容字段，勿再据此推断项目角色。
 """
 
 from __future__ import annotations
@@ -59,7 +62,11 @@ def _clean(text: str) -> str:
 
 
 def _infer_subject_type(title: str, *, detail: str = "", unit: str = "") -> SubjectType:
-    """多信号推断：标题 + 明细 + 单位；监理/服务优先于「工程」字样。"""
+    """Legacy 多信号推断 services/works/goods。
+
+    「审查/审核施工组织设计」等是工作对象，不得因含「施工」判为 works。
+    项目级工程角色请用 plan.chapter_context.infer_project_role。
+    """
     t = f"{title or ''} {detail or ''}"
     u = (unit or "").strip()
     if any(
@@ -67,18 +74,31 @@ def _infer_subject_type(title: str, *, detail: str = "", unit: str = "") -> Subj
         for k in ("监理", "咨询", "运维", "养护", "巡检", "服务内容", "技术服务")
     ):
         return "services"
+    # 审查类工作项：对象可能是施工组织，主体仍是服务/监理侧任务
+    if re.search(r"(审查|审核|复核|检查|检验|审定).{0,12}施工", t):
+        return "services"
     if u in ("立方米", "m³", "m3", "延长米", "㎡", "m2", "吨·公里"):
         return "works"
     if u in ("台", "套", "件", "吨", "千克", "kg"):
         if any(k in t for k in ("设备", "货物", "物资", "供货", "材料")):
             return "goods"
-    if any(k in t for k in ("工程量", "土建", "施工", "建筑安装", "分部分项")):
+    if any(k in t for k in ("工程量", "土建", "建筑安装", "分部分项")):
+        return "works"
+    # 「施工」单独出现且无审查前缀时仍可偏 works；组织设计类除外
+    if "施工" in t and not any(k in t for k in ("组织设计", "施组", "审查", "审核")):
         return "works"
     if any(k in t for k in ("设备", "货物", "物资", "供货")):
         return "goods"
     if "服务" in t:
         return "services"
     return "services"
+
+
+def _infer_work_object_label(title: str, detail: str = "") -> str:
+    """轻量工作对象标签；实现与 chapter_context.infer_work_object 对齐。"""
+    from app.domains.plan.chapter_context import infer_work_object
+
+    return infer_work_object(title, detail)
 
 
 def normalize_requirement_item(raw: dict[str, Any]) -> dict[str, Any] | None:
@@ -114,8 +134,12 @@ def normalize_requirement_item(raw: dict[str, Any]) -> dict[str, Any] | None:
         confidence = float(conf) if conf is not None else 0.7
     except (TypeError, ValueError):
         confidence = 0.7
+    explicit_wo = str(raw.get("work_object") or "").strip()
+    work_object = explicit_wo if explicit_wo else _infer_work_object_label(title, detail)
     out: dict[str, Any] = {
+        # subject_type：历史兼容字段；工程标展示优先 work_object
         "subject_type": subject_type,
+        "work_object": work_object,
         "category": category,
         "kind": kind if kind in _KIND_META else category,  # 兼容旧消费者
         "title": title[:200],
@@ -273,11 +297,18 @@ def format_requirements_for_prompt(
     for i, item in enumerate(selected, start=1):
         cat = str(item.get("category") or "task")
         label = _CATEGORY_LABEL.get(cat, cat)
+        wo = str(item.get("work_object") or "").strip()
         st = str(item.get("subject_type") or "").strip()
-        st_tag = f"/{st}" if st in _SUBJECT_TYPES else ""
+        # 有明确工作对象时优先展示，避免审查施工→works 类误标
+        if wo and wo != "其他":
+            tag = f"/{wo}"
+        elif st in _SUBJECT_TYPES:
+            tag = f"/{st}"
+        else:
+            tag = ""
         title = str(item.get("title") or "").strip()[:160]
         if title:
-            lines.append(f"{i}. [{label}{st_tag}] {title}")
+            lines.append(f"{i}. [{label}{tag}] {title}")
 
     text = "\n".join(lines)
     if len(text) > max_chars:

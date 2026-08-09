@@ -16,6 +16,7 @@ from app.domains.projects.schemas import ProjectRollbackRequest
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.repository import JobRepository
 from app.domains.jobs.service import JobService
+from app.domains.outline.constants import OUTLINE_MUTATING_JOB_TYPES
 from app.domains.projects.access import assert_project_access
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -96,14 +97,7 @@ def list_project_jobs(
         JobType.PARSE_MARKDOWN.value,
         JobType.EXTRACT_STRUCTURE.value,
         JobType.GEN_PLAN.value,
-        JobType.GEN_OUTLINE.value,
-        JobType.GEN_OUTLINE_DIRECTIONS.value,
-        JobType.GEN_OUTLINE_DIRECTION_ONE.value,
-        JobType.GEN_OUTLINE_CHAPTER_PREVIEW.value,
-        JobType.OUTLINE_AI_EXPAND.value,
-        JobType.OUTLINE_AI_OPTIMIZE.value,
-        JobType.OUTLINE_AI_DIFF.value,
-        JobType.ALLOC_WORD_LENGTH.value,
+        *OUTLINE_MUTATING_JOB_TYPES,
         JobType.WRITE_CHAPTERS.value,
         JobType.REWRITE_CHAPTER.value,
     ]

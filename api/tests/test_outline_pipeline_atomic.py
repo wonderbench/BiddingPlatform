@@ -1,0 +1,393 @@
+"""Outline pipeline：失败不擦正式方向；取消→cancelled；成功原子发布。"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Generator
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.core.config import get_settings
+from app.core.db import get_db
+from app.domains.auth.enums import UserRole
+from app.domains.jobs.enums import JobStatus, JobType
+from app.domains.jobs.models import Job
+from app.domains.jobs.repository import JobRepository
+from app.domains.outline import handlers as outline_handlers
+from app.domains.outline.handlers import OutlineJobError, handle_gen_outline_pipeline
+from app.domains.outline.models import OutlineDirection, OutlineNode
+from app.domains.outline.repository import OutlineRepository
+from app.domains.plan.models import WritingPlan
+from app.domains.projects.enums import ProjectStep
+from app.domains.projects.models import Project
+from app.integrations.llm import openai_compat
+from app.integrations.llm.base import LlmError, LlmResult, LlmUsage
+from app.integrations.llm.credentials import ResolvedLlm
+from app.main import app
+from app.models import Base
+from app.worker import process_one
+from tests.auth_helpers import create_user
+
+
+STRUCTURED_DIR = (
+    "1. 质量体系\n"
+    "(1) 组织架构\n"
+    "(2) 制度流程\n"
+    "2. 验收闭环\n"
+    "(1) 过程检查\n"
+    "(2) 资料归档\n"
+)
+
+
+@pytest.fixture()
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient, None, None]:
+    files_root = tmp_path / "files"
+    files_root.mkdir()
+    monkeypatch.setenv("FILES_ROOT", str(files_root))
+    get_settings.cache_clear()
+
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+    def _override_db() -> Generator[Session, None, None]:
+        session = TestingSession()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    app.dependency_overrides[get_db] = _override_db
+    with TestClient(app) as test_client:
+        test_client.sync_session_factory = TestingSession  # type: ignore[attr-defined]
+        yield test_client
+    app.dependency_overrides.clear()
+    get_settings.cache_clear()
+
+
+def _seed_project(session: Session) -> tuple[str, str]:
+    user = create_user(session, "pipe_worker", UserRole.WORKER.value, password="Passw0rd1")
+    pid = str(uuid4())
+    session.add(
+        Project(
+            id=pid,
+            user_id=user.id,
+            title="流水线原子性",
+            biz_type="道路工程",
+            current_step=ProjectStep.OUTLINE.value,
+        )
+    )
+    session.add(
+        WritingPlan(
+            project_id=pid,
+            content_md="规划正文",
+            meta_json=json.dumps({"catalog_chapters": ["章A", "章B"]}),
+            confirmed=True,
+            revision=1,
+        )
+    )
+    session.add(
+        OutlineDirection(
+            id="prior-dir-0",
+            project_id=pid,
+            sort=0,
+            title="章A",
+            content_md="既有正式方向A",
+        )
+    )
+    session.add(
+        OutlineDirection(
+            id="prior-dir-1",
+            project_id=pid,
+            sort=1,
+            title="章B",
+            content_md="既有正式方向B",
+        )
+    )
+    session.commit()
+    return pid, user.id
+
+
+def _tree_payload(*, titles: tuple[str, str] = ("新章A", "新章B")) -> str:
+    """凑足 2 章预算（12–16 节点）。"""
+    nodes: list[dict] = [
+        {"node_key": "a", "parent_key": None, "title": titles[0], "level": 1, "score_refs": []},
+        {"node_key": "b", "parent_key": None, "title": titles[1], "level": 1, "score_refs": []},
+    ]
+    for i in range(3, 14):
+        parent = "a" if i % 2 else "b"
+        nodes.append(
+            {
+                "node_key": f"n{i}",
+                "parent_key": parent,
+                "title": f"子节{i}",
+                "level": 2,
+                "score_refs": [],
+            }
+        )
+    return json.dumps({"nodes": nodes}, ensure_ascii=False)
+
+
+def _patch_llm(monkeypatch: pytest.MonkeyPatch, fake_stream) -> None:
+    monkeypatch.setattr(openai_compat, "chat_stream", fake_stream)
+    monkeypatch.setattr(
+        "app.domains.outline.handlers.resolve_llm_for_user",
+        lambda *a, **k: ResolvedLlm(
+            model_ref="p:m",
+            model_id="deepseek-v4-flash",
+            base_url="https://x",
+            api_key="sk",
+            protocol="openai",
+        ),
+    )
+    monkeypatch.setattr(
+        "app.domains.outline.handlers.assert_can_publish",
+        lambda *a, **k: None,
+    )
+    monkeypatch.setattr(
+        "app.domains.outline.handlers.load_catalog_basis",
+        lambda *a, **k: ("score", []),
+    )
+    monkeypatch.setattr(
+        "app.domains.outline.handlers.build_parse_context",
+        lambda *a, **k: "",
+    )
+    # 测试用假 chapter_id；正式匹配靠 title 回退
+    monkeypatch.setattr(
+        "app.domains.outline.llm_schemas.DirectionsLlmOutput.assert_matches_chapters",
+        lambda self, expected: None,
+    )
+
+
+def _dir_items_body() -> str:
+    return json.dumps(
+        {
+            "items": [
+                {"chapter_id": "a", "title": "章A", "content": STRUCTURED_DIR},
+                {"chapter_id": "b", "title": "章B", "content": STRUCTURED_DIR},
+            ]
+        },
+        ensure_ascii=False,
+    )
+
+
+def test_pipeline_fail_after_directions_keeps_formal(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session: Session = factory()
+    try:
+        pid, uid = _seed_project(session)
+        call_n = {"n": 0}
+
+        def fake_stream(**kwargs: object) -> LlmResult:
+            call_n["n"] += 1
+            on_delta = kwargs.get("on_delta")
+            if call_n["n"] == 1:
+                body = _dir_items_body()
+                if callable(on_delta):
+                    on_delta(body)
+                return LlmResult(
+                    content=body,
+                    usage=LlmUsage(prompt_tokens=1, completion_tokens=2, total_tokens=3),
+                )
+            raise LlmError("模拟目录树阶段失败")
+
+        _patch_llm(monkeypatch, fake_stream)
+
+        job = Job(
+            id=str(uuid4()),
+            type=JobType.GEN_OUTLINE_PIPELINE.value,
+            project_id=pid,
+            user_id=uid,
+            payload_json=json.dumps(
+                {"chapter_titles": ["章A", "章B"], "include_alloc": False},
+                ensure_ascii=False,
+            ),
+            status=JobStatus.RUNNING.value,
+            attempts=1,
+            lease_owner="t",
+            claim_generation=1,
+        )
+        session.add(job)
+        session.commit()
+        original_payload = job.payload_json
+
+        with pytest.raises(OutlineJobError, match="目录树"):
+            handle_gen_outline_pipeline(session, job)
+
+        session.refresh(job)
+        assert job.payload_json == original_payload
+
+        dirs = OutlineRepository(session).list_directions(pid)
+        assert len(dirs) == 2
+        assert {d.content_md for d in dirs} == {"既有正式方向A", "既有正式方向B"}
+        assert session.scalar(select(OutlineNode).where(OutlineNode.project_id == pid)) is None
+    finally:
+        session.close()
+
+
+def test_pipeline_cancel_marks_cancelled(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session: Session = factory()
+    try:
+        pid, uid = _seed_project(session)
+
+        def fake_stream(**kwargs: object) -> LlmResult:
+            body = _dir_items_body()
+            return LlmResult(
+                content=body,
+                usage=LlmUsage(prompt_tokens=1, completion_tokens=2, total_tokens=3),
+            )
+
+        _patch_llm(monkeypatch, fake_stream)
+
+        job = Job(
+            id=str(uuid4()),
+            type=JobType.GEN_OUTLINE_PIPELINE.value,
+            project_id=pid,
+            user_id=uid,
+            payload_json=json.dumps(
+                {"chapter_titles": ["章A", "章B"], "include_alloc": False},
+                ensure_ascii=False,
+            ),
+            status=JobStatus.RUNNING.value,
+            attempts=1,
+            lease_owner="worker-1",
+            claim_generation=1,
+            cancel_requested=False,
+        )
+        session.add(job)
+        session.commit()
+
+        # 第一次（批内）放行；第二次（方向结束后）置取消
+        calls = {"n": 0}
+        orig = outline_handlers._raise_if_cancelled
+
+        def _raise_spy(db: Session, j: Job) -> None:
+            calls["n"] += 1
+            if calls["n"] >= 2:
+                j.cancel_requested = True
+                db.commit()
+            orig(db, j)
+
+        monkeypatch.setattr(outline_handlers, "_raise_if_cancelled", _raise_spy)
+
+        with pytest.raises(OutlineJobError, match="用户取消"):
+            handle_gen_outline_pipeline(session, job)
+
+        JobRepository(session).mark_failed_or_retry(job, "用户取消", max_attempts=5)
+        session.refresh(job)
+        assert job.status == JobStatus.CANCELLED.value
+
+        dirs = OutlineRepository(session).list_directions(pid)
+        assert {d.content_md for d in dirs} == {"既有正式方向A", "既有正式方向B"}
+    finally:
+        session.close()
+
+
+def test_pipeline_success_publishes_directions_and_nodes(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session: Session = factory()
+    try:
+        pid, uid = _seed_project(session)
+        call_n = {"n": 0}
+
+        def fake_by_order(**kwargs: object) -> LlmResult:
+            call_n["n"] += 1
+            on_delta = kwargs.get("on_delta")
+            body = _dir_items_body() if call_n["n"] == 1 else _tree_payload()
+            if callable(on_delta):
+                on_delta(body)
+            return LlmResult(
+                content=body,
+                usage=LlmUsage(prompt_tokens=1, completion_tokens=2, total_tokens=3),
+            )
+
+        _patch_llm(monkeypatch, fake_by_order)
+
+        job = Job(
+            id=str(uuid4()),
+            type=JobType.GEN_OUTLINE_PIPELINE.value,
+            project_id=pid,
+            user_id=uid,
+            payload_json=json.dumps(
+                {"chapter_titles": ["章A", "章B"], "include_alloc": False},
+                ensure_ascii=False,
+            ),
+            status=JobStatus.RUNNING.value,
+            attempts=1,
+            lease_owner="t",
+            claim_generation=1,
+        )
+        session.add(job)
+        session.commit()
+        original_payload = job.payload_json
+
+        result = handle_gen_outline_pipeline(session, job)
+        assert result.get("pipeline") is True
+        assert result.get("node_count", 0) >= 12
+        assert job.payload_json == original_payload
+
+        dirs = OutlineRepository(session).list_directions(pid)
+        assert len(dirs) == 2
+        assert all("质量体系" in (d.content_md or "") for d in dirs)
+        assert "既有正式方向A" not in {d.content_md for d in dirs}
+
+        nodes = OutlineRepository(session).list_flat(pid)
+        assert len(nodes) >= 12
+        titles = {n.title for n in nodes}
+        assert "新章A" in titles and "新章B" in titles
+    finally:
+        session.close()
+
+
+def test_worker_cancel_retryable_false_still_cancelled(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Worker：retryable=False + 用户取消 → mark_cancelled（非 failed）。"""
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session: Session = factory()
+    try:
+        pid, uid = _seed_project(session)
+        job = Job(
+            id=str(uuid4()),
+            type=JobType.GEN_OUTLINE_PIPELINE.value,
+            project_id=pid,
+            user_id=uid,
+            payload_json=json.dumps({"chapter_titles": ["章A", "章B"]}, ensure_ascii=False),
+            status=JobStatus.PENDING.value,
+            attempts=0,
+            cancel_requested=True,
+        )
+        session.add(job)
+        session.commit()
+
+        def boom(_db: Session, _j: Job) -> dict:
+            raise OutlineJobError("用户取消", retryable=False)
+
+        monkeypatch.setattr(
+            "app.worker.HANDLERS",
+            {JobType.GEN_OUTLINE_PIPELINE.value: boom},
+        )
+        ok = process_one(session, "w-cancel")
+        assert ok is True
+        session.refresh(job)
+        assert job.status == JobStatus.CANCELLED.value
+        assert "用户取消" in (job.error or "")
+    finally:
+        session.close()

@@ -342,18 +342,7 @@ class OutlineService:
         if not titles:
             raise OutlineGenerateError("无法解析章名，请先配置目录分章或完成解析")
 
-        rows = [
-            OutlineDirection(
-                id=str(uuid4()),
-                project_id=project_id,
-                sort=idx,
-                title=title,
-                content_md="",
-            )
-            for idx, title in enumerate(titles)
-        ]
-        self._outline.replace_directions(project_id, rows)
-
+        # 正式方向保留至 Job 成功发布；章名仅入 payload 供 handler 建草稿
         if project.current_step in (
             ProjectStep.DRAFT.value,
             ProjectStep.EXTRACT.value,
@@ -361,7 +350,7 @@ class OutlineService:
         ):
             project.current_step = ProjectStep.OUTLINE.value
 
-        job_payload: dict = {}
+        job_payload: dict = {"chapter_titles": titles}
         if payload.model_ref:
             job_payload["model_ref"] = payload.model_ref
         from app.integrations.llm.prompts import build_prompt_snapshot
@@ -389,23 +378,11 @@ class OutlineService:
         project_id: str,
         payload: OutlinePipelineRequest,
     ) -> OutlineGenerateResponse:
-        """初始化编写方向行并投递 directions→tree 流水线 Job。"""
+        """投递 directions→tree 流水线 Job；不预清空正式编写方向。"""
         project = assert_project_access(self._db, user, project_id, write=True)
         titles = resolve_outline_chapter_titles(self._db, project_id)
         if not titles:
             raise OutlineGenerateError("无法解析章名，请先配置目录分章或完成解析")
-
-        rows = [
-            OutlineDirection(
-                id=str(uuid4()),
-                project_id=project_id,
-                sort=idx,
-                title=title,
-                content_md="",
-            )
-            for idx, title in enumerate(titles)
-        ]
-        self._outline.replace_directions(project_id, rows)
 
         if project.current_step in (
             ProjectStep.DRAFT.value,
@@ -418,6 +395,7 @@ class OutlineService:
 
         job_payload: dict = {
             "include_alloc": bool(payload.include_alloc),
+            "chapter_titles": titles,
             "prompt_snapshot": build_prompt_snapshot(
                 "outline.generate",
                 biz_type=getattr(project, "biz_type", None),
@@ -565,14 +543,11 @@ class OutlineService:
 
         # 生成中禁止整树覆盖，避免多标签与 AI 发布竞态
         from app.domains.jobs.repository import JobRepository
+        from app.domains.outline.constants import OUTLINE_REPLACE_BUSY_JOB_TYPES
 
         busy = JobRepository(self._db).list_active_for_project(
             project_id,
-            [
-                JobType.GEN_OUTLINE.value,
-                JobType.OUTLINE_AI_DIFF.value,
-                JobType.OUTLINE_AI_OPTIMIZE.value,
-            ],
+            OUTLINE_REPLACE_BUSY_JOB_TYPES,
         )
         if busy:
             raise OutlineBusyError()

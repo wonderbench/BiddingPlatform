@@ -57,6 +57,7 @@ import {
   resolveOutlineActiveJob,
   type OutlineGenPhase,
 } from './outlineJobAttach';
+import { readOutlineRunSnapshot, type OutlineDraftNode } from './outlineRunSnapshot';
 import {
   addChildNode,
   appendChildren,
@@ -279,6 +280,9 @@ export function WritingOutlinePage() {
   const { message, modal } = App.useApp();
   const [tree, setTree] = useState<OutlineNodePublic[]>([]);
   const [directions, setDirections] = useState<OutlineDirectionPublic[]>([]);
+  /** 生成中未发布预览（来自 Job.result 累计快照） */
+  const [previewDirections, setPreviewDirections] = useState<OutlineDirectionPublic[]>([]);
+  const [previewTree, setPreviewTree] = useState<OutlineNodePublic[]>([]);
   const [projectTitle, setProjectTitle] = useState('');
   const [loading, setLoading] = useState(true);
   const [genPhase, setGenPhase] = useState<GenPhase>('idle');
@@ -315,6 +319,41 @@ export function WritingOutlinePage() {
   const recoveringRef = useRef(false);
 
   const generating = genPhase !== 'idle';
+  const displayDirections =
+    generating && previewDirections.length > 0 ? previewDirections : directions;
+  const displayTree = generating && previewTree.length > 0 ? previewTree : tree;
+
+  const applyRunSnapshot = useCallback((result: unknown) => {
+    const snap = readOutlineRunSnapshot(result);
+    if (snap.stage) setGenPhase(snap.stage);
+    if (snap.directions.length) {
+      setPreviewDirections(
+        snap.directions.map((d) => ({
+          id: d.id,
+          sort: d.sort,
+          title: d.title,
+          content_md: d.content_md,
+          catalog_style: null,
+          catalog_level: null,
+          extra_require: null,
+          preview_json: null,
+        })),
+      );
+    }
+    if (snap.nodes.length) {
+      const toPublic = (n: OutlineDraftNode): OutlineNodePublic => ({
+        id: n.id,
+        parent_id: n.parent_id,
+        title: n.title,
+        level: n.level,
+        target_words: 0,
+        sort: n.sort,
+        score_refs: n.score_refs ?? null,
+        children: (n.children || []).map(toPublic),
+      });
+      setPreviewTree(snap.nodes.map(toPublic));
+    }
+  }, []);
 
   const openDirectionEditor = (d: OutlineDirectionPublic) => {
     setEditDir(d);
@@ -430,37 +469,36 @@ export function WritingOutlinePage() {
       recoveringRef.current = true;
       setGenPhase(active.phase);
       activeJobIdRef.current = active.job.id;
+      applyRunSnapshot(active.job.result);
       try {
         const job = await attachOutlineJob({
           projectId: id,
           jobId: active.job.id,
-          onTick:
-            active.job.type === 'gen_outline_pipeline' || active.phase === 'directions'
-              ? () => {
-                  void loadDirections();
-                  void loadOutline();
-                }
-              : active.phase === 'tree'
-                ? () => {
-                    void loadOutline();
-                  }
-                : undefined,
           onUpdate: (j) => {
-            if (j.type !== 'gen_outline_pipeline') return;
-            const stage = (j.result as { pipeline_stage?: unknown } | null)?.pipeline_stage;
-            if (stage === 'directions' || stage === 'tree' || stage === 'alloc') {
-              setGenPhase(stage);
-            }
+            applyRunSnapshot(j.result);
           },
         });
         if (job.status === 'cancelled') {
           message.info('已取消生成');
+          setPreviewDirections([]);
+          setPreviewTree([]);
         } else if (job.status !== 'succeeded') {
           message.error(job.error || '任务失败');
+          setPreviewDirections([]);
+          setPreviewTree([]);
         } else if (active.job.type === 'gen_outline_pipeline') {
+          setPreviewDirections([]);
+          setPreviewTree([]);
           await loadDirections();
           await loadOutline();
-          message.success('目录已生成');
+          const cov = readOutlineRunSnapshot(job.result);
+          if (typeof cov.scheme_coverage === 'number' && cov.scheme_coverage < 0.7) {
+            message.warning(
+              `目录已生成；技术方案评分覆盖约 ${Math.round(cov.scheme_coverage * 100)}%，请人工核对`,
+            );
+          } else {
+            message.success('目录已生成');
+          }
         } else if (active.phase === 'directions') {
           await loadDirections();
           message.success('编写方向已生成');
@@ -719,7 +757,8 @@ export function WritingOutlinePage() {
   }, []);
 
   const treeData = useMemo(() => {
-    const base = toTreeData(tree);
+    const source = generating && previewTree.length > 0 ? previewTree : tree;
+    const base = toTreeData(source);
     const plainTitle = (key: string) => plainTitleById.get(key) ?? '';
     return mapTreeEditable({
       nodes: base,
@@ -739,6 +778,7 @@ export function WritingOutlinePage() {
     });
   }, [
     tree,
+    previewTree,
     editId,
     editTitle,
     plainTitleById,
@@ -749,8 +789,8 @@ export function WritingOutlinePage() {
     generating,
   ]);
 
-  const nodeCount = useMemo(() => flattenOutlineNodes(tree).length, [tree]);
-  const leafCount = useMemo(() => countLeaves(tree), [tree]);
+  const nodeCount = useMemo(() => flattenOutlineNodes(displayTree).length, [displayTree]);
+  const leafCount = useMemo(() => countLeaves(displayTree), [displayTree]);
   const estWords =
     leafCount * (wordLengthMode === 'smart' ? DEFAULT_SEGMENT_WORDS : segmentWords);
   const estPages = leafCount === 0 ? 0 : Math.ceil(estWords / PAGE_WORDS);
@@ -798,6 +838,8 @@ export function WritingOutlinePage() {
   const onGenerate = async () => {
     if (!id || generating) return;
     setGenPhase('directions');
+    setPreviewDirections([]);
+    setPreviewTree([]);
     try {
       const { job_id } = await generateOutlinePipeline(
         id,
@@ -805,35 +847,46 @@ export function WritingOutlinePage() {
       );
       activeJobIdRef.current = job_id;
       rememberJob('outline', id, job_id);
+      // 生成中只消费 Job.result 累计快照，不轮询正式表
       const job = await attachOutlineJob({
         projectId: id,
         jobId: job_id,
-        onTick: () => {
-          void loadDirections();
-          void loadOutline();
-        },
         onUpdate: (j) => {
-          const stage = (j.result as { pipeline_stage?: unknown } | null)?.pipeline_stage;
-          if (stage === 'directions' || stage === 'tree' || stage === 'alloc') {
-            setGenPhase(stage);
-          }
+          applyRunSnapshot(j.result);
         },
       });
       if (job.status === 'cancelled') {
         message.info('已取消生成');
+        setPreviewDirections([]);
+        setPreviewTree([]);
         await loadDirections();
         await loadOutline();
         return;
       }
       if (job.status !== 'succeeded') {
         message.error(job.error || '目录生成失败，可手动编辑后保存');
+        setPreviewDirections([]);
+        setPreviewTree([]);
         await loadDirections();
         await loadOutline();
         return;
       }
+      setPreviewDirections([]);
+      setPreviewTree([]);
       await loadDirections();
       await loadOutline();
-      message.success('目录已生成');
+      const cov = readOutlineRunSnapshot(job.result);
+      if (
+        typeof cov.scheme_coverage === 'number' &&
+        cov.scheme_coverage < 0.7 &&
+        cov.scheme_coverage >= 0
+      ) {
+        message.warning(
+          `目录已生成；技术方案评分覆盖约 ${Math.round(cov.scheme_coverage * 100)}%，请人工核对`,
+        );
+      } else {
+        message.success('目录已生成');
+      }
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '生成失败';
       message.error(msg);
@@ -915,8 +968,8 @@ export function WritingOutlinePage() {
     }
   };
 
-  const hasDirections = directions.length > 0;
-  const dirsFilled = directions.some((d) => d.content_md.trim());
+  const hasDirections = displayDirections.length > 0;
+  const dirsFilled = displayDirections.some((d) => d.content_md.trim());
 
   return (
     <WritingShell
@@ -1032,7 +1085,7 @@ export function WritingOutlinePage() {
                       ),
                       children: hasDirections ? (
                         <ul className="outline-dir-list">
-                          {directions.map((d, idx) => (
+                          {displayDirections.map((d, idx) => (
                             <li key={d.id} className="outline-dir-item">
                               <button
                                 type="button"
@@ -1045,7 +1098,9 @@ export function WritingOutlinePage() {
                                   第{idx + 1}章 {d.title}
                                   {generating && genPhase === 'directions' && !d.content_md.trim()
                                     ? '（生成中…）'
-                                    : ''}
+                                    : generating && d.content_md.trim()
+                                      ? '（预览）'
+                                      : ''}
                                 </span>
                               </button>
                               <Button
@@ -1214,7 +1269,7 @@ export function WritingOutlinePage() {
                   ref={treeWrapRef}
                   className={`outline-tree-wrap${treeDragging ? ' is-dragging' : ''}`}
                 >
-                  {tree.length > 0 ? (
+                  {displayTree.length > 0 ? (
                     <Tree
                       blockNode
                       selectable={false}
@@ -1232,7 +1287,11 @@ export function WritingOutlinePage() {
                     />
                   ) : (
                     <span className="meta">
-                      {genPhase === 'tree' ? '目录树生成中…' : '暂无目录节点'}
+                      {genPhase === 'tree'
+                        ? '未发布目录预览生成中…'
+                        : generating
+                          ? '等待目录预览…'
+                          : '暂无目录节点'}
                     </span>
                   )}
                 </div>

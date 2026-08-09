@@ -301,10 +301,18 @@ def _industry_system(
 
 
 def node_count_budget(chapter_count: int) -> tuple[int, int]:
-    """动态节点预算：min=max(章×3,12)，max=min(章×8,100)。"""
+    """动态节点预算：按章数估算，并保证 lo ≤ hi。
+
+    上限 100；章数很大时压缩下限，避免 (102,100) 类非法区间。
+    样例目标密度约 45–70（评分驱动分配在上层完成）。
+    """
     n = max(0, int(chapter_count or 0))
+    hi = min(max(n * 8, 12), 100)
     lo = max(n * 3, 12)
-    hi = min(max(n * 8, lo), 100)
+    if lo > hi:
+        lo = max(12, hi - max(8, hi // 5))
+    if lo > hi:
+        lo = hi
     return lo, hi
 
 

@@ -120,6 +120,8 @@ def test_seed_and_update_direction_via_service(client: TestClient) -> None:
     try:
         user = _worker_user(session)
         from app.domains.projects.models import Project
+        from app.domains.jobs.models import Job
+        from app.domains.outline.models import OutlineDirection
 
         project = Project(
             id="proj-dir-2",
@@ -136,10 +138,33 @@ def test_seed_and_update_direction_via_service(client: TestClient) -> None:
                 meta_json=json.dumps({"catalog_chapters": ["章A", "章B"]}),
             )
         )
+        # 正式方向由用户/先前成功发布持有；入队不再预清空
+        session.add(
+            OutlineDirection(
+                id="seed-dir-0",
+                project_id=project.id,
+                sort=0,
+                title="章A",
+                content_md="",
+            )
+        )
+        session.add(
+            OutlineDirection(
+                id="seed-dir-1",
+                project_id=project.id,
+                sort=1,
+                title="章B",
+                content_md="",
+            )
+        )
         session.commit()
         svc = OutlineService(session)
         job_resp = svc.generate_directions(user, project.id, OutlineGenerateRequest())
         assert job_resp.job_id
+        job = session.get(Job, job_resp.job_id)
+        assert job is not None
+        payload = json.loads(job.payload_json or "{}")
+        assert payload.get("chapter_titles") == ["章A", "章B"]
         listed = svc.list_directions(user, project.id)
         assert len(listed.items) == 2
         assert listed.items[0].title == "章A"
