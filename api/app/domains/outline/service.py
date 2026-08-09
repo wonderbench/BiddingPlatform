@@ -129,6 +129,7 @@ class OutlineService:
             "outline.generate",
             biz_type=getattr(project, "biz_type", None),
             biz_subtype=getattr(project, "biz_subtype", None),
+            biz_detail=getattr(project, "biz_detail", None),
         )
         job = self._jobs.create_job(
             JobCreateInput(
@@ -359,12 +360,23 @@ class OutlineService:
         ):
             project.current_step = ProjectStep.OUTLINE.value
 
+        job_payload: dict = {}
+        if payload.model_ref:
+            job_payload["model_ref"] = payload.model_ref
+        from app.integrations.llm.prompts import build_prompt_snapshot
+
+        job_payload["prompt_snapshot"] = build_prompt_snapshot(
+            "outline.directions",
+            biz_type=getattr(project, "biz_type", None),
+            biz_subtype=getattr(project, "biz_subtype", None),
+            biz_detail=getattr(project, "biz_detail", None),
+        )
         job = self._jobs.create_job(
             JobCreateInput(
                 type=JobType.GEN_OUTLINE_DIRECTIONS.value,
                 project_id=project_id,
                 user_id=user.id,
-                payload={"model_ref": payload.model_ref} if payload.model_ref else {},
+                payload=job_payload,
             )
         )
         self._db.commit()

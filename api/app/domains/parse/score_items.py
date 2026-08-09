@@ -10,7 +10,7 @@ from typing import Any
 from uuid import uuid4
 
 # 对外稳定字段；未知键忽略
-SCORE_KEYS = ("id", "name", "points", "detail", "source", "confidence")
+SCORE_KEYS = ("id", "name", "points", "detail", "source", "confidence", "section")
 
 
 def _short_id() -> str:
@@ -58,6 +58,7 @@ def normalize_score_item(raw: Any, *, default_source: str = "manual") -> dict[st
             "detail": text,
             "source": default_source,
             "confidence": None,
+            "section": None,
         }
 
     if not isinstance(raw, dict):
@@ -93,6 +94,7 @@ def normalize_score_item(raw: Any, *, default_source: str = "manual") -> dict[st
         "detail": detail,
         "source": source[:32],
         "confidence": confidence,
+        "section": (str(raw.get("section") or "").strip() or None),
     }
 
 

@@ -153,20 +153,29 @@ def test_smart_word_length_llm_success(
         for m in messages:
             if getattr(m, "role", None) == "user":
                 user_content = getattr(m, "content", "") or ""
+        # v2：叶子在 fenced JSON 的 leaves 数组；字段为 node_id
         leaves = []
         try:
-            payload = json.loads(user_content)
-            leaves = payload.get("leaves") or []
+            start = user_content.find("{")
+            end = user_content.rfind("}")
+            if start >= 0 and end > start:
+                payload = json.loads(user_content[start : end + 1])
+                leaves = payload.get("leaves") or []
         except json.JSONDecodeError:
             leaves = []
         items = [
-            {"id": str(x.get("id")), "gear": 1200, "basis": "LLM 建议 1200"}
+            {
+                "node_id": str(x.get("node_id") or x.get("id")),
+                "gear": 1200,
+                "basis": "LLM 建议 1200",
+            }
             for x in leaves
-            if isinstance(x, dict)
+            if isinstance(x, dict) and (x.get("node_id") or x.get("id"))
         ]
         return LlmResult(
-            content=json.dumps(items, ensure_ascii=False),
+            content=json.dumps({"items": items}, ensure_ascii=False),
             usage=LlmUsage(prompt_tokens=5, completion_tokens=8, total_tokens=13),
+            finish_reason="stop",
         )
 
     monkeypatch.setattr(openai_compat, "chat", fake_chat)
