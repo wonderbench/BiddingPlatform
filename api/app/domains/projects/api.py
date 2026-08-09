@@ -92,6 +92,9 @@ def list_project_jobs(
     """列出项目 Job；默认仅进行中（pending/running），供刷新恢复。"""
     assert_project_access(db, user, project_id, write=False)
     types = [
+        JobType.PARSE_MINERU.value,
+        JobType.PARSE_MARKDOWN.value,
+        JobType.EXTRACT_STRUCTURE.value,
         JobType.GEN_PLAN.value,
         JobType.GEN_OUTLINE.value,
         JobType.GEN_OUTLINE_DIRECTIONS.value,

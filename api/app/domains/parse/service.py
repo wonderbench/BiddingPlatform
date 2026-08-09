@@ -267,11 +267,22 @@ class ParseService:
             )
 
         if "overview" in data:
+            ov = data["overview"]
+            if isinstance(ov, dict):
+                # 手工保存概况 → 重抽时保留
+                ov = dict(ov)
+                ov["summary_user_edited"] = True
+                data["overview"] = ov
             row.overview_json = json.dumps(data["overview"], ensure_ascii=False)
         if "scores" in data:
             # 写入前归一化，保证后续 prompt 与 score_refs 可引用稳定 id
             normalized = normalize_score_items(data["scores"], default_source="manual")
             row.scores_json = json.dumps(normalized, ensure_ascii=False)
+            existing_q = self._loads(row.quality_json, {})
+            if not isinstance(existing_q, dict):
+                existing_q = {}
+            existing_q["scores_user_edited"] = True
+            row.quality_json = json.dumps(existing_q, ensure_ascii=False)
         if "veto" in data:
             # 否决项复用同一形状（name/detail），便于前端表格
             normalized_veto = normalize_score_items(data["veto"], default_source="manual")
