@@ -26,3 +26,10 @@ class PlanBusyError(AppError):
 class PlanNotReadyError(AppError):
     def __init__(self, message: str = "规划未就绪，请编辑保存后再确认") -> None:
         super().__init__(message=message, code=40943, http_status=409)
+
+
+class PlanDraftNotEditableError(AppError):
+    """未修改的失败草稿原文不得直接正式化。"""
+
+    def __init__(self, message: str = "当前为失败草稿原文，请先编辑后再保存") -> None:
+        super().__init__(message=message, code=40944, http_status=409)

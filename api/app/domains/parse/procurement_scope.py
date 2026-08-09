@@ -21,7 +21,6 @@ _SCOPE_LABEL_RE = re.compile(
     re.S,
 )
 
-# kind → category / subject_type（兼容旧字段，读时补齐）
 _KIND_META: dict[str, tuple[str, str]] = {
     "work_task": ("task", "services"),
     "deliverable": ("deliverable", "services"),
@@ -57,6 +56,15 @@ def _clean(text: str) -> str:
     return _WS_RE.sub(" ", t).strip()
 
 
+def _infer_subject_type(title: str) -> str:
+    t = title or ""
+    if any(k in t for k in ("工程量", "立方米")):
+        return "works"
+    if any(k in t for k in ("吨", "设备", "货物")):
+        return "goods"
+    return "services"
+
+
 def normalize_requirement_item(raw: dict[str, Any]) -> dict[str, Any] | None:
     """将历史 kind 项补齐为 RequirementItem 形态；无效项返回 None。"""
     if not isinstance(raw, dict):
@@ -67,14 +75,13 @@ def normalize_requirement_item(raw: dict[str, Any]) -> dict[str, Any] | None:
     kind = str(raw.get("kind") or raw.get("category") or "task").strip()
     # 旧 kind 名映射到 category
     if kind in _KIND_META:
-        category, subject_type = _KIND_META[kind]
+        category, _ = _KIND_META[kind]
     else:
         category = kind if kind in _CATEGORY_LABEL else "task"
-        subject_type = str(raw.get("subject_type") or "services").strip() or "services"
-    if raw.get("subject_type"):
-        subject_type = str(raw["subject_type"]).strip() or subject_type
     if raw.get("category") and str(raw["category"]) in _CATEGORY_LABEL:
         category = str(raw["category"]).strip()
+    explicit_st = str(raw.get("subject_type") or "").strip()
+    subject_type = explicit_st if explicit_st else _infer_subject_type(title)
     detail = str(raw.get("detail") or title).strip()[:800]
     evidence = raw.get("evidence")
     if evidence is not None:

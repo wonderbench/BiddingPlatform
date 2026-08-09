@@ -55,6 +55,22 @@ type PlanLoadResult =
   | { status: 'not_found' }
   | { status: 'failed' };
 
+function planDisplayContent(plan: PlanPublic): string {
+  const display =
+    plan.generating || plan.unpublished_draft
+      ? plan.draft_preview || plan.content_md || ''
+      : plan.content_md || '';
+  return display;
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const data = new TextEncoder().encode(text);
+  const hash = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(hash))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
 function asStringList(raw: unknown): string[] {
   if (Array.isArray(raw)) {
     return raw.map((x) => String(x).trim()).filter(Boolean);
@@ -126,6 +142,7 @@ export function WritingPlanPage() {
   /** 生成失败原因（持久 Alert） */
   const [failReason, setFailReason] = useState<string | null>(null);
   const [unpublishedDraft, setUnpublishedDraft] = useState(false);
+  const [draftContentHash, setDraftContentHash] = useState<string | null>(null);
   /** 重试计数：自增即重跑进页加载逻辑（复用生成中恢复等既有分支） */
   const [retryNonce, setRetryNonce] = useState(0);
   const autoStartedRef = useRef(false);
@@ -148,11 +165,13 @@ export function WritingPlanPage() {
   }, []);
 
   const applyPlan = (plan: PlanPublic) => {
-    setContent(plan.content_md || '');
-    setEmpty(!plan.content_md?.trim());
+    const display = planDisplayContent(plan);
+    setContent(display);
+    setEmpty(!display.trim());
     setTruncated(Boolean(plan.truncated));
     setFailReason(plan.fail_reason?.trim() || null);
     setUnpublishedDraft(Boolean(plan.unpublished_draft));
+    setDraftContentHash(plan.draft_content_hash?.trim() || null);
     if (typeof plan.revision === 'number' && plan.revision >= 1) {
       setPlanRevision(plan.revision);
     }
@@ -246,8 +265,9 @@ export function WritingPlanPage() {
         try {
           const preview = await getPlan(id);
           if (signal.stopped) return;
-          if (preview.content_md) {
-            setContent(preview.content_md);
+          const text = preview.draft_preview || preview.content_md;
+          if (text) {
+            setContent(text);
             setEmpty(false);
             setStreamPhase('streaming');
           } else if (preview.generating) {
@@ -302,7 +322,7 @@ export function WritingPlanPage() {
       }
       if (job.status === 'failed') {
         const plan = await getPlan(id).catch(() => null);
-        if (plan?.unpublished_draft && plan.content_md?.trim()) {
+        if (plan?.unpublished_draft && planDisplayContent(plan).trim()) {
           applyPlan(plan);
           message.warning(
             plan.fail_reason
@@ -357,7 +377,7 @@ export function WritingPlanPage() {
         setGenerating(true);
         generatingRef.current = true;
         setViewMode('preview');
-        setStreamPhase(plan.content_md?.trim() ? 'streaming' : 'queued');
+        setStreamPhase(plan.content_md?.trim() || plan.draft_preview?.trim() ? 'streaming' : 'queued');
         const signal = { stopped: false };
         const timer = pollPlanWhileGenerating(signal);
         const deadline = Date.now() + 10 * 60 * 1000;
@@ -365,8 +385,9 @@ export function WritingPlanPage() {
           await new Promise((r) => window.setTimeout(r, PLAN_POLL_MS));
           try {
             const cur = await getPlan(id);
-            if (cur.content_md) {
-              setContent(cur.content_md);
+            const text = cur.draft_preview || cur.content_md;
+            if (text) {
+              setContent(text);
               setEmpty(false);
               setStreamPhase('streaming');
             }
@@ -397,6 +418,13 @@ export function WritingPlanPage() {
 
   const onSave = async () => {
     if (!id) return;
+    if (unpublishedDraft && draftContentHash) {
+      const incoming = await sha256Hex(content);
+      if (incoming === draftContentHash) {
+        message.warning('失败草稿原文未改动，请编辑后再保存');
+        return;
+      }
+    }
     setSaving(true);
     try {
       const plan = await savePlan(id, {
@@ -404,6 +432,7 @@ export function WritingPlanPage() {
         ...(planRevision != null ? { expected_revision: planRevision } : {}),
       });
       applyPlan(plan);
+      setFailReason(null);
       message.success(plan.truncated ? '已保存（异常超长已安全截断）' : '已保存');
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '保存失败';

@@ -13,6 +13,8 @@ export interface PlanPublic {
   chapter_depths?: PlanPublicChapterDepths;
   confirmed: boolean;
   content_md: string;
+  draft_content_hash?: string | null;
+  draft_preview?: string | null;
   fail_reason?: string | null;
   failed?: boolean;
   generating?: boolean;

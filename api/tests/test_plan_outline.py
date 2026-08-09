@@ -256,26 +256,33 @@ def _admin_headers(client: TestClient) -> dict[str, str]:
 
 
 def test_gen_plan_job_with_fake_llm(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    def _pad(seed: str, n: int) -> str:
+        unit = seed + "本方案结合招文范围、期限与评分要点展开实施安排。"
+        out = seed
+        while len(out) < n:
+            out += unit
+        return out[:n]
+
     sections_json = json.dumps(
         {
             "sections": [
                 {
                     "key": "overall",
                     "title": "一、项目总体认知与响应",
-                    "body": "AI 规划总体认知。",
-                    "target_chars": 200,
+                    "body": _pad("AI 规划总体认知。", 700),
+                    "target_chars": 700,
                 },
                 {
                     "key": "path",
                     "title": "二、总体实施或服务路径",
-                    "body": "实施路径说明。",
-                    "target_chars": 160,
+                    "body": _pad("实施路径说明。", 600),
+                    "target_chars": 600,
                 },
                 {
                     "key": "org",
                     "title": "三、组织与职责",
-                    "body": "组织与职责说明。",
-                    "target_chars": 120,
+                    "body": _pad("组织与职责说明。", 500),
+                    "target_chars": 500,
                 },
             ]
         },

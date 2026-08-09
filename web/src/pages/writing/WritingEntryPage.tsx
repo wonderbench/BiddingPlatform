@@ -742,9 +742,11 @@ export function WritingEntryPage() {
         );
       }
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : '重抽结构失败';
+      const msg = err instanceof ApiError ? err.message : '服务暂不可用，请检查本地 API';
       setParseError(msg);
-      setJobStatus('failed');
+      if (err instanceof ApiError) {
+        setJobStatus('failed');
+      }
       message.error(msg);
     } finally {
       setRecognizing(false);

@@ -36,56 +36,20 @@ def chat_rendered(
     use_json_object_format: bool = True,
     disable_thinking: bool = True,
 ) -> LlmResult:
-    """按 RenderedPrompt 发起 chat；默认 json_object + 关闭 thinking。
+    """按 RenderedPrompt 发起结构化 chat（能力感知，禁止泛化 400 双剥）。"""
+    from app.integrations.llm.structured_chat import chat_structured
 
-    结构化抽取/规划等任务必须关 thinking，否则 V4 默认推理会耗尽正文预算。
-    """
-    from app.integrations.llm.openai_compat import THINKING_DISABLED
-
-    kwargs: dict[str, Any] = {
-        "messages": list(rendered.messages),
-        "model": resolved.model_id,
-        "base_url": resolved.base_url,
-        "api_key": resolved.api_key,
-        "temperature": rendered.temperature,
-        "max_tokens": rendered.max_tokens,
-        "timeout_sec": timeout_sec,
-    }
-    if use_json_object_format:
-        kwargs["response_format"] = {"type": "json_object"}
-    if disable_thinking:
-        kwargs["thinking"] = THINKING_DISABLED
-
-    def _call(payload: dict[str, Any]) -> LlmResult:
-        return openai_compat.chat(**payload)
-
-    try:
-        return _call(kwargs)
-    except LlmError as exc:
-        msg = (exc.message or "").lower()
-        # 网关不支持 thinking / response_format：逐项剥掉后重试
-        stripped = dict(kwargs)
-        changed = False
-        if "thinking" in stripped and ("thinking" in msg or "400" in msg):
-            stripped.pop("thinking", None)
-            changed = True
-        if use_json_object_format and "response_format" in stripped and (
-            "response_format" in msg or "400" in msg or "json" in msg
-        ):
-            stripped.pop("response_format", None)
-            changed = True
-        if changed:
-            try:
-                return _call(stripped)
-            except LlmError:
-                # 再试：两者都去掉
-                stripped.pop("thinking", None)
-                stripped.pop("response_format", None)
-                if stripped != kwargs:
-                    return _call(stripped)
-                raise
-        raise
-
+    return chat_structured(
+        messages=list(rendered.messages),
+        model=resolved.model_id,
+        base_url=resolved.base_url,
+        api_key=resolved.api_key,
+        temperature=rendered.temperature,
+        max_tokens=rendered.max_tokens,
+        timeout_sec=timeout_sec,
+        want_json=use_json_object_format,
+        disable_thinking=disable_thinking,
+    )
 def parse_llm_json(
     *,
     resolved: Any,
@@ -179,6 +143,7 @@ def record_parse_usage(
         prompt_tokens=llm_out.usage.prompt_tokens if llm_out else 0,
         completion_tokens=llm_out.usage.completion_tokens if llm_out else 0,
         total_tokens=llm_out.usage.total_tokens if llm_out else 0,
+        reasoning_tokens=llm_out.usage.reasoning_tokens if llm_out else 0,
         status=status,
         error_code=error_code,
         duration_ms=int(llm_out.duration_ms) if llm_out and llm_out.duration_ms else None,
