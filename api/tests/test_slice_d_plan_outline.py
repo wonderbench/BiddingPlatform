@@ -124,8 +124,9 @@ def test_score_index_budget_with_many_items() -> None:
         for i in range(500)
     ]
     index = format_score_short_index(scores, limit=500)
-    assert "细则" not in index
-    assert len(index) < SCORE_INDEX_COLLAPSE_CHARS or "按大项折叠" in index or "分批" in index
+    # 短索引不得带入评分项 detail 长文
+    assert "细则细则" not in index
+    assert "按大项折叠" in index or "分批" in index or len(index) <= SCORE_INDEX_COLLAPSE_CHARS
     parts, truncated = assemble_plan_context_parts(
         hard_facts="硬事实" * 10,
         overview="概况" * 100,

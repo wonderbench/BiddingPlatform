@@ -61,7 +61,7 @@ def _collapse_score_index_by_section(items: list[dict[str, Any]]) -> str:
             )
         return "\n".join(lines)
 
-    lines = ["评分短索引（按大项折叠，细则见后续相关注入）："]
+    lines = ["评分短索引（按大项折叠，长文细节另按任务注入）："]
     for section, members in groups.items():
         total_pts = 0.0
         has_pts = False

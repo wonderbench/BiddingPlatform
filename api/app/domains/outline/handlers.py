@@ -171,7 +171,9 @@ def _apply_directions_llm(
     }
     updated = 0
     for idx, row in enumerate(directions):
-        content = by_id.get(row.id, "")
+        # 测试替身可能无 id；生产 OutlineDirection 必有
+        row_id = str(getattr(row, "id", "") or "").strip()
+        content = by_id.get(row_id, "") if row_id else ""
         if not content:
             content = by_title.get(row.title.strip(), "")
         if not content and idx < len(raw_items):
