@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 
 from sqlalchemy.orm import Session
@@ -13,6 +14,7 @@ from app.domains.jobs.service import JobService
 from app.domains.parse.models import ParseResult
 from app.domains.plan.errors import (
     PlanBusyError,
+    PlanDraftNotEditableError,
     PlanGenerateError,
     PlanNotFoundError,
     PlanNotReadyError,
@@ -36,6 +38,10 @@ _PROGRESS_PLACEHOLDERS = frozenset(
         "（正在生成结构化规划章节…）",
     }
 )
+
+
+def _content_hash(text: str) -> str:
+    return hashlib.sha256((text or "").encode("utf-8")).hexdigest()
 
 
 def _loads_meta(raw: str | None) -> dict:
@@ -205,6 +211,17 @@ class PlanService:
             raise PlanGenerateError("规划内容不能为空")
 
         content, truncated = truncate_plan_markdown(payload.content_md)
+        # 失败草稿原文未改动：禁止原样正式化
+        if bool(meta_pre.get("failed")) or bool(meta_pre.get("unpublished_draft")):
+            incoming_hash = _content_hash(content)
+            stored_hash = meta_pre.get("draft_content_hash")
+            raw = meta_pre.get("draft_raw")
+            raw_hash = _content_hash(str(raw)) if isinstance(raw, str) and raw.strip() else None
+            if stored_hash and incoming_hash == stored_hash:
+                raise PlanDraftNotEditableError()
+            if raw_hash and incoming_hash == raw_hash:
+                raise PlanDraftNotEditableError()
+
         meta = _loads_meta(row.meta_json)
         meta["truncated"] = truncated
         meta["generating"] = False
@@ -214,7 +231,9 @@ class PlanService:
         meta.pop("progress_message", None)
         meta.pop("fail_reason", None)
         meta.pop("unpublished_draft", None)
+        meta.pop("draft_content_hash", None)
         meta["failed"] = False
+        meta["plan_validation_ok"] = True
         if payload.catalog_style:
             meta["catalog_style"] = payload.catalog_style
         if payload.catalog_level is not None:
@@ -259,10 +278,9 @@ class PlanService:
         content = (row.content_md or "").strip()
         if not content:
             raise PlanNotReadyError("规划内容为空，请先生成或编辑后保存")
-        # 失败且未发布：无实质正式稿时不得推进目录
-        if bool(meta.get("failed")) and bool(meta.get("unpublished_draft")):
-            if not _is_substantial_plan_content(content):
-                raise PlanNotReadyError("规划未完整发布，请编辑保存后再确认")
+        # 失败未发布：正式稿为空时不得推进（草稿不得充当正式稿）
+        if bool(meta.get("failed")) or bool(meta.get("unpublished_draft")):
+            raise PlanNotReadyError("规划未完整发布，请编辑保存后再确认")
 
         row.confirmed = True
         project.current_step = advance_project_step(project.current_step, ProjectStep.OUTLINE)
@@ -310,23 +328,18 @@ class PlanService:
             word_length_mode = meta["word_length_mode"]
         if isinstance(meta.get("segment_word_count"), int):
             segment_word_count = meta["segment_word_count"]
-        # 未发布草稿：draft_md / draft_raw；进度文案不得冒充正文
-        preview = row.content_md or ""
+        # content_md 只返回正式稿；草稿走 draft_preview
         draft_preview = _draft_preview(meta)
         unpublished = bool(meta.get("unpublished_draft")) and bool(draft_preview)
         fail_reason = meta.get("fail_reason") if isinstance(meta.get("fail_reason"), str) else None
-        if generating and draft_preview:
-            preview = draft_preview
-        elif unpublished and draft_preview:
-            preview = draft_preview
-        if _looks_like_progress(
-            preview,
-            meta.get("progress_message") if isinstance(meta.get("progress_message"), str) else None,
-        ):
-            preview = row.content_md or ""
+        draft_hash = (
+            meta.get("draft_content_hash")
+            if isinstance(meta.get("draft_content_hash"), str)
+            else None
+        )
         return PlanPublic(
             project_id=row.project_id,
-            content_md=preview,
+            content_md=row.content_md or "",
             model_ref=row.model_ref,
             confirmed=row.confirmed,
             revision=int(getattr(row, "revision", 1) or 1),
@@ -342,4 +355,6 @@ class PlanService:
             failed=failed,
             fail_reason=fail_reason,
             unpublished_draft=unpublished,
+            draft_preview=draft_preview if (generating or unpublished) else None,
+            draft_content_hash=draft_hash if unpublished else None,
         )

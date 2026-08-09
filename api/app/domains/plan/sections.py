@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
+
+from pydantic import BaseModel, Field, field_validator
 
 from app.integrations.llm.base import LlmError
 from app.integrations.llm.json_util import extract_json_array, extract_json_object
 
-# 与 validators.REQUIRED_H2_PREFIXES 对齐的默认 key → 标题
 CANONICAL_KEYS: tuple[str, ...] = ("overall", "path", "org")
 CANONICAL_SECTION_TITLES: dict[str, str] = {
     "overall": "一、项目总体认知与响应",
@@ -16,13 +16,18 @@ CANONICAL_SECTION_TITLES: dict[str, str] = {
     "org": "三、组织与职责",
 }
 
+# 与 v6 Prompt 目标一致；渲染后允许 ±15% 容差
+TARGET_CHARS_MIN = 1800
+TARGET_CHARS_MAX = 2800
+RENDER_CHARS_MIN = int(TARGET_CHARS_MIN * 0.85)  # 1530
+RENDER_CHARS_MAX = int(TARGET_CHARS_MAX * 1.15)  # 3220
 
-@dataclass
-class PlanSection:
-    key: str
-    title: str
-    body: str
-    target_chars: int | None = None
+
+class PlanSection(BaseModel):
+    key: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1)
+    target_chars: int | None = Field(default=None, ge=0, le=5000)
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -33,6 +38,14 @@ class PlanSection:
         if self.target_chars is not None:
             out["target_chars"] = self.target_chars
         return out
+
+    @field_validator("body")
+    @classmethod
+    def _body_strip(cls, v: str) -> str:
+        s = (v or "").strip()
+        if not s:
+            raise ValueError("章节正文不能为空")
+        return s
 
 
 def _coerce_section(item: dict[str, Any], *, index: int) -> PlanSection:
@@ -50,11 +63,14 @@ def _coerce_section(item: dict[str, Any], *, index: int) -> PlanSection:
             raise LlmError(f"规划章节第 {index + 1} 项 target_chars 非法") from exc
         if target_chars < 0:
             raise LlmError(f"规划章节第 {index + 1} 项 target_chars 不得为负")
-    return PlanSection(key=key, title=title, body=body, target_chars=target_chars)
+    try:
+        return PlanSection(key=key, title=title, body=body, target_chars=target_chars)
+    except Exception as exc:  # noqa: BLE001 — 转业务错误
+        raise LlmError(f"规划章节第 {index + 1} 项无效：{exc}") from exc
 
 
 def validate_plan_sections(sections: list[PlanSection]) -> None:
-    """发布前契约：前三节顺序、key 唯一、必填节 body 非空。"""
+    """发布前契约：顺序、唯一、全节非空、目标总和。"""
     if len(sections) < 3:
         raise LlmError("规划章节至少包含 overall / path / org 三节")
     keys = [s.key for s in sections]
@@ -63,20 +79,33 @@ def validate_plan_sections(sections: list[PlanSection]) -> None:
     if len(set(keys)) != len(keys):
         raise LlmError("规划章节 key 不得重复")
     for sec in sections:
-        if sec.key in CANONICAL_SECTION_TITLES and not (sec.body or "").strip():
+        if not (sec.body or "").strip():
             raise LlmError(f"规划章节 {sec.key} 正文为空")
         expected = CANONICAL_SECTION_TITLES.get(sec.key)
-        if expected and not (sec.title or "").startswith(expected[:2]):
-            # 标题允许微调，但须保留「一、」「二、」「三、」前缀语义
+        if expected:
             prefix = expected.split("、")[0] + "、"
             if not (sec.title or "").startswith(prefix):
                 raise LlmError(f"规划章节 {sec.key} 标题须以「{prefix}」开头")
+    targets = [s.target_chars for s in sections if s.target_chars is not None]
+    if targets:
+        total = sum(targets)
+        if total < TARGET_CHARS_MIN or total > TARGET_CHARS_MAX:
+            raise LlmError(
+                f"规划章节 target_chars 合计 {total} 超出 {TARGET_CHARS_MIN}–{TARGET_CHARS_MAX}"
+            )
+
+
+def validate_rendered_plan_length(md: str) -> None:
+    n = len((md or "").strip())
+    if n < RENDER_CHARS_MIN or n > RENDER_CHARS_MAX:
+        raise LlmError(
+            f"规划渲染长度 {n} 字超出允许范围 {RENDER_CHARS_MIN}–{RENDER_CHARS_MAX}"
+        )
 
 
 def parse_plan_sections(text: str) -> list[PlanSection]:
     """从 LLM 输出解析 PlanSection；优先 {\"sections\":[...]}，兼容裸数组。"""
     raw_items: list[dict[str, Any]] | None = None
-    # JSON Output 模式优先对象外壳
     try:
         obj = extract_json_object(text or "", kind="规划章节")
         items = obj.get("sections")
@@ -103,7 +132,7 @@ def render_plan_sections_md(
     *,
     project_title: str,
 ) -> str:
-    """确定性渲染：唯一 H1 + 各节 H2 + body。"""
+    """确定性渲染：唯一 H1 + 各节 H2 + body；并校验篇幅契约。"""
     title = (project_title or "").strip() or "本项目"
     lines: list[str] = [f"# {title}项目规划方案", ""]
     for sec in sections:
@@ -117,7 +146,9 @@ def render_plan_sections_md(
         if body:
             lines.append(body)
             lines.append("")
-    return "\n".join(lines).rstrip() + "\n"
+    md = "\n".join(lines).rstrip() + "\n"
+    validate_rendered_plan_length(md)
+    return md
 
 
 def project_title_from_meta(project_meta: str) -> str:

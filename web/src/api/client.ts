@@ -849,6 +849,9 @@ export type PlanPublic = PlanPublicGenerated & {
   fail_reason?: string | null;
   /** 截断未发布草稿已回填到 content_md 供检查 */
   unpublished_draft?: boolean;
+  /** 生成中/未发布草稿预览（非正式稿） */
+  draft_preview?: string | null;
+  draft_content_hash?: string | null;
 };
 export type OutlineNodePublic = OutlineNodePublicGenerated;
 export type OutlineTreePublic = OutlineTreePublicGenerated;

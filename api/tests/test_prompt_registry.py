@@ -135,6 +135,7 @@ def test_record_usage_accepts_new_fields(db_session: Session) -> None:
         finish_reason="stop",
         validation_status="not_required",
         context_truncated=False,
+        reasoning_tokens=12,
     )
     db_session.commit()
     row = db_session.scalars(select(UsageLog).order_by(UsageLog.created_at.desc())).first()
@@ -145,3 +146,4 @@ def test_record_usage_accepts_new_fields(db_session: Session) -> None:
     assert row.requested_max_tokens == 6000
     assert row.finish_reason == "stop"
     assert row.context_truncated is False
+    assert row.reasoning_tokens == 12

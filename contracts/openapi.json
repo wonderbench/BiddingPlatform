@@ -3625,6 +3625,30 @@
             "title": "Content Md",
             "type": "string"
           },
+          "draft_content_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Draft Content Hash"
+          },
+          "draft_preview": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Draft Preview"
+          },
           "fail_reason": {
             "anyOf": [
               {

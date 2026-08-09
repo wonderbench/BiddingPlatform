@@ -4,20 +4,33 @@ from __future__ import annotations
 
 import pytest
 
-from app.domains.plan.sections import parse_plan_sections, render_plan_sections_md
+from app.domains.plan.sections import (
+    RENDER_CHARS_MIN,
+    RENDER_CHARS_MAX,
+    parse_plan_sections,
+    render_plan_sections_md,
+)
 from app.domains.plan.validators import validate_plan_markdown
 from app.integrations.llm.base import LlmError
 
 
+def _pad_body(prefix: str, min_len: int) -> str:
+    s = prefix
+    while len(s) < min_len:
+        s += "。本方案按招文要求组织响应。"
+    return s[:min_len]
+
+
 def test_parse_and_render_plan_sections_roundtrip() -> None:
-    raw = """{
+    body_len = max(520, (RENDER_CHARS_MIN // 3) + 40)
+    raw = f"""{{
       "sections": [
-        {"key": "overall", "title": "一、项目总体认知与响应", "body": "本方案响应项目范围与期限。", "target_chars": 700},
-        {"key": "path", "title": "二、总体实施或服务路径", "body": "分阶段推进巡检与处置。", "target_chars": 600},
-        {"key": "org", "title": "三、组织与职责", "body": "项目经理统筹现场班组。", "target_chars": 500},
-        {"key": "catalog_quality", "title": "四、质量与验收控制", "body": "按招文标准组织验收。"}
+        {{"key": "overall", "title": "一、项目总体认知与响应", "body": "{_pad_body('本方案响应项目范围与期限。', body_len)}", "target_chars": 700}},
+        {{"key": "path", "title": "二、总体实施或服务路径", "body": "{_pad_body('分阶段推进巡检与处置。', body_len)}", "target_chars": 600}},
+        {{"key": "org", "title": "三、组织与职责", "body": "{_pad_body('项目经理统筹现场班组。', body_len)}", "target_chars": 500}},
+        {{"key": "catalog_quality", "title": "四、质量与验收控制", "body": "{_pad_body('按招文标准组织验收。', body_len)}"}}
       ]
-    }"""
+    }}"""
     sections = parse_plan_sections(raw)
     assert [s.key for s in sections] == ["overall", "path", "org", "catalog_quality"]
     assert sections[0].target_chars == 700
@@ -28,7 +41,8 @@ def test_parse_and_render_plan_sections_roundtrip() -> None:
     assert "## 二、总体实施或服务路径" in md
     assert "## 三、组织与职责" in md
     assert "## 四、质量与验收控制" in md
-    assert "本方案响应项目范围与期限。" in md
+    n = len(md.strip())
+    assert RENDER_CHARS_MIN <= n <= RENDER_CHARS_MAX
 
     validation = validate_plan_markdown(md, require_length=False)
     assert validation.ok, validation.errors
@@ -42,7 +56,20 @@ def test_parse_plan_sections_rejects_empty_canonical_body() -> None:
         {"key": "org", "title": "三、组织与职责", "body": "有正文"}
       ]
     }"""
-    with pytest.raises(LlmError, match="overall 正文为空"):
+    with pytest.raises(LlmError, match="规划章节第 1 项无效"):
+        parse_plan_sections(raw)
+
+
+def test_parse_plan_sections_rejects_empty_extra_section_body() -> None:
+    raw = """{
+      "sections": [
+        {"key": "overall", "title": "一、项目总体认知与响应", "body": "有正文"},
+        {"key": "path", "title": "二、总体实施或服务路径", "body": "有正文"},
+        {"key": "org", "title": "三、组织与职责", "body": "有正文"},
+        {"key": "catalog_quality", "title": "四、质量与验收控制", "body": ""}
+      ]
+    }"""
+    with pytest.raises(LlmError, match="规划章节第 4 项无效"):
         parse_plan_sections(raw)
 
 

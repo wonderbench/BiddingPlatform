@@ -59,6 +59,8 @@ def _mark_generation_failed(
     clear_progress: bool = True,
 ) -> None:
     """失败落库：恢复正式稿，保留 draft_raw，清除进度占位符。"""
+    import hashlib
+
     row = db.get(WritingPlan, project_id)
     if row is None:
         return
@@ -87,8 +89,8 @@ def _mark_generation_failed(
     raw = (draft_raw or "").strip()
     if raw:
         meta["draft_raw"] = raw[:200_000]
-        # 可恢复预览：仅当原文非空且不像进度占位符
         meta["draft_md"] = raw[:200_000]
+        meta["draft_content_hash"] = hashlib.sha256(raw.encode("utf-8")).hexdigest()
         meta["unpublished_draft"] = True
     else:
         meta["unpublished_draft"] = bool(meta.get("draft_md"))
@@ -248,38 +250,33 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
                     draft_md=None,
                 )
                 db.commit()
-            from app.integrations.llm.openai_compat import THINKING_DISABLED
+            from app.integrations.llm.structured_chat import chat_structured
 
-            chat_kwargs: dict = {
-                "messages": messages,
-                "model": resolved.model_id,
-                "base_url": resolved.base_url,
-                "api_key": resolved.api_key,
-                "temperature": rendered.temperature,
-                "max_tokens": rendered.max_tokens,
-                "response_format": {"type": "json_object"},
-                "thinking": THINKING_DISABLED,
-            }
-            try:
-                llm_out = openai_compat.chat(**chat_kwargs)
-            except LlmError as exc:
-                msg = (exc.message or "").lower()
-                # 网关不支持时剥掉 thinking / response_format 再试
-                for key in ("thinking", "response_format"):
-                    if key in chat_kwargs and (key in msg or "400" in msg):
-                        chat_kwargs.pop(key, None)
-                llm_out = openai_compat.chat(**chat_kwargs)
-        else:
-            llm_out = openai_compat.chat_stream(
+            llm_out = chat_structured(
                 messages=messages,
                 model=resolved.model_id,
                 base_url=resolved.base_url,
                 api_key=resolved.api_key,
                 temperature=rendered.temperature,
                 max_tokens=rendered.max_tokens,
-                thinking=openai_compat.THINKING_DISABLED,
-                on_delta=_commit_partial,
+                want_json=True,
+                disable_thinking=True,
             )
+        else:
+            from app.integrations.llm.structured_chat import supports_thinking_control
+
+            stream_kwargs: dict = {
+                "messages": messages,
+                "model": resolved.model_id,
+                "base_url": resolved.base_url,
+                "api_key": resolved.api_key,
+                "temperature": rendered.temperature,
+                "max_tokens": rendered.max_tokens,
+                "on_delta": _commit_partial,
+            }
+            if supports_thinking_control(resolved.model_id):
+                stream_kwargs["thinking"] = openai_compat.THINKING_DISABLED
+            llm_out = openai_compat.chat_stream(**stream_kwargs)
         content = llm_out.content or ""
     except LlmError as exc:
         actor = db.get(User, user_id)
@@ -334,6 +331,7 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
             prompt_tokens=llm_out.usage.prompt_tokens,
             completion_tokens=llm_out.usage.completion_tokens,
             total_tokens=llm_out.usage.total_tokens,
+            reasoning_tokens=llm_out.usage.reasoning_tokens,
             prompt_key=rendered.key,
             prompt_version=rendered.version,
             rendered_prompt_hash=rendered.prompt_hash,
@@ -422,6 +420,7 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         prompt_tokens=llm_out.usage.prompt_tokens,
         completion_tokens=llm_out.usage.completion_tokens,
         total_tokens=llm_out.usage.total_tokens,
+        reasoning_tokens=llm_out.usage.reasoning_tokens,
         status="succeeded",
         duration_ms=llm_out.duration_ms,
         ttft_ms=llm_out.ttft_ms,
