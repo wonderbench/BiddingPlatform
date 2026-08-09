@@ -415,18 +415,28 @@ class AdminService:
 
     def retry_job(self, actor: User, job_id: str) -> AdminJobItem:
         from app.domains.jobs.repository import JobRepository
+        from app.domains.outline.write_lock import (
+            is_outline_mutating_type,
+            reacquire_outline_write_lock,
+        )
+        from app.domains.outline.errors import OutlineBusyError
 
         job = JobRepository(self._db).get_by_id(job_id)
         if job is None:
             raise AdminJobNotFoundError()
         if job.status not in (JobStatus.FAILED.value, JobStatus.CANCELLED.value):
             raise AdminJobActionError("仅失败或已取消任务可重试")
+        if is_outline_mutating_type(job.type) and job.project_id:
+            try:
+                reacquire_outline_write_lock(self._db, job.project_id, job.id)
+            except OutlineBusyError as exc:
+                raise AdminJobActionError(exc.message) from exc
         job.status = JobStatus.PENDING.value
         job.error = None
         job.cancel_requested = False
         job.lease_owner = None
         job.lease_until = None
-        job.result_json = None
+        # 保留 publish_phase 等快照，便于 Pipeline 跳过已发布阶段
         job.updated_at = _utc_now_naive()
         self._db.commit()
         self._db.refresh(job)

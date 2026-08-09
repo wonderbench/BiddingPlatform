@@ -4,15 +4,28 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 
 class _StrictModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
 
 class DirectionItem(_StrictModel):
-    chapter_id: str = Field(min_length=1, max_length=64)
+    # 服务端 chapter_key；兼容历史输出字段 chapter_id
+    chapter_key: str = Field(
+        min_length=1,
+        max_length=64,
+        validation_alias=AliasChoices("chapter_key", "chapter_id"),
+        serialization_alias="chapter_key",
+    )
     title: str = Field(min_length=1, max_length=200)
     content: str = Field(min_length=1, max_length=4000)
 
@@ -26,15 +39,15 @@ class DirectionsLlmOutput(_StrictModel):
         self,
         expected: list[tuple[str, str]],
     ) -> None:
-        """校验 1:1 id/顺序/标题；expected=[(chapter_id, title), ...]。"""
+        """校验 1:1 key/顺序/标题；expected=[(chapter_key, title), ...]。"""
         if len(self.items) != len(expected):
             raise ValueError(
                 f"编写方向条数不符：期望 {len(expected)}，实际 {len(self.items)}"
             )
-        for idx, (item, (cid, title)) in enumerate(zip(self.items, expected)):
-            if item.chapter_id != cid:
+        for idx, (item, (ck, title)) in enumerate(zip(self.items, expected)):
+            if item.chapter_key != ck:
                 raise ValueError(
-                    f"第{idx + 1}项 chapter_id 不符：期望 {cid}，实际 {item.chapter_id}"
+                    f"第{idx + 1}项 chapter_key 不符：期望 {ck}，实际 {item.chapter_key}"
                 )
             if item.title.strip() != title.strip():
                 raise ValueError(
@@ -47,6 +60,8 @@ class OutlineNodeLlm(_StrictModel):
     parent_key: str | None = None
     title: str = Field(min_length=1, max_length=80)
     level: int = Field(ge=1, le=6)
+    # L1 必须回传服务端 chapter_key；子节点可空
+    chapter_key: str | None = Field(default=None, max_length=64)
     score_refs: list[str] = Field(default_factory=list, max_length=40)
 
     @field_validator("parent_key", mode="before")
@@ -57,6 +72,15 @@ class OutlineNodeLlm(_StrictModel):
         if isinstance(v, str) and not v.strip():
             return None
         return str(v).strip()
+
+    @field_validator("chapter_key", mode="before")
+    @classmethod
+    def _empty_chapter_key_to_none(cls, v: Any) -> str | None:
+        if v is None:
+            return None
+        if isinstance(v, str) and not v.strip():
+            return None
+        return str(v).strip()[:64]
 
     @field_validator("score_refs", mode="before")
     @classmethod
@@ -107,6 +131,30 @@ class OutlineLlmOutput(_StrictModel):
                 raise ValueError("首节点须为一级")
             seen_order.append(node.node_key)
         return self
+
+    def assert_l1_chapter_keys(self, allowlist: set[str] | list[str] | tuple[str, ...]) -> None:
+        """L1 的 chapter_key 必须与服务端 allowlist 一一对应、无增删、无重复。"""
+        expected = {str(x).strip() for x in allowlist if str(x).strip()}
+        l1 = [n for n in self.nodes if int(n.level) == 1]
+        if not l1:
+            raise ValueError("目录缺少一级节点")
+        got: list[str] = []
+        for n in l1:
+            ck = (n.chapter_key or "").strip()
+            if not ck:
+                raise ValueError(f"一级节点 {n.node_key} 缺少 chapter_key")
+            got.append(ck)
+        if len(got) != len(set(got)):
+            raise ValueError("一级节点 chapter_key 重复")
+        got_set = set(got)
+        if got_set != expected:
+            missing = sorted(expected - got_set)
+            extra = sorted(got_set - expected)
+            raise ValueError(
+                "一级 chapter_key 与服务端不一致"
+                + (f"；缺失 {missing}" if missing else "")
+                + (f"；多余 {extra}" if extra else "")
+            )
 
     def assert_score_refs_allowlist(self, allowlist: set[str]) -> None:
         for node in self.nodes:

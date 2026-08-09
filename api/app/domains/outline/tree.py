@@ -157,6 +157,11 @@ def nodes_from_key_tree(project_id: str, raw_items: list, dumps_refs) -> list[Ou
                 level=level,
                 target_words=0,
                 sort=idx,
+                chapter_key=(
+                    str(item.get("chapter_key")).strip()
+                    if item.get("chapter_key")
+                    else None
+                ),
                 score_refs_json=dumps_refs(refs),
             )
         )
@@ -173,6 +178,7 @@ def nodes_from_outline_dto(project_id: str, dto, dumps_refs) -> list[OutlineNode
             "parent_key": n.parent_key,
             "title": n.title,
             "level": n.level,
+            "chapter_key": n.chapter_key,
             "score_refs": list(n.score_refs),
         }
         for n in dto.nodes

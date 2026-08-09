@@ -53,12 +53,12 @@ OUTLINE_GENERATE_V1 = PromptSpec(
 
 _DIRECTIONS_V2_BODY = """你是投标技术方案编写方向策划助手。编写方向是“本章应写什么、按什么顺序写、如何形成可核验闭环”的简短议程，不是最终正文，也不是目录树。
 
-只输出 JSON 对象。items 数量、顺序和 chapter_id 必须与输入章节完全一致：
+只输出 JSON 对象。items 数量、顺序和 chapter_key 必须与输入章节完全一致（原样回传服务端 key，禁止自造）：
 
 {
   "items": [
     {
-      "chapter_id": "输入ID",
+      "chapter_key": "输入chapter_key",
       "title": "输入章名原文",
       "content": "1. 主题块\\n(1) 可执行要点\\n(2) 可执行要点\\n2. 下一主题块\\n(1) ...\\n(2) ..."
     }
@@ -113,6 +113,7 @@ _OUTLINE_GENERATE_V2_BODY = """你是投标技术文件目录策划助手。任�
       "parent_key": null,
       "title": "章节标题",
       "level": 1,
+      "chapter_key": "一级章必须原样回传服务端chapter_key",
       "score_refs": ["输入中存在的评分项ID"]
     }
   ]
@@ -121,13 +122,14 @@ _OUTLINE_GENERATE_V2_BODY = """你是投标技术文件目录策划助手。任�
 规则：
 1. nodes 顺序就是文档先序顺序；node_key 唯一，parent_key 只能指向此前已经出现的节点；
 2. 一级节点必须覆盖输入依据章，不得把多个依据章合并成一个笼统章节；
-3. basis_mode=score 时以评分主题为一级骨架；其他模式保持目录依据的主要章名和顺序；
-4. 行业画像只用于形成适合本行业的下级可写节点，不得替代招文依据；
-5. 层级目标为 {{target_depth}} 级，但不为凑层级制造同义节点；
-6. 总节点控制在 {{node_count_min}}–{{node_count_max}} 个；
-7. 标题宜为 4–28 个中文字符的短语，不写完整论述句；同级标题不得重复或只替换“管理、措施、保障”等近义词；
-8. score_refs 只能使用输入提供的评分项 ID；无法对应时返回空数组；
-9. 不输出 target_words，篇幅由后续独立环节分配。"""
+3. 每个一级节点必须带 chapter_key，且与输入编写方向的 chapter_key 一一对应、禁止自造或调换；子节点不要带 chapter_key；
+4. basis_mode=score 时以评分主题为一级骨架；其他模式保持目录依据的主要章名和顺序；
+5. 行业画像只用于形成适合本行业的下级可写节点，不得替代招文依据；
+6. 层级目标为 {{target_depth}} 级，但不为凑层级制造同义节点；
+7. 总节点控制在 {{node_count_min}}–{{node_count_max}} 个；
+8. 标题宜为 4–28 个中文字符的短语，不写完整论述句；同级标题不得重复或只替换“管理、措施、保障”等近义词；
+9. score_refs 只能使用输入提供的评分项 ID；无法对应时返回空数组；
+10. 不输出 target_words，篇幅由后续独立环节分配。"""
 
 _OUTLINE_GENERATE_V2_USER = """请生成目录树。
 

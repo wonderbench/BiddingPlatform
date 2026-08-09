@@ -276,7 +276,7 @@ def build_directions_prompt_inputs(
     from app.domains.plan.chapter_context import (
         build_chapter_context_pack,
         format_chapter_context_compact,
-        infer_project_role,
+        role_from_project_biz,
     )
 
     biz = load_project_biz(db, project_id)
@@ -285,7 +285,8 @@ def build_directions_prompt_inputs(
     tender = "（无）"
     boq = ""
     req_block = ""
-    project_role = "其他"
+    # 已确认工程类别优先；未确认才关键词推断
+    project_role = role_from_project_biz(biz.biz_type, biz.biz_subtype) or "其他"
     overview: dict = {}
     if row is not None:
         overview_raw = _loads(row.overview_json, {})
@@ -308,14 +309,17 @@ def build_directions_prompt_inputs(
         from app.domains.parse.evidence_pack import collect_evidence_regions
 
         regions = collect_evidence_regions(md_full or md_excerpt or "")
-        project = db.get(Project, project_id)
-        role_title = (project.title if project else None) or title or ""
-        project_role = infer_project_role(
-            project_title=role_title,
-            overview=overview,
-            md_excerpt=md_excerpt or "",
-            evidence_regions=regions,
-        )
+        if project_role == "其他":
+            from app.domains.plan.chapter_context import infer_project_role
+
+            project = db.get(Project, project_id)
+            role_title = (project.title if project else None) or title or ""
+            project_role = infer_project_role(
+                project_title=role_title,
+                overview=overview,
+                md_excerpt=md_excerpt or "",
+                evidence_regions=regions,
+            )
         boq_excerpt = str(row.boq_text)[:2500] if getattr(row, "boq_text", None) else None
         facts = extract_hard_facts(
             title=title,
@@ -335,13 +339,18 @@ def build_directions_prompt_inputs(
             project_id,
             chapter_title=title,
             plan_text=plan_text or "",
-            project_role=project_role,
+            chapter_key=cid,
+            biz_type=biz.biz_type,
+            biz_subtype=biz.biz_subtype,
+            biz_detail=biz.biz_detail,
         )
         compact = format_chapter_context_compact(pack)
         if compact:
-            chapter_lines.append(f"- id={cid}｜{title}\n  {compact.replace(chr(10), chr(10) + '  ')}")
+            chapter_lines.append(
+                f"- chapter_key={cid}｜{title}\n  {compact.replace(chr(10), chr(10) + '  ')}"
+            )
         else:
-            chapter_lines.append(f"- id={cid}｜{title}")
+            chapter_lines.append(f"- chapter_key={cid}｜{title}")
     chapters_payload = "\n".join(chapter_lines)
 
     named, truncated = assemble_named_blocks(

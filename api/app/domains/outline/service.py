@@ -44,7 +44,10 @@ from app.domains.outline.schemas import (
     OutlineTreePublic,
 )
 from app.domains.outline.tree import build_tree, nodes_from_preview_subtree
-from app.domains.outline.write_lock import acquire_outline_write_lock
+from app.domains.outline.write_lock import (
+    acquire_outline_write_lock,
+    assert_no_outline_write_lock,
+)
 from app.domains.outline.word_length import (
     DEFAULT_SEGMENT_WORDS,
     apply_target_words,
@@ -191,6 +194,7 @@ class OutlineService:
         payload: OutlineDirectionUpdateRequest,
     ) -> OutlineDirectionPublic:
         assert_project_access(self._db, user, project_id, write=True)
+        assert_no_outline_write_lock(self._db, project_id)
         row = self._outline.get_direction(project_id, direction_id)
         if row is None:
             raise OutlineDirectionNotFoundError()
@@ -216,6 +220,7 @@ class OutlineService:
         direction_id: str,
     ) -> OutlineDirectionListPublic:
         assert_project_access(self._db, user, project_id, write=True)
+        assert_no_outline_write_lock(self._db, project_id)
         if not self._outline.delete_direction(project_id, direction_id):
             raise OutlineDirectionNotFoundError()
         self._db.commit()
@@ -286,6 +291,7 @@ class OutlineService:
         payload: OutlineDirectionApplyPreviewRequest,
     ) -> OutlineDirectionApplyPreviewResponse:
         project = assert_project_access(self._db, user, project_id, write=True)
+        assert_no_outline_write_lock(self._db, project_id)
         row = self._outline.get_direction(project_id, direction_id)
         if row is None:
             raise OutlineDirectionNotFoundError()
@@ -588,6 +594,7 @@ class OutlineService:
         payload: OutlineReplaceRequest,
     ) -> OutlineTreePublic:
         project = assert_project_access(self._db, user, project_id, write=True)
+        assert_no_outline_write_lock(self._db, project_id)
 
         # 生成中禁止整树覆盖，避免多标签与 AI 发布竞态
         from app.domains.jobs.repository import JobRepository
@@ -686,6 +693,7 @@ class OutlineService:
             )
 
         leaves = leaf_nodes(flat)
+        assert_no_outline_write_lock(self._db, project_id)
         apply_target_words(
             leaves,
             mode=mode,
@@ -733,9 +741,13 @@ class OutlineService:
         job_row = self._db.get(Job, job_id) if job_id else None
         if user_id and job_row is not None and leaves:
             try:
+                from app.domains.jobs.fencing import ExecutionClaim
+
+                progress_claim = claim if claim is not None else ExecutionClaim.from_job(job_row)
                 assignments = assign_gears_via_llm(
                     self._db,
                     job_row,
+                    claim=progress_claim,
                     project_id=project_id,
                     user_id=user_id,
                     leaves=leaves,

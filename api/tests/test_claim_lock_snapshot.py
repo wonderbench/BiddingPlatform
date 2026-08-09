@@ -174,3 +174,194 @@ def test_merge_job_snapshot_preserves_drafts(client: TestClient) -> None:
         assert data.get("draft_directions")
         assert data.get("stream") == "delta"
         assert data.get("run_id") == "r1"
+
+
+def test_stale_claim_cannot_publish_direction_one(client: TestClient) -> None:
+    """旧 claim 在写正式方向前被 require_publish 拒绝。"""
+    from app.domains.jobs.fencing import require_publish
+    from app.domains.outline.models import OutlineDirection
+
+    SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
+    with SessionLocal() as session:
+        user_id, project_id = _seed(session)
+        direction = OutlineDirection(
+            id=str(uuid4()),
+            project_id=project_id,
+            sort=0,
+            title="第一章",
+            content_md="旧正式稿",
+            chapter_key=str(uuid4()),
+        )
+        job = Job(
+            id=str(uuid4()),
+            type=JobType.GEN_OUTLINE_DIRECTION_ONE.value,
+            project_id=project_id,
+            user_id=user_id,
+            payload_json=f'{{"direction_id":"{direction.id}"}}',
+            status=JobStatus.RUNNING.value,
+            attempts=1,
+            cancel_requested=False,
+            claim_generation=2,
+            lease_owner="worker-b",
+        )
+        session.add(direction)
+        session.add(job)
+        session.commit()
+        stale = ExecutionClaim(
+            job_id=job.id, claim_generation=1, lease_owner="worker-a"
+        )
+        with pytest.raises(LeaseLostError):
+            require_publish(session, job, stale)
+        session.refresh(direction)
+        assert direction.content_md == "旧正式稿"
+
+
+def test_pipeline_tree_committed_skips_regen(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """publish_phase=tree_committed 时跳过方向/树 LLM，仅可读 resume 标记。"""
+    from app.domains.outline import handlers as outline_handlers
+
+    called: dict[str, int] = {"dirs": 0, "tree": 0, "alloc": 0}
+
+    def _boom_dirs(*_a, **_k):
+        called["dirs"] += 1
+        raise AssertionError("directions LLM should be skipped")
+
+    def _boom_tree(*_a, **_k):
+        called["tree"] += 1
+        raise AssertionError("tree LLM should be skipped")
+
+    def _fake_alloc(*_a, **_k):
+        called["alloc"] += 1
+        return {"allocated": True}
+
+    monkeypatch.setattr(outline_handlers, "handle_gen_outline_directions", _boom_dirs)
+    monkeypatch.setattr(outline_handlers, "handle_gen_outline", _boom_tree)
+    monkeypatch.setattr(outline_handlers, "handle_alloc_word_length", _fake_alloc)
+
+    SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
+    with SessionLocal() as session:
+        user_id, project_id = _seed(session)
+        job = Job(
+            id=str(uuid4()),
+            type=JobType.GEN_OUTLINE_PIPELINE.value,
+            project_id=project_id,
+            user_id=user_id,
+            payload_json='{"include_alloc": true}',
+            status=JobStatus.RUNNING.value,
+            attempts=1,
+            cancel_requested=False,
+            claim_generation=1,
+            lease_owner="worker-a",
+            result_json='{"publish_phase":"tree_committed","run_id":"r1","snapshot_seq":2}',
+        )
+        session.add(job)
+        session.commit()
+        claim = ExecutionClaim.from_job(job)
+        result = outline_handlers.handle_gen_outline_pipeline(session, job, claim)
+        assert result.get("resumed_from") == "tree_committed"
+        assert result.get("formal_published") is True
+        assert result.get("alloc", {}).get("allocated") is True
+        assert called == {"dirs": 0, "tree": 0, "alloc": 1}
+
+
+def test_update_direction_blocked_by_write_lock(client: TestClient) -> None:
+    from app.domains.outline.models import OutlineDirection
+    from app.domains.outline.service import OutlineService
+    from app.domains.auth.models import User
+
+    SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
+    with SessionLocal() as session:
+        user_id, project_id = _seed(session)
+        user = session.get(User, user_id)
+        assert user is not None
+        direction = OutlineDirection(
+            id=str(uuid4()),
+            project_id=project_id,
+            sort=0,
+            title="第一章",
+            content_md="正文",
+            chapter_key=str(uuid4()),
+        )
+        session.add(direction)
+        acquire_outline_write_lock(session, project_id, "job-busy")
+        session.commit()
+        from app.domains.outline.schemas import OutlineDirectionUpdateRequest
+
+        with pytest.raises(OutlineBusyError):
+            OutlineService(session).update_direction(
+                user,
+                project_id,
+                direction.id,
+                OutlineDirectionUpdateRequest(content_md="篡改"),
+            )
+
+
+def test_admin_retry_reacquires_lock_and_conflict(client: TestClient) -> None:
+    from app.domains.admin.service import AdminService
+    from app.domains.admin.errors import AdminJobActionError
+    from app.domains.auth.models import User
+    from app.domains.outline.write_lock import reacquire_outline_write_lock
+
+    SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
+    with SessionLocal() as session:
+        user_id, project_id = _seed(session)
+        admin = create_user(session, "claim_admin", UserRole.ADMIN.value, password="Passw0rd1")
+        job = Job(
+            id=str(uuid4()),
+            type=JobType.GEN_OUTLINE_PIPELINE.value,
+            project_id=project_id,
+            user_id=user_id,
+            payload_json="{}",
+            status=JobStatus.FAILED.value,
+            attempts=1,
+            cancel_requested=False,
+            claim_generation=1,
+            result_json='{"publish_phase":"tree_committed","run_id":"keep-me"}',
+        )
+        session.add(job)
+        session.commit()
+
+        # 无锁时可重取
+        reacquire_outline_write_lock(session, project_id, job.id)
+        session.commit()
+        row = session.get(ProjectOutlineWriteLock, project_id)
+        assert row is not None and row.job_id == job.id
+
+        # 同 job 重入 OK
+        reacquire_outline_write_lock(session, project_id, job.id)
+
+        # 他 job 持锁 → admin retry 拒绝
+        release_outline_write_lock(session, project_id=project_id, job_id=job.id)
+        acquire_outline_write_lock(session, project_id, "other-job")
+        session.commit()
+        with pytest.raises(AdminJobActionError):
+            AdminService(session).retry_job(admin, job.id)
+
+        # 释放后可重试，且保留 result_json
+        release_outline_write_lock(session, project_id=project_id, job_id="other-job")
+        session.commit()
+        item = AdminService(session).retry_job(admin, job.id)
+        assert item.status == JobStatus.PENDING.value
+        session.refresh(job)
+        assert "tree_committed" in (job.result_json or "")
+        lock = session.get(ProjectOutlineWriteLock, project_id)
+        assert lock is not None and lock.job_id == job.id
+
+
+def test_merge_terminal_result_preserves_phase() -> None:
+    from app.domains.jobs.progress import merge_terminal_result
+
+    job = Job(
+        id="j1",
+        type=JobType.GEN_OUTLINE_PIPELINE.value,
+        payload_json="{}",
+        status=JobStatus.RUNNING.value,
+        result_json='{"run_id":"r1","snapshot_seq":5,"publish_phase":"tree_committed","draft_nodes":[1]}',
+    )
+    merged = merge_terminal_result(job, {"outcome": "succeeded", "pipeline": True})
+    assert merged["run_id"] == "r1"
+    assert merged["snapshot_seq"] == 5
+    assert merged["publish_phase"] == "tree_committed"
+    assert merged["draft_nodes"] == [1]
+    assert merged["outcome"] == "succeeded"
+    assert merged.get("partial") is False

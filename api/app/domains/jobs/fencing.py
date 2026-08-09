@@ -79,3 +79,8 @@ def assert_can_publish(db: Session, job: Job, *, claim_generation: int | None = 
         raise LeaseLostError(f"任务状态为 {row.status}，放弃写回")
     if claim_generation is not None and int(row.claim_generation or 0) != int(claim_generation):
         raise LeaseLostError("任务已被其他 Worker 重新认领，放弃写回")
+
+
+def require_publish(db: Session, job: Job, claim: ExecutionClaim) -> None:
+    """正式写回前：仅用不可变 claim 代数做 fencing，禁止再读 ORM claim_generation。"""
+    assert_can_publish(db, job, claim_generation=claim.claim_generation)

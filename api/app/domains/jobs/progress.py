@@ -17,11 +17,11 @@ def publish_job_progress(
     job: Job,
     payload: dict[str, Any],
     *,
-    claim: ExecutionClaim | None = None,
+    claim: ExecutionClaim,
 ) -> None:
     """RUNNING 态写入 partial result；失败静默（不打断生成主路径）。
 
-    提供 claim 时，进度 CAS 要求认领代数一致（防旧执行者刷进度）。
+    claim 必填：进度 CAS 要求认领代数一致（防旧执行者刷进度）。
     """
     body = dict(payload)
     body.setdefault("partial", True)
@@ -29,7 +29,7 @@ def publish_job_progress(
         JobRepository(db).set_running_progress(
             job,
             json.dumps(body, ensure_ascii=False),
-            claim_generation=claim.claim_generation if claim is not None else None,
+            claim_generation=claim.claim_generation,
         )
     except Exception:  # noqa: BLE001 — 进度失败不影响正文落库
         db.rollback()
@@ -38,7 +38,7 @@ def publish_job_progress(
 def merge_job_snapshot(
     db: Session,
     job: Job,
-    claim: ExecutionClaim | None = None,
+    claim: ExecutionClaim,
     **fields: object,
 ) -> dict[str, Any]:
     """合并写入 Job.result 累计快照；单调递增 snapshot_seq；保留 draft_* / run_id。"""
@@ -62,4 +62,30 @@ def merge_job_snapshot(
         "snapshot_seq": seq,
     }
     publish_job_progress(db, job, merged, claim=claim)
+    return merged
+
+
+def merge_terminal_result(job: Job, result: dict[str, Any]) -> dict[str, Any]:
+    """终态 result 并入已有快照，保留 run_id / snapshot_seq / publish_phase / draft_*。"""
+    existing: dict[str, Any] = {}
+    try:
+        parsed = json.loads(job.result_json or "{}")
+        if isinstance(parsed, dict):
+            existing = parsed
+    except json.JSONDecodeError:
+        existing = {}
+    keep_keys = (
+        "run_id",
+        "snapshot_seq",
+        "publish_phase",
+        "draft_directions",
+        "draft_nodes",
+        "coverage_report",
+    )
+    merged = {**existing, **result, "partial": False}
+    for k in keep_keys:
+        if k in existing and k not in result:
+            merged[k] = existing[k]
+    if "run_id" not in merged:
+        merged["run_id"] = existing.get("run_id") or job.id
     return merged

@@ -510,6 +510,7 @@ def _generate_chapter_content(
     node_title: str,
     model_ref_override: str | None,
     rewrite: bool,
+    claim: ExecutionClaim | None = None,
     job_id: str | None = None,
     outline_node_id: str | None = None,
     node_path: str | None = None,
@@ -776,7 +777,7 @@ def _generate_chapter_content(
             return
         last_commit_len = len(accumulated)
         last_commit_at = now
-        if job_id:
+        if job_id and claim is not None:
             job_row = db.get(Job, job_id)
             if job_row is not None:
                 tail = accumulated[-1200:] if len(accumulated) > 1200 else accumulated
@@ -789,6 +790,7 @@ def _generate_chapter_content(
                         "chars": len(accumulated),
                         "stream_text": tail,
                     },
+                    claim=claim,
                 )
 
     try:
@@ -1135,6 +1137,7 @@ def handle_write_chapters(db: Session, job: Job, claim: ExecutionClaim) -> dict:
                     node_title=node.title,
                     model_ref_override=model_ref_override,
                     rewrite=False,
+                    claim=claim,
                     job_id=job.id,
                     outline_node_id=node.id,
                     node_path=node_path,
@@ -1314,6 +1317,7 @@ def handle_rewrite_chapter(db: Session, job: Job, claim: ExecutionClaim) -> dict
             node_title=node_title,
             model_ref_override=payload.get("model_ref"),
             rewrite=True,
+            claim=claim,
             job_id=job.id,
             outline_node_id=chapter.outline_node_id,
             node_path=node_path,
