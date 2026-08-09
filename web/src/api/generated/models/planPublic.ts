@@ -13,12 +13,14 @@ export interface PlanPublic {
   chapter_depths?: PlanPublicChapterDepths;
   confirmed: boolean;
   content_md: string;
+  fail_reason?: string | null;
   generating?: boolean;
   model_ref: string | null;
   project_id: string;
   revision?: number;
   segment_word_count?: number | null;
   truncated?: boolean;
+  unpublished_draft?: boolean;
   updated_at: string | null;
   word_length_mode?: string | null;
 }

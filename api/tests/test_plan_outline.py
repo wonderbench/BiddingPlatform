@@ -256,6 +256,36 @@ def _admin_headers(client: TestClient) -> dict[str, str]:
 
 
 def test_gen_plan_job_with_fake_llm(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    sections_json = json.dumps(
+        [
+            {
+                "key": "overall",
+                "title": "一、项目总体认知与响应",
+                "body": "AI 规划总体认知。",
+                "target_chars": 200,
+            },
+            {
+                "key": "path",
+                "title": "二、总体实施或服务路径",
+                "body": "实施路径说明。",
+                "target_chars": 160,
+            },
+            {
+                "key": "org",
+                "title": "三、组织与职责",
+                "body": "组织与职责说明。",
+                "target_chars": 120,
+            },
+        ],
+        ensure_ascii=False,
+    )
+
+    def fake_chat(**kwargs: object) -> LlmResult:
+        return LlmResult(
+            content=sections_json,
+            usage=LlmUsage(prompt_tokens=10, completion_tokens=20, total_tokens=30),
+        )
+
     def fake_chat_stream(**kwargs: object) -> LlmResult:
         content = "# AI 规划\n\n自动生成段落。"
         on_delta = kwargs.get("on_delta")
@@ -266,6 +296,8 @@ def test_gen_plan_job_with_fake_llm(client: TestClient, monkeypatch: pytest.Monk
             usage=LlmUsage(prompt_tokens=10, completion_tokens=20, total_tokens=30),
         )
 
+    # v6 CURRENT 走非流式 chat；保留 stream mock 兼容显式 v5
+    monkeypatch.setattr(openai_compat, "chat", fake_chat)
     monkeypatch.setattr(openai_compat, "chat_stream", fake_chat_stream)
 
     headers = {"Authorization": f"Bearer {_token(client)}"}
@@ -316,7 +348,10 @@ def test_gen_plan_job_with_fake_llm(client: TestClient, monkeypatch: pytest.Monk
 
     plan = client.get(f"/api/v1/projects/{project_id}/plan", headers=headers)
     assert plan.status_code == 200
-    assert "AI 规划" in plan.json()["data"]["content_md"]
+    md = plan.json()["data"]["content_md"]
+    assert "项目规划方案" in md
+    assert "总体认知" in md
+    assert "AI 规划总体认知" in md
 
 
 def test_nodes_from_llm_json() -> None:

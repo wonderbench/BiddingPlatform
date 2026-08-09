@@ -70,6 +70,11 @@ export function parsePartialReasonShort(input: {
     empty_scores: '缺评分项',
     overview_failed: '概况整理失败',
     overview_region_thin: '概况偏弱',
+    overview_facts_failed: '概况事实未抽全',
+    overview_summary_failed: '概况摘要未成',
+    overview_ai_incomplete: '概况仅规则结果',
+    empty_veto: '否决条款偏少',
+    scores_preserved_on_fail: '评分沿用上次',
   };
   const fromApi = quality.completenessReasons
     .slice(0, 2)

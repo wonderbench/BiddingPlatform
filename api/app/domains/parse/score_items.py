@@ -19,6 +19,7 @@ SCORE_KEYS = (
     "confidence",
     "section",
     "category",  # quote|business|tech|other；目录派生用 tech
+    "evidence",  # 可选原文证据，≤120
 )
 
 
@@ -98,8 +99,12 @@ def normalize_score_item(raw: Any, *, default_source: str = "manual") -> dict[st
             confidence = None
 
     category = str(raw.get("category") or "").strip().lower() or None
-    if category and category not in ("quote", "business", "tech", "other"):
+    if category and category not in ("quote", "business", "tech", "other", "veto"):
         category = "other"
+
+    evidence = raw.get("evidence")
+    if evidence is not None:
+        evidence = str(evidence).strip()[:120] or None
 
     return {
         "id": item_id[:36],
@@ -110,6 +115,7 @@ def normalize_score_item(raw: Any, *, default_source: str = "manual") -> dict[st
         "confidence": confidence,
         "section": (str(raw.get("section") or "").strip() or None),
         "category": category,
+        "evidence": evidence,
     }
 
 

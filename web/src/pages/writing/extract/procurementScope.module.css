@@ -1,0 +1,45 @@
+.wrap {
+  margin: 0 0 10px;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--color-border-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.head {
+  margin: 0 0 6px;
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+
+.summary {
+  margin: 0 0 8px;
+  color: var(--color-text);
+}
+
+.list {
+  margin: 0;
+  padding-left: 1.25em;
+  color: var(--color-text);
+}
+
+.list li {
+  margin: 0 0 4px;
+}
+
+.tag {
+  display: inline-block;
+  margin-right: 6px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.title {
+  color: var(--color-text);
+}
+
+.more {
+  margin-top: 4px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}

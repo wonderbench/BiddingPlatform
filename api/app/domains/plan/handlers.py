@@ -12,6 +12,11 @@ from app.domains.jobs.models import Job
 from app.domains.plan.prompt_inputs import build_plan_prompt_inputs
 from app.domains.plan.models import WritingPlan
 from app.domains.plan.repository import PlanRepository
+from app.domains.plan.sections import (
+    parse_plan_sections,
+    project_title_from_meta,
+    render_plan_sections_md,
+)
 from app.domains.plan.truncate import PLAN_SAFETY_LIMIT, truncate_plan_markdown
 from app.domains.plan.validators import validate_plan_markdown
 from app.domains.settings_ai.repository import SettingsAiRepository
@@ -19,7 +24,7 @@ from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.integrations.llm.credentials import resolve_llm_for_user
 from app.integrations.llm import openai_compat
-from app.integrations.llm.prompts import render_plan_generate, resolve_job_prompt_snapshot
+from app.integrations.llm.prompts import get_prompt, render_plan_generate, resolve_job_prompt_snapshot
 from app.domains.chapters.validators import collect_fact_allowlist
 from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
 from app.integrations.llm.base import LlmError
@@ -46,8 +51,11 @@ def _merge_meta(raw: str | None, **patch: object) -> str:
 
 
 class PlanJobError(Exception):
-    def __init__(self, message: str) -> None:
+    """规划 Job 业务失败。retryable=False 表示确定性错误（如 finish_length），勿原样重试。"""
+
+    def __init__(self, message: str, *, retryable: bool = True) -> None:
         self.message = message
+        self.retryable = retryable
         super().__init__(message)
 
 
@@ -149,6 +157,8 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
 
         rendered = replace(rendered, context_truncated=True)
     messages = list(rendered.messages)
+    use_json = get_prompt(rendered.key, rendered.version).output_kind == "json"
+    plan_sections_meta: list[dict] | None = None
 
     last_commit_len = 0
     last_commit_at = 0.0  # 迫使首包立刻落库
@@ -178,15 +188,34 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         last_commit_at = now
 
     try:
-        llm_out = openai_compat.chat_stream(
-            messages=messages,
-            model=resolved.model_id,
-            base_url=resolved.base_url,
-            api_key=resolved.api_key,
-            temperature=rendered.temperature,
-            max_tokens=rendered.max_tokens,
-            on_delta=_commit_partial,
-        )
+        if use_json:
+            # 非流式 JSON：仍保持 generating，写一次短进度到 draft
+            progress = db.get(WritingPlan, project_id)
+            if progress is not None:
+                progress.meta_json = _merge_meta(
+                    progress.meta_json,
+                    generating=True,
+                    draft_md="正在生成规划结构…",
+                )
+                db.commit()
+            llm_out = openai_compat.chat(
+                messages=messages,
+                model=resolved.model_id,
+                base_url=resolved.base_url,
+                api_key=resolved.api_key,
+                temperature=rendered.temperature,
+                max_tokens=rendered.max_tokens,
+            )
+        else:
+            llm_out = openai_compat.chat_stream(
+                messages=messages,
+                model=resolved.model_id,
+                base_url=resolved.base_url,
+                api_key=resolved.api_key,
+                temperature=rendered.temperature,
+                max_tokens=rendered.max_tokens,
+                on_delta=_commit_partial,
+            )
         content = llm_out.content
     except LlmError as exc:
         actor = db.get(User, user_id)
@@ -229,7 +258,7 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
             db.commit()
         raise PlanJobError(exc.message) from exc
 
-    # 流式结束后、正式发布前：取消与租约 fencing
+    # 正式发布前：取消与租约 fencing
     db.refresh(job)
     if job.cancel_requested:
         failed = db.get(WritingPlan, project_id)
@@ -260,7 +289,7 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
     if final_pre is not None and int(getattr(final_pre, "revision", 1) or 1) != expected_revision:
         raise PlanJobError("规划稿版本已变更，已取消发布")
 
-    # finish_reason=length 不得发布
+    # finish_reason=length 不得发布；保留未发布草稿供检查，且不可原样重试
     if (llm_out.finish_reason or "").strip().lower() == "length":
         failed = db.get(WritingPlan, project_id)
         if failed is not None:
@@ -274,11 +303,14 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
             prior = meta.get("prior_content_md")
             if isinstance(prior, str):
                 failed.content_md = prior
-            meta.pop("draft_md", None)
+            # 保留 draft_md 作为未发布草稿；清除 generating / prior
+            if content.strip():
+                meta["draft_md"] = content
             meta.pop("prior_content_md", None)
             meta["generating"] = False
             meta["failed"] = True
             meta["fail_reason"] = "finish_reason=length"
+            meta["unpublished_draft"] = True
             failed.meta_json = json.dumps(meta, ensure_ascii=False)
             db.commit()
         actor = db.get(User, user_id)
@@ -302,7 +334,41 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
             context_truncated=rendered.context_truncated,
             validation_status="failed",
         )
-        raise PlanJobError("规划因输出长度截断不完整，不予发布")
+        raise PlanJobError(
+            "规划因输出长度截断不完整，不予发布",
+            retryable=False,
+        )
+
+    if use_json:
+        try:
+            sections = parse_plan_sections(content)
+            content = render_plan_sections_md(
+                sections,
+                project_title=project_title_from_meta(inputs.project_meta),
+            )
+            plan_sections_meta = [s.to_dict() for s in sections]
+        except LlmError as exc:
+            failed = db.get(WritingPlan, project_id)
+            if failed is not None:
+                meta = {}
+                try:
+                    parsed = json.loads(failed.meta_json or "{}")
+                    if isinstance(parsed, dict):
+                        meta = parsed
+                except json.JSONDecodeError:
+                    meta = {}
+                prior = meta.get("prior_content_md")
+                if isinstance(prior, str):
+                    failed.content_md = prior
+                if (llm_out.content or "").strip():
+                    meta["draft_md"] = llm_out.content
+                meta.pop("prior_content_md", None)
+                meta["generating"] = False
+                meta["failed"] = True
+                meta["fail_reason"] = "sections_parse_failed"
+                failed.meta_json = json.dumps(meta, ensure_ascii=False)
+                db.commit()
+            raise PlanJobError(exc.message, retryable=False) from exc
 
     content, truncated = truncate_plan_markdown(content)
     fact_allowlist = collect_fact_allowlist(
@@ -351,26 +417,32 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
     final.model_ref = resolved.model_ref
     final.confirmed = False
     final.revision = int(getattr(final, "revision", 1) or 1) + 1
-    final.meta_json = _merge_meta(
-        final.meta_json,
-        generating=False,
-        truncated=truncated,
-        safety_limit=PLAN_SAFETY_LIMIT,
-        failed=False,
-        draft_md=None,
-        prior_content_md=None,
-        prompt_key=rendered.key,
-        prompt_version=rendered.version,
-        prompt_hash=rendered.prompt_hash,
-        plan_chars=validation.char_count,
-        plan_validation_ok=validation.ok,
-    )
+    meta_patch: dict = {
+        "generating": False,
+        "truncated": truncated,
+        "safety_limit": PLAN_SAFETY_LIMIT,
+        "failed": False,
+        "draft_md": None,
+        "prior_content_md": None,
+        "prompt_key": rendered.key,
+        "prompt_version": rendered.version,
+        "prompt_hash": rendered.prompt_hash,
+        "plan_chars": validation.char_count,
+        "plan_validation_ok": validation.ok,
+    }
+    if plan_sections_meta is not None:
+        meta_patch["sections"] = plan_sections_meta
+    final.meta_json = _merge_meta(final.meta_json, **meta_patch)
     # _merge_meta 会写入 null 键；显式去掉恢复字段
     try:
         cleaned = json.loads(final.meta_json or "{}")
         if isinstance(cleaned, dict):
             cleaned.pop("draft_md", None)
             cleaned.pop("prior_content_md", None)
+            cleaned.pop("fail_reason", None)
+            cleaned.pop("unpublished_draft", None)
+            if plan_sections_meta is None:
+                cleaned.pop("sections", None)
             final.meta_json = json.dumps(cleaned, ensure_ascii=False)
     except json.JSONDecodeError:
         pass

@@ -177,7 +177,12 @@ def process_one(db: Session, worker_id: str) -> bool:
         if is_lease_lost(job.id):
             logger.warning("skip fail mark after lease loss id=%s", job.id)
         else:
-            repo.mark_failed_or_retry(job, exc.message, max_attempts)
+            # 确定性业务错误（如 finish_length）原样重试无意义
+            retryable = getattr(exc, "retryable", True)
+            if retryable is False:
+                repo.mark_failed(job, exc.message)
+            else:
+                repo.mark_failed_or_retry(job, exc.message, max_attempts)
             logger.warning("job failed id=%s: %s", job.id, exc.message)
     except Exception as exc:  # noqa: BLE001 — 终端化，避免租约悬挂
         logger.exception("job crashed id=%s", job.id)
