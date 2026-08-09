@@ -213,6 +213,11 @@ class PlanService:
         incoming = (payload.content_md or "").strip()
         # 失败草稿：先比原始输入与 preview hash，再截断
         if bool(meta_pre.get("failed")) or bool(meta_pre.get("unpublished_draft")):
+            # 草稿并发：旧页不得覆盖新失败草稿
+            if payload.expected_draft_revision is not None:
+                cur_draft_rev = int(meta_pre.get("draft_revision") or 0)
+                if cur_draft_rev != int(payload.expected_draft_revision):
+                    raise PlanVersionConflictError()
             incoming_hash = _content_hash(incoming)
             stored_hash = meta_pre.get("draft_content_hash")
             preview = _draft_preview(meta_pre) or ""
@@ -239,14 +244,19 @@ class PlanService:
                 raise PlanDraftNotEditableError()
 
         content, truncated = truncate_plan_markdown(incoming)
-        # 正式化前：实质 Markdown 结构校验（防「改一字」绕过）
+        # 正式化前：结构 + 篇幅门禁（防「改一字」绕过）
         if bool(meta_pre.get("failed")) or bool(meta_pre.get("unpublished_draft")):
             from app.domains.plan.validators import validate_plan_markdown
 
-            validation = validate_plan_markdown(content, require_length=False)
+            validation = validate_plan_markdown(
+                content,
+                require_length=True,
+                min_chars=1800,
+                max_chars=4000,
+            )
             if not validation.ok:
                 raise PlanDraftNotEditableError(
-                    "失败草稿须先整理为有效规划 Markdown 后再保存："
+                    "失败草稿须整理为有效规划后再保存："
                     + "；".join(validation.errors[:2])
                 )
 
@@ -366,6 +376,13 @@ class PlanService:
             if isinstance(meta.get("draft_content_hash"), str)
             else None
         )
+        draft_revision = None
+        if unpublished:
+            raw_rev = meta.get("draft_revision")
+            if isinstance(raw_rev, int) and raw_rev >= 1:
+                draft_revision = raw_rev
+            elif isinstance(raw_rev, str) and raw_rev.isdigit() and int(raw_rev) >= 1:
+                draft_revision = int(raw_rev)
         return PlanPublic(
             project_id=row.project_id,
             content_md=row.content_md or "",
@@ -386,4 +403,5 @@ class PlanService:
             unpublished_draft=unpublished,
             draft_preview=draft_preview if (generating or unpublished) else None,
             draft_content_hash=draft_hash if unpublished else None,
+            draft_revision=draft_revision,
         )

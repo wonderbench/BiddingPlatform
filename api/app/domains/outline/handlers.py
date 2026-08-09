@@ -64,6 +64,7 @@ from app.domains.outline.basis_coverage import assert_basis_chapter_coverage
 from app.integrations.llm.prompts import resolve_job_prompt_snapshot
 from app.integrations.llm.prompts.base import PromptVersionUnavailableError
 from app.integrations.llm.prompts.outline import (
+    allocate_batch_node_budgets,
     node_count_budget,
     render_outline_directions,
     render_outline_generate,
@@ -81,8 +82,11 @@ _PREVIEW_STREAM_MIN_SEC = 0.35
 
 
 class OutlineJobError(Exception):
-    def __init__(self, message: str) -> None:
+    """目录 Job 业务失败。retryable=False 表示确定性错误（如 finish_length），勿原样重试。"""
+
+    def __init__(self, message: str, *, retryable: bool = True) -> None:
         self.message = message
+        self.retryable = retryable
         super().__init__(message)
 
 
@@ -755,6 +759,34 @@ def _llm_directions_batch(
     actor = db.get(User, user_id)
     try:
         reject_if_finish_length(llm_out, kind="编写方向")
+    except LlmError as exc:
+        record_usage(
+            db,
+            user_id=user_id,
+            username=actor.username if actor else None,
+            project_id=project_id,
+            job_id=job.id,
+            provider=resolved.model_ref,
+            model=resolved.model_id,
+            operation=operation,
+            status="failed",
+            error_code="finish_length",
+            prompt_tokens=llm_out.usage.prompt_tokens,
+            completion_tokens=llm_out.usage.completion_tokens,
+            total_tokens=llm_out.usage.total_tokens,
+            reasoning_tokens=llm_out.usage.reasoning_tokens,
+            prompt_key=rendered.key,
+            prompt_version=rendered.version,
+            rendered_prompt_hash=rendered.prompt_hash,
+            input_chars=rendered.input_chars,
+            output_chars=len(raw or ""),
+            requested_max_tokens=rendered.max_tokens,
+            finish_reason=llm_out.finish_reason,
+            context_truncated=rendered.context_truncated,
+        )
+        raise OutlineJobError(exc.message, retryable=False) from exc
+
+    try:
         dto = extract_and_validate_object(raw or "", model=DirectionsLlmOutput, kind="编写方向")
         dto.assert_matches_chapters(inputs.expected)
         items = [x.model_dump() for x in dto.items]
@@ -780,6 +812,10 @@ def _llm_directions_batch(
                 operation=operation,
                 status="failed",
                 error_code="validation",
+                prompt_tokens=llm_out.usage.prompt_tokens,
+                completion_tokens=llm_out.usage.completion_tokens,
+                total_tokens=llm_out.usage.total_tokens,
+                reasoning_tokens=llm_out.usage.reasoning_tokens,
                 prompt_key=rendered.key,
                 prompt_version=rendered.version,
                 rendered_prompt_hash=rendered.prompt_hash,
@@ -1027,22 +1063,61 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
     # 预计节点 > 60：按一级依据章分批再合并（最小实现）
     top_chapters = catalog_chapters or outline_inputs.catalog_lines or []
     use_batches = hi > 60 and len(top_chapters) > 1
+    batch_budgets = (
+        allocate_batch_node_budgets(outline_inputs.chapter_count, [1] * len(top_chapters))
+        if use_batches
+        else []
+    )
 
-    def _render_for_scope(scope: str, chapter_slice: list[str] | None = None) -> RenderedPrompt:
+    def _truncate_ctx(text: str, limit: int) -> str:
+        body = text or ""
+        if len(body) <= limit:
+            return body
+        return body[:limit] + "…"
+
+    def _render_for_scope(
+        scope: str,
+        chapter_slice: list[str] | None = None,
+        *,
+        node_count_min: int | None = None,
+        node_count_max: int | None = None,
+        directions_override: str | None = None,
+        plan_excerpt_override: str | None = None,
+        score_catalog_override: str | None = None,
+        hard_facts_override: str | None = None,
+    ) -> RenderedPrompt:
         basis_text = outline_inputs.catalog_basis
         if chapter_slice:
             basis_text = "目录依据（本批）：\n" + "\n".join(f"- {c}" for c in chapter_slice)
         n = len(chapter_slice) if chapter_slice else outline_inputs.chapter_count
         return render_outline_generate(
             catalog_basis=basis_text,
-            directions=outline_inputs.directions,
-            plan_excerpt=outline_inputs.plan_excerpt,
-            score_catalog=outline_inputs.score_catalog,
-            hard_facts=outline_inputs.hard_facts,
+            directions=(
+                directions_override
+                if directions_override is not None
+                else outline_inputs.directions
+            ),
+            plan_excerpt=(
+                plan_excerpt_override
+                if plan_excerpt_override is not None
+                else outline_inputs.plan_excerpt
+            ),
+            score_catalog=(
+                score_catalog_override
+                if score_catalog_override is not None
+                else outline_inputs.score_catalog
+            ),
+            hard_facts=(
+                hard_facts_override
+                if hard_facts_override is not None
+                else outline_inputs.hard_facts
+            ),
             basis_mode=outline_inputs.basis_mode if (outline_inputs.basis_mode == "score" or catalog) else "score",
             catalog_style=catalog_style or "通用",
             target_depth=catalog_level if catalog_level is not None else 4,
             chapter_count=max(1, n),
+            node_count_min=node_count_min,
+            node_count_max=node_count_max,
             scope_mode=scope,
             biz_type=biz_type,
             biz_subtype=biz_subtype,
@@ -1087,16 +1162,35 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
             },
         )
 
+    llm_out = None
     try:
         if use_batches:
-            # 分批：每批一级章生成子树，再合并
+            # 分批：每批一级章生成子树，再合并；节点预算按全树比例切分
             merged_raw: list[dict] = []
             total_prompt = 0
             total_completion = 0
             total_reasoning = 0
             last_finish = None
-            for ch in top_chapters:
-                batch_rendered = _render_for_scope(f"一级章：{ch}", [ch])
+            for idx, ch in enumerate(top_chapters):
+                b_lo, b_hi = batch_budgets[idx]
+                matched_dirs = [
+                    (d.title, d.content_md)
+                    for d in dir_rows
+                    if (d.title or "").strip() == str(ch).strip()
+                ]
+                batch_directions = (
+                    format_directions_block(matched_dirs) if matched_dirs else ""
+                )
+                batch_rendered = _render_for_scope(
+                    f"一级章：{ch}",
+                    [ch],
+                    node_count_min=b_lo,
+                    node_count_max=b_hi,
+                    directions_override=batch_directions,
+                    plan_excerpt_override=_truncate_ctx(outline_inputs.plan_excerpt, 1200),
+                    score_catalog_override=_truncate_ctx(outline_inputs.score_catalog, 2000),
+                    hard_facts_override=_truncate_ctx(outline_inputs.hard_facts, 1500),
+                )
                 batch_out = chat_structured_stream(
                     messages=list(batch_rendered.messages),
                     model=resolved.model_id,
@@ -1107,7 +1201,36 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
                     want_json=True,
                     disable_thinking=True,
                 )
-                reject_if_finish_length(batch_out, kind="目录")
+                llm_out = batch_out
+                try:
+                    reject_if_finish_length(batch_out, kind="目录")
+                except LlmError as exc:
+                    actor = db.get(User, user_id)
+                    record_usage(
+                        db,
+                        user_id=user_id,
+                        username=actor.username if actor else None,
+                        project_id=project_id,
+                        job_id=job.id,
+                        provider=resolved.model_ref,
+                        model=resolved.model_id,
+                        operation="gen_outline",
+                        status="failed",
+                        error_code="finish_length",
+                        prompt_tokens=batch_out.usage.prompt_tokens,
+                        completion_tokens=batch_out.usage.completion_tokens,
+                        total_tokens=batch_out.usage.total_tokens,
+                        reasoning_tokens=batch_out.usage.reasoning_tokens,
+                        prompt_key=batch_rendered.key,
+                        prompt_version=batch_rendered.version,
+                        rendered_prompt_hash=batch_rendered.prompt_hash,
+                        input_chars=batch_rendered.input_chars,
+                        output_chars=len(batch_out.content or ""),
+                        requested_max_tokens=batch_rendered.max_tokens,
+                        finish_reason=batch_out.finish_reason,
+                        context_truncated=batch_rendered.context_truncated,
+                    )
+                    raise OutlineJobError(exc.message, retryable=False) from exc
                 total_prompt += batch_out.usage.prompt_tokens or 0
                 total_completion += batch_out.usage.completion_tokens or 0
                 total_reasoning += batch_out.usage.reasoning_tokens or 0
@@ -1159,6 +1282,8 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
             raw = llm_out.content
     except LlmError as exc:
         actor = db.get(User, user_id)
+        usage = getattr(llm_out, "usage", None) if llm_out is not None else None
+        is_truncated = "截断不完整" in (exc.message or "")
         record_usage(
             db,
             user_id=user_id,
@@ -1169,27 +1294,56 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
             model=resolved.model_id,
             operation="gen_outline",
             status="failed",
-            error_code="llm_error",
+            error_code="finish_length" if is_truncated else "llm_error",
+            prompt_tokens=getattr(usage, "prompt_tokens", 0) or 0,
+            completion_tokens=getattr(usage, "completion_tokens", 0) or 0,
+            total_tokens=getattr(usage, "total_tokens", 0) or 0,
+            reasoning_tokens=getattr(usage, "reasoning_tokens", 0) or 0,
             prompt_key=rendered.key,
             prompt_version=rendered.version,
             rendered_prompt_hash=rendered.prompt_hash,
             input_chars=rendered.input_chars,
             requested_max_tokens=rendered.max_tokens,
+            finish_reason=getattr(llm_out, "finish_reason", None) if llm_out else None,
             context_truncated=rendered.context_truncated,
         )
-        raise OutlineJobError(exc.message) from exc
+        raise OutlineJobError(exc.message, retryable=not is_truncated) from exc
 
     actor = db.get(User, user_id)
     validation_status = "passed"
-    try:
-        if not use_batches:
+    if not use_batches:
+        try:
             reject_if_finish_length(llm_out, kind="目录")
+        except LlmError as exc:
+            record_usage(
+                db,
+                user_id=user_id,
+                username=actor.username if actor else None,
+                project_id=project_id,
+                job_id=job.id,
+                provider=resolved.model_ref,
+                model=resolved.model_id,
+                operation="gen_outline",
+                status="failed",
+                error_code="finish_length",
+                prompt_tokens=llm_out.usage.prompt_tokens,
+                completion_tokens=llm_out.usage.completion_tokens,
+                total_tokens=llm_out.usage.total_tokens,
+                reasoning_tokens=llm_out.usage.reasoning_tokens,
+                prompt_key=rendered.key,
+                prompt_version=rendered.version,
+                rendered_prompt_hash=rendered.prompt_hash,
+                input_chars=rendered.input_chars,
+                output_chars=len(raw or ""),
+                requested_max_tokens=rendered.max_tokens,
+                finish_reason=llm_out.finish_reason,
+                context_truncated=rendered.context_truncated,
+            )
+            raise OutlineJobError(exc.message, retryable=False) from exc
+    try:
         try:
             dto = extract_and_validate_object(raw or "", model=OutlineLlmOutput, kind="目录")
             dto.assert_score_refs_allowlist(outline_inputs.score_allowlist)
-            # 整树时校验节点预算；分批合并后放宽上限
-            if not use_batches:
-                dto.assert_node_budget(lo, hi)
             nodes = nodes_from_outline_dto(project_id, dto, repo.dumps_score_refs)
         except (LlmError, ValueError) as exc:
             # 兼容历史数组输出
@@ -1202,6 +1356,10 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
                     raise OutlineJobError(str(exc)) from exc
                 nodes = nodes_from_llm_items(project_id, peeked, repo.dumps_score_refs)
                 validation_status = "repaired"
+        # 整树与分批合并后均校验全局节点预算
+        n_nodes = len(nodes)
+        if n_nodes < lo or n_nodes > hi:
+            raise OutlineJobError(f"节点数 {n_nodes} 不在预算 {lo}–{hi} 内") from None
     except OutlineJobError:
         record_usage(
             db,
@@ -1214,6 +1372,10 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
             operation="gen_outline",
             status="failed",
             error_code="validation",
+            prompt_tokens=getattr(getattr(llm_out, "usage", None), "prompt_tokens", 0) or 0,
+            completion_tokens=getattr(getattr(llm_out, "usage", None), "completion_tokens", 0) or 0,
+            total_tokens=getattr(getattr(llm_out, "usage", None), "total_tokens", 0) or 0,
+            reasoning_tokens=getattr(getattr(llm_out, "usage", None), "reasoning_tokens", 0) or 0,
             prompt_key=rendered.key,
             prompt_version=rendered.version,
             rendered_prompt_hash=rendered.prompt_hash,
@@ -1307,3 +1469,57 @@ def handle_alloc_word_length(db: Session, job: Job) -> dict:
         raise OutlineJobError(exc.message) from exc
     except OutlineGenerateError as exc:
         raise OutlineJobError(exc.message) from exc
+
+
+def handle_gen_outline_pipeline(db: Session, job: Job) -> dict:
+    """Step3 流水线：编写方向 → 目录树 → 可选智能篇幅；统一取消与阶段进度。"""
+    payload = json.loads(job.payload_json or "{}")
+    include_alloc = bool(payload.get("include_alloc"))
+
+    def _stage(name: str, **extra: object) -> None:
+        publish_job_progress(db, job, {"pipeline_stage": name, "stream": "outline_pipeline", **extra})
+
+    def _ensure_not_cancelled() -> None:
+        db.refresh(job)
+        if job.cancel_requested:
+            raise OutlineJobError("用户取消", retryable=False)
+
+    # 方向阶段：若 payload 带 directions_prompt_snapshot，临时切到该快照
+    _stage("directions")
+    dirs_snap = payload.get("directions_prompt_snapshot")
+    if isinstance(dirs_snap, dict):
+        job.payload_json = json.dumps(
+            {**payload, "prompt_snapshot": dirs_snap},
+            ensure_ascii=False,
+        )
+        db.commit()
+    directions_result = handle_gen_outline_directions(db, job)
+    _ensure_not_cancelled()
+
+    # 目录阶段：恢复 outline.generate 快照
+    tree_snap = payload.get("prompt_snapshot")
+    if isinstance(tree_snap, dict) or dirs_snap is not None:
+        restored = dict(payload)
+        if isinstance(tree_snap, dict):
+            restored["prompt_snapshot"] = tree_snap
+        job.payload_json = json.dumps(restored, ensure_ascii=False)
+        db.commit()
+
+    _stage("tree")
+    outline_result = handle_gen_outline(db, job)
+    _ensure_not_cancelled()
+
+    result: dict = {
+        "pipeline": True,
+        "pipeline_stage": "tree",
+        "directions": directions_result,
+        "outline": outline_result,
+        "project_id": job.project_id,
+        "node_count": outline_result.get("node_count"),
+    }
+    if include_alloc:
+        _stage("alloc")
+        alloc_result = handle_alloc_word_length(db, job)
+        result["alloc"] = alloc_result
+        result["pipeline_stage"] = "alloc"
+    return result

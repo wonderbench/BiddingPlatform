@@ -381,13 +381,34 @@ def test_gen_outline_job_persists_score_refs(
 
     def fake_chat_stream(**kwargs: object) -> LlmResult:
         captured_messages.append(kwargs.get("messages"))
-        body = json.dumps(
-            [
-                {"title": "第一章 质量", "level": 1, "score_refs": [score_id]},
-                {"title": "第一节 方案", "level": 2, "score_refs": [score_id]},
-            ],
-            ensure_ascii=False,
-        )
+        # chapter_count 默认按 8 估预算 → 需 ≥24 节点，避免走 repair 绕过预算门禁
+        nodes = [
+            {
+                "node_key": "n1",
+                "parent_key": None,
+                "title": "第一章 质量",
+                "level": 1,
+                "score_refs": [score_id],
+            },
+            {
+                "node_key": "n2",
+                "parent_key": "n1",
+                "title": "第一节 方案",
+                "level": 2,
+                "score_refs": [score_id],
+            },
+        ]
+        for i in range(3, 25):
+            nodes.append(
+                {
+                    "node_key": f"n{i}",
+                    "parent_key": "n1",
+                    "title": f"补充节 {i}",
+                    "level": 2,
+                    "score_refs": [],
+                }
+            )
+        body = json.dumps({"nodes": nodes}, ensure_ascii=False)
         on_delta = kwargs.get("on_delta")
         if callable(on_delta):
             on_delta(body)

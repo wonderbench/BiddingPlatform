@@ -16,6 +16,7 @@ class JobType(StrEnum):
     OUTLINE_AI_OPTIMIZE = "outline_ai_optimize"
     OUTLINE_AI_DIFF = "outline_ai_diff"  # node or whole-tree (node_id null / mode=all_l1)
     ALLOC_WORD_LENGTH = "alloc_word_length"  # smart 篇幅：落叶字数后 worker 内推进 WRITE
+    GEN_OUTLINE_PIPELINE = "gen_outline_pipeline"  # Step3：directions → tree → 可选 alloc
     WRITE_CHAPTERS = "write_chapters"
     REWRITE_CHAPTER = "rewrite_chapter"
     EXPORT_DOCX = "export_docx"

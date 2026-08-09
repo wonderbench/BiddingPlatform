@@ -9,6 +9,7 @@ const OUTLINE_TYPES = new Set([
   'gen_outline_directions',
   'gen_outline_direction_one',
   'gen_outline_chapter_preview',
+  'gen_outline_pipeline',
   'alloc_word_length',
 ]);
 const WRITE_TYPES = new Set(['write_chapters', 'rewrite_chapter']);
@@ -64,10 +65,17 @@ export function pickActiveJob(
   return scoped[0] ?? null;
 }
 
-/** 目录步：按 Job 类型映射 UI 相位。 */
+/** 目录步：按 Job 类型（及流水线阶段）映射 UI 相位。 */
 export function outlinePhaseForJobType(
   type: string,
+  result?: Record<string, unknown> | null,
 ): 'directions' | 'tree' | 'alloc' | null {
+  if (type === 'gen_outline_pipeline') {
+    const stage = result?.pipeline_stage;
+    if (stage === 'alloc') return 'alloc';
+    if (stage === 'tree') return 'tree';
+    return 'directions';
+  }
   if (
     type === 'gen_outline_directions' ||
     type === 'gen_outline_direction_one' ||

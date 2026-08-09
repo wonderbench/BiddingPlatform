@@ -104,3 +104,22 @@ def test_chat_stream_http_error_raises(monkeypatch: pytest.MonkeyPatch) -> None:
             base_url="https://api.example.com",
             api_key="sk-test",
         )
+
+
+def test_chat_stream_http_error_parses_code_param(monkeypatch: pytest.MonkeyPatch) -> None:
+    body = b'{"error":{"message":"bad","code":"unsupported_parameter","param":"thinking"}}'
+    monkeypatch.setattr(
+        openai_compat,
+        "get_http_client",
+        lambda: _FakeClient(_FakeStreamResponse([], status_code=400, error_body=body)),
+    )
+    with pytest.raises(LlmError) as ei:
+        chat_stream(
+            messages=_messages(),
+            model="deepseek-v4-flash",
+            base_url="https://api.example.com",
+            api_key="sk-test",
+        )
+    assert ei.value.status == 400
+    assert ei.value.code == "unsupported_parameter"
+    assert ei.value.param == "thinking"

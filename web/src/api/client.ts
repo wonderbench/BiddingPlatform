@@ -852,6 +852,7 @@ export type PlanPublic = PlanPublicGenerated & {
   /** 生成中/未发布草稿预览（非正式稿） */
   draft_preview?: string | null;
   draft_content_hash?: string | null;
+  draft_revision?: number | null;
 };
 export type OutlineNodePublic = OutlineNodePublicGenerated;
 export type OutlineTreePublic = OutlineTreePublicGenerated;
@@ -877,6 +878,8 @@ export function savePlan(
     confirmed?: boolean;
     /** 已知 revision 时带上，避免覆盖并发写 */
     expected_revision?: number;
+    /** 失败草稿并发版本 */
+    expected_draft_revision?: number;
     catalog_style?: string;
     catalog_level?: number;
     chapter_depths?: Record<string, number>;
@@ -901,6 +904,16 @@ export function generateOutline(
   payload?: { model_ref?: string },
 ): Promise<{ job_id: string }> {
   return apiRequest<{ job_id: string }>(`/projects/${projectId}/outline/generate`, {
+    method: 'POST',
+    body: payload ?? {},
+  });
+}
+
+export function generateOutlinePipeline(
+  projectId: string,
+  payload?: { model_ref?: string; include_alloc?: boolean },
+): Promise<{ job_id: string }> {
+  return apiRequest<{ job_id: string }>(`/projects/${projectId}/outline/pipeline`, {
     method: 'POST',
     body: payload ?? {},
   });

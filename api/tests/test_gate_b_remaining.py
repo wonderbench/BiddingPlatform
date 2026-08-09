@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Generator
 from pathlib import Path
 from uuid import uuid4
@@ -267,7 +268,20 @@ def test_outline_stream_does_not_mutate_formal_tree(
 
         def fake_stream(**kwargs: object) -> LlmResult:
             on_delta = kwargs.get("on_delta")
-            mid = '[{"title":"新章A","level":1,"target_words":20}]'
+            mid = json.dumps(
+                {
+                    "nodes": [
+                        {
+                            "node_key": "a",
+                            "parent_key": None,
+                            "title": "新章A",
+                            "level": 1,
+                            "score_refs": [],
+                        }
+                    ]
+                },
+                ensure_ascii=False,
+            )
             if callable(on_delta):
                 on_delta(mid)
                 peek = factory()
@@ -283,10 +297,34 @@ def test_outline_stream_does_not_mutate_formal_tree(
                     )
                 finally:
                     peek.close()
-            final = (
-                '[{"title":"新章A","level":1,"target_words":20},'
-                '{"title":"新章B","level":1,"target_words":30}]'
-            )
+            # 默认 chapter_count=8 → 预算 ≥24；凑足节点以免被全局预算门禁挡下
+            nodes = [
+                {
+                    "node_key": "a",
+                    "parent_key": None,
+                    "title": "新章A",
+                    "level": 1,
+                    "score_refs": [],
+                },
+                {
+                    "node_key": "b",
+                    "parent_key": None,
+                    "title": "新章B",
+                    "level": 1,
+                    "score_refs": [],
+                },
+            ]
+            for i in range(3, 25):
+                nodes.append(
+                    {
+                        "node_key": f"n{i}",
+                        "parent_key": "a",
+                        "title": f"子节{i}",
+                        "level": 2,
+                        "score_refs": [],
+                    }
+                )
+            final = json.dumps({"nodes": nodes}, ensure_ascii=False)
             if callable(on_delta):
                 on_delta(final)
             return LlmResult(

@@ -15,6 +15,7 @@ export interface PlanPublic {
   content_md: string;
   draft_content_hash?: string | null;
   draft_preview?: string | null;
+  draft_revision?: number | null;
   fail_reason?: string | null;
   failed?: boolean;
   generating?: boolean;

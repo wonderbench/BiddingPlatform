@@ -45,7 +45,10 @@ export async function resolveOutlineActiveJob(
     }
   }
   if (!job) return null;
-  const phase = outlinePhaseForJobType(job.type);
+  const phase = outlinePhaseForJobType(
+    job.type,
+    (job.result as Record<string, unknown> | null | undefined) ?? null,
+  );
   if (!phase) return null;
   rememberJob('outline', projectId, job.id);
   return { job, phase };
@@ -56,6 +59,7 @@ export async function attachOutlineJob(opts: {
   projectId: string;
   jobId: string;
   onTick?: () => void;
+  onUpdate?: (job: JobPublic) => void;
   tickMs?: number;
 }): Promise<JobPublic> {
   rememberJob('outline', opts.projectId, opts.jobId);
@@ -67,7 +71,11 @@ export async function attachOutlineJob(opts: {
         }, tickMs)
       : null;
   try {
-    return await waitJobTerminal(opts.jobId);
+    return await waitJobTerminal(opts.jobId, {
+      onUpdate: (job) => {
+        opts.onUpdate?.(job);
+      },
+    });
   } finally {
     if (timer != null) window.clearInterval(timer);
     clearJob('outline', opts.projectId);
