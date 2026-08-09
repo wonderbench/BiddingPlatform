@@ -5,20 +5,15 @@ import {
   DeleteOutlined,
   DownOutlined,
   ExpandOutlined,
-  ExperimentOutlined,
   EyeOutlined,
-  FastForwardOutlined,
   FileSearchOutlined,
   FileWordOutlined,
   InboxOutlined,
   ReloadOutlined,
-  RocketOutlined,
-  ThunderboltOutlined,
-  TrophyOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
 import { Alert, App, Button, Dropdown, Input, InputNumber, Modal, Popconfirm, Radio, Space, Switch, Table, Upload, Tooltip } from 'antd';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAppSider } from '../../contexts/AppSiderContext';
 import {
@@ -39,16 +34,30 @@ import {
   type BoqItem,
   type LotOption,
 } from '../../api/client';
-import {
-  EngineeringIndustry,
-  type EngineeringIndustry as EngineeringIndustryType,
-} from '../../api/generated/models/engineeringIndustry';
-import {
-  SupervisionTestingSubtype,
-  type SupervisionTestingSubtype as SupervisionTestingSubtypeType,
-} from '../../api/generated/models/supervisionTestingSubtype';
 import { SectionBar, WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
+import {
+  bizOptions,
+  coerceBizKey,
+  coerceSubtype,
+  EngineeringIndustry,
+  guessBiz,
+  subtypeOptions,
+  type EngineeringIndustryType,
+  type SupervisionTestingSubtypeType,
+} from './extract/bizIndustry';
+import {
+  basisModes,
+  boqEmptyHint,
+  existingTocHint,
+  extractModes,
+  modelOptions,
+  partBasisHint,
+  techDirEmptyHint,
+  type BasisMode,
+} from './extract/entryOptions';
 import { EntryKnowledgeSelect } from './extract/EntryKnowledgeSelect';
+import { parseParseOverview } from './extract/parseParseOverview';
+import { preserveWritingMainScroll } from './extract/preserveWritingMainScroll';
 import { WritingCreatePipeline } from './WritingCreatePipeline';
 import createStyles from './WritingEntryCreate.module.css';
 import {
@@ -58,128 +67,6 @@ import {
   parseScoreTextToItems,
   type ScoreItem,
 } from '../../utils/scoreItems';
-
-const extractModes: {
-  key: 'light' | 'quality';
-  title: string;
-  desc: string;
-  icon: ReactNode;
-}[] = [
-  {
-    key: 'light',
-    title: '轻量识别',
-    desc: '速度快，适合常规招文快速提取关键字段。',
-    icon: <FastForwardOutlined />,
-  },
-  {
-    key: 'quality',
-    title: '高质量识别',
-    desc: '更完整解析条款与清单，适合复杂标书。',
-    icon: <ExperimentOutlined />,
-  },
-];
-
-const modelOptions: {
-  key: 'standard' | 'flagship' | 'expert';
-  title: string;
-  desc: string;
-  icon: ReactNode;
-}[] = [
-  {
-    key: 'standard',
-    title: '标准模型',
-    desc: '稳定均衡，满足多数技术标写作场景。',
-    icon: <ThunderboltOutlined />,
-  },
-  {
-    key: 'flagship',
-    title: '旗舰模型',
-    desc: '更深逻辑与评分响应，提升方案专业度。',
-    icon: <RocketOutlined />,
-  },
-  {
-    key: 'expert',
-    title: '专家模型',
-    desc: '行业专家级表达，适合高竞争项目。',
-    icon: <TrophyOutlined />,
-  },
-];
-
-/** 工程类别：与 OpenAPI EngineeringIndustry 对齐 */
-const bizOptions: { key: EngineeringIndustryType; label: string }[] = (
-  Object.values(EngineeringIndustry) as EngineeringIndustryType[]
-).map((key) => ({ key, label: key }));
-
-const subtypeOptions: { key: SupervisionTestingSubtypeType; label: string }[] = (
-  Object.values(SupervisionTestingSubtype) as SupervisionTestingSubtypeType[]
-).map((key) => ({ key, label: key }));
-
-const basisModes = [
-  '按技术评分项',
-  '按技术标目录要求',
-  '按已有目录生成',
-  '按分部分项',
-] as const;
-
-function guessBiz(hint: string): EngineeringIndustryType {
-  const n = hint;
-  // 细类优先：监理/养护/桥隧/市政/房建，再落到道路工程
-  if (/监理/.test(n)) return EngineeringIndustry.监理检测;
-  if (/养护/.test(n)) return EngineeringIndustry.道路养护;
-  if (/桥梁|隧道/.test(n)) return EngineeringIndustry.桥梁隧道;
-  if (/市政|管网|排水|环卫|绿化|给水|污水/.test(n)) return EngineeringIndustry.市政工程;
-  if (/房建|建筑|装修|房屋|住宅|办公楼/.test(n)) return EngineeringIndustry.房建工程;
-  if (/公路|道路|路面|路基/.test(n)) return EngineeringIndustry.道路工程;
-  return EngineeringIndustry.其他;
-}
-
-function coerceBizKey(raw: unknown): EngineeringIndustryType | null {
-  if (typeof raw !== 'string') return null;
-  const allowed = Object.values(EngineeringIndustry) as string[];
-  if (allowed.includes(raw)) return raw as EngineeringIndustryType;
-  // 最小历史兼容：不把「工程」静默迁为道路工程
-  const legacy: Record<string, EngineeringIndustryType> = {
-    服务: EngineeringIndustry.其他,
-    货物: EngineeringIndustry.其他,
-    监理: EngineeringIndustry.监理检测,
-    IT信息: EngineeringIndustry.其他,
-    信息化: EngineeringIndustry.其他,
-  };
-  return legacy[raw] ?? null;
-}
-
-function coerceSubtype(raw: unknown): SupervisionTestingSubtypeType | null {
-  if (typeof raw !== 'string') return null;
-  const allowed = Object.values(SupervisionTestingSubtype) as string[];
-  return allowed.includes(raw) ? (raw as SupervisionTestingSubtypeType) : null;
-}
-
-const techDirEmptyHint =
-  "暂未抽到技术标目录模板要求（与招文总目录不同）。可手动补录，或高质量解析后由 LLM 补抽。";
-const existingTocHint = "可粘贴已有技术标目录，或点「提取已有目录」智能整理";
-const boqEmptyHint = "暂无工程量清单，请从招标文件或附件提取";
-const partBasisHint =
-  "展示清单草稿，可手改为分部分项目录；清单→自动成章属后续能力（P2）";
-
-
-function preserveWritingMainScroll(run: () => void) {
-  const scroller = document.querySelector('.writing-main') as HTMLElement | null;
-  const top = scroller?.scrollTop ?? 0;
-  const active = document.activeElement as HTMLElement | null;
-  // 切换页签时 aside 在表格/文本域间切换，失焦避免浏览器把焦点元素滚进视口导致跳顶
-  if (active && scroller?.contains(active)) {
-    active.blur();
-  }
-  run();
-  const restore = () => {
-    if (scroller) scroller.scrollTop = top;
-  };
-  restore();
-  requestAnimationFrame(() => {
-    restore();
-    requestAnimationFrame(restore);
-  });
-}
 
 /** 第①步：提取基础信息（服务配置 / 招文 / 类型 / 名称 + 项目信息） */
 export function WritingEntryPage() {
@@ -325,7 +212,7 @@ export function WritingEntryPage() {
     };
   }, [projectId, routeId]);
 
-  const [basis, setBasis] = useState<(typeof basisModes)[number]>(basisModes[0]);
+  const [basis, setBasis] = useState<BasisMode>(basisModes[0]);
   const [overview, setOverview] = useState('');
   const [boq, setBoq] = useState('');
   const [boqItems, setBoqItems] = useState<BoqItem[]>([]);
@@ -490,88 +377,44 @@ export function WritingEntryPage() {
       silent?: boolean;
     },
   ) => {
-    const ov = result.overview;
-    let summary = '';
-    let resultTitle = '';
-    let tocTitles: string[] = [];
-    let techDirTitles: string[] = [];
-    let existingTitles: string[] = [];
-    let apiBiz: EngineeringIndustryType | null = null;
-    let apiSubtype: SupervisionTestingSubtypeType | null = null;
-    if (typeof ov === 'string') {
-      summary = ov;
-    } else if (ov && typeof ov === 'object') {
-      const obj = ov as Record<string, unknown>;
-      resultTitle = typeof obj.title === 'string' ? obj.title : '';
-      if (typeof obj.summary === 'string') summary = obj.summary;
-      // 优先 detected_*；biz_type 为过渡期别名
-      apiBiz =
-        coerceBizKey(obj.detected_biz_type) || coerceBizKey(obj.biz_type);
-      apiSubtype =
-        coerceSubtype(obj.detected_biz_subtype) || coerceSubtype(obj.biz_subtype);
-      const tocRaw = Array.isArray(obj.toc)
-        ? obj.toc
-        : Array.isArray(obj.sections)
-          ? obj.sections
-          : [];
-      tocTitles = (tocRaw as unknown[])
-        .map((x) => String(x).trim())
-        .filter(Boolean);
-      const techRaw = Array.isArray(obj.tech_dir) ? obj.tech_dir : [];
-      techDirTitles = (techRaw as unknown[])
-        .map((x) => String(x).trim())
-        .filter(Boolean);
-      const existingRaw = Array.isArray(obj.existing_toc) ? obj.existing_toc : [];
-      existingTitles = (existingRaw as unknown[])
-        .map((x) => String(x).trim())
-        .filter(Boolean);
-      if (typeof obj.existing_toc_text === 'string' && obj.existing_toc_text.trim()) {
-        // 兼容整段文本存储
-        existingTitles = obj.existing_toc_text.split('\n').map((s) => s.trimEnd()).filter((s) => s.trim());
-      }
-      if (typeof obj.part_basis_text === 'string' && obj.part_basis_text.trim()) {
-        setPartBasisText(obj.part_basis_text);
-      }
-      const basisMode = typeof obj.basis_mode === 'string' ? obj.basis_mode : '';
-      if (basisMode === 'tech_dir') setBasis('按技术标目录要求');
-      else if (basisMode === 'existing') setBasis('按已有目录生成');
-      else if (basisMode === 'part') setBasis('按分部分项');
-      else if (basisMode === 'score') setBasis('按技术评分项');
+    const {
+      summary,
+      resultTitle,
+      tocTitles,
+      techDirTitles,
+      existingTitles,
+      apiBiz,
+      apiSubtype,
+      partBasisText,
+      basisMode,
+      lots: parsedLots,
+      selectedLotId: sel,
+      lotRules,
+      resetLots,
+    } = parseParseOverview(result.overview);
 
-      const rawLots = Array.isArray(obj.lots) ? obj.lots : [];
-      const parsedLots: LotOption[] = [];
-      for (const x of rawLots) {
-        if (!x || typeof x !== 'object') continue;
-        const row = x as Record<string, unknown>;
-        const id = typeof row.id === 'string' ? row.id : '';
-        const lotName = typeof row.name === 'string' ? row.name : '';
-        if (!id || !lotName) continue;
-        parsedLots.push({
-          id,
-          name: lotName,
-          brief: typeof row.brief === 'string' ? row.brief : null,
-          budget: typeof row.budget === 'string' ? row.budget : null,
-          attachment: typeof row.attachment === 'string' ? row.attachment : null,
-          end_date: typeof row.end_date === 'string' ? row.end_date : null,
-        });
-      }
+    if (partBasisText) {
+      setPartBasisText(partBasisText);
+    }
+    if (basisMode === 'tech_dir') setBasis('按技术标目录要求');
+    else if (basisMode === 'existing') setBasis('按已有目录生成');
+    else if (basisMode === 'part') setBasis('按分部分项');
+    else if (basisMode === 'score') setBasis('按技术评分项');
+
+    if (resetLots) {
+      setLots([]);
+      setSelectedLotId(null);
+      setLotRules('');
+    } else {
       setLots(parsedLots);
-      const sel =
-        typeof obj.selected_lot_id === 'string' && obj.selected_lot_id
-          ? obj.selected_lot_id
-          : null;
       setSelectedLotId(sel);
-      setLotRules(typeof obj.lot_rules === 'string' ? obj.lot_rules : '');
-      // 多标段且尚未选择 → 强制弹窗
+      setLotRules(lotRules);
       if (parsedLots.length >= 2 && !sel) {
         setLotPick(parsedLots[0]?.id ?? null);
         setLotModalOpen(true);
       }
-    } else {
-      setLots([]);
-      setSelectedLotId(null);
-      setLotRules('');
     }
+
     const fromApi = coerceScoreItems(result.scores);
     const guessed = apiBiz || guessBiz(`${name}\n${summary}\n${resultTitle}`);
     setDetectedBiz(guessed);
