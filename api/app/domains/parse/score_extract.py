@@ -199,6 +199,10 @@ def _chat_extract_chunk(
     excerpt: str,
     chunk_index: int,
     chunk_total: int,
+    db: Session | None = None,
+    user_id: str | None = None,
+    job_id: str | None = None,
+    project_id: str | None = None,
 ) -> tuple[list[Any], list[Any], LlmResult, Any, str]:
     rendered = render_score_extract(
         score_excerpt=excerpt,
@@ -212,6 +216,10 @@ def _chat_extract_chunk(
         model=ScoreExtractLlmOutput,
         kind="评分",
         timeout_sec=90.0,
+        db=db,
+        user_id=user_id,
+        job_id=job_id,
+        project_id=project_id,
     )
     scores_raw = [item.model_dump(mode="json") for item in dto.scores]
     veto_raw = [item.model_dump(mode="json") for item in dto.veto]
@@ -289,9 +297,36 @@ def enrich_structure_with_llm_scores(
                     excerpt=chunk,
                     chunk_index=idx,
                     chunk_total=len(chunks),
+                    db=db,
+                    user_id=user_id,
+                    job_id=job_id,
+                    project_id=project_id,
                 )
             except LlmError as exc:
                 logger.warning("评分段 %s/%s 失败：%s", idx, len(chunks), exc.message)
+                # 失败窗也记一行，便于对账
+                try:
+                    fail_rendered = render_score_extract(
+                        score_excerpt=chunk,
+                        chunk_index=idx,
+                        chunk_total=len(chunks),
+                        max_tokens=score_max_tokens_for_excerpt(chunk),
+                    )
+                    record_parse_usage(
+                        db,
+                        user_id=user_id,
+                        resolved=resolved,
+                        rendered=fail_rendered,
+                        llm_out=LlmResult(content="", usage=LlmUsage()),
+                        operation="extract_scores",
+                        status="failed",
+                        job_id=job_id,
+                        project_id=project_id,
+                        error_code="llm_error",
+                        validation_status="failed",
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
                 continue
             last_rendered = rendered
             last_llm = llm_out
@@ -303,6 +338,18 @@ def enrich_structure_with_llm_scores(
             completion_tokens += llm_out.usage.completion_tokens
             total_tokens += llm_out.usage.total_tokens
             succeeded_chunks += 1
+            record_parse_usage(
+                db,
+                user_id=user_id,
+                resolved=resolved,
+                rendered=rendered,
+                llm_out=llm_out,
+                operation="extract_scores",
+                status="succeeded",
+                job_id=job_id,
+                project_id=project_id,
+                validation_status=vstat,
+            )
     except Exception:
         logger.exception("LLM 评分抽取异常")
         if prompt_tokens or completion_tokens or total_tokens or succeeded_chunks:
@@ -341,30 +388,6 @@ def enrich_structure_with_llm_scores(
         return structure
 
     assert last_rendered is not None and last_llm is not None
-    aggregated = LlmResult(
-        content=last_llm.content,
-        usage=LlmUsage(
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            total_tokens=total_tokens,
-        ),
-        ttft_ms=last_llm.ttft_ms,
-        duration_ms=last_llm.duration_ms,
-        finish_reason=last_llm.finish_reason,
-        retries=last_llm.retries,
-    )
-    record_parse_usage(
-        db,
-        user_id=user_id,
-        resolved=resolved,
-        rendered=last_rendered,
-        llm_out=aggregated,
-        operation="extract_scores",
-        status="succeeded",
-        job_id=job_id,
-        project_id=project_id,
-        validation_status=validation_status,
-    )
 
     scores = merge_score_item_lists(
         normalize_score_items(all_scores_raw, default_source="llm")

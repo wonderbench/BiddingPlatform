@@ -6,6 +6,7 @@ import math
 
 from app.integrations.llm.prompts.base import (
     PromptSpec,
+    PromptVersionUnavailableError,
     RenderedPrompt,
     build_rendered_prompt,
     fill_common_system_guard,
@@ -142,6 +143,15 @@ def _plan_max_tokens(target_chars_max: int, *, detailed: bool = False) -> int:
     return min(6000, raw)
 
 
+def _plan_spec(version: str | None = None) -> PromptSpec:
+    """按版本取 Spec；None 用 CURRENT，禁止静默换版。"""
+    ver = version or CURRENT["plan.generate"]
+    spec = SPECS.get(("plan.generate", ver))
+    if spec is None:
+        raise PromptVersionUnavailableError("plan.generate", ver)
+    return spec
+
+
 def render_plan_generate(
     *,
     project_meta: str = "",
@@ -164,8 +174,10 @@ def render_plan_generate(
     max_tokens: int | None = None,
     industry_profile_version: str | None = None,
     profile_label: str | None = None,
+    version: str | None = None,
 ) -> RenderedPrompt:
-    """装配 plan.generate CURRENT（v5）；可显式回退 v4 文案路径由 get_prompt 取。"""
+    """装配 plan.generate；version=None 用 CURRENT，显式版本走 SPECS。"""
+    spec = _plan_spec(version)
     profile = get_industry_profile(biz_type)
     profile_ver = industry_profile_version or (profile.version if profile else None)
     profile_lbl = profile_label or industry_profile_label(biz_type)
@@ -175,7 +187,7 @@ def render_plan_generate(
     ) or "（未指定工程类别）"
     guard = fill_common_system_guard(industry_profile=profile_text)
     system = _fill(
-        PLAN_GENERATE_V5.system_template,
+        spec.system_template,
         common_system_guard=guard,
         target_chars_min=str(target_chars_min),
         target_chars_max=str(target_chars_max),
@@ -185,7 +197,7 @@ def render_plan_generate(
     if user_content is not None:
         # 旧路径：整段 user（过渡/单测）
         return build_rendered_prompt(
-            PLAN_GENERATE_V5,
+            spec,
             system_content=system,
             user_content=user_content,
             temperature=temperature,
@@ -198,7 +210,7 @@ def render_plan_generate(
         "<USER_REQUIREMENTS>\n（无）\n</USER_REQUIREMENTS>"
     )
     user = _fill(
-        PLAN_GENERATE_V5.user_template,
+        spec.user_template,
         project_meta_fenced=fence_untrusted(project_meta or "（无）", name="project_meta"),
         hard_facts_fenced=fence_untrusted(hard_facts or "（无）", name="hard_facts"),
         catalog_basis_fenced=fence_untrusted(catalog_basis or "（无）", name="catalog_basis"),
@@ -211,7 +223,7 @@ def render_plan_generate(
         user_requirements_block=req_block,
     )
     return build_rendered_prompt(
-        PLAN_GENERATE_V5,
+        spec,
         system_content=system,
         user_content=user,
         temperature=temperature,

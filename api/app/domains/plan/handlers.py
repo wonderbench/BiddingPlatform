@@ -19,9 +19,11 @@ from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.integrations.llm.credentials import resolve_llm_for_user
 from app.integrations.llm import openai_compat
-from app.integrations.llm.prompts import render_plan_generate
+from app.integrations.llm.prompts import render_plan_generate, resolve_job_prompt_snapshot
+from app.domains.chapters.validators import collect_fact_allowlist
 from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
 from app.integrations.llm.base import LlmError
+from app.integrations.llm.prompts.base import PromptVersionUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +111,26 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         existing.confirmed = False
         db.commit()
 
+    try:
+        snapshot = resolve_job_prompt_snapshot(payload, "plan.generate")
+    except PromptVersionUnavailableError as exc:
+        raise PlanJobError(exc.message) from exc
+
     inputs = build_plan_prompt_inputs(db, project_id)
+    # Worker 使用快照中的行业字段；无快照时才回退当前项目类别
+    if snapshot.resolved_at_execution:
+        biz_type = inputs.biz.biz_type
+        biz_subtype = inputs.biz.biz_subtype
+        biz_detail = inputs.biz.biz_detail
+    else:
+        biz_type = snapshot.biz_type if snapshot.biz_type is not None else inputs.biz.biz_type
+        biz_subtype = (
+            snapshot.biz_subtype if snapshot.biz_subtype is not None else inputs.biz.biz_subtype
+        )
+        biz_detail = (
+            snapshot.biz_detail if snapshot.biz_detail is not None else inputs.biz.biz_detail
+        )
+
     rendered = render_plan_generate(
         project_meta=inputs.project_meta,
         hard_facts=inputs.hard_facts,
@@ -118,9 +139,10 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         priority_score_details=inputs.priority_score_details,
         overview=inputs.overview,
         tender_excerpt=inputs.tender_excerpt,
-        biz_type=inputs.biz.biz_type,
-        biz_subtype=inputs.biz.biz_subtype,
-        biz_detail=inputs.biz.biz_detail,
+        biz_type=biz_type,
+        biz_subtype=biz_subtype,
+        biz_detail=biz_detail,
+        version=snapshot.version,
     )
     if inputs.context_truncated:
         from dataclasses import replace
@@ -283,8 +305,19 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         raise PlanJobError("规划因输出长度截断不完整，不予发布")
 
     content, truncated = truncate_plan_markdown(content)
+    fact_allowlist = collect_fact_allowlist(
+        inputs.hard_facts,
+        inputs.overview,
+        inputs.tender_excerpt,
+        inputs.score_index,
+        inputs.priority_score_details,
+        inputs.catalog_basis,
+    )
     validation = validate_plan_markdown(
-        content, finish_reason=llm_out.finish_reason, require_length=False
+        content,
+        finish_reason=llm_out.finish_reason,
+        require_length=False,
+        fact_allowlist=fact_allowlist,
     )
     actor = db.get(User, user_id)
     record_usage(
@@ -349,4 +382,11 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         "chars": len(content),
         "model_ref": resolved.model_ref,
         "truncated": truncated,
+        "prompt_key": rendered.key,
+        "prompt_version": rendered.version,
+        **(
+            {"resolved_at_execution": True}
+            if snapshot.resolved_at_execution
+            else {}
+        ),
     }

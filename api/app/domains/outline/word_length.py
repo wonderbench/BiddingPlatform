@@ -24,6 +24,12 @@ SEGMENT_WORD_GEARS: tuple[int, ...] = (
     9900,
 )
 
+# 智能分配 / LLM 选档上限：UI 仍可列更大档，但智能路径不得分配 >3600
+CHAPTER_LEAF_GEAR_CAP = 3600
+SMART_SEGMENT_WORD_GEARS: tuple[int, ...] = tuple(
+    g for g in SEGMENT_WORD_GEARS if g <= CHAPTER_LEAF_GEAR_CAP
+)
+
 # 固定档区间步进：小 100 / 中 200 / 大 300（不做会员锁）
 SEGMENT_WORD_BANDS: tuple[tuple[int, int, int], ...] = (
     (300, 900, 100),
@@ -33,6 +39,7 @@ SEGMENT_WORD_BANDS: tuple[tuple[int, int, int], ...] = (
 DEFAULT_SEGMENT_WORDS = 1200
 PAGE_WORDS = 625
 FALLBACK_BASIS = "按评分权重自动分配"
+GEAR_CAP_BASIS_NOTE = f"智能分配已钳制至单叶上限 {CHAPTER_LEAF_GEAR_CAP}"
 
 
 def normalize_segment_words(segment_word_count: int | None) -> int:
@@ -48,9 +55,24 @@ def normalize_segment_words(segment_word_count: int | None) -> int:
 
 
 def snap_gear(words: int | float) -> int:
-    """就近落入离散档位表。"""
+    """就近落入离散档位表（含 UI 大档）。"""
     w = max(SEGMENT_WORD_GEARS[0], int(round(float(words))))
     return min(SEGMENT_WORD_GEARS, key=lambda g: abs(g - w))
+
+
+def snap_smart_gear(words: int | float) -> int:
+    """智能路径就近落入 ≤3600 的离散档。"""
+    w = max(SMART_SEGMENT_WORD_GEARS[0], int(round(float(words))))
+    w = min(w, CHAPTER_LEAF_GEAR_CAP)
+    return min(SMART_SEGMENT_WORD_GEARS, key=lambda g: abs(g - w))
+
+
+def clamp_smart_gear(gear: int) -> tuple[int, bool]:
+    """将档位钳制到智能上限；返回 (gear, clamped)。"""
+    g = int(gear)
+    if g > CHAPTER_LEAF_GEAR_CAP:
+        return snap_smart_gear(CHAPTER_LEAF_GEAR_CAP), True
+    return snap_smart_gear(g), False
 
 
 def leaf_nodes(flat: list[OutlineNode]) -> list[OutlineNode]:
@@ -124,14 +146,15 @@ def apply_smart_weight_gears(
     *,
     score_points: dict[str, float],
 ) -> int:
-    """零 LLM 降级：权重比例 × 默认预算 → 离散档；basis 用固定短句。"""
+    """零 LLM 降级：权重比例 × 默认预算 → 离散档（≤3600）；basis 用固定短句。"""
     weights = [_score_weight(n, score_points) for n in leaves]
     wsum = sum(weights) or float(len(leaves))
     budget = len(leaves) * DEFAULT_SEGMENT_WORDS
     for i, node in enumerate(leaves):
         raw = budget * (weights[i] / wsum)
-        node.target_words = snap_gear(raw)
-        node.word_length_basis = FALLBACK_BASIS
+        gear, clamped = clamp_smart_gear(int(round(raw)))
+        node.target_words = gear
+        node.word_length_basis = GEAR_CAP_BASIS_NOTE if clamped else FALLBACK_BASIS
     return sum(int(n.target_words or 0) for n in leaves)
 
 
@@ -141,14 +164,18 @@ def apply_llm_gear_assignments(
     *,
     score_points: dict[str, float] | None = None,
 ) -> int:
-    """写入 LLM 选档结果；缺叶用权重离散档兜底。"""
+    """写入 LLM 选档结果（钳制 ≤3600）；缺叶用权重离散档兜底。"""
     by_id = {n.id: n for n in leaves}
     for nid, (gear, basis) in assignments.items():
         node = by_id.get(nid)
         if node is None:
             continue
-        node.target_words = snap_gear(gear)
+        clamped_gear, clamped = clamp_smart_gear(int(gear))
+        node.target_words = clamped_gear
         text = (basis or "").strip()
+        if clamped:
+            note = GEAR_CAP_BASIS_NOTE
+            text = f"{text}；{note}" if text else note
         node.word_length_basis = text[:500] if text else FALLBACK_BASIS
 
     missing = [n for n in leaves if n.id not in assignments]

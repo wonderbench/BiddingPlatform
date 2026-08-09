@@ -23,10 +23,19 @@ from app.domains.projects.models import Project
 from app.integrations.llm import openai_compat
 from app.integrations.llm.base import LlmError
 from app.integrations.llm.json_util import extract_json_array
+from app.integrations.llm.prompts import resolve_job_prompt_snapshot
+from app.integrations.llm.prompts.base import PromptVersionUnavailableError
 
 logger = logging.getLogger(__name__)
 
 _AI_STREAM_MIN_SEC = 0.35
+
+
+def _ai_edit_snapshot(payload: dict):
+    try:
+        return resolve_job_prompt_snapshot(payload, "outline.ai_edit")
+    except PromptVersionUnavailableError as exc:
+        raise OutlineJobError(exc.message) from exc
 
 
 def _raw_children(item: dict) -> list:
@@ -192,6 +201,7 @@ def _require_job_ids(job: Job) -> tuple[str, str]:
 def handle_outline_ai_expand(db: Session, job: Job) -> dict:
     project_id, user_id = _require_job_ids(job)
     payload = json.loads(job.payload_json or "{}")
+    snapshot = _ai_edit_snapshot(payload)
     mode = str(payload.get("mode") or "")
     node_id = str(payload.get("node_id") or "")
     if mode not in ("add_child", "add_sibling"):
@@ -218,6 +228,13 @@ def handle_outline_ai_expand(db: Session, job: Job) -> dict:
     parse_ctx = build_parse_context(db, project_id, md_limit=1600, purpose="outline")
     resolved = _resolve_llm(db, user_id, job, payload)
     biz_type, biz_subtype, biz_detail = _project_biz(db, project_id)
+    if not snapshot.resolved_at_execution:
+        if snapshot.biz_type is not None:
+            biz_type = snapshot.biz_type
+        if snapshot.biz_subtype is not None:
+            biz_subtype = snapshot.biz_subtype
+        if snapshot.biz_detail is not None:
+            biz_detail = snapshot.biz_detail
 
     action_label = "子节点（挂在锚点下）" if mode == "add_child" else "同级节点（插在锚点之后）"
     require = (
@@ -235,6 +252,7 @@ def handle_outline_ai_expand(db: Session, job: Job) -> dict:
         biz_type=biz_type,
         biz_subtype=biz_subtype,
         biz_detail=biz_detail,
+        version=snapshot.version,
     )
     base_level = min(6, node.level + 1) if mode == "add_child" else node.level
     raw_items = _chat_json_array(
@@ -277,6 +295,7 @@ def handle_outline_ai_expand(db: Session, job: Job) -> dict:
 def handle_outline_ai_optimize(db: Session, job: Job) -> dict:
     project_id, user_id = _require_job_ids(job)
     payload = json.loads(job.payload_json or "{}")
+    snapshot = _ai_edit_snapshot(payload)
     node_id = str(payload.get("node_id") or "")
     user_require = str(payload.get("user_require") or "").strip()
     if not node_id:
@@ -298,6 +317,13 @@ def handle_outline_ai_optimize(db: Session, job: Job) -> dict:
     parse_ctx = build_parse_context(db, project_id, md_limit=1600, purpose="outline")
     resolved = _resolve_llm(db, user_id, job, payload)
     biz_type, biz_subtype, biz_detail = _project_biz(db, project_id)
+    if not snapshot.resolved_at_execution:
+        if snapshot.biz_type is not None:
+            biz_type = snapshot.biz_type
+        if snapshot.biz_subtype is not None:
+            biz_subtype = snapshot.biz_subtype
+        if snapshot.biz_detail is not None:
+            biz_detail = snapshot.biz_detail
 
     rendered = build_ai_edit_rendered(
         action="optimize",
@@ -308,6 +334,7 @@ def handle_outline_ai_optimize(db: Session, job: Job) -> dict:
         biz_type=biz_type,
         biz_subtype=biz_subtype,
         biz_detail=biz_detail,
+        version=snapshot.version,
     )
     raw_items = _chat_json_array(
         db=db,
@@ -349,6 +376,7 @@ def handle_outline_ai_optimize(db: Session, job: Job) -> dict:
 def handle_outline_ai_diff(db: Session, job: Job) -> dict:
     project_id, user_id = _require_job_ids(job)
     payload = json.loads(job.payload_json or "{}")
+    snapshot = _ai_edit_snapshot(payload)
     raw_node_id = payload.get("node_id")
     node_id = str(raw_node_id).strip() if raw_node_id else None
     if node_id == "":
@@ -391,6 +419,13 @@ def handle_outline_ai_diff(db: Session, job: Job) -> dict:
     parse_ctx = build_parse_context(db, project_id, md_limit=1600, purpose="outline")
     resolved = _resolve_llm(db, user_id, job, payload)
     biz_type, biz_subtype, biz_detail = _project_biz(db, project_id)
+    if not snapshot.resolved_at_execution:
+        if snapshot.biz_type is not None:
+            biz_type = snapshot.biz_type
+        if snapshot.biz_subtype is not None:
+            biz_subtype = snapshot.biz_subtype
+        if snapshot.biz_detail is not None:
+            biz_detail = snapshot.biz_detail
 
     scope = "全部一级章节" if all_l1 else "指定节点子树"
     require = f"范围：{scope}。"
@@ -410,6 +445,7 @@ def handle_outline_ai_diff(db: Session, job: Job) -> dict:
         biz_subtype=biz_subtype,
         biz_detail=biz_detail,
         all_l1=all_l1,
+        version=snapshot.version,
     )
     raw_items = _chat_json_array(
         db=db,

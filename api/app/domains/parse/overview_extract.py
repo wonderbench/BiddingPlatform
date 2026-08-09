@@ -249,6 +249,10 @@ def enrich_structure_with_llm_overview(
                 model=OverviewLlmOutput,
                 kind="概况",
                 timeout_sec=60.0,
+                db=db,
+                user_id=user_id,
+                job_id=job_id,
+                project_id=project_id,
             )
             last_llm = llm_out
             summary = dto.summary_md
@@ -258,6 +262,19 @@ def enrich_structure_with_llm_overview(
             completion_tokens = llm_out.usage.completion_tokens
             total_tokens = llm_out.usage.total_tokens
             succeeded_chunks = 1
+            record_parse_usage(
+                db,
+                user_id=user_id,
+                resolved=resolved,
+                rendered=rendered,
+                llm_out=llm_out,
+                operation="extract_overview",
+                status="succeeded",
+                job_id=job_id,
+                project_id=project_id,
+                validation_status=validation_status,
+                industry_profile=industry_label,
+            )
         else:
             notes: list[str] = []
             for idx, chunk in enumerate(chunks, start=1):
@@ -274,14 +291,47 @@ def enrich_structure_with_llm_overview(
                         model=OverviewChunkLlmOutput,
                         kind="概况分窗",
                         timeout_sec=60.0,
+                        db=db,
+                        user_id=user_id,
+                        job_id=job_id,
+                        project_id=project_id,
                     )
                     last_llm = llm_out
                     if vstat == "repaired":
                         validation_status = "repaired"
+                    record_parse_usage(
+                        db,
+                        user_id=user_id,
+                        resolved=resolved,
+                        rendered=rendered,
+                        llm_out=llm_out,
+                        operation="extract_overview",
+                        status="succeeded",
+                        job_id=job_id,
+                        project_id=project_id,
+                        validation_status=vstat,
+                        industry_profile=industry_label,
+                    )
                 except LlmError as exc:
                     logger.warning(
                         "概况段 %s/%s 失败：%s", idx, len(chunks), exc.message
                     )
+                    if last_rendered is not None:
+                        record_parse_usage(
+                            db,
+                            user_id=user_id,
+                            resolved=resolved,
+                            rendered=last_rendered,
+                            llm_out=last_llm
+                            or LlmResult(content="", usage=LlmUsage()),
+                            operation="extract_overview",
+                            status="failed",
+                            job_id=job_id,
+                            project_id=project_id,
+                            error_code="llm_error",
+                            validation_status="failed",
+                            industry_profile=industry_label,
+                        )
                     continue
                 note = dto_to_json_text(dto_chunk)
                 if len(note) < 20:
@@ -312,6 +362,10 @@ def enrich_structure_with_llm_overview(
                 model=OverviewLlmOutput,
                 kind="概况合并",
                 timeout_sec=60.0,
+                db=db,
+                user_id=user_id,
+                job_id=job_id,
+                project_id=project_id,
             )
             last_llm = merge_out
             if vstat == "repaired":
@@ -322,6 +376,19 @@ def enrich_structure_with_llm_overview(
             prompt_tokens += merge_out.usage.prompt_tokens
             completion_tokens += merge_out.usage.completion_tokens
             total_tokens += merge_out.usage.total_tokens
+            record_parse_usage(
+                db,
+                user_id=user_id,
+                resolved=resolved,
+                rendered=merge_rendered,
+                llm_out=merge_out,
+                operation="extract_overview",
+                status="succeeded",
+                job_id=job_id,
+                project_id=project_id,
+                validation_status=vstat,
+                industry_profile=industry_label,
+            )
     except LlmError as exc:
         actor = db.get(User, user_id)
         record_usage(
@@ -351,33 +418,6 @@ def enrich_structure_with_llm_overview(
     except Exception:
         logger.exception("概况 LLM 异常，保留启发式")
         return structure
-
-    assert last_rendered is not None and last_llm is not None
-    aggregated = LlmResult(
-        content=last_llm.content,
-        usage=LlmUsage(
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            total_tokens=total_tokens,
-        ),
-        ttft_ms=last_llm.ttft_ms,
-        duration_ms=last_llm.duration_ms,
-        finish_reason=last_llm.finish_reason,
-        retries=last_llm.retries,
-    )
-    record_parse_usage(
-        db,
-        user_id=user_id,
-        resolved=resolved,
-        rendered=last_rendered,
-        llm_out=aggregated,
-        operation="extract_overview",
-        status="succeeded",
-        job_id=job_id,
-        project_id=project_id,
-        validation_status=validation_status,
-        industry_profile=industry_label,
-    )
 
     structure = dict(structure)
     overview = dict(overview)

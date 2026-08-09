@@ -61,6 +61,9 @@ from app.integrations.llm.json_util import (
     extract_json_array,
     reject_if_finish_length,
 )
+from app.domains.outline.basis_coverage import assert_basis_chapter_coverage
+from app.integrations.llm.prompts import resolve_job_prompt_snapshot
+from app.integrations.llm.prompts.base import PromptVersionUnavailableError
 from app.integrations.llm.prompts.outline import (
     node_count_budget,
     render_outline_directions,
@@ -83,6 +86,17 @@ class OutlineJobError(Exception):
         super().__init__(message)
 
 
+def _biz_from_snapshot(snapshot, fallback) -> tuple[str | None, str | None, str | None]:
+    """快照有行业字段则用之，否则回退当前项目。"""
+    if snapshot.resolved_at_execution:
+        return fallback.biz_type, fallback.biz_subtype, fallback.biz_detail
+    return (
+        snapshot.biz_type if snapshot.biz_type is not None else fallback.biz_type,
+        snapshot.biz_subtype if snapshot.biz_subtype is not None else fallback.biz_subtype,
+        snapshot.biz_detail if snapshot.biz_detail is not None else fallback.biz_detail,
+    )
+
+
 def _outline_messages(
     *,
     plan_text: str,
@@ -100,8 +114,9 @@ def _outline_messages(
     score_catalog: str = "",
     hard_facts: str = "",
     context_truncated: bool = False,
+    version: str | None = None,
 ) -> RenderedPrompt:
-    """按目录依据模式装配 RenderedPrompt（outline.generate v2）。"""
+    """按目录依据模式装配 RenderedPrompt（outline.generate）。"""
     effective = basis_mode if (basis_mode == "score" or catalog) else "score"
     max_level = catalog_level if catalog_level is not None else 4
     chapters = catalog_chapters or catalog or []
@@ -121,6 +136,7 @@ def _outline_messages(
         biz_type=biz_type,
         biz_subtype=biz_subtype,
         biz_detail=biz_detail,
+        version=version,
     )
     if context_truncated:
         from dataclasses import replace
@@ -638,6 +654,10 @@ def _llm_directions_batch(
     operation: str,
     direction_rows: list[OutlineDirection] | None = None,
     user_requirements: str = "",
+    prompt_version: str | None = None,
+    biz_type: str | None = None,
+    biz_subtype: str | None = None,
+    biz_detail: str | None = None,
 ) -> list[dict]:
     """一次生成多章编写方向（小批量）；输出 DirectionsLlmOutput。"""
     inputs = build_directions_prompt_inputs(
@@ -652,9 +672,10 @@ def _llm_directions_batch(
         relevant_context=inputs.relevant_context,
         user_requirements=user_requirements,
         chapter_count=len(chapters),
-        biz_type=inputs.biz.biz_type,
-        biz_subtype=inputs.biz.biz_subtype,
-        biz_detail=inputs.biz.biz_detail,
+        biz_type=biz_type if biz_type is not None else inputs.biz.biz_type,
+        biz_subtype=biz_subtype if biz_subtype is not None else inputs.biz.biz_subtype,
+        biz_detail=biz_detail if biz_detail is not None else inputs.biz.biz_detail,
+        version=prompt_version,
     )
     if inputs.context_truncated:
         from dataclasses import replace
@@ -800,11 +821,19 @@ def handle_gen_outline_directions(db: Session, job: Job) -> dict:
         raise OutlineJobError("编写方向未初始化，请先触发生成")
 
     payload = json.loads(job.payload_json or "{}")
+    try:
+        snapshot = resolve_job_prompt_snapshot(payload, "outline.directions")
+    except PromptVersionUnavailableError as exc:
+        raise OutlineJobError(exc.message) from exc
     resolved = _resolve_llm(db, user_id, job, payload)
 
     plan = db.get(WritingPlan, project_id)
     plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划。）"
     parse_ctx = build_parse_context(db, project_id, md_limit=1800, purpose="directions")
+    from app.domains.plan.prompt_inputs import load_project_biz
+
+    biz = load_project_biz(db, project_id)
+    biz_type, biz_subtype, biz_detail = _biz_from_snapshot(snapshot, biz)
 
     batch_size = 3
     count = 0
@@ -838,6 +867,10 @@ def handle_gen_outline_directions(db: Session, job: Job) -> dict:
                 plan_text=plan_text,
                 operation="gen_outline_directions_batch",
                 direction_rows=chunk,
+                prompt_version=snapshot.version,
+                biz_type=biz_type,
+                biz_subtype=biz_subtype,
+                biz_detail=biz_detail,
             )
             _apply_directions_llm(chunk, raw_items)
         except OutlineJobError:
@@ -893,6 +926,9 @@ def handle_gen_outline_directions(db: Session, job: Job) -> dict:
         "count": count,
         "structured_count": structured_n,
         "model_ref": resolved.model_ref,
+        "prompt_key": snapshot.key,
+        "prompt_version": snapshot.version,
+        **({"resolved_at_execution": True} if snapshot.resolved_at_execution else {}),
     }
 
 
@@ -905,6 +941,10 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
         raise OutlineJobError("Job 缺少 user_id")
 
     payload = json.loads(job.payload_json or "{}")
+    try:
+        snapshot = resolve_job_prompt_snapshot(payload, "outline.generate")
+    except PromptVersionUnavailableError as exc:
+        raise OutlineJobError(exc.message) from exc
     model_ref_override = payload.get("model_ref")
 
     defaults = SettingsAiRepository(db).get_defaults(user_id)
@@ -972,7 +1012,7 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
         directions_block=directions_block,
         catalog_chapters=catalog_chapters,
     )
-    biz = outline_inputs.biz
+    biz_type, biz_subtype, biz_detail = _biz_from_snapshot(snapshot, outline_inputs.biz)
     lo, hi = node_count_budget(outline_inputs.chapter_count)
     # 预计节点 > 60：按一级依据章分批再合并（最小实现）
     top_chapters = catalog_chapters or outline_inputs.catalog_lines or []
@@ -994,9 +1034,10 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
             target_depth=catalog_level if catalog_level is not None else 4,
             chapter_count=max(1, n),
             scope_mode=scope,
-            biz_type=biz.biz_type,
-            biz_subtype=biz.biz_subtype,
-            biz_detail=biz.biz_detail,
+            biz_type=biz_type,
+            biz_subtype=biz_subtype,
+            biz_detail=biz_detail,
+            version=snapshot.version,
         )
 
     rendered = _render_for_scope("整树")
@@ -1201,6 +1242,16 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
     except LeaseLostError as exc:
         raise OutlineJobError(exc.message) from exc
 
+    # 非 score 模式：一级标题必须覆盖目录依据章（硬门禁，落库前）
+    try:
+        assert_basis_chapter_coverage(
+            nodes,
+            basis_mode=basis_mode,
+            catalog_chapters=catalog_chapters or catalog,
+        )
+    except ValueError as exc:
+        raise OutlineJobError(str(exc)) from exc
+
     repo.replace_all(project_id, nodes)
     db.commit()
 
@@ -1217,6 +1268,8 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
         "prompt_hash": rendered.prompt_hash,
         **coverage.to_dict(),
     }
+    if snapshot.resolved_at_execution:
+        result["resolved_at_execution"] = True
     return result
 
 

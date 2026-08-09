@@ -57,6 +57,7 @@ def build_ai_edit_rendered(
     biz_subtype: str | None = None,
     biz_detail: str | None = None,
     all_l1: bool = False,
+    version: str | None = None,
 ):
     """统一装配 RenderedPrompt；catalog_style 并入用户要求旁注。"""
     style = (catalog_style or "").strip()
@@ -76,6 +77,7 @@ def build_ai_edit_rendered(
         biz_detail=biz_detail,
         all_l1=all_l1,
         max_tokens=ai_edit_max_tokens(action, count=count, all_l1=all_l1),
+        version=version,
     )
 
 
