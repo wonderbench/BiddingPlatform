@@ -16,11 +16,16 @@ from app.domains.chapters.errors import (
     ChapterVersionConflictError,
     ChapterWriteError,
 )
-from app.domains.chapters.handlers import _chapter_score_prompt_section, _plan_excerpt
+from app.domains.chapters.handlers import (
+    _chapter_score_prompt_section,
+    _load_plan_md,
+    _plan_excerpt,
+    _slice_plan_for_chapter,
+)
 from app.domains.chapters.models import Chapter
 from app.domains.chapters.repository import ChapterRepository, leaf_outline_nodes
 from app.domains.chapters.image_keywords import (
-    build_image_keywords_messages,
+    build_image_keywords_rendered,
     parse_image_keywords,
 )
 from app.domains.chapters.schemas import (
@@ -38,11 +43,10 @@ from app.domains.chapters.schemas import (
     WriteAssistResponse,
 )
 from app.domains.chapters.text_transform import (
-    build_text_transform_messages,
+    build_text_transform_rendered,
     cap_transform_text,
-    max_tokens_for_action,
 )
-from app.domains.chapters.write_assist import build_write_assist_messages, cap_assist_text
+from app.domains.chapters.write_assist import build_write_assist_rendered, cap_assist_text
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.repository import JobRepository
 from app.domains.jobs.schemas import JobCreateInput
@@ -237,6 +241,16 @@ class ChapterService:
             job_payload["force"] = True
         if payload.model_ref:
             job_payload["model_ref"] = payload.model_ref.strip()
+        from app.domains.projects.models import Project
+        from app.integrations.llm.prompts import build_prompt_snapshot
+
+        project = self._db.get(Project, project_id)
+        job_payload["prompt_snapshot"] = build_prompt_snapshot(
+            "chapter.write",
+            biz_type=getattr(project, "biz_type", None) if project else None,
+            biz_subtype=getattr(project, "biz_subtype", None) if project else None,
+            biz_detail=getattr(project, "biz_detail", None) if project else None,
+        )
         payload_json = json.dumps(job_payload, ensure_ascii=False)
 
         # 同 payload 未结束 Job 仍复用，避免双击误报 NODE_BUSY
@@ -277,6 +291,16 @@ class ChapterService:
         job_payload: dict[str, object] = {"chapter_id": chapter_id}
         if payload and payload.model_ref:
             job_payload["model_ref"] = payload.model_ref.strip()
+        from app.domains.projects.models import Project
+        from app.integrations.llm.prompts import build_prompt_snapshot
+
+        project = self._db.get(Project, project_id)
+        job_payload["prompt_snapshot"] = build_prompt_snapshot(
+            "chapter.rewrite",
+            biz_type=getattr(project, "biz_type", None) if project else None,
+            biz_subtype=getattr(project, "biz_subtype", None) if project else None,
+            biz_detail=getattr(project, "biz_detail", None) if project else None,
+        )
         payload_json = json.dumps(job_payload, ensure_ascii=False)
         existing = self._job_repo.find_active(
             job_type=JobType.REWRITE_CHAPTER.value,
@@ -364,23 +388,31 @@ class ChapterService:
         except LlmError as exc:
             raise ChapterWriteError(exc.message) from exc
 
-        messages = build_write_assist_messages(
+        from app.domains.projects.models import Project
+
+        project = self._db.get(Project, project_id)
+        path = self._node_path_titles(node, by_id)
+        plan_src = _load_plan_md(self._db, project_id)
+        plan_excerpt = _slice_plan_for_chapter(plan_src, node.title or "", path)
+        rendered = build_write_assist_rendered(
             field=payload.field,
             node_title=node.title or "未命名",
-            path_titles=self._node_path_titles(node, by_id),
-            plan_excerpt=_plan_excerpt(self._db, project_id),
+            path_titles=path,
+            plan_excerpt=plan_excerpt,
             score_snippet=score_snippet,
             hint=payload.hint,
+            biz_type=getattr(project, "biz_type", None) if project else None,
+            biz_subtype=getattr(project, "biz_subtype", None) if project else None,
+            biz_detail=getattr(project, "biz_detail", None) if project else None,
         )
-        max_tokens = 400 if payload.field == "direction" else 600
         try:
             llm_out = openai_compat.chat(
-                messages=messages,
+                messages=list(rendered.messages),
                 model=resolved.model_id,
                 base_url=resolved.base_url,
                 api_key=resolved.api_key,
-                max_tokens=max_tokens,
-                temperature=0.5,
+                max_tokens=rendered.max_tokens,
+                temperature=rendered.temperature,
                 timeout_sec=30.0,
             )
         except LlmError as exc:
@@ -394,9 +426,18 @@ class ChapterService:
                 operation=f"write_assist_{payload.field}",
                 status="failed",
                 error_code="llm_error",
+                prompt_key=rendered.key,
+                prompt_version=rendered.version,
+                rendered_prompt_hash=rendered.prompt_hash,
+                input_chars=rendered.input_chars,
+                requested_max_tokens=rendered.max_tokens,
+                industry_profile=rendered.industry_profile_version,
             )
             self._db.commit()
             raise ChapterWriteError(exc.message) from exc
+
+        if (llm_out.finish_reason or "").strip().lower() == "length":
+            raise ChapterWriteError("模型输出被截断，请缩短提示后重试")
 
         record_usage(
             self._db,
@@ -410,6 +451,14 @@ class ChapterService:
             completion_tokens=llm_out.usage.completion_tokens,
             total_tokens=llm_out.usage.total_tokens,
             status="succeeded",
+            prompt_key=rendered.key,
+            prompt_version=rendered.version,
+            rendered_prompt_hash=rendered.prompt_hash,
+            input_chars=rendered.input_chars,
+            output_chars=len(llm_out.content or ""),
+            requested_max_tokens=rendered.max_tokens,
+            finish_reason=llm_out.finish_reason,
+            industry_profile=rendered.industry_profile_version,
         )
         self._db.commit()
         text = cap_assist_text(payload.field, llm_out.content)
@@ -445,21 +494,29 @@ class ChapterService:
         except LlmError as exc:
             raise ChapterWriteError(exc.message) from exc
 
-        messages = build_text_transform_messages(
+        from app.domains.projects.models import Project
+
+        project = self._db.get(Project, project_id)
+        path = self._node_path_titles(node, by_id)
+        rendered = build_text_transform_rendered(
             action=payload.action,
             node_title=node.title or "未命名",
+            path_titles=path,
             plan_excerpt=_plan_excerpt(self._db, project_id),
             selected_text=payload.selected_text,
             hint=payload.hint,
+            biz_type=getattr(project, "biz_type", None) if project else None,
+            biz_subtype=getattr(project, "biz_subtype", None) if project else None,
+            biz_detail=getattr(project, "biz_detail", None) if project else None,
         )
         try:
             llm_out = openai_compat.chat(
-                messages=messages,
+                messages=list(rendered.messages),
                 model=resolved.model_id,
                 base_url=resolved.base_url,
                 api_key=resolved.api_key,
-                max_tokens=max_tokens_for_action(payload.action),
-                temperature=0.5,
+                max_tokens=rendered.max_tokens,
+                temperature=rendered.temperature,
                 timeout_sec=30.0,
             )
         except LlmError as exc:
@@ -473,9 +530,18 @@ class ChapterService:
                 operation=f"text_transform_{payload.action}",
                 status="failed",
                 error_code="llm_error",
+                prompt_key=rendered.key,
+                prompt_version=rendered.version,
+                rendered_prompt_hash=rendered.prompt_hash,
+                input_chars=rendered.input_chars,
+                requested_max_tokens=rendered.max_tokens,
+                industry_profile=rendered.industry_profile_version,
             )
             self._db.commit()
             raise ChapterWriteError(exc.message) from exc
+
+        if (llm_out.finish_reason or "").strip().lower() == "length":
+            raise ChapterWriteError("模型输出被截断，请缩小选区后重试")
 
         record_usage(
             self._db,
@@ -489,6 +555,14 @@ class ChapterService:
             completion_tokens=llm_out.usage.completion_tokens,
             total_tokens=llm_out.usage.total_tokens,
             status="succeeded",
+            prompt_key=rendered.key,
+            prompt_version=rendered.version,
+            rendered_prompt_hash=rendered.prompt_hash,
+            input_chars=rendered.input_chars,
+            output_chars=len(llm_out.content or ""),
+            requested_max_tokens=rendered.max_tokens,
+            finish_reason=llm_out.finish_reason,
+            industry_profile=rendered.industry_profile_version,
         )
         self._db.commit()
         text = cap_transform_text(payload.action, llm_out.content)
@@ -530,19 +604,19 @@ class ChapterService:
         except LlmError as exc:
             raise ChapterWriteError(exc.message) from exc
 
-        messages = build_image_keywords_messages(
+        rendered = build_image_keywords_rendered(
             node_title=node.title or "未命名",
             path_titles=self._node_path_titles(node, by_id),
             content_excerpt=excerpt,
         )
         try:
             llm_out = openai_compat.chat(
-                messages=messages,
+                messages=list(rendered.messages),
                 model=resolved.model_id,
                 base_url=resolved.base_url,
                 api_key=resolved.api_key,
-                max_tokens=400,
-                temperature=0.3,
+                max_tokens=rendered.max_tokens,
+                temperature=rendered.temperature,
                 timeout_sec=30.0,
             )
         except LlmError as exc:
@@ -556,6 +630,11 @@ class ChapterService:
                 operation="image_keywords",
                 status="failed",
                 error_code="llm_error",
+                prompt_key=rendered.key,
+                prompt_version=rendered.version,
+                rendered_prompt_hash=rendered.prompt_hash,
+                input_chars=rendered.input_chars,
+                requested_max_tokens=rendered.max_tokens,
             )
             self._db.commit()
             raise ChapterWriteError(exc.message) from exc
@@ -572,9 +651,15 @@ class ChapterService:
             completion_tokens=llm_out.usage.completion_tokens,
             total_tokens=llm_out.usage.total_tokens,
             status="succeeded",
+            prompt_key=rendered.key,
+            prompt_version=rendered.version,
+            rendered_prompt_hash=rendered.prompt_hash,
+            input_chars=rendered.input_chars,
+            output_chars=len(llm_out.content or ""),
+            requested_max_tokens=rendered.max_tokens,
+            finish_reason=llm_out.finish_reason,
         )
         self._db.commit()
-
         try:
             keywords = parse_image_keywords(llm_out.content)
         except LlmError as exc:

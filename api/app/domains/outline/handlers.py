@@ -22,15 +22,20 @@ from app.domains.plan.context import (
     directions_user_prompt,
     format_directions_block,
     load_catalog_basis,
-    outline_system_prompt,
     outline_user_prompt,
 )
 from app.domains.plan.models import WritingPlan
+from app.domains.plan.prompt_inputs import (
+    build_directions_prompt_inputs,
+    build_outline_prompt_inputs,
+    load_project_biz,
+)
 from app.domains.outline.direction_structure import (
     STRUCTURE_RETRY_HINT,
     direction_content_is_structured,
 )
 from app.domains.outline.errors import OutlineGenerateError, OutlineNotFoundError
+from app.domains.outline.llm_schemas import DirectionsLlmOutput, OutlineLlmOutput
 from app.domains.outline.models import OutlineDirection, OutlineNode
 from app.domains.outline.repository import OutlineRepository
 from app.domains.outline.service import OutlineService
@@ -39,7 +44,11 @@ from app.domains.outline.stream_peek import (
     peek_direction_content,
     peek_preview_items,
 )
-from app.domains.outline.tree import nodes_from_llm_items, nodes_from_llm_text
+from app.domains.outline.tree import (
+    nodes_from_llm_items,
+    nodes_from_llm_text,
+    nodes_from_outline_dto,
+)
 from app.domains.jobs.progress import publish_job_progress
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
@@ -47,7 +56,21 @@ from app.domains.auth.models import User
 from app.integrations.llm import openai_compat
 from app.integrations.llm.base import ChatMessage, LlmError
 from app.integrations.llm.credentials import resolve_llm_for_user
-from app.integrations.llm.json_util import extract_json_array
+from app.integrations.llm.json_util import (
+    extract_and_validate_object,
+    extract_json_array,
+    reject_if_finish_length,
+)
+from app.domains.outline.basis_coverage import assert_basis_chapter_coverage
+from app.integrations.llm.prompts import resolve_job_prompt_snapshot
+from app.integrations.llm.prompts.base import PromptVersionUnavailableError
+from app.integrations.llm.prompts.outline import (
+    node_count_budget,
+    render_outline_directions,
+    render_outline_generate,
+    render_outline_preview,
+)
+from app.integrations.llm.prompts import RenderedPrompt
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +86,17 @@ class OutlineJobError(Exception):
         super().__init__(message)
 
 
+def _biz_from_snapshot(snapshot, fallback) -> tuple[str | None, str | None, str | None]:
+    """快照有行业字段则用之，否则回退当前项目。"""
+    if snapshot.resolved_at_execution:
+        return fallback.biz_type, fallback.biz_subtype, fallback.biz_detail
+    return (
+        snapshot.biz_type if snapshot.biz_type is not None else fallback.biz_type,
+        snapshot.biz_subtype if snapshot.biz_subtype is not None else fallback.biz_subtype,
+        snapshot.biz_detail if snapshot.biz_detail is not None else fallback.biz_detail,
+    )
+
+
 def _outline_messages(
     *,
     plan_text: str,
@@ -74,27 +108,41 @@ def _outline_messages(
     chapter_depths: dict[str, int] | None = None,
     catalog_chapters: list[str] | None = None,
     directions_block: str | None = None,
-) -> list[ChatMessage]:
-    """按目录依据模式组装 prompt：score 走评分骨架，其余走目录列表骨架。"""
-    # 非 score 但依据列表为空时回退评分骨架，避免空壳提示
+    biz_type: str | None = None,
+    biz_subtype: str | None = None,
+    biz_detail: str | None = None,
+    score_catalog: str = "",
+    hard_facts: str = "",
+    context_truncated: bool = False,
+    version: str | None = None,
+) -> RenderedPrompt:
+    """按目录依据模式装配 RenderedPrompt（outline.generate）。"""
     effective = basis_mode if (basis_mode == "score" or catalog) else "score"
     max_level = catalog_level if catalog_level is not None else 4
-    return [
-        ChatMessage(role="system", content=outline_system_prompt(effective, max_level=max_level)),
-        ChatMessage(
-            role="user",
-            content=outline_user_prompt(
-                plan_text=plan_text,
-                parse_ctx=parse_ctx,
-                basis_mode=effective,
-                catalog_style=catalog_style,
-                catalog_level=catalog_level,
-                chapter_depths=chapter_depths,
-                catalog_chapters=catalog_chapters,
-                directions_block=directions_block,
-            ),
+    chapters = catalog_chapters or catalog or []
+    chapter_n = len([c for c in chapters if str(c).strip()])
+    rendered = render_outline_generate(
+        catalog_basis=parse_ctx if "目录依据" in (parse_ctx or "") else (
+            f"目录依据模式：{effective}\n" + "\n".join(f"- {c}" for c in catalog)
         ),
-    ]
+        directions=directions_block or "（无）",
+        plan_excerpt=plan_text,
+        score_catalog=score_catalog or parse_ctx,
+        hard_facts=hard_facts or "（无）",
+        basis_mode=effective,
+        catalog_style=catalog_style or "通用",
+        target_depth=max_level,
+        chapter_count=chapter_n or max(1, len(catalog) or 8),
+        biz_type=biz_type,
+        biz_subtype=biz_subtype,
+        biz_detail=biz_detail,
+        version=version,
+    )
+    if context_truncated:
+        from dataclasses import replace
+
+        rendered = replace(rendered, context_truncated=True)
+    return rendered
 
 
 def _unmapped_score_ids(
@@ -124,7 +172,14 @@ def _apply_directions_llm(
     directions: list[OutlineDirection],
     raw_items: list[dict],
 ) -> int:
-    """优先按 title 匹配写入 content_md，避免批量 LLM 乱序错配；无标题命中再回退索引。"""
+    """优先 chapter_id，其次 title，再回退索引。"""
+    by_id = {
+        str(x.get("chapter_id") or "").strip(): str(
+            x.get("content") or x.get("content_md") or ""
+        ).strip()
+        for x in raw_items
+        if str(x.get("chapter_id") or "").strip()
+    }
     by_title = {
         str(x.get("title") or "").strip(): str(x.get("content") or x.get("content_md") or "").strip()
         for x in raw_items
@@ -132,7 +187,11 @@ def _apply_directions_llm(
     }
     updated = 0
     for idx, row in enumerate(directions):
-        content = by_title.get(row.title.strip(), "")
+        # 测试替身可能无 id；生产 OutlineDirection 必有
+        row_id = str(getattr(row, "id", "") or "").strip()
+        content = by_id.get(row_id, "") if row_id else ""
+        if not content:
+            content = by_title.get(row.title.strip(), "")
         if not content and idx < len(raw_items):
             item = raw_items[idx]
             content = str(item.get("content") or item.get("content_md") or "").strip()
@@ -176,20 +235,28 @@ def _llm_direction_content(
     direction_id: str | None = None,
     stream_commit: bool = False,
 ) -> str:
-    """单章编写方向一次 LLM 调用；可选流式增量写入 content_md。"""
-    messages = [
-        ChatMessage(role="system", content=direction_one_system_prompt()),
-        ChatMessage(
-            role="user",
-            content=direction_one_user_prompt(
-                chapter_title,
-                plan_text,
-                parse_ctx,
-                current_content=current_content,
-                extra_require=extra_require,
-            ),
-        ),
-    ]
+    """单章编写方向一次 LLM 调用；走 outline.directions v2。"""
+    cid = direction_id or "ch1"
+    inputs = build_directions_prompt_inputs(
+        db,
+        project_id,
+        chapters=[(cid, chapter_title)],
+        plan_text=plan_text,
+    )
+    extra = (extra_require or "").strip()
+    if current_content:
+        extra = (extra + "\n" if extra else "") + f"当前编写方向参考：\n{(current_content or '')[:700]}"
+    rendered = render_outline_directions(
+        chapters_payload=inputs.chapters_payload,
+        plan_excerpt=inputs.plan_excerpt,
+        relevant_context=inputs.relevant_context or parse_ctx,
+        user_requirements=extra,
+        chapter_count=1,
+        biz_type=inputs.biz.biz_type,
+        biz_subtype=inputs.biz.biz_subtype,
+        biz_detail=inputs.biz.biz_detail,
+        max_tokens=1200,
+    )
 
     last_commit_len = 0
     last_commit_at = 0.0
@@ -226,11 +293,12 @@ def _llm_direction_content(
 
     try:
         llm_out = openai_compat.chat_stream(
-            messages=messages,
+            messages=list(rendered.messages),
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
-            max_tokens=1800,
+            temperature=rendered.temperature,
+            max_tokens=rendered.max_tokens,
             on_delta=_on_delta,
         )
         raw = llm_out.content
@@ -247,10 +315,18 @@ def _llm_direction_content(
             operation=operation,
             status="failed",
             error_code="llm_error",
+            prompt_key=rendered.key,
+            prompt_version=rendered.version,
         )
         raise OutlineJobError(exc.message) from exc
 
     actor = db.get(User, user_id)
+    try:
+        reject_if_finish_length(llm_out, kind="编写方向")
+        dto = extract_and_validate_object(raw or "", model=DirectionsLlmOutput, kind="编写方向")
+        content = dto.items[0].content.strip()
+    except (LlmError, ValueError, IndexError):
+        content = finalize_direction_content(raw or "")
     record_usage(
         db,
         user_id=user_id,
@@ -264,9 +340,13 @@ def _llm_direction_content(
         completion_tokens=llm_out.usage.completion_tokens,
         total_tokens=llm_out.usage.total_tokens,
         status="succeeded",
+        prompt_key=rendered.key,
+        prompt_version=rendered.version,
+        rendered_prompt_hash=rendered.prompt_hash,
+        finish_reason=llm_out.finish_reason,
+        industry_profile=rendered.industry_profile_version,
     )
 
-    content = finalize_direction_content(raw)
     if not content:
         raise OutlineJobError("模型未返回编写方向正文")
     return content
@@ -421,22 +501,21 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job) -> dict:
 
     plan = db.get(WritingPlan, project_id)
     plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划。）"
-    parse_ctx = build_parse_context(db, project_id, md_limit=2400, purpose="outline")
-    messages = [
-        ChatMessage(role="system", content=chapter_preview_system_prompt(level)),
-        ChatMessage(
-            role="user",
-            content=chapter_preview_user_prompt(
-                direction.title,
-                direction.content_md,
-                plan_text,
-                parse_ctx,
-                catalog_style=catalog_style,
-                catalog_level=level,
-                extra_require=extra_require,
-            ),
-        ),
-    ]
+    biz = load_project_biz(db, project_id)
+    rendered = render_outline_preview(
+        catalog_basis=f"本章：{direction.title}",
+        directions=(direction.content_md or "（待补充）")[:2200],
+        plan_excerpt=(plan_text or "")[:1800],
+        score_catalog=build_parse_context(db, project_id, md_limit=1200, purpose="outline"),
+        hard_facts="（见评分与招文）",
+        user_requirements=str(extra_require or ""),
+        catalog_style=str(catalog_style or "通用"),
+        target_depth=level,
+        biz_type=biz.biz_type,
+        biz_subtype=biz.biz_subtype,
+        biz_detail=biz.biz_detail,
+    )
+    messages = list(rendered.messages)
 
     direction_row_id = direction.id
     direction.preview_json = "[]"
@@ -448,6 +527,16 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job) -> dict:
     def _on_preview_delta(accumulated: str) -> None:
         nonlocal last_item_n, last_commit_at
         items = peek_preview_items(accumulated)
+        if not items:
+            # 尝试对象 nodes
+            try:
+                from app.integrations.llm.json_util import extract_json_object
+
+                obj = extract_json_object(accumulated, kind="目录预览")
+                if isinstance(obj, dict) and isinstance(obj.get("nodes"), list):
+                    items = obj["nodes"]
+            except Exception:
+                return
         if not items:
             return
         now = time.monotonic()
@@ -477,7 +566,8 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job) -> dict:
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
-            max_tokens=min(3200, 700 + level * 450),
+            temperature=rendered.temperature,
+            max_tokens=rendered.max_tokens,
             on_delta=_on_preview_delta,
         )
         raw = llm_out.content
@@ -494,6 +584,9 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job) -> dict:
             operation="gen_outline_chapter_preview",
             status="failed",
             error_code="llm_error",
+            prompt_key=rendered.key,
+            prompt_version=rendered.version,
+            rendered_prompt_hash=rendered.prompt_hash,
         )
         raise OutlineJobError(exc.message) from exc
 
@@ -511,14 +604,33 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job) -> dict:
         completion_tokens=llm_out.usage.completion_tokens,
         total_tokens=llm_out.usage.total_tokens,
         status="succeeded",
+        prompt_key=rendered.key,
+        prompt_version=rendered.version,
+        rendered_prompt_hash=rendered.prompt_hash,
+        finish_reason=llm_out.finish_reason,
+        industry_profile=rendered.industry_profile_version,
     )
 
     try:
-        raw_items = extract_json_array(raw, kind="目录")
-    except LlmError:
-        raw_items = peek_preview_items(raw)
-        if not raw_items:
-            raise OutlineJobError("模型未返回可解析的章目录预览") from None
+        reject_if_finish_length(llm_out, kind="目录预览")
+        dto = extract_and_validate_object(raw or "", model=OutlineLlmOutput, kind="目录预览")
+        raw_items = [
+            {
+                "title": n.title,
+                "level": n.level,
+                "score_refs": list(n.score_refs),
+                "node_key": n.node_key,
+                "parent_key": n.parent_key,
+            }
+            for n in dto.nodes
+        ]
+    except (LlmError, ValueError):
+        try:
+            raw_items = extract_json_array(raw or "", kind="目录")
+        except LlmError:
+            raw_items = peek_preview_items(raw or "")
+            if not raw_items:
+                raise OutlineJobError("模型未返回可解析的章目录预览") from None
 
     direction.preview_json = json.dumps(raw_items, ensure_ascii=False)
     db.commit()
@@ -537,20 +649,39 @@ def _llm_directions_batch(
     user_id: str,
     project_id: str,
     resolved,
-    chapters: list[str],
+    chapters: list[tuple[str, str]],
     plan_text: str,
-    parse_ctx: str,
     operation: str,
     direction_rows: list[OutlineDirection] | None = None,
+    user_requirements: str = "",
+    prompt_version: str | None = None,
+    biz_type: str | None = None,
+    biz_subtype: str | None = None,
+    biz_detail: str | None = None,
 ) -> list[dict]:
-    """一次生成多章编写方向（小批量）；流式时按完整对象增量落库。"""
-    messages = [
-        ChatMessage(role="system", content=directions_system_prompt()),
-        ChatMessage(
-            role="user",
-            content=directions_user_prompt(chapters, plan_text, parse_ctx),
-        ),
-    ]
+    """一次生成多章编写方向（小批量）；输出 DirectionsLlmOutput。"""
+    inputs = build_directions_prompt_inputs(
+        db, project_id, chapters=chapters, plan_text=plan_text
+    )
+    if user_requirements:
+        # 将补充要求并入 USER_REQUIREMENTS
+        pass
+    rendered = render_outline_directions(
+        chapters_payload=inputs.chapters_payload,
+        plan_excerpt=inputs.plan_excerpt,
+        relevant_context=inputs.relevant_context,
+        user_requirements=user_requirements,
+        chapter_count=len(chapters),
+        biz_type=biz_type if biz_type is not None else inputs.biz.biz_type,
+        biz_subtype=biz_subtype if biz_subtype is not None else inputs.biz.biz_subtype,
+        biz_detail=biz_detail if biz_detail is not None else inputs.biz.biz_detail,
+        version=prompt_version,
+    )
+    if inputs.context_truncated:
+        from dataclasses import replace
+
+        rendered = replace(rendered, context_truncated=True)
+
     last_item_n = 0
     last_commit_at = 0.0
     rows = direction_rows or []
@@ -581,11 +712,12 @@ def _llm_directions_batch(
 
     try:
         llm_out = openai_compat.chat_stream(
-            messages=messages,
+            messages=list(rendered.messages),
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
-            max_tokens=min(4800, 1400 * max(1, len(chapters))),
+            temperature=rendered.temperature,
+            max_tokens=rendered.max_tokens,
             on_delta=_on_batch_delta if rows else None,
         )
         raw = llm_out.content
@@ -602,10 +734,51 @@ def _llm_directions_batch(
             operation=operation,
             status="failed",
             error_code="llm_error",
+            prompt_key=rendered.key,
+            prompt_version=rendered.version,
+            rendered_prompt_hash=rendered.prompt_hash,
+            input_chars=rendered.input_chars,
+            requested_max_tokens=rendered.max_tokens,
+            context_truncated=rendered.context_truncated,
         )
         raise OutlineJobError(exc.message) from exc
 
     actor = db.get(User, user_id)
+    try:
+        reject_if_finish_length(llm_out, kind="编写方向")
+        dto = extract_and_validate_object(raw or "", model=DirectionsLlmOutput, kind="编写方向")
+        dto.assert_matches_chapters(inputs.expected)
+        items = [x.model_dump() for x in dto.items]
+        validation_status = "passed"
+    except (LlmError, ValueError) as exc:
+        # 形状失败时尝试历史数组回退，供结构补强路径
+        try:
+            peeked = peek_preview_items(raw or "")
+            if peeked:
+                items = peeked
+                validation_status = "repaired"
+            else:
+                raise OutlineJobError(str(exc)) from exc
+        except OutlineJobError:
+            record_usage(
+                db,
+                user_id=user_id,
+                username=actor.username if actor else None,
+                project_id=project_id,
+                job_id=job.id,
+                provider=resolved.model_ref,
+                model=resolved.model_id,
+                operation=operation,
+                status="failed",
+                error_code="validation",
+                prompt_key=rendered.key,
+                prompt_version=rendered.version,
+                rendered_prompt_hash=rendered.prompt_hash,
+                finish_reason=llm_out.finish_reason,
+                validation_status="failed",
+            )
+            raise
+
     record_usage(
         db,
         user_id=user_id,
@@ -619,14 +792,18 @@ def _llm_directions_batch(
         completion_tokens=llm_out.usage.completion_tokens,
         total_tokens=llm_out.usage.total_tokens,
         status="succeeded",
+        prompt_key=rendered.key,
+        prompt_version=rendered.version,
+        rendered_prompt_hash=rendered.prompt_hash,
+        input_chars=rendered.input_chars,
+        output_chars=len(raw or ""),
+        requested_max_tokens=rendered.max_tokens,
+        finish_reason=llm_out.finish_reason,
+        context_truncated=rendered.context_truncated,
+        validation_status=validation_status,
+        industry_profile=rendered.industry_profile_version,
     )
-    try:
-        return extract_json_array(raw, kind="目录")
-    except LlmError as exc:
-        peeked = peek_preview_items(raw)
-        if peeked:
-            return peeked
-        raise OutlineJobError(exc.message) from exc
+    return items
 
 
 def handle_gen_outline_directions(db: Session, job: Job) -> dict:
@@ -644,11 +821,19 @@ def handle_gen_outline_directions(db: Session, job: Job) -> dict:
         raise OutlineJobError("编写方向未初始化，请先触发生成")
 
     payload = json.loads(job.payload_json or "{}")
+    try:
+        snapshot = resolve_job_prompt_snapshot(payload, "outline.directions")
+    except PromptVersionUnavailableError as exc:
+        raise OutlineJobError(exc.message) from exc
     resolved = _resolve_llm(db, user_id, job, payload)
 
     plan = db.get(WritingPlan, project_id)
     plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划。）"
     parse_ctx = build_parse_context(db, project_id, md_limit=1800, purpose="directions")
+    from app.domains.plan.prompt_inputs import load_project_biz
+
+    biz = load_project_biz(db, project_id)
+    biz_type, biz_subtype, biz_detail = _biz_from_snapshot(snapshot, biz)
 
     batch_size = 3
     count = 0
@@ -670,7 +855,7 @@ def handle_gen_outline_directions(db: Session, job: Job) -> dict:
                 structured_n += 1
         if not chunk:
             continue
-        titles = [d.title for d in chunk]
+        chapter_pairs = [(d.id, d.title) for d in chunk]
         try:
             raw_items = _llm_directions_batch(
                 db=db,
@@ -678,11 +863,14 @@ def handle_gen_outline_directions(db: Session, job: Job) -> dict:
                 user_id=user_id,
                 project_id=project_id,
                 resolved=resolved,
-                chapters=titles,
+                chapters=chapter_pairs,
                 plan_text=plan_text,
-                parse_ctx=parse_ctx,
                 operation="gen_outline_directions_batch",
                 direction_rows=chunk,
+                prompt_version=snapshot.version,
+                biz_type=biz_type,
+                biz_subtype=biz_subtype,
+                biz_detail=biz_detail,
             )
             _apply_directions_llm(chunk, raw_items)
         except OutlineJobError:
@@ -738,6 +926,9 @@ def handle_gen_outline_directions(db: Session, job: Job) -> dict:
         "count": count,
         "structured_count": structured_n,
         "model_ref": resolved.model_ref,
+        "prompt_key": snapshot.key,
+        "prompt_version": snapshot.version,
+        **({"resolved_at_execution": True} if snapshot.resolved_at_execution else {}),
     }
 
 
@@ -750,6 +941,10 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
         raise OutlineJobError("Job 缺少 user_id")
 
     payload = json.loads(job.payload_json or "{}")
+    try:
+        snapshot = resolve_job_prompt_snapshot(payload, "outline.generate")
+    except PromptVersionUnavailableError as exc:
+        raise OutlineJobError(exc.message) from exc
     model_ref_override = payload.get("model_ref")
 
     defaults = SettingsAiRepository(db).get_defaults(user_id)
@@ -805,23 +1000,52 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
         except json.JSONDecodeError:
             pass
     basis_mode, catalog = load_catalog_basis(db, project_id)
-    parse_ctx = build_parse_context(db, project_id, md_limit=1800, purpose="outline")
     repo = OutlineRepository(db)
     dir_rows = repo.list_directions(project_id)
     directions_block: str | None = None
     if dir_rows:
         directions_block = format_directions_block([(d.title, d.content_md) for d in dir_rows])
-    messages = _outline_messages(
+    outline_inputs = build_outline_prompt_inputs(
+        db,
+        project_id,
         plan_text=plan_text,
-        parse_ctx=parse_ctx,
-        basis_mode=basis_mode,
-        catalog=catalog,
-        catalog_style=catalog_style,
-        catalog_level=catalog_level,
-        chapter_depths=chapter_depths,
-        catalog_chapters=catalog_chapters,
         directions_block=directions_block,
+        catalog_chapters=catalog_chapters,
     )
+    biz_type, biz_subtype, biz_detail = _biz_from_snapshot(snapshot, outline_inputs.biz)
+    lo, hi = node_count_budget(outline_inputs.chapter_count)
+    # 预计节点 > 60：按一级依据章分批再合并（最小实现）
+    top_chapters = catalog_chapters or outline_inputs.catalog_lines or []
+    use_batches = hi > 60 and len(top_chapters) > 1
+
+    def _render_for_scope(scope: str, chapter_slice: list[str] | None = None) -> RenderedPrompt:
+        basis_text = outline_inputs.catalog_basis
+        if chapter_slice:
+            basis_text = "目录依据（本批）：\n" + "\n".join(f"- {c}" for c in chapter_slice)
+        n = len(chapter_slice) if chapter_slice else outline_inputs.chapter_count
+        return render_outline_generate(
+            catalog_basis=basis_text,
+            directions=outline_inputs.directions,
+            plan_excerpt=outline_inputs.plan_excerpt,
+            score_catalog=outline_inputs.score_catalog,
+            hard_facts=outline_inputs.hard_facts,
+            basis_mode=outline_inputs.basis_mode if (outline_inputs.basis_mode == "score" or catalog) else "score",
+            catalog_style=catalog_style or "通用",
+            target_depth=catalog_level if catalog_level is not None else 4,
+            chapter_count=max(1, n),
+            scope_mode=scope,
+            biz_type=biz_type,
+            biz_subtype=biz_subtype,
+            biz_detail=biz_detail,
+            version=snapshot.version,
+        )
+
+    rendered = _render_for_scope("整树")
+    if outline_inputs.context_truncated:
+        from dataclasses import replace
+
+        rendered = replace(rendered, context_truncated=True)
+    chat_messages = list(rendered.messages)
 
     last_node_n = 0
     last_commit_at = 0.0
@@ -854,16 +1078,68 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
         )
 
     try:
-        llm_out = openai_compat.chat_stream(
-            messages=messages,
-            model=resolved.model_id,
-            base_url=resolved.base_url,
-            api_key=resolved.api_key,
-            # 全书目录较大，仍封顶避免失控长输出
-            max_tokens=8000,
-            on_delta=_on_outline_delta,
-        )
-        raw = llm_out.content
+        if use_batches:
+            # 分批：每批一级章生成子树，再合并
+            merged_raw: list[dict] = []
+            total_prompt = 0
+            total_completion = 0
+            last_finish = None
+            for ch in top_chapters:
+                batch_rendered = _render_for_scope(f"一级章：{ch}", [ch])
+                batch_out = openai_compat.chat_stream(
+                    messages=list(batch_rendered.messages),
+                    model=resolved.model_id,
+                    base_url=resolved.base_url,
+                    api_key=resolved.api_key,
+                    temperature=batch_rendered.temperature,
+                    max_tokens=batch_rendered.max_tokens,
+                )
+                reject_if_finish_length(batch_out, kind="目录")
+                total_prompt += batch_out.usage.prompt_tokens or 0
+                total_completion += batch_out.usage.completion_tokens or 0
+                last_finish = batch_out.finish_reason
+                dto = extract_and_validate_object(
+                    batch_out.content or "", model=OutlineLlmOutput, kind="目录"
+                )
+                dto.assert_score_refs_allowlist(outline_inputs.score_allowlist)
+                # 批次内 key 加前缀防冲突
+                prefix = ch[:12]
+                for n in dto.nodes:
+                    merged_raw.append(
+                        {
+                            "node_key": f"{prefix}:{n.node_key}",
+                            "parent_key": (
+                                f"{prefix}:{n.parent_key}" if n.parent_key else None
+                            ),
+                            "title": n.title,
+                            "level": n.level,
+                            "score_refs": list(n.score_refs),
+                        }
+                    )
+            raw = json.dumps({"nodes": merged_raw}, ensure_ascii=False)
+            from app.integrations.llm.base import LlmResult, LlmUsage
+
+            llm_out = LlmResult(
+                content=raw,
+                usage=LlmUsage(
+                    prompt_tokens=total_prompt,
+                    completion_tokens=total_completion,
+                    total_tokens=total_prompt + total_completion,
+                ),
+                finish_reason=last_finish,
+            )
+            rendered = batch_rendered  # 末批用于日志
+        else:
+            llm_out = openai_compat.chat_stream(
+                messages=chat_messages,
+                model=resolved.model_id,
+                base_url=resolved.base_url,
+                api_key=resolved.api_key,
+                temperature=rendered.temperature,
+                max_tokens=rendered.max_tokens,
+                on_delta=_on_outline_delta,
+            )
+            raw = llm_out.content
     except LlmError as exc:
         actor = db.get(User, user_id)
         record_usage(
@@ -877,10 +1153,58 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
             operation="gen_outline",
             status="failed",
             error_code="llm_error",
+            prompt_key=rendered.key,
+            prompt_version=rendered.version,
+            rendered_prompt_hash=rendered.prompt_hash,
+            input_chars=rendered.input_chars,
+            requested_max_tokens=rendered.max_tokens,
+            context_truncated=rendered.context_truncated,
         )
         raise OutlineJobError(exc.message) from exc
 
     actor = db.get(User, user_id)
+    validation_status = "passed"
+    try:
+        if not use_batches:
+            reject_if_finish_length(llm_out, kind="目录")
+        try:
+            dto = extract_and_validate_object(raw or "", model=OutlineLlmOutput, kind="目录")
+            dto.assert_score_refs_allowlist(outline_inputs.score_allowlist)
+            # 整树时校验节点预算；分批合并后放宽上限
+            if not use_batches:
+                dto.assert_node_budget(lo, hi)
+            nodes = nodes_from_outline_dto(project_id, dto, repo.dumps_score_refs)
+        except (LlmError, ValueError) as exc:
+            # 兼容历史数组输出
+            try:
+                nodes = nodes_from_llm_text(project_id, raw or "", repo.dumps_score_refs)
+                validation_status = "repaired"
+            except LlmError:
+                peeked = peek_preview_items(raw or "")
+                if not peeked:
+                    raise OutlineJobError(str(exc)) from exc
+                nodes = nodes_from_llm_items(project_id, peeked, repo.dumps_score_refs)
+                validation_status = "repaired"
+    except OutlineJobError:
+        record_usage(
+            db,
+            user_id=user_id,
+            username=actor.username if actor else None,
+            project_id=project_id,
+            job_id=job.id,
+            provider=resolved.model_ref,
+            model=resolved.model_id,
+            operation="gen_outline",
+            status="failed",
+            error_code="validation",
+            prompt_key=rendered.key,
+            prompt_version=rendered.version,
+            rendered_prompt_hash=rendered.prompt_hash,
+            finish_reason=getattr(llm_out, "finish_reason", None),
+            validation_status="failed",
+        )
+        raise
+
     record_usage(
         db,
         user_id=user_id,
@@ -894,22 +1218,20 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
         completion_tokens=llm_out.usage.completion_tokens,
         total_tokens=llm_out.usage.total_tokens,
         status="succeeded",
+        duration_ms=getattr(llm_out, "duration_ms", None),
+        ttft_ms=getattr(llm_out, "ttft_ms", None),
+        prompt_key=rendered.key,
+        prompt_version=rendered.version,
+        rendered_prompt_hash=rendered.prompt_hash,
+        input_chars=rendered.input_chars,
+        output_chars=len(raw or ""),
+        requested_max_tokens=rendered.max_tokens,
+        finish_reason=llm_out.finish_reason,
+        context_truncated=rendered.context_truncated,
+        retries=getattr(llm_out, "retries", None),
+        validation_status=validation_status,
+        industry_profile=rendered.industry_profile_version,
     )
-
-    try:
-        nodes = nodes_from_llm_text(
-            project_id,
-            raw,
-            repo.dumps_score_refs,
-        )
-    except LlmError as exc:
-        peeked = peek_preview_items(raw)
-        if not peeked:
-            raise OutlineJobError(exc.message) from exc
-        try:
-            nodes = nodes_from_llm_items(project_id, peeked, repo.dumps_score_refs)
-        except LlmError as exc2:
-            raise OutlineJobError(exc2.message) from exc2
 
     # 正式发布前：取消与租约 fencing
     db.refresh(job)
@@ -920,23 +1242,34 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
     except LeaseLostError as exc:
         raise OutlineJobError(exc.message) from exc
 
+    # 非 score 模式：一级标题必须覆盖目录依据章（硬门禁，落库前）
+    try:
+        assert_basis_chapter_coverage(
+            nodes,
+            basis_mode=basis_mode,
+            catalog_chapters=catalog_chapters or catalog,
+        )
+    except ValueError as exc:
+        raise OutlineJobError(str(exc)) from exc
+
     repo.replace_all(project_id, nodes)
     db.commit()
 
     from app.domains.outline.score_coverage import compute_score_coverage
-    from app.integrations.llm.prompts import get_prompt
 
     coverage = compute_score_coverage(db, project_id)
-    spec = get_prompt("outline.generate")
     result: dict = {
         "project_id": project_id,
         "node_count": len(nodes),
         "model_ref": resolved.model_ref,
         "basis_mode": basis_mode,
-        "prompt_key": spec.key,
-        "prompt_version": spec.version,
+        "prompt_key": rendered.key,
+        "prompt_version": rendered.version,
+        "prompt_hash": rendered.prompt_hash,
         **coverage.to_dict(),
     }
+    if snapshot.resolved_at_execution:
+        result["resolved_at_execution"] = True
     return result
 
 

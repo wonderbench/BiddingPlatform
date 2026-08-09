@@ -91,7 +91,7 @@ def test_write_gate_blocks_before_outline_confirm(client: TestClient) -> None:
     created = client.post(
         "/api/v1/projects",
         headers=headers,
-        json={"title": "门禁", "biz_type": "工程"},
+        json={"title": "门禁", "biz_type": "道路工程"},
     )
     project_id = created.json()["data"]["id"]
     client.patch(

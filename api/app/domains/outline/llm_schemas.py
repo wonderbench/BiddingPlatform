@@ -1,0 +1,215 @@
+"""目录域 LLM 结构化输出 DTO（§7）——Directions / Outline / WordLength。"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+class _StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class DirectionItem(_StrictModel):
+    chapter_id: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=200)
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class DirectionsLlmOutput(_StrictModel):
+    """outline.directions 输出根对象。"""
+
+    items: list[DirectionItem] = Field(min_length=1, max_length=3)
+
+    def assert_matches_chapters(
+        self,
+        expected: list[tuple[str, str]],
+    ) -> None:
+        """校验 1:1 id/顺序/标题；expected=[(chapter_id, title), ...]。"""
+        if len(self.items) != len(expected):
+            raise ValueError(
+                f"编写方向条数不符：期望 {len(expected)}，实际 {len(self.items)}"
+            )
+        for idx, (item, (cid, title)) in enumerate(zip(self.items, expected)):
+            if item.chapter_id != cid:
+                raise ValueError(
+                    f"第{idx + 1}项 chapter_id 不符：期望 {cid}，实际 {item.chapter_id}"
+                )
+            if item.title.strip() != title.strip():
+                raise ValueError(
+                    f"第{idx + 1}项 title 不符：期望 {title}，实际 {item.title}"
+                )
+
+
+class OutlineNodeLlm(_StrictModel):
+    node_key: str = Field(min_length=1, max_length=64)
+    parent_key: str | None = None
+    title: str = Field(min_length=1, max_length=80)
+    level: int = Field(ge=1, le=6)
+    score_refs: list[str] = Field(default_factory=list, max_length=40)
+
+    @field_validator("parent_key", mode="before")
+    @classmethod
+    def _empty_parent_to_none(cls, v: Any) -> str | None:
+        if v is None:
+            return None
+        if isinstance(v, str) and not v.strip():
+            return None
+        return str(v).strip()
+
+    @field_validator("score_refs", mode="before")
+    @classmethod
+    def _score_refs_list(cls, v: Any) -> list[str]:
+        if v is None:
+            return []
+        if not isinstance(v, list):
+            raise ValueError("score_refs 须为字符串数组")
+        out: list[str] = []
+        for x in v:
+            s = str(x).strip()
+            if s:
+                out.append(s[:64])
+        return out
+
+
+class OutlineLlmOutput(_StrictModel):
+    """outline.generate / preview 输出根对象。"""
+
+    nodes: list[OutlineNodeLlm] = Field(min_length=1, max_length=120)
+
+    @model_validator(mode="after")
+    def _validate_tree(self) -> OutlineLlmOutput:
+        keys: set[str] = set()
+        seen_order: list[str] = []
+        for idx, node in enumerate(self.nodes):
+            if node.node_key in keys:
+                raise ValueError(f"重复 node_key：{node.node_key}")
+            keys.add(node.node_key)
+            if node.parent_key is not None:
+                if node.parent_key not in keys or node.parent_key == node.node_key:
+                    raise ValueError(
+                        f"节点 {node.node_key} 的 parent_key 无效或未先出现：{node.parent_key}"
+                    )
+                # 父级须在此前出现
+                if node.parent_key not in seen_order:
+                    raise ValueError(f"parent_key 须先于子节点出现：{node.parent_key}")
+                parent = next(n for n in self.nodes if n.node_key == node.parent_key)
+                if node.level != parent.level + 1:
+                    raise ValueError(
+                        f"节点 {node.node_key} level={node.level} 与父级 "
+                        f"{parent.level} 不连续"
+                    )
+            else:
+                if node.level != 1:
+                    raise ValueError(f"根节点 {node.node_key} 须为 level=1")
+            if idx == 0 and node.level != 1:
+                raise ValueError("首节点须为一级")
+            seen_order.append(node.node_key)
+        return self
+
+    def assert_score_refs_allowlist(self, allowlist: set[str]) -> None:
+        for node in self.nodes:
+            for ref in node.score_refs:
+                if ref not in allowlist:
+                    raise ValueError(f"非法 score_refs：{ref}")
+
+    def assert_node_budget(self, lo: int, hi: int) -> None:
+        n = len(self.nodes)
+        if n < lo or n > hi:
+            raise ValueError(f"节点数 {n} 不在预算 {lo}–{hi} 内")
+
+
+class WordLengthItem(_StrictModel):
+    node_id: str = Field(min_length=1, max_length=64)
+    gear: int
+    basis: str = Field(min_length=1, max_length=80)
+
+
+class WordLengthLlmOutput(_StrictModel):
+    items: list[WordLengthItem] = Field(min_length=1, max_length=10)
+
+    def assert_matches_leaves(
+        self,
+        leaf_ids: list[str],
+        *,
+        allowed_gears: set[int],
+    ) -> None:
+        if len(self.items) != len(leaf_ids):
+            raise ValueError(
+                f"篇幅项数不符：期望 {len(leaf_ids)}，实际 {len(self.items)}"
+            )
+        for idx, (item, nid) in enumerate(zip(self.items, leaf_ids)):
+            if item.node_id != nid:
+                raise ValueError(
+                    f"第{idx + 1}项 node_id 不符：期望 {nid}，实际 {item.node_id}"
+                )
+            if item.gear not in allowed_gears:
+                raise ValueError(f"非法 gear：{item.gear}")
+
+
+class AiEditNestedNode(_StrictModel):
+    """ai_edit 预览树节点（无 id，前端分配）。"""
+
+    title: str = Field(min_length=1, max_length=80)
+    children: list[AiEditNestedNode] = Field(default_factory=list)
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def _title_strip(cls, v: Any) -> str:
+        return str(v or "").strip()
+
+    @field_validator("children", mode="before")
+    @classmethod
+    def _children_list(cls, v: Any) -> list:
+        if v is None:
+            return []
+        if not isinstance(v, list):
+            raise ValueError("children 须为数组")
+        return v
+
+
+AiEditNestedNode.model_rebuild()
+
+
+class AiEditExpandOutput(_StrictModel):
+    """expand：恰好 count 个直接子节点。"""
+
+    nodes: list[AiEditNestedNode] = Field(min_length=1, max_length=20)
+
+    def assert_count(self, count: int) -> None:
+        if len(self.nodes) != count:
+            raise ValueError(f"expand 须恰好 {count} 个节点，实际 {len(self.nodes)}")
+
+
+class AiEditOptimizeOutput(_StrictModel):
+    """optimize：单一根节点及其完整子树。"""
+
+    nodes: list[AiEditNestedNode] = Field(min_length=1, max_length=1)
+
+
+class AiEditDifferentiateOutput(_StrictModel):
+    """differentiate：一个或多个根（整本一级或子树替换列表）。"""
+
+    nodes: list[AiEditNestedNode] = Field(min_length=1, max_length=80)
+
+
+def validate_ai_edit_nodes(
+    raw_items: list,
+    *,
+    action: str,
+    count: int | None = None,
+) -> list[AiEditNestedNode]:
+    """将 LLM 数组校验为动作专用 DTO，返回节点列表。"""
+    if not isinstance(raw_items, list) or not raw_items:
+        raise ValueError("目录编辑结果为空")
+    if action == "expand":
+        dto = AiEditExpandOutput.model_validate({"nodes": raw_items})
+        if count is not None:
+            dto.assert_count(int(count))
+        return list(dto.nodes)
+    if action == "optimize":
+        dto = AiEditOptimizeOutput.model_validate({"nodes": raw_items})
+        return list(dto.nodes)
+    dto = AiEditDifferentiateOutput.model_validate({"nodes": raw_items})
+    return list(dto.nodes)

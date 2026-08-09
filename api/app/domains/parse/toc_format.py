@@ -14,24 +14,19 @@ from sqlalchemy.orm import Session
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.domains.parse.enums import ParseModelTier
-from app.integrations.llm import openai_compat
-from app.integrations.llm.base import ChatMessage, LlmError, LlmResult
-from app.integrations.llm.credentials import resolve_llm_for_user
-from app.integrations.llm.json_util import extract_json_object
+from app.domains.parse.llm_call import parse_llm_json, record_parse_usage
+from app.domains.parse.llm_schemas import TocFormatLlmOutput
 from app.domains.settings_ai.repository import SettingsAiRepository
+from app.integrations.llm import openai_compat  # noqa: F401 — 测试 monkeypatch 入口
+from app.integrations.llm.base import LlmError, LlmResult
+from app.integrations.llm.credentials import resolve_llm_for_user
+from app.integrations.llm.prompts.parse import render_toc_format
 
 logger = logging.getLogger(__name__)
 
 _PAGE_TAIL_RE = re.compile(r"(?:\s{2,}|\t+)\d+\s*$")
 _BULLET_RE = re.compile(
     r"^(?:[-*•●○]\s+|(?:[一二三四五六七八九十百千]+|[（(]?[0-9]+[)）]?|[A-Za-z])[、．.]\s*)"
-)
-
-_SYSTEM_PROMPT = (
-    "你是招投标写标助手。用户粘贴了一段「已有技术标目录」原文（可能含页码、杂讯、表格残片）。"
-    "请整理为清晰的方案目录，每行一个章节标题，可保留缩进表示层级（两空格一级）。"
-    "只输出 JSON：{\"toc\":[\"第一章 …\",\"  第一节 …\",...]}。"
-    "不要编造粘贴文本中没有的章节；不要代码围栏，不要前言。"
 )
 
 
@@ -99,20 +94,19 @@ def format_existing_toc(
 
     actor = db.get(User, user_id)
     try:
-        titles, llm_out = _chat_format(resolved=resolved, text=raw[:24000])
-        record_usage(
+        titles, llm_out, rendered, vstat = _chat_format(
+            resolved=resolved, text=raw[:24000]
+        )
+        record_parse_usage(
             db,
             user_id=user_id,
-            username=actor.username if actor else None,
-            project_id=project_id,
-            job_id=None,
-            provider=resolved.model_ref,
-            model=resolved.model_id,
-            prompt_tokens=llm_out.usage.prompt_tokens,
-            completion_tokens=llm_out.usage.completion_tokens,
-            total_tokens=llm_out.usage.total_tokens,
+            resolved=resolved,
+            rendered=rendered,
+            llm_out=llm_out,
             operation="format_existing_toc",
             status="succeeded",
+            project_id=project_id,
+            validation_status=vstat,
         )
         if titles:
             return {
@@ -124,6 +118,7 @@ def format_existing_toc(
             }
     except LlmError as exc:
         logger.info("已有目录智能提取 LLM 失败，回退启发式: %s", exc)
+        rendered = render_toc_format(toc_text=raw[:24000])
         record_usage(
             db,
             user_id=user_id,
@@ -135,6 +130,11 @@ def format_existing_toc(
             operation="format_existing_toc",
             status="failed",
             error_code="llm_error",
+            prompt_key=rendered.key,
+            prompt_version=rendered.version,
+            rendered_prompt_hash=rendered.prompt_hash,
+            requested_max_tokens=rendered.max_tokens,
+            validation_status="failed",
         )
 
     return {
@@ -160,30 +160,26 @@ def _clean_line(raw: str) -> str:
     return s
 
 
-def _chat_format(*, resolved: Any, text: str) -> tuple[list[str], LlmResult]:
-    messages = [
-        ChatMessage(role="system", content=_SYSTEM_PROMPT),
-        ChatMessage(role="user", content=text),
-    ]
-    llm_out = openai_compat.chat(
-        messages=messages,
-        model=resolved.model_id,
-        base_url=resolved.base_url,
-        api_key=resolved.api_key,
+def _chat_format(*, resolved: Any, text: str) -> tuple[list[str], LlmResult, Any, str]:
+    rendered = render_toc_format(toc_text=text)
+    dto, llm_out, _, vstat = parse_llm_json(
+        resolved=resolved,
+        rendered=rendered,
+        model=TocFormatLlmOutput,
+        kind="目录",
+        timeout_sec=60.0,
     )
-    payload = extract_json_object(llm_out.content, kind="目录")
-    raw_list = payload.get("toc")
-    if not isinstance(raw_list, list):
-        raise LlmError("目录 JSON 缺少 toc 数组")
+    # 对外仍是带缩进的字符串列表，兼容「提取已有目录」弹层
     out: list[str] = []
     seen: set[str] = set()
-    for x in raw_list:
-        s = str(x).rstrip()
-        if not s.strip():
+    for item in dto.toc:
+        title = item.title.strip()
+        if not title:
             continue
-        key = s.strip()
+        key = title
         if key in seen:
             continue
         seen.add(key)
-        out.append(s)
-    return out[:80], llm_out
+        indent = "  " * max(0, item.level - 1)
+        out.append(f"{indent}{title}" if indent else title)
+    return out[:80], llm_out, rendered, vstat

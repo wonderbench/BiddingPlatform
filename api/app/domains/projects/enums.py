@@ -12,6 +12,42 @@ class ProjectStep(StrEnum):
     EXPORT = "export"
 
 
+class EngineeringIndustry(StrEnum):
+    """工程类别（中文值写入 DB / OpenAPI，与前端展示一致）。"""
+
+    ROAD_CONSTRUCTION = "道路工程"
+    ROAD_MAINTENANCE = "道路养护"
+    MUNICIPAL_ENGINEERING = "市政工程"
+    BRIDGE_TUNNEL = "桥梁隧道"
+    BUILDING_CONSTRUCTION = "房建工程"
+    SUPERVISION_TESTING = "监理检测"
+    OTHER = "其他"
+
+
+class SupervisionTestingSubtype(StrEnum):
+    """监理检测子型；仅 biz_type=监理检测 时使用。"""
+
+    SUPERVISION = "监理"
+    TESTING = "检测"
+    MONITORING = "监测"
+    COMBINED = "组合"
+
+
+# 历史泛词：不得自动迁为道路工程，须用户确认
+_LEGACY_UNCONFIRMED_BIZ: frozenset[str] = frozenset({"工程"})
+_LEGAL_INDUSTRY_VALUES: frozenset[str] = frozenset(i.value for i in EngineeringIndustry)
+
+
+def industry_needs_confirmation(biz_type: str | None) -> bool:
+    """读取侧：非法或历史待确认值视为未确认，不进入 Profile。"""
+    raw = (biz_type or "").strip()
+    if not raw:
+        return True
+    if raw in _LEGACY_UNCONFIRMED_BIZ:
+        return True
+    return raw not in _LEGAL_INDUSTRY_VALUES
+
+
 _STEP_RANK: dict[str, int] = {
     ProjectStep.DRAFT.value: 0,
     ProjectStep.EXTRACT.value: 1,

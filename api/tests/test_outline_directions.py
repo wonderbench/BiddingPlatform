@@ -75,7 +75,7 @@ def test_resolve_chapter_titles_from_plan_meta(session: Session) -> None:
         id="proj-dir-1",
         user_id=user.id,
         title="样例",
-        biz_type="工程",
+        biz_type="道路工程",
         current_step="outline",
     )
     session.add(project)
@@ -104,7 +104,7 @@ def test_list_directions_empty(client: TestClient) -> None:
     created = client.post(
         "/api/v1/projects",
         headers=headers,
-        json={"title": "方向空列表", "biz_type": "工程"},
+        json={"title": "方向空列表", "biz_type": "道路工程"},
     )
     project_id = created.json()["data"]["id"]
     listed = client.get(f"/api/v1/projects/{project_id}/outline/directions", headers=headers)
@@ -125,7 +125,7 @@ def test_seed_and_update_direction_via_service(client: TestClient) -> None:
             id="proj-dir-2",
             user_id=user.id,
             title="种子",
-            biz_type="工程",
+            biz_type="道路工程",
             current_step="plan",
         )
         session.add(project)
@@ -168,7 +168,7 @@ def test_delete_direction_renumbers_sort(client: TestClient) -> None:
             id="proj-dir-del",
             user_id=user.id,
             title="删除方向",
-            biz_type="工程",
+            biz_type="道路工程",
             current_step="outline",
         )
         session.add(project)
@@ -202,7 +202,7 @@ def test_generate_directions_errors_without_titles(client: TestClient) -> None:
             id="proj-dir-3",
             user_id=user.id,
             title="无章",
-            biz_type="工程",
+            biz_type="道路工程",
             current_step="draft",
         )
         session.add(project)
@@ -225,22 +225,18 @@ def test_directions_user_prompt_contains_direction_keyword() -> None:
     )
     assert "编写方向" in text
     assert "第一章" in text
-    assert "280-650" in text
-    assert "(1)" in text
-    assert "工程量清单关键工序" in text
-    assert "禁止同行堆编号" in text
-    assert "至少 2 条" in text
+    assert "id=ch1" in text
+    assert "USER_REQUIREMENTS" in text
 
 
 def test_directions_system_prompt_asks_structured_agenda() -> None:
     from app.domains.plan.context import directions_system_prompt
 
     text = directions_system_prompt()
-    assert "280-650" in text
+    assert "280" in text and "500" in text
     assert "(1)" in text
-    assert "禁止把多个编号挤在同一行" in text
-    assert "80-200" not in text
-    assert "400-1200" not in text
+    assert "不得将多个编号挤在同一行" in text
+    assert '"items"' in text or "items" in text
 
 
 def test_format_directions_block_truncates_long_body() -> None:
@@ -260,7 +256,7 @@ def test_build_parse_context_directions_injects_boq(session: Session) -> None:
         id="proj-dir-boq",
         user_id=user.id,
         title="清单样例",
-        biz_type="工程",
+        biz_type="道路工程",
         current_step="outline",
     )
     session.add(project)

@@ -64,7 +64,7 @@ def _seed_write_chapter(db: Session, user_id: str) -> tuple[str, str]:
             id=pid,
             user_id=user_id,
             title="t",
-            biz_type="工程",
+            biz_type="道路工程",
             current_step=ProjectStep.WRITE.value,
         )
     )

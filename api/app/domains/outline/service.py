@@ -120,12 +120,23 @@ class OutlineService:
         if project.current_step in (ProjectStep.DRAFT.value, ProjectStep.EXTRACT.value, ProjectStep.PLAN.value):
             project.current_step = ProjectStep.OUTLINE.value
 
+        job_payload: dict = {}
+        if payload.model_ref:
+            job_payload["model_ref"] = payload.model_ref
+        from app.integrations.llm.prompts import build_prompt_snapshot
+
+        job_payload["prompt_snapshot"] = build_prompt_snapshot(
+            "outline.generate",
+            biz_type=getattr(project, "biz_type", None),
+            biz_subtype=getattr(project, "biz_subtype", None),
+            biz_detail=getattr(project, "biz_detail", None),
+        )
         job = self._jobs.create_job(
             JobCreateInput(
                 type=JobType.GEN_OUTLINE.value,
                 project_id=project_id,
                 user_id=user.id,
-                payload={"model_ref": payload.model_ref} if payload.model_ref else {},
+                payload=job_payload,
             )
         )
         return OutlineGenerateResponse(job_id=job.id)
@@ -349,12 +360,23 @@ class OutlineService:
         ):
             project.current_step = ProjectStep.OUTLINE.value
 
+        job_payload: dict = {}
+        if payload.model_ref:
+            job_payload["model_ref"] = payload.model_ref
+        from app.integrations.llm.prompts import build_prompt_snapshot
+
+        job_payload["prompt_snapshot"] = build_prompt_snapshot(
+            "outline.directions",
+            biz_type=getattr(project, "biz_type", None),
+            biz_subtype=getattr(project, "biz_subtype", None),
+            biz_detail=getattr(project, "biz_detail", None),
+        )
         job = self._jobs.create_job(
             JobCreateInput(
                 type=JobType.GEN_OUTLINE_DIRECTIONS.value,
                 project_id=project_id,
                 user_id=user.id,
-                payload={"model_ref": payload.model_ref} if payload.model_ref else {},
+                payload=job_payload,
             )
         )
         self._db.commit()
@@ -372,12 +394,23 @@ class OutlineService:
             raise OutlineGenerateError("目录节点不存在")
         if payload.mode == "add_child" and node.level >= 6:
             raise OutlineGenerateError("已达最大层级，无法增加子节点")
+        from app.domains.projects.models import Project
+        from app.integrations.llm.prompts import build_prompt_snapshot
+
+        project = self._db.get(Project, project_id)
+        job_payload = payload.model_dump(mode="json")
+        job_payload["prompt_snapshot"] = build_prompt_snapshot(
+            "outline.ai_edit",
+            biz_type=getattr(project, "biz_type", None) if project else None,
+            biz_subtype=getattr(project, "biz_subtype", None) if project else None,
+            biz_detail=getattr(project, "biz_detail", None) if project else None,
+        )
         job = self._jobs.create_job(
             JobCreateInput(
                 type=JobType.OUTLINE_AI_EXPAND.value,
                 project_id=project_id,
                 user_id=user.id,
-                payload=payload.model_dump(mode="json"),
+                payload=job_payload,
             )
         )
         self._db.commit()
@@ -392,12 +425,23 @@ class OutlineService:
         assert_project_access(self._db, user, project_id, write=True)
         if self._outline.get_node(project_id, payload.node_id) is None:
             raise OutlineGenerateError("目录节点不存在")
+        from app.domains.projects.models import Project
+        from app.integrations.llm.prompts import build_prompt_snapshot
+
+        project = self._db.get(Project, project_id)
+        job_payload = payload.model_dump(mode="json")
+        job_payload["prompt_snapshot"] = build_prompt_snapshot(
+            "outline.ai_edit",
+            biz_type=getattr(project, "biz_type", None) if project else None,
+            biz_subtype=getattr(project, "biz_subtype", None) if project else None,
+            biz_detail=getattr(project, "biz_detail", None) if project else None,
+        )
         job = self._jobs.create_job(
             JobCreateInput(
                 type=JobType.OUTLINE_AI_OPTIMIZE.value,
                 project_id=project_id,
                 user_id=user.id,
-                payload=payload.model_dump(mode="json"),
+                payload=job_payload,
             )
         )
         self._db.commit()
@@ -415,12 +459,23 @@ class OutlineService:
                 raise OutlineGenerateError("目录节点不存在")
         elif not self._outline.list_flat(project_id):
             raise OutlineGenerateError("目录为空，无法差异化")
+        from app.domains.projects.models import Project
+        from app.integrations.llm.prompts import build_prompt_snapshot
+
+        project = self._db.get(Project, project_id)
+        job_payload = payload.model_dump(mode="json")
+        job_payload["prompt_snapshot"] = build_prompt_snapshot(
+            "outline.ai_edit",
+            biz_type=getattr(project, "biz_type", None) if project else None,
+            biz_subtype=getattr(project, "biz_subtype", None) if project else None,
+            biz_detail=getattr(project, "biz_detail", None) if project else None,
+        )
         job = self._jobs.create_job(
             JobCreateInput(
                 type=JobType.OUTLINE_AI_DIFF.value,
                 project_id=project_id,
                 user_id=user.id,
-                payload=payload.model_dump(mode="json"),
+                payload=job_payload,
             )
         )
         self._db.commit()

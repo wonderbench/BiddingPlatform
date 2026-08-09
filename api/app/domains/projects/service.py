@@ -14,10 +14,10 @@ from app.domains.auth.errors import ViewerWriteForbiddenError
 from app.domains.auth.models import User
 from app.domains.admin.logging import record_activity
 from app.domains.projects.access import assert_project_access
-from app.domains.projects.errors import ProjectDeleteForbiddenError
+from app.domains.projects.errors import ProjectDeleteForbiddenError, ProjectIndustryLockedError
 from app.domains.projects.models import Project
 from app.domains.projects.repository import ProjectRepository
-from app.domains.projects.enums import ProjectStep
+from app.domains.projects.enums import EngineeringIndustry, ProjectStep, step_rank
 from app.domains.projects.schemas import (
     ProjectCreateRequest,
     ProjectPublic,
@@ -25,6 +25,8 @@ from app.domains.projects.schemas import (
 )
 
 logger = logging.getLogger(__name__)
+
+_INDUSTRY_FIELDS = frozenset({"biz_type", "biz_subtype", "biz_detail"})
 
 
 def _dumps_knowledge_ids(ids: list[str] | None) -> str | None:
@@ -48,6 +50,12 @@ def _loads_knowledge_ids(raw: str | None) -> list[str]:
     return [str(x) for x in data if str(x).strip()]
 
 
+def _enum_value(value: object | None) -> str | None:
+    if value is None:
+        return None
+    return value.value if hasattr(value, "value") else str(value)
+
+
 class ProjectService:
     def __init__(self, db: Session) -> None:
         self._db = db
@@ -67,7 +75,9 @@ class ProjectService:
             id=str(uuid4()),
             user_id=user.id,
             title=payload.title.strip(),
-            biz_type=payload.biz_type,
+            biz_type=payload.biz_type.value,
+            biz_subtype=_enum_value(payload.biz_subtype),
+            biz_detail=(payload.biz_detail.strip() if payload.biz_detail else None),
             appellation=payload.appellation,
             # 写标入口第一步；步骤推进只走域内确认用例
             current_step=ProjectStep.EXTRACT.value,
@@ -102,10 +112,11 @@ class ProjectService:
     ) -> ProjectPublic:
         project = assert_project_access(self._db, user, project_id, write=True)
         data = payload.model_dump(exclude_unset=True)
+        if _INDUSTRY_FIELDS & data.keys():
+            self._assert_industry_unlocked(project, data)
+            self._apply_industry_fields(project, data)
         if "title" in data and data["title"] is not None:
             project.title = data["title"].strip()
-        if "biz_type" in data and data["biz_type"] is not None:
-            project.biz_type = data["biz_type"]
         if "appellation" in data:
             project.appellation = data["appellation"]
         if "knowledge_ids" in data:
@@ -146,6 +157,39 @@ class ProjectService:
         self._cleanup_project_files(project_id)
 
     @staticmethod
+    def _assert_industry_unlocked(project: Project, data: dict) -> None:
+        """规划及之后禁止经通用 PATCH 改行业字段。"""
+        if step_rank(project.current_step) < step_rank(ProjectStep.PLAN.value):
+            return
+        next_type = data["biz_type"] if "biz_type" in data else project.biz_type
+        next_type_val = _enum_value(next_type) or project.biz_type
+        next_subtype = (
+            _enum_value(data["biz_subtype"]) if "biz_subtype" in data else project.biz_subtype
+        )
+        next_detail = data["biz_detail"] if "biz_detail" in data else project.biz_detail
+        if (
+            next_type_val != project.biz_type
+            or next_subtype != project.biz_subtype
+            or (next_detail or None) != (project.biz_detail or None)
+        ):
+            raise ProjectIndustryLockedError()
+
+    @staticmethod
+    def _apply_industry_fields(project: Project, data: dict) -> None:
+        if "biz_type" in data and data["biz_type"] is not None:
+            project.biz_type = _enum_value(data["biz_type"]) or project.biz_type
+        if "biz_subtype" in data:
+            project.biz_subtype = _enum_value(data["biz_subtype"])
+        if "biz_detail" in data:
+            detail = data["biz_detail"]
+            project.biz_detail = detail.strip() if isinstance(detail, str) and detail.strip() else None
+        # 非监理检测清空子型；非其他清空详情
+        if project.biz_type != EngineeringIndustry.SUPERVISION_TESTING.value:
+            project.biz_subtype = None
+        if project.biz_type != EngineeringIndustry.OTHER.value:
+            project.biz_detail = None
+
+    @staticmethod
     def _cleanup_project_files(project_id: str) -> None:
         """删除 FILES_ROOT/projects/{id}；路径须落在 FILES_ROOT 内。"""
         root = Path(get_settings().FILES_ROOT).resolve()
@@ -164,6 +208,8 @@ class ProjectService:
             id=project.id,
             title=project.title,
             biz_type=project.biz_type,
+            biz_subtype=project.biz_subtype,
+            biz_detail=project.biz_detail,
             appellation=project.appellation,
             current_step=project.current_step,
             parse_status=project.parse_status,

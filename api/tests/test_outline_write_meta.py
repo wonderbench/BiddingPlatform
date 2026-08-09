@@ -65,7 +65,7 @@ def _seed_to_outline(client: TestClient, headers: dict[str, str]) -> str:
     created = client.post(
         "/api/v1/projects",
         headers=headers,
-        json={"title": "write_meta 样例", "biz_type": "工程", "current_step": "extract"},
+        json={"title": "write_meta 样例", "biz_type": "道路工程", "current_step": "extract"},
     )
     project_id = created.json()["data"]["id"]
     client.patch(

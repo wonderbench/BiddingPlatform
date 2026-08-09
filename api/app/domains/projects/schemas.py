@@ -2,31 +2,111 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from app.domains.projects.enums import EngineeringIndustry, SupervisionTestingSubtype
+
+
+def _reject_blank_str(value: object, *, label: str) -> object:
+    if isinstance(value, str) and not value.strip():
+        raise ValueError(f"请填写{label}")
+    return value
 
 
 class ProjectCreateRequest(BaseModel):
     """通用创建不含工作流字段；步骤仅由解析/规划/目录/正文确认用例推进。"""
 
     title: str = Field(..., min_length=1, max_length=200)
-    biz_type: str = Field(default="其他", max_length=32)
+    # 默认「其他」仅兼容旧调用；空串拒绝，且「其他」须带 biz_detail
+    biz_type: EngineeringIndustry = Field(default=EngineeringIndustry.OTHER)
+    biz_subtype: SupervisionTestingSubtype | None = Field(default=None)
+    biz_detail: str | None = Field(default=None, max_length=80)
     appellation: str | None = Field(default=None, max_length=64)
     knowledge_ids: list[str] = Field(default_factory=list)
+
+    @field_validator("biz_type", mode="before")
+    @classmethod
+    def _reject_blank_biz_type(cls, value: object) -> object:
+        # 创建入口禁止空串静默落「其他」
+        return _reject_blank_str(value, label="工程类别")
+
+    @field_validator("biz_detail", mode="before")
+    @classmethod
+    def _strip_biz_detail(cls, value: object) -> object:
+        if isinstance(value, str):
+            cleaned = value.strip()
+            return cleaned or None
+        return value
+
+    @model_validator(mode="after")
+    def _require_industry_fields(self) -> "ProjectCreateRequest":
+        if self.biz_type == EngineeringIndustry.OTHER:
+            detail = (self.biz_detail or "").strip()
+            if not detail:
+                raise ValueError("选择「其他」时须填写具体工程/服务类别")
+            if len(detail) > 80:
+                raise ValueError("具体类别最多 80 字")
+            self.biz_detail = detail
+            self.biz_subtype = None
+        elif self.biz_type == EngineeringIndustry.SUPERVISION_TESTING:
+            if self.biz_subtype is None:
+                raise ValueError("选择「监理检测」时须确认子型")
+            self.biz_detail = None
+        else:
+            self.biz_subtype = None
+            self.biz_detail = None
+        return self
 
 
 class ProjectUpdateRequest(BaseModel):
     """通用 PATCH 不含 current_step / parse_status，防止客户端跳步。"""
 
     title: str | None = Field(default=None, min_length=1, max_length=200)
-    biz_type: str | None = Field(default=None, max_length=32)
+    biz_type: EngineeringIndustry | None = Field(default=None)
+    biz_subtype: SupervisionTestingSubtype | None = Field(default=None)
+    biz_detail: str | None = Field(default=None, max_length=80)
     appellation: str | None = Field(default=None, max_length=64)
     knowledge_ids: list[str] | None = None
+
+    @field_validator("biz_type", mode="before")
+    @classmethod
+    def _reject_blank_biz_type(cls, value: object) -> object:
+        if value is None:
+            return value
+        return _reject_blank_str(value, label="工程类别")
+
+    @field_validator("biz_detail", mode="before")
+    @classmethod
+    def _strip_biz_detail(cls, value: object) -> object:
+        if isinstance(value, str):
+            cleaned = value.strip()
+            return cleaned or None
+        return value
+
+    @model_validator(mode="after")
+    def _validate_industry_patch(self) -> "ProjectUpdateRequest":
+        # 仅在本请求显式改行业字段时校验完备性；与库内旧值的合并由 service 完成
+        if self.biz_type == EngineeringIndustry.OTHER:
+            if self.biz_detail is None or not str(self.biz_detail).strip():
+                raise ValueError("选择「其他」时须填写具体工程/服务类别")
+            self.biz_subtype = None
+        elif self.biz_type == EngineeringIndustry.SUPERVISION_TESTING:
+            if self.biz_subtype is None:
+                raise ValueError("选择「监理检测」时须确认子型")
+            self.biz_detail = None
+        elif self.biz_type is not None:
+            self.biz_subtype = None
+            self.biz_detail = None
+        return self
 
 
 class ProjectPublic(BaseModel):
     id: str
     title: str
+    # 读出口用 str：库内可能仍有历史「工程」等待确认值
     biz_type: str
+    biz_subtype: str | None = None
+    biz_detail: str | None = None
     appellation: str | None
     current_step: str
     parse_status: str | None

@@ -66,7 +66,15 @@ def flat_from_inputs(project_id: str, inputs: list[OutlineNodeInput], dumps_refs
 
 
 def nodes_from_llm_items(project_id: str, raw_items: list, dumps_refs) -> list[OutlineNode]:
-    """将扁平目录项（含 level）转为 OutlineNode；流式 peek 与终态共用。"""
+    """将扁平目录项（含 level）转为 OutlineNode；流式 peek 与终态共用。
+
+    兼容两种形状：
+    - 历史：title/level（按 level 栈推断 parent）
+    - v2：node_key/parent_key/title/level（显式父子）
+    """
+    if raw_items and isinstance(raw_items[0], dict) and raw_items[0].get("node_key"):
+        return nodes_from_key_tree(project_id, raw_items, dumps_refs)
+
     has_nested = any(
         isinstance(x, dict) and isinstance(x.get("children"), list) and x.get("children")
         for x in raw_items
@@ -116,8 +124,75 @@ def nodes_from_llm_items(project_id: str, raw_items: list, dumps_refs) -> list[O
     return nodes
 
 
+def nodes_from_key_tree(project_id: str, raw_items: list, dumps_refs) -> list[OutlineNode]:
+    """将 node_key/parent_key 树转为 OutlineNode（DB 层仍用 uuid parent_id）。"""
+    key_to_id: dict[str, str] = {}
+    nodes: list[OutlineNode] = []
+    for idx, item in enumerate(raw_items):
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()
+        node_key = str(item.get("node_key") or "").strip()
+        if not title or not node_key:
+            continue
+        level = int(item.get("level") or 1)
+        level = max(1, min(6, level))
+        node_id = str(uuid4())
+        key_to_id[node_key] = node_id
+        parent_key = item.get("parent_key")
+        parent_id: str | None = None
+        if parent_key is not None and str(parent_key).strip():
+            parent_id = key_to_id.get(str(parent_key).strip())
+        score_refs = item.get("score_refs")
+        refs: list[str] | None = None
+        if isinstance(score_refs, list):
+            refs = [str(x) for x in score_refs]
+        nodes.append(
+            OutlineNode(
+                id=node_id,
+                project_id=project_id,
+                parent_id=parent_id,
+                title=title[:512],
+                level=level,
+                target_words=0,
+                sort=idx,
+                score_refs_json=dumps_refs(refs),
+            )
+        )
+    if not nodes:
+        raise LlmError("模型返回的目录为空，请手动编辑保存")
+    return nodes
+
+
+def nodes_from_outline_dto(project_id: str, dto, dumps_refs) -> list[OutlineNode]:
+    """OutlineLlmOutput → OutlineNode 列表。"""
+    raw = [
+        {
+            "node_key": n.node_key,
+            "parent_key": n.parent_key,
+            "title": n.title,
+            "level": n.level,
+            "score_refs": list(n.score_refs),
+        }
+        for n in dto.nodes
+    ]
+    return nodes_from_key_tree(project_id, raw, dumps_refs)
+
+
 def nodes_from_llm_text(project_id: str, text: str, dumps_refs) -> list[OutlineNode]:
-    """将 LLM 输出的扁平节点列表转为 OutlineNode（按 level 推断 parent）。"""
+    """将 LLM 输出转为 OutlineNode：优先 JSON 对象 nodes，回退历史数组。"""
+    from app.domains.outline.llm_schemas import OutlineLlmOutput
+    from app.integrations.llm.json_util import extract_and_validate_object, extract_json_object
+
+    # 优先 v2 对象
+    try:
+        raw_obj = extract_json_object(text, kind="目录")
+        if isinstance(raw_obj, dict) and isinstance(raw_obj.get("nodes"), list):
+            dto = OutlineLlmOutput.model_validate(raw_obj)
+            return nodes_from_outline_dto(project_id, dto, dumps_refs)
+    except Exception:
+        pass
+    # 历史：根数组
     raw_items = extract_json_array(text, kind="目录", hint="，请手动编辑保存")
     return nodes_from_llm_items(project_id, raw_items, dumps_refs)
 

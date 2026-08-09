@@ -238,10 +238,17 @@ def format_hard_facts_block(facts: list[str]) -> str:
 
 
 def plan_system_prompt() -> str:
-    """规划生成系统提示：统一走 Prompt registry（plan.generate）。"""
+    """规划生成系统提示：公共基础（不含单行业专属正文）；Profile 由 renderer 注入。"""
     from app.integrations.llm.prompts import get_prompt
+    from app.integrations.llm.prompts.base import fill_common_system_guard
 
-    return get_prompt("plan.generate").system
+    spec = get_prompt("plan.generate")
+    guard = fill_common_system_guard(industry_profile="（未指定工程类别）")
+    return (
+        spec.system_template.replace("{{common_system_guard}}", guard)
+        .replace("{{target_chars_min}}", "2500")
+        .replace("{{target_chars_max}}", "4500")
+    )
 
 
 def plan_user_prompt(context: str) -> str:
@@ -319,10 +326,7 @@ def build_parse_context(
         )
         if biz and str(biz).strip():
             parts.append(f"工程类别：{str(biz).strip()}")
-            # 类别侧重点放进上下文（非系统 Prompt），避免跨行业锚定
-            hint = _biz_category_hint(str(biz).strip())
-            if hint and purpose == "plan":
-                parts.append(hint)
+            # 行业侧重点改由 IndustryProfile 注入 system；此处不再写分类提示
         if summary:
             shown = summary
             if summary_limit and len(shown) > summary_limit:
@@ -404,16 +408,36 @@ def build_parse_context(
     )
 
     scores = _loads(row.scores_json, [])
-    score_block = format_scores_for_prompt(
-        scores,
-        limit=score_limit,
-        with_ids=with_score_ids,
-        detail_limit=score_detail_limit,
-    )
-    if score_block:
-        parts.append("评分要点：\n" + score_block)
-    elif normalize_score_items(scores):
-        parts.append("评分要点：（已录入但格式异常，请重新保存评分项）")
+    if purpose in ("plan", "outline", "directions"):
+        from app.domains.plan.context_budget import (
+            format_priority_score_details,
+            format_score_short_index,
+        )
+
+        score_block = format_score_short_index(
+            scores, limit=score_limit, with_ids=with_score_ids
+        )
+        if score_block:
+            parts.append("评分要点短索引：\n" + score_block)
+        elif normalize_score_items(scores):
+            parts.append("评分要点：（已录入但格式异常，请重新保存评分项）")
+        if purpose == "plan":
+            priority = format_priority_score_details(
+                scores, limit=12, detail_limit=score_detail_limit
+            )
+            if priority:
+                parts.append("高优先级评分细则：\n" + priority)
+    else:
+        score_block = format_scores_for_prompt(
+            scores,
+            limit=score_limit,
+            with_ids=with_score_ids,
+            detail_limit=score_detail_limit,
+        )
+        if score_block:
+            parts.append("评分要点：\n" + score_block)
+        elif normalize_score_items(scores):
+            parts.append("评分要点：（已录入但格式异常，请重新保存评分项）")
 
     # 编写方向需要清单工序细节；规划路径仅用清单抽硬指标，不整段注入
     if purpose == "directions" and boq_excerpt:
@@ -429,50 +453,23 @@ def build_parse_context(
 
 
 def outline_system_prompt(basis_mode: str, *, max_level: int = 5) -> str:
-    """目录生成系统提示：按依据模式切换骨架策略。"""
-    depth = max(3, min(6, int(max_level or 5)))
-    base = (
-        "你是投标技术标目录专家。仅输出 JSON 数组，不要 Markdown 说明。"
-        f"每项字段：title（字符串）、level（1-{depth} 整数）、target_words（整数，可选）、"
-        "score_refs（字符串数组，元素为招文「评分要点」列表中的 [id]）。"
-        "层级用 level 表示，数组顺序即文档顺序。"
-        "一级章标题用「一、」「二、」等中文序数前缀，标题须对应各评分章/依据章原文要点；"
-        "二级用「（一）」「（二）」；三级及以下用「1.」「2.」或「1.1」等惯用编号。"
-        "禁止把多个评分章合并进少数笼统大章；每一评分章/依据章必须各自作为一级节点充分展开。"
-    )
-    if basis_mode == "score":
-        return (
-            base
-            + "以评分项为骨架逐项成章并向下展开；每个叶子或相关节点应引用对应 score id；"
-            "无法映射时可置 score_refs 为空数组。"
-        )
-    if basis_mode == "tech_dir":
-        hint = "以「目录依据」中的技术标目录模板要求为骨架展开"
-    elif basis_mode == "existing":
-        hint = "以「目录依据」中的已有目录为骨架展开（可微调层级，勿大幅改写章名）"
-    elif basis_mode == "part":
-        hint = "以「目录依据」中的分部分项目录草稿为骨架展开"
-    else:
-        hint = "以「目录依据」列表为骨架展开"
-    return (
-        base
-        + f"{hint}；章节标题优先对齐目录依据条目。"
-        "评分要点仅作响应映射：能对应则写入 score_refs，不能则空数组；"
-        "不要抛开目录依据另起一套仅按评分项的目录。"
-    )
+    """目录生成系统提示：统一走 Prompt registry（outline.generate 实发文案）。"""
+    from app.integrations.llm.prompts.outline import build_outline_system
+
+    return build_outline_system(basis_mode, max_level=max_level)
 
 
 def directions_system_prompt() -> str:
-    """批量章编写方向：对齐小晓「分主题块 + 可执行要点」议程，而非短摘要。"""
+    """批量章编写方向：委托 registry CURRENT（未注入行业时的公共底稿）。"""
+    from app.integrations.llm.prompts import get_prompt
+    from app.integrations.llm.prompts.base import fill_common_system_guard
+
+    spec = get_prompt("outline.directions")
+    guard = fill_common_system_guard(industry_profile="（未指定工程类别）")
     return (
-        "你是投标技术标撰写顾问。仅输出 JSON 数组，不要 Markdown 说明。"
-        "每项字段：title（字符串，与给定章名一致或高度对应）、"
-        "content（字符串，该章编写方向，约 280-650 个汉字）。"
-        "content 必须严格换行编号：一级「1.」「2.」…（通常 3–5 个主题块），"
-        "其下另起行「(1)」「(2)」…（每块至少 2 条可执行要点）；"
-        "禁止把多个编号挤在同一行；禁止写成一段摘要。"
-        "每条尽量引用招文硬指标（里程/片区/时限/清单工序/人员装备/验收等）。"
-        "数组顺序须与给定章序一致，章数与输入一致。"
+        spec.system_template.replace("{{common_system_guard}}", guard)
+        .replace("{{direction_chars_min}}", "280")
+        .replace("{{direction_chars_max}}", "500")
     )
 
 
@@ -481,25 +478,17 @@ def directions_user_prompt(
     plan_excerpt: str,
     parse_ctx: str,
 ) -> str:
-    chapter_lines = "\n".join(f"{i + 1}. {t}" for i, t in enumerate(chapters))
+    """兼容旧测试的章名列表装配；生产路径走 render_outline_directions。"""
+    chapter_lines = "\n".join(
+        f"- id=ch{i + 1}｜{t}" for i, t in enumerate(chapters)
+    )
     plan = (plan_excerpt or "（尚无写作规划）")[:2000]
     return (
-        "请为下列各章生成编写方向（写作议程：侧重点、须响应要点与叙述顺序；非标书正文、非最终目录树）。\n"
-        "输出 JSON 数组：[{\"title\":\"章名\",\"content\":\"…\"}]。\n"
-        "content 格式（必须含真实换行，禁止同行堆编号）：\n"
-        "1. 主题块名称\n"
-        "(1) 阐述/分析/响应……（含招文具体数据或条款）\n"
-        "(2) ……\n"
-        "2. 下一主题块\n"
-        "(1) ……\n"
-        "(2) ……\n"
-        "若章名侧重「了解/认知/响应」，优先按下列六维展开（不相关可省略，勿机械凑空话）："
-        "项目概况与核心需求、作业内容、工程量清单关键工序、资源配置与硬性指标、"
-        "现场条件与外部环境、管理流程与工作机制。\n"
-        "每章 content 约 280-650 汉字；每主题块下至少 2 条 (1)(2)；通常 3–5 个主题块。\n\n"
-        f"章序与章名：\n{chapter_lines}\n\n"
-        f"写作规划摘录：\n{plan}\n\n"
-        f"招文信息：\n{parse_ctx}"
+        "请为以下章节生成编写方向。\n\n"
+        f"章节、ID及相关评分点：\n{chapter_lines}\n\n"
+        f"相关规划摘录：\n{plan}\n\n"
+        f"项目硬事实与本批相关招文：\n{parse_ctx}\n\n"
+        "<USER_REQUIREMENTS>\n（无）\n</USER_REQUIREMENTS>"
     )
 
 

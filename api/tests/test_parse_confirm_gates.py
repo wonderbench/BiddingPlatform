@@ -52,8 +52,8 @@ def _seed_project(db: Session, user_id: str) -> str:
             id=pid,
             user_id=user_id,
             title="gate",
-            biz_type="其他",
-            current_step="parse",
+            biz_type="道路工程",
+            current_step="extract",
         )
     )
     db.commit()

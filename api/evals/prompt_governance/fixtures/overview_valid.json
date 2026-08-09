@@ -1,0 +1,18 @@
+{
+  "summary_md": "# 项目概况\n\n本项目为样例道路养护服务，范围含巡查与应急。",
+  "facts": {
+    "project_name": "样例道路养护项目",
+    "project_no": "XZ-2026-01",
+    "purchaser": "某区住建局",
+    "location": "某市某区",
+    "lot": "第一标段",
+    "scope": "道路养护",
+    "scale": "约 50 公里",
+    "duration": "1 年",
+    "budget": null,
+    "standards": ["CJJ36-2016"],
+    "acceptance": ["考核验收"],
+    "mandatory_constraints": ["按时响应"]
+  },
+  "missing_fields": []
+}

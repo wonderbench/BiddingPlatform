@@ -14,12 +14,14 @@ from sqlalchemy.orm import Session
 
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
+from app.domains.parse.llm_call import parse_llm_json, record_parse_usage
+from app.domains.parse.llm_schemas import ScoreExtractLlmOutput
 from app.domains.parse.score_items import normalize_score_items
 from app.domains.settings_ai.repository import SettingsAiRepository
-from app.integrations.llm import openai_compat
-from app.integrations.llm.base import ChatMessage, LlmError, LlmResult
+from app.integrations.llm import openai_compat  # noqa: F401 — 测试 monkeypatch 入口
+from app.integrations.llm.base import LlmError, LlmResult, LlmUsage
 from app.integrations.llm.credentials import resolve_llm_for_user
-from app.integrations.llm.json_util import extract_json_object
+from app.integrations.llm.prompts.parse import render_score_extract, score_max_tokens_for_excerpt
 
 logger = logging.getLogger(__name__)
 
@@ -45,16 +47,6 @@ _TRUNC_NOISE_RE = re.compile(
     r"[…\.]{0,3}\s*（?原文截断[^）\n]{0,40}）?|原文截断未显示"
 )
 
-_SYSTEM_PROMPT = (
-    "你是招投标文件结构化助手。仅输出 JSON 对象，不要 Markdown 说明。"
-    '字段：scores（数组）、veto（数组）。'
-    "每项含 name（必填）、points（数字或 null）、detail（细则原文摘要）、"
-    "confidence（0-1 小数）。"
-    "只抽取技术/商务评分办法中的评分项与否决/废标条款；找不到则对应数组为空。"
-    "detail 须据摘录如实抄录分档；招文未出现的内容不得臆造，"
-    "禁止写「原文截断」「原文截断未显示」「未见后续分档」等占位语。"
-)
-
 
 def _markdown_window_for_scores(markdown_text: str, limit: int) -> str:
     """兼容旧测试：单窗回退。正式路径请用 _score_region_text。"""
@@ -73,7 +65,6 @@ def _score_region_text(markdown_text: str) -> str:
     start: int | None = None
     atx_hits = list(_ATX_SCORE_RE.finditer(text))
     if atx_hits:
-        # 含「第X章」的标题优先；否则取最后一次 ATX（避开文首短目录误伤时仍偏正文）
         chosen = atx_hits[-1]
         for m in atx_hits:
             title = m.group("title") or ""
@@ -82,7 +73,6 @@ def _score_region_text(markdown_text: str) -> str:
                 break
         start = chosen.start()
     else:
-        # 无 ATX：取靠后的锚点，跳过文首目录区
         positions: list[int] = []
         for key in _SCORE_ANCHORS:
             cursor = 0
@@ -95,14 +85,12 @@ def _score_region_text(markdown_text: str) -> str:
         if positions:
             floor = min(len(text) // 10, 8000)
             late = [p for p in positions if p >= floor]
-            start = (late[0] if late else positions[-1])
-            # 尽量提到行首
+            start = late[0] if late else positions[-1]
             nl = text.rfind("\n", max(0, start - 120), start)
             if nl >= 0:
                 start = nl + 1
 
     if start is None:
-        # 完全无锚点：头尾拼接留给调用方截块
         if len(text) <= _CHUNK_LIMIT * 2:
             return text
         half = _CHUNK_LIMIT
@@ -117,7 +105,6 @@ def _score_region_text(markdown_text: str) -> str:
     if m_att:
         end_rel_candidates.append(m_att.start())
     end = start + 1 + min(end_rel_candidates) if end_rel_candidates else len(text)
-    # 防御：结束点不能早于标题后一小段
     if end <= start + 80:
         end = len(text)
     return text[start:end]
@@ -151,7 +138,6 @@ def _iter_score_chunks(
             return chunks
         i += step
 
-    # 触及段数上限时，最后一段改为贴尾，避免章末否决项丢失
     if chunks and i < len(text):
         tail = text[max(0, len(text) - limit) :]
         chunks[-1] = ("…（接上段）\n" + tail) if len(text) > limit else tail
@@ -213,23 +199,31 @@ def _chat_extract_chunk(
     excerpt: str,
     chunk_index: int,
     chunk_total: int,
-) -> tuple[list[Any], list[Any], LlmResult]:
-    head = (
-        f"以下为招文评分相关摘录（第 {chunk_index}/{chunk_total} 段）。"
-        "请只根据本段抽取评分项与否决项；本段没有的不要编造。\n\n"
+    db: Session | None = None,
+    user_id: str | None = None,
+    job_id: str | None = None,
+    project_id: str | None = None,
+) -> tuple[list[Any], list[Any], LlmResult, Any, str]:
+    rendered = render_score_extract(
+        score_excerpt=excerpt,
+        chunk_index=chunk_index,
+        chunk_total=chunk_total,
+        max_tokens=score_max_tokens_for_excerpt(excerpt),
     )
-    messages = [
-        ChatMessage(role="system", content=_SYSTEM_PROMPT),
-        ChatMessage(role="user", content=f"{head}{excerpt}"),
-    ]
-    llm_out = openai_compat.chat(
-        messages=messages,
-        model=resolved.model_id,
-        base_url=resolved.base_url,
-        api_key=resolved.api_key,
+    dto, llm_out, _, vstat = parse_llm_json(
+        resolved=resolved,
+        rendered=rendered,
+        model=ScoreExtractLlmOutput,
+        kind="评分",
+        timeout_sec=90.0,
+        db=db,
+        user_id=user_id,
+        job_id=job_id,
+        project_id=project_id,
     )
-    payload = extract_json_object(llm_out.content, kind="评分")
-    return payload.get("scores") or [], payload.get("veto") or [], llm_out
+    scores_raw = [item.model_dump(mode="json") for item in dto.scores]
+    veto_raw = [item.model_dump(mode="json") for item in dto.veto]
+    return scores_raw, veto_raw, llm_out, rendered, vstat
 
 
 def enrich_structure_with_llm_scores(
@@ -291,25 +285,71 @@ def enrich_structure_with_llm_scores(
     completion_tokens = 0
     total_tokens = 0
     succeeded_chunks = 0
+    last_rendered = None
+    last_llm: LlmResult | None = None
+    validation_status = "pass"
 
     try:
         for idx, chunk in enumerate(chunks, start=1):
             try:
-                scores_raw, veto_raw, llm_out = _chat_extract_chunk(
+                scores_raw, veto_raw, llm_out, rendered, vstat = _chat_extract_chunk(
                     resolved=resolved,
                     excerpt=chunk,
                     chunk_index=idx,
                     chunk_total=len(chunks),
+                    db=db,
+                    user_id=user_id,
+                    job_id=job_id,
+                    project_id=project_id,
                 )
             except LlmError as exc:
                 logger.warning("评分段 %s/%s 失败：%s", idx, len(chunks), exc.message)
+                # 失败窗也记一行，便于对账
+                try:
+                    fail_rendered = render_score_extract(
+                        score_excerpt=chunk,
+                        chunk_index=idx,
+                        chunk_total=len(chunks),
+                        max_tokens=score_max_tokens_for_excerpt(chunk),
+                    )
+                    record_parse_usage(
+                        db,
+                        user_id=user_id,
+                        resolved=resolved,
+                        rendered=fail_rendered,
+                        llm_out=LlmResult(content="", usage=LlmUsage()),
+                        operation="extract_scores",
+                        status="failed",
+                        job_id=job_id,
+                        project_id=project_id,
+                        error_code="llm_error",
+                        validation_status="failed",
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
                 continue
+            last_rendered = rendered
+            last_llm = llm_out
+            if vstat == "repaired":
+                validation_status = "repaired"
             all_scores_raw.extend(scores_raw)
             all_veto_raw.extend(veto_raw)
             prompt_tokens += llm_out.usage.prompt_tokens
             completion_tokens += llm_out.usage.completion_tokens
             total_tokens += llm_out.usage.total_tokens
             succeeded_chunks += 1
+            record_parse_usage(
+                db,
+                user_id=user_id,
+                resolved=resolved,
+                rendered=rendered,
+                llm_out=llm_out,
+                operation="extract_scores",
+                status="succeeded",
+                job_id=job_id,
+                project_id=project_id,
+                validation_status=vstat,
+            )
     except Exception:
         logger.exception("LLM 评分抽取异常")
         if prompt_tokens or completion_tokens or total_tokens or succeeded_chunks:
@@ -347,21 +387,7 @@ def enrich_structure_with_llm_scores(
         )
         return structure
 
-    actor = db.get(User, user_id)
-    record_usage(
-        db,
-        user_id=user_id,
-        username=actor.username if actor else None,
-        project_id=project_id,
-        job_id=job_id,
-        provider=resolved.model_ref,
-        model=resolved.model_id,
-        operation="extract_scores",
-        prompt_tokens=prompt_tokens,
-        completion_tokens=completion_tokens,
-        total_tokens=total_tokens,
-        status="succeeded",
-    )
+    assert last_rendered is not None and last_llm is not None
 
     scores = merge_score_item_lists(
         normalize_score_items(all_scores_raw, default_source="llm")

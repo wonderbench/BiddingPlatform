@@ -1,0 +1,325 @@
+"""规划/目录 Prompt 输入装配（结构化块 + 预算），供 Job handler 调用。"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.domains.parse.models import ParseResult
+from app.domains.parse.score_items import normalize_score_items
+from app.domains.plan.context import (
+    extract_hard_facts,
+    format_catalog_block,
+    format_hard_facts_block,
+    resolve_catalog_basis,
+)
+from app.domains.plan.context_budget import (
+    DIRECTIONS_CONTEXT_BUDGET,
+    OUTLINE_CONTEXT_BUDGET,
+    PLAN_CONTEXT_BUDGET,
+    assemble_named_blocks,
+    assemble_plan_context_parts,
+    format_priority_score_details,
+    format_score_short_index,
+)
+from app.domains.projects.models import Project
+
+
+def _loads(raw: str, default: object) -> object:
+    try:
+        return json.loads(raw) if raw else default
+    except json.JSONDecodeError:
+        return default
+
+
+@dataclass(frozen=True)
+class ProjectBizSnapshot:
+    biz_type: str | None
+    biz_subtype: str | None
+    biz_detail: str | None
+
+
+def load_project_biz(db: Session, project_id: str) -> ProjectBizSnapshot:
+    project = db.get(Project, project_id)
+    if project is None:
+        return ProjectBizSnapshot(None, None, None)
+    return ProjectBizSnapshot(
+        biz_type=project.biz_type,
+        biz_subtype=getattr(project, "biz_subtype", None),
+        biz_detail=getattr(project, "biz_detail", None),
+    )
+
+
+@dataclass
+class PlanPromptInputs:
+    project_meta: str
+    hard_facts: str
+    catalog_basis: str
+    score_index: str
+    priority_score_details: str
+    overview: str
+    tender_excerpt: str
+    biz: ProjectBizSnapshot
+    context_truncated: bool
+
+
+@dataclass
+class DirectionsPromptInputs:
+    chapters_payload: str
+    plan_excerpt: str
+    relevant_context: str
+    biz: ProjectBizSnapshot
+    context_truncated: bool
+    expected: list[tuple[str, str]]  # (chapter_id, title)
+
+
+@dataclass
+class OutlinePromptInputs:
+    catalog_basis: str
+    directions: str
+    plan_excerpt: str
+    score_catalog: str
+    hard_facts: str
+    basis_mode: str
+    catalog_lines: list[str]
+    chapter_count: int
+    score_allowlist: set[str]
+    biz: ProjectBizSnapshot
+    context_truncated: bool
+
+
+def _read_md_excerpt(row: ParseResult, *, md_limit: int) -> tuple[str | None, str | None]:
+    """返回 (prompt 摘录, 硬事实扫描窗)。"""
+    if not row.markdown_path:
+        return None, None
+    files_root = Path(get_settings().FILES_ROOT)
+    md_path = files_root / row.markdown_path
+    if not md_path.is_file():
+        return None, None
+    text = md_path.read_text(encoding="utf-8", errors="replace")
+    full = text[:8000]
+    excerpt = text[:md_limit]
+    if len(text) > md_limit:
+        excerpt += "\n…（后文已截断）"
+    return excerpt, full
+
+
+def build_plan_prompt_inputs(db: Session, project_id: str) -> PlanPromptInputs:
+    biz = load_project_biz(db, project_id)
+    row = db.get(ParseResult, project_id)
+    if row is None:
+        return PlanPromptInputs(
+            project_meta="（暂无解析结果）",
+            hard_facts="（无）",
+            catalog_basis="（无）",
+            score_index="（无）",
+            priority_score_details="（无）",
+            overview="（无）",
+            tender_excerpt="（无）",
+            biz=biz,
+            context_truncated=False,
+        )
+
+    overview = _loads(row.overview_json, {})
+    title = None
+    summary = None
+    lot_label = None
+    lot_budget = None
+    meta_parts: list[str] = []
+    catalog_block = "（无）"
+    mode = "score"
+    catalog: list[str] = []
+
+    if isinstance(overview, dict):
+        raw_title = overview.get("title") or overview.get("name")
+        title = str(raw_title).strip() if raw_title else None
+        raw_summary = overview.get("summary") or overview.get("desc")
+        summary = str(raw_summary) if raw_summary else None
+        if title:
+            meta_parts.append(f"项目名称：{title}")
+        if biz.biz_type:
+            meta_parts.append(f"工程类别：{biz.biz_type}")
+        lots = overview.get("lots") if isinstance(overview.get("lots"), list) else []
+        sel = overview.get("selected_lot_id")
+        if sel and lots:
+            hit = next((x for x in lots if isinstance(x, dict) and x.get("id") == sel), None)
+            if hit:
+                name = hit.get("name") or sel
+                att = hit.get("attachment") or ""
+                lot_label = str(name) + (f"（{att}）" if att else "")
+                meta_parts.append(f"写作标段：{lot_label}")
+                if hit.get("budget") is not None and str(hit.get("budget")).strip():
+                    lot_budget = str(hit.get("budget")).strip()
+                    meta_parts.append(f"标段预算金额：{lot_budget} 元")
+        mode, catalog = resolve_catalog_basis(overview)
+        catalog_block = format_catalog_block(mode, catalog)
+
+    md_excerpt, md_full = _read_md_excerpt(row, md_limit=2000)
+    boq_excerpt = str(row.boq_text)[:6000] if getattr(row, "boq_text", None) else None
+    facts = extract_hard_facts(
+        title=title,
+        summary=summary,
+        md_excerpt=md_full or md_excerpt,
+        lot_label=lot_label,
+        lot_budget=lot_budget,
+        boq_excerpt=boq_excerpt,
+        mileage_scan="\n".join(
+            x for x in (summary or "", md_full or md_excerpt or "", boq_excerpt or "") if x
+        ),
+    )
+    scores = _loads(row.scores_json, [])
+    score_index = format_score_short_index(scores, limit=500)
+    priority = format_priority_score_details(scores, limit=12, detail_limit=120)
+    overview_text = (summary or "")[:1600]
+    if summary and len(summary) > 1600:
+        overview_text += "\n…（概况已截断）"
+
+    parts, truncated = assemble_plan_context_parts(
+        hard_facts=format_hard_facts_block(facts),
+        overview=overview_text or "（无）",
+        catalog_basis=catalog_block,
+        score_index=score_index or "（无）",
+        priority_score_details=priority or "（无）",
+        tender_excerpt=md_excerpt or "（无）",
+        budget=PLAN_CONTEXT_BUDGET,
+    )
+    return PlanPromptInputs(
+        project_meta="\n".join(meta_parts) if meta_parts else "（无）",
+        hard_facts=parts["hard_facts"],
+        catalog_basis=parts["catalog_basis"],
+        score_index=parts["score_index"],
+        priority_score_details=parts["priority_score_details"],
+        overview=parts["overview"],
+        tender_excerpt=parts["tender_excerpt"],
+        biz=biz,
+        context_truncated=truncated,
+    )
+
+
+def build_directions_prompt_inputs(
+    db: Session,
+    project_id: str,
+    *,
+    chapters: list[tuple[str, str]],
+    plan_text: str,
+) -> DirectionsPromptInputs:
+    """chapters=[(chapter_id, title), ...]。"""
+    biz = load_project_biz(db, project_id)
+    row = db.get(ParseResult, project_id)
+    hard = "（无）"
+    tender = "（无）"
+    boq = ""
+    if row is not None:
+        overview = _loads(row.overview_json, {})
+        title = None
+        summary = None
+        if isinstance(overview, dict):
+            raw_title = overview.get("title") or overview.get("name")
+            title = str(raw_title).strip() if raw_title else None
+            summary = str(overview.get("summary") or "") or None
+        md_excerpt, md_full = _read_md_excerpt(row, md_limit=1800)
+        boq_excerpt = str(row.boq_text)[:2500] if getattr(row, "boq_text", None) else None
+        facts = extract_hard_facts(
+            title=title,
+            summary=summary,
+            md_excerpt=md_full or md_excerpt,
+            boq_excerpt=boq_excerpt,
+        )
+        hard = format_hard_facts_block(facts)
+        tender = md_excerpt or "（无）"
+        if boq_excerpt:
+            boq = "工程量清单摘录：\n" + boq_excerpt[:1200]
+
+    chapter_lines = []
+    for cid, title in chapters:
+        chapter_lines.append(f"- id={cid}｜{title}")
+    chapters_payload = "\n".join(chapter_lines)
+
+    named, truncated = assemble_named_blocks(
+        [
+            ("hard_facts", hard, 1),
+            ("boq", boq, 2),
+            ("tender", tender, 3),
+        ],
+        budget=DIRECTIONS_CONTEXT_BUDGET - 2000,
+    )
+    relevant = "\n\n".join(
+        x for x in (named.get("hard_facts"), named.get("boq"), named.get("tender")) if x
+    )
+    plan_excerpt = (plan_text or "（尚无写作规划）")[:2000]
+    return DirectionsPromptInputs(
+        chapters_payload=chapters_payload,
+        plan_excerpt=plan_excerpt,
+        relevant_context=relevant or "（无）",
+        biz=biz,
+        context_truncated=truncated,
+        expected=list(chapters),
+    )
+
+
+def build_outline_prompt_inputs(
+    db: Session,
+    project_id: str,
+    *,
+    plan_text: str,
+    directions_block: str | None,
+    catalog_chapters: list[str] | None = None,
+) -> OutlinePromptInputs:
+    from app.domains.plan.context import load_catalog_basis
+
+    biz = load_project_biz(db, project_id)
+    basis_mode, catalog = load_catalog_basis(db, project_id)
+    catalog_block = format_catalog_block(basis_mode, catalog)
+    row = db.get(ParseResult, project_id)
+    scores: Any = []
+    hard = "（无）"
+    if row is not None:
+        scores = _loads(row.scores_json, [])
+        overview = _loads(row.overview_json, {})
+        title = None
+        summary = None
+        if isinstance(overview, dict):
+            raw_title = overview.get("title") or overview.get("name")
+            title = str(raw_title).strip() if raw_title else None
+            summary = str(overview.get("summary") or "") or None
+        md_excerpt, md_full = _read_md_excerpt(row, md_limit=1800)
+        facts = extract_hard_facts(
+            title=title,
+            summary=summary,
+            md_excerpt=md_full or md_excerpt,
+        )
+        hard = format_hard_facts_block(facts)
+
+    score_index = format_score_short_index(scores, limit=500) or "（无）"
+    allowlist = {str(x["id"]) for x in normalize_score_items(scores)}
+    chapters = [c for c in (catalog_chapters or catalog or []) if str(c).strip()]
+    chapter_count = len(chapters) if chapters else max(1, len(catalog) or 8)
+
+    named, truncated = assemble_named_blocks(
+        [
+            ("catalog_basis", catalog_block, 1),
+            ("directions", directions_block or "（无）", 2),
+            ("score_catalog", score_index, 3),
+            ("plan_excerpt", (plan_text or "")[:2500], 4),
+            ("hard_facts", hard, 5),
+        ],
+        budget=OUTLINE_CONTEXT_BUDGET,
+    )
+    return OutlinePromptInputs(
+        catalog_basis=named.get("catalog_basis") or catalog_block,
+        directions=named.get("directions") or "（无）",
+        plan_excerpt=named.get("plan_excerpt") or "（无）",
+        score_catalog=named.get("score_catalog") or score_index,
+        hard_facts=named.get("hard_facts") or hard,
+        basis_mode=basis_mode,
+        catalog_lines=catalog,
+        chapter_count=chapter_count,
+        score_allowlist=allowlist,
+        biz=biz,
+        context_truncated=truncated,
+    )

@@ -20,6 +20,10 @@ class Project(Base):
     )
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     biz_type: Mapped[str] = mapped_column(String(32), nullable=False, default="其他")
+    # 仅「监理检测」使用：监理 / 检测 / 监测 / 组合
+    biz_subtype: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # 仅「其他」使用：用户确认的具体类别，1–80 字
+    biz_detail: Mapped[str | None] = mapped_column(String(80), nullable=True)
     appellation: Mapped[str | None] = mapped_column(String(64), nullable=True)
     current_step: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
     parse_status: Mapped[str | None] = mapped_column(String(32), nullable=True)

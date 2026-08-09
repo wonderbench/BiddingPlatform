@@ -13,10 +13,11 @@ import dayjs from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError, deleteProject, listProjects, type ProjectPublic } from '../../api/client';
+import { EngineeringIndustry } from '../../api/generated/models/engineeringIndustry';
 import { useAuth } from '../../contexts/AuthContext';
 import { EmptyGuide } from '../../components/EmptyGuide';
 import { StageTag } from '../../components/StatusTag';
-import { STAGE_ROUTE, type BidProject, type BidStage, type BizType } from '../../data/mock';
+import { STAGE_ROUTE, type BidProject, type BidStage } from '../../data/mock';
 
 const { RangePicker } = DatePicker;
 
@@ -34,23 +35,17 @@ function mapStep(step: string): BidStage {
   return 'extract';
 }
 
-const BIZ_TYPES: BizType[] = [
-  '道路工程',
-  '道路养护',
-  '市政工程',
-  '桥梁隧道',
-  '房建工程',
-  '监理检测',
-  '其他',
-];
+const BIZ_TYPES = Object.values(EngineeringIndustry);
 
-function mapBizType(biz: string): BizType {
-  if ((BIZ_TYPES as string[]).includes(biz)) return biz as BizType;
-  // 兼容历史招采分类
-  if (biz === '工程') return '道路工程';
-  if (biz === '监理') return '监理检测';
-  if (biz === '货物' || biz === '服务' || biz === '信息化' || biz === 'IT信息') return '其他';
-  return '其他';
+/** 列表展示：合法枚举直出；仅保留最小历史值映射。 */
+function mapBizType(biz: string): string {
+  if ((BIZ_TYPES as string[]).includes(biz)) return biz;
+  if (biz === '监理') return EngineeringIndustry.监理检测;
+  if (biz === '货物' || biz === '服务' || biz === '信息化' || biz === 'IT信息') {
+    return EngineeringIndustry.其他;
+  }
+  // 「工程」等待确认值原样展示，引导用户进解析页确认
+  return biz || EngineeringIndustry.其他;
 }
 
 function toBidProject(p: ProjectPublic): BidProject {
@@ -71,7 +66,7 @@ export function BidsPage() {
   const [list, setList] = useState<BidProject[]>([]);
   const [loading, setLoading] = useState(true);
   const [keyword, setKeyword] = useState('');
-  const [bizType, setBizType] = useState<BizType | '全部'>('全部');
+  const [bizType, setBizType] = useState<string>('全部');
   const [stage, setStage] = useState<BidStage | '全部'>('全部');
   const [range, setRange] = useState<[dayjs.Dayjs, dayjs.Dayjs] | null>(null);
 

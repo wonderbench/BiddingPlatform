@@ -9,21 +9,21 @@ import time
 from sqlalchemy.orm import Session
 
 from app.domains.jobs.models import Job
-from app.domains.plan.context import (
-    build_parse_context,
-    plan_user_prompt,
-)
+from app.domains.plan.prompt_inputs import build_plan_prompt_inputs
 from app.domains.plan.models import WritingPlan
 from app.domains.plan.repository import PlanRepository
 from app.domains.plan.truncate import PLAN_SAFETY_LIMIT, truncate_plan_markdown
+from app.domains.plan.validators import validate_plan_markdown
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.integrations.llm.credentials import resolve_llm_for_user
 from app.integrations.llm import openai_compat
-from app.integrations.llm.prompts import get_prompt
+from app.integrations.llm.prompts import render_plan_generate, resolve_job_prompt_snapshot
+from app.domains.chapters.validators import collect_fact_allowlist
 from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
-from app.integrations.llm.base import ChatMessage, LlmError
+from app.integrations.llm.base import LlmError
+from app.integrations.llm.prompts.base import PromptVersionUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -111,12 +111,44 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         existing.confirmed = False
         db.commit()
 
-    context = build_parse_context(db, project_id, purpose="plan")
-    plan_spec = get_prompt("plan.generate")
-    messages = [
-        ChatMessage(role="system", content=plan_spec.system),
-        ChatMessage(role="user", content=plan_user_prompt(context)),
-    ]
+    try:
+        snapshot = resolve_job_prompt_snapshot(payload, "plan.generate")
+    except PromptVersionUnavailableError as exc:
+        raise PlanJobError(exc.message) from exc
+
+    inputs = build_plan_prompt_inputs(db, project_id)
+    # Worker 使用快照中的行业字段；无快照时才回退当前项目类别
+    if snapshot.resolved_at_execution:
+        biz_type = inputs.biz.biz_type
+        biz_subtype = inputs.biz.biz_subtype
+        biz_detail = inputs.biz.biz_detail
+    else:
+        biz_type = snapshot.biz_type if snapshot.biz_type is not None else inputs.biz.biz_type
+        biz_subtype = (
+            snapshot.biz_subtype if snapshot.biz_subtype is not None else inputs.biz.biz_subtype
+        )
+        biz_detail = (
+            snapshot.biz_detail if snapshot.biz_detail is not None else inputs.biz.biz_detail
+        )
+
+    rendered = render_plan_generate(
+        project_meta=inputs.project_meta,
+        hard_facts=inputs.hard_facts,
+        catalog_basis=inputs.catalog_basis,
+        score_index=inputs.score_index,
+        priority_score_details=inputs.priority_score_details,
+        overview=inputs.overview,
+        tender_excerpt=inputs.tender_excerpt,
+        biz_type=biz_type,
+        biz_subtype=biz_subtype,
+        biz_detail=biz_detail,
+        version=snapshot.version,
+    )
+    if inputs.context_truncated:
+        from dataclasses import replace
+
+        rendered = replace(rendered, context_truncated=True)
+    messages = list(rendered.messages)
 
     last_commit_len = 0
     last_commit_at = 0.0  # 迫使首包立刻落库
@@ -151,6 +183,8 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
+            temperature=rendered.temperature,
+            max_tokens=rendered.max_tokens,
             on_delta=_commit_partial,
         )
         content = llm_out.content
@@ -167,6 +201,12 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
             operation="gen_plan",
             status="failed",
             error_code="llm_error",
+            prompt_key=rendered.key,
+            prompt_version=rendered.version,
+            rendered_prompt_hash=rendered.prompt_hash,
+            input_chars=rendered.input_chars,
+            requested_max_tokens=rendered.max_tokens,
+            context_truncated=rendered.context_truncated,
         )
         # 失败：恢复正式稿，清除 draft
         failed = db.get(WritingPlan, project_id)
@@ -220,7 +260,65 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
     if final_pre is not None and int(getattr(final_pre, "revision", 1) or 1) != expected_revision:
         raise PlanJobError("规划稿版本已变更，已取消发布")
 
+    # finish_reason=length 不得发布
+    if (llm_out.finish_reason or "").strip().lower() == "length":
+        failed = db.get(WritingPlan, project_id)
+        if failed is not None:
+            meta = {}
+            try:
+                parsed = json.loads(failed.meta_json or "{}")
+                if isinstance(parsed, dict):
+                    meta = parsed
+            except json.JSONDecodeError:
+                meta = {}
+            prior = meta.get("prior_content_md")
+            if isinstance(prior, str):
+                failed.content_md = prior
+            meta.pop("draft_md", None)
+            meta.pop("prior_content_md", None)
+            meta["generating"] = False
+            meta["failed"] = True
+            meta["fail_reason"] = "finish_reason=length"
+            failed.meta_json = json.dumps(meta, ensure_ascii=False)
+            db.commit()
+        actor = db.get(User, user_id)
+        record_usage(
+            db,
+            user_id=user_id,
+            username=actor.username if actor else None,
+            project_id=project_id,
+            job_id=job.id,
+            provider=resolved.model_ref,
+            model=resolved.model_id,
+            operation="gen_plan",
+            status="failed",
+            error_code="finish_length",
+            prompt_key=rendered.key,
+            prompt_version=rendered.version,
+            rendered_prompt_hash=rendered.prompt_hash,
+            input_chars=rendered.input_chars,
+            requested_max_tokens=rendered.max_tokens,
+            finish_reason=llm_out.finish_reason,
+            context_truncated=rendered.context_truncated,
+            validation_status="failed",
+        )
+        raise PlanJobError("规划因输出长度截断不完整，不予发布")
+
     content, truncated = truncate_plan_markdown(content)
+    fact_allowlist = collect_fact_allowlist(
+        inputs.hard_facts,
+        inputs.overview,
+        inputs.tender_excerpt,
+        inputs.score_index,
+        inputs.priority_score_details,
+        inputs.catalog_basis,
+    )
+    validation = validate_plan_markdown(
+        content,
+        finish_reason=llm_out.finish_reason,
+        require_length=False,
+        fact_allowlist=fact_allowlist,
+    )
     actor = db.get(User, user_id)
     record_usage(
         db,
@@ -235,6 +333,17 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         completion_tokens=llm_out.usage.completion_tokens,
         total_tokens=llm_out.usage.total_tokens,
         status="succeeded",
+        duration_ms=llm_out.duration_ms,
+        ttft_ms=llm_out.ttft_ms,
+        prompt_key=rendered.key,
+        prompt_version=rendered.version,
+        rendered_prompt_hash=rendered.prompt_hash,
+        input_chars=rendered.input_chars,
+        output_chars=len(content or ""),
+        requested_max_tokens=rendered.max_tokens,
+        finish_reason=llm_out.finish_reason,
+        context_truncated=rendered.context_truncated,
+        retries=llm_out.retries,
     )
 
     final = db.get(WritingPlan, project_id) or WritingPlan(project_id=project_id)
@@ -250,9 +359,11 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         failed=False,
         draft_md=None,
         prior_content_md=None,
-        prompt_key=plan_spec.key,
-        prompt_version=plan_spec.version,
-        prompt_hash=plan_spec.content_hash,
+        prompt_key=rendered.key,
+        prompt_version=rendered.version,
+        prompt_hash=rendered.prompt_hash,
+        plan_chars=validation.char_count,
+        plan_validation_ok=validation.ok,
     )
     # _merge_meta 会写入 null 键；显式去掉恢复字段
     try:
@@ -271,4 +382,11 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         "chars": len(content),
         "model_ref": resolved.model_ref,
         "truncated": truncated,
+        "prompt_key": rendered.key,
+        "prompt_version": rendered.version,
+        **(
+            {"resolved_at_execution": True}
+            if snapshot.resolved_at_execution
+            else {}
+        ),
     }
