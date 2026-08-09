@@ -56,6 +56,7 @@ def _annotate_absent_modules(structure: dict) -> dict:
 def _checkpoint(
     db: Session,
     job: Job,
+    claim: ExecutionClaim,
     project_id: str,
     structure: dict,
     *,
@@ -66,7 +67,7 @@ def _checkpoint(
     """阶段完成：仅发 Job preview（不中途 upsert，避免冲掉用户已保存评分/概况）。"""
     _ = project_id, markdown_path
     structure = _annotate_absent_modules(structure)
-    publish_parse_preview(db, job, structure, stage=stage, running=running)
+    publish_parse_preview(db, job, structure, claim=claim, stage=stage, running=running)
 
 
 
@@ -151,14 +152,15 @@ def _publish_parse_result(
     *,
     markdown_path: str | None,
     job: Job | None = None,
+    claim: ExecutionClaim | None = None,
 ) -> str:
     """评分兜底目录 → 完成度 → 落库；返回 parse_status。"""
     structure = _annotate_absent_modules(structure)
     structure = _preserve_prior_scores_on_failure(db, project_id, structure)
     structure = _fill_tech_dir_from_scores(structure)
     parse_status = apply_parse_completeness(structure)
-    if job is not None:
-        publish_parse_preview(db, job, structure, stage="done")
+    if job is not None and claim is not None:
+        publish_parse_preview(db, job, structure, claim=claim, stage="done")
     upsert_parse_result(
         db,
         project_id,
@@ -232,6 +234,7 @@ def _enrich_after_heuristic(
     db: Session,
     *,
     job: Job,
+    claim: ExecutionClaim,
     text: str,
     structure: dict,
     quality_tier: str,
@@ -256,6 +259,7 @@ def _enrich_after_heuristic(
     _checkpoint(
         db,
         job,
+        claim,
         project_id,
         structure,
         markdown_path=markdown_path,
@@ -283,7 +287,7 @@ def _enrich_after_heuristic(
             quality["overview_extract"] = "preserved_on_score_refresh"
             structure["quality"] = quality
     else:
-        publish_parse_preview(db, job, structure, stage="overview", running="overview")
+        publish_parse_preview(db, job, structure, claim=claim, stage="overview", running="overview")
         structure = enrich_structure_with_llm_overview(
             db,
             user_id=job.user_id,
@@ -297,6 +301,7 @@ def _enrich_after_heuristic(
         _checkpoint(
             db,
             job,
+            claim,
             project_id,
             structure,
             markdown_path=markdown_path,
@@ -380,6 +385,7 @@ def _enrich_after_heuristic(
         _checkpoint(
             db,
             job,
+            claim,
             project_id,
             out,
             markdown_path=markdown_path,
@@ -387,7 +393,7 @@ def _enrich_after_heuristic(
         )
         return out
 
-    publish_parse_preview(db, job, structure, stage="scores", running="scores")
+    publish_parse_preview(db, job, structure, claim=claim, stage="scores", running="scores")
     structure = enrich_structure_with_llm_scores(
         db,
         user_id=job.user_id,
@@ -411,6 +417,7 @@ def _enrich_after_heuristic(
     _checkpoint(
         db,
         job,
+        claim,
         project_id,
         out,
         markdown_path=markdown_path,
@@ -460,6 +467,7 @@ def handle_parse_markdown(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     structure = _enrich_after_heuristic(
         db,
         job=job,
+        claim=claim,
         text=text,
         structure=structure,
         quality_tier=quality_tier,
@@ -475,7 +483,7 @@ def handle_parse_markdown(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     # MD 路径直接复用已上传文件作为 markdown_path
     _assert_publish(db, job, claim)
     parse_status = _publish_parse_result(
-        db, project_id, structure, markdown_path=source.path, job=job
+        db, project_id, structure, markdown_path=source.path, job=job, claim=claim
     )
     return {
         "project_id": project_id,
@@ -513,6 +521,7 @@ def handle_extract_structure(db: Session, job: Job, claim: ExecutionClaim) -> di
     structure = _enrich_after_heuristic(
         db,
         job=job,
+        claim=claim,
         text=text,
         structure=structure,
         quality_tier=quality_tier,
@@ -529,7 +538,7 @@ def handle_extract_structure(db: Session, job: Job, claim: ExecutionClaim) -> di
 
     _assert_publish(db, job, claim)
     parse_status = _publish_parse_result(
-        db, project_id, structure, markdown_path=markdown_path, job=job
+        db, project_id, structure, markdown_path=markdown_path, job=job, claim=claim
     )
     return {
         "project_id": project_id,
@@ -631,6 +640,7 @@ def handle_parse_mineru(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     structure = _enrich_after_heuristic(
         db,
         job=job,
+        claim=claim,
         text=md_text,
         structure=structure,
         quality_tier=quality_tier,
@@ -644,7 +654,7 @@ def handle_parse_mineru(db: Session, job: Job, claim: ExecutionClaim) -> dict:
         structure["quality"] = quality
     _assert_publish(db, job, claim)
     parse_status = _publish_parse_result(
-        db, project_id, structure, markdown_path=md_rel, job=job
+        db, project_id, structure, markdown_path=md_rel, job=job, claim=claim
     )
     return {
         "project_id": project_id,

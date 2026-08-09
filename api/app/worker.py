@@ -183,6 +183,10 @@ def process_one(db: Session, worker_id: str) -> bool:
             result = {**result, "outcome": "succeeded"}
         if formal and job.cancel_requested and isinstance(result, dict):
             result = {**result, "cancel_requested_after_publish": True}
+        if isinstance(result, dict):
+            from app.domains.jobs.progress import merge_terminal_result
+
+            result = merge_terminal_result(job, result)
         ok = repo.mark_succeeded(
             job,
             json.dumps(result, ensure_ascii=False),

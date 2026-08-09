@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.domains.jobs.models import Job
-from app.domains.jobs.progress import publish_job_progress
+from app.domains.jobs.fencing import ExecutionClaim
+from app.domains.jobs.progress import merge_job_snapshot
 from app.domains.outline.llm_schemas import WordLengthLlmOutput
 from app.domains.outline.models import OutlineNode
 from app.domains.outline.repository import OutlineRepository
@@ -78,6 +79,7 @@ def assign_gears_via_llm(
     db: Session,
     job: Job,
     *,
+    claim: ExecutionClaim,
     project_id: str,
     user_id: str,
     leaves: list[OutlineNode],
@@ -188,11 +190,10 @@ def assign_gears_via_llm(
                 bi,
                 exc,
             )
-            from app.domains.jobs.progress import merge_job_snapshot
-
             merge_job_snapshot(
                 db,
                 job,
+                claim,
                 stream="alloc_word_length",
                 batch=bi + 1,
                 total_batches=total_batches,
@@ -200,11 +201,10 @@ def assign_gears_via_llm(
             )
             continue
 
-        from app.domains.jobs.progress import merge_job_snapshot
-
         merge_job_snapshot(
             db,
             job,
+            claim,
             stream="alloc_word_length",
             batch=bi + 1,
             total_batches=total_batches,

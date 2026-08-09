@@ -122,6 +122,8 @@ def test_seed_and_update_direction_via_service(client: TestClient) -> None:
         from app.domains.projects.models import Project
         from app.domains.jobs.models import Job
         from app.domains.outline.models import OutlineDirection
+        from app.domains.outline.errors import OutlineBusyError
+        from app.domains.outline.write_lock import release_outline_write_lock
 
         project = Project(
             id="proj-dir-2",
@@ -170,6 +172,16 @@ def test_seed_and_update_direction_via_service(client: TestClient) -> None:
         assert listed.items[0].title == "章A"
         assert listed.items[0].content_md == ""
         row_id = listed.items[1].id
+        # 目录写锁持有期间禁止人工改方向
+        with pytest.raises(OutlineBusyError):
+            svc.update_direction(
+                user,
+                project.id,
+                row_id,
+                OutlineDirectionUpdateRequest(content_md="强调质量体系与验收闭环。"),
+            )
+        release_outline_write_lock(session, project_id=project.id, job_id=job.id)
+        session.commit()
         updated = svc.update_direction(
             user,
             project.id,

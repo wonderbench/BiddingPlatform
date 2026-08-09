@@ -9,6 +9,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.domains.jobs.fencing import ExecutionClaim
 from app.domains.jobs.models import Job
 from app.domains.jobs.progress import publish_job_progress
 
@@ -158,6 +159,7 @@ def publish_parse_preview(
     job: Job,
     structure: dict[str, Any],
     *,
+    claim: ExecutionClaim,
     stage: str,
     running: str | None = None,
 ) -> None:
@@ -166,4 +168,5 @@ def publish_parse_preview(
         db,
         job,
         build_parse_preview(structure, stage=stage, running=running),
+        claim=claim,
     )

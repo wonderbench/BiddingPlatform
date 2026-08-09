@@ -82,6 +82,7 @@ def _chat_json_array(
     *,
     db: Session,
     job: Job,
+    claim: ExecutionClaim,
     user_id: str,
     project_id: str,
     resolved,
@@ -118,6 +119,7 @@ def _chat_json_array(
         merge_job_snapshot(
             db,
             job,
+            claim,
             stream=operation,
             nodes=nodes,
             item_count=last_item_n,
@@ -264,6 +266,7 @@ def handle_outline_ai_expand(db: Session, job: Job, claim: ExecutionClaim) -> di
     raw_items = _chat_json_array(
         db=db,
         job=job,
+        claim=claim,
         user_id=user_id,
         project_id=project_id,
         resolved=resolved,
@@ -345,6 +348,7 @@ def handle_outline_ai_optimize(db: Session, job: Job, claim: ExecutionClaim) -> 
     raw_items = _chat_json_array(
         db=db,
         job=job,
+        claim=claim,
         user_id=user_id,
         project_id=project_id,
         resolved=resolved,
@@ -456,6 +460,7 @@ def handle_outline_ai_diff(db: Session, job: Job, claim: ExecutionClaim) -> dict
     raw_items = _chat_json_array(
         db=db,
         job=job,
+        claim=claim,
         user_id=user_id,
         project_id=project_id,
         resolved=resolved,

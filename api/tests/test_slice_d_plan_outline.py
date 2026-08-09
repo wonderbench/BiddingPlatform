@@ -70,7 +70,7 @@ def test_directions_dto_id_matching() -> None:
         }
     )
     dto.assert_matches_chapters([("c1", "第一章"), ("c2", "第二章")])
-    with pytest.raises(ValueError, match="chapter_id"):
+    with pytest.raises(ValueError, match="chapter_key"):
         dto.assert_matches_chapters([("x1", "第一章"), ("c2", "第二章")])
 
 

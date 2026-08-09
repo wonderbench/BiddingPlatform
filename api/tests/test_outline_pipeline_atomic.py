@@ -168,6 +168,25 @@ def _patch_llm(monkeypatch: pytest.MonkeyPatch, fake_stream) -> None:
         "app.domains.outline.llm_schemas.DirectionsLlmOutput.assert_matches_chapters",
         lambda self, expected: None,
     )
+    monkeypatch.setattr(
+        "app.domains.outline.llm_schemas.OutlineLlmOutput.assert_l1_chapter_keys",
+        lambda self, allowlist: None,
+    )
+
+    def _stamp_l1(nodes, allowlist_keys, dto_nodes=None):
+        keys = [str(x).strip() for x in allowlist_keys if str(x).strip()]
+        l1 = sorted(
+            [n for n in nodes if int(getattr(n, "level", 0) or 0) == 1],
+            key=lambda n: n.sort,
+        )
+        for node, ck in zip(l1, keys):
+            node.chapter_key = ck
+
+    monkeypatch.setattr(
+        outline_handlers,
+        "_apply_l1_chapter_keys_from_allowlist",
+        _stamp_l1,
+    )
 
 
 def _dir_items_body() -> str:

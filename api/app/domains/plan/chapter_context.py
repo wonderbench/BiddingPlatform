@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy.orm import Session
+from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.domains.parse.evidence_pack import collect_evidence_regions
@@ -389,11 +390,17 @@ def _filter_overlapping_scores(
     *,
     chapter_title: str,
     work_object: str,
+    prefer_refs: list[str] | tuple[str, ...] | None = None,
     limit: int = 8,
 ) -> str:
     items = normalize_score_items(scores)
     if not items:
         return ""
+    ref_set = {str(x).strip() for x in (prefer_refs or []) if str(x).strip()}
+    if ref_set:
+        picked = [it for it in items if str(it.get("id") or "").strip() in ref_set]
+        if picked:
+            return format_priority_score_details(picked, limit=limit, detail_limit=100)
     tokens = _chapter_needles(chapter_title, work_object)
     ranked: list[tuple[float, dict[str, Any]]] = []
     for item in items:
@@ -440,6 +447,8 @@ def _filter_overlapping_requirements(
     )
 
 
+
+
 def _evidence_snippets(
     regions: list[dict[str, Any]],
     *,
@@ -447,29 +456,45 @@ def _evidence_snippets(
     work_object: str,
     per_region: int = 400,
 ) -> str:
-    """仅截取与章名/对象 token 命中的合同/标准窗口；无命中不回退各区文首。"""
+    """按标题切块 + 轻量相似度取合同/标准窗口；无命中不回退各区文首。"""
     tokens = _chapter_needles(chapter_title, work_object)
-    parts: list[str] = []
+    ranked: list[tuple[float, str]] = []
     for region in regions:
         key = str(region.get("key") or "")
         if key not in ("procurement", "contract", "front_table"):
             continue
         label = str(region.get("label") or key)
-        text = str(region.get("text") or "")
-        hit_at = -1
-        for tok in tokens:
-            i = text.find(tok)
-            if i >= 0 and (hit_at < 0 or i < hit_at):
-                hit_at = i
-        if hit_at < 0:
-            # 无章级 token 命中：跳过，避免各章共用同一文首
+        body = str(region.get("text") or "")
+        if not body.strip():
             continue
-        start = max(0, hit_at - 40)
-        chunk = text[start : start + per_region].strip()
-        if chunk:
-            parts.append(f"【{label}】{chunk}")
-        if len(parts) >= 3:
-            break
+        chunks: list[str] = []
+        buf: list[str] = []
+        for line in body.splitlines():
+            if _HEADING_RE.match(line) or (not line.strip() and buf):
+                if buf:
+                    chunks.append("\n".join(buf).strip())
+                    buf = []
+                if line.strip():
+                    buf.append(line)
+            else:
+                buf.append(line)
+        if buf:
+            chunks.append("\n".join(buf).strip())
+        if not chunks:
+            chunks = [body[:per_region]]
+        for chunk in chunks:
+            if not chunk:
+                continue
+            sc = _fuzzy_overlap_score(chunk[:800], tokens)
+            if sc < _SCORE_MATCH_THRESHOLD:
+                if not any(tok in chunk for tok in tokens):
+                    continue
+                sc = max(sc, _SCORE_MATCH_THRESHOLD)
+            snippet = chunk[:per_region].strip()
+            if snippet:
+                ranked.append((sc, f"【{label}】{snippet}"))
+    ranked.sort(key=lambda x: x[0], reverse=True)
+    parts = [p for _, p in ranked[:3]]
     return "\n".join(parts)
 
 
@@ -530,6 +555,117 @@ def format_chapter_context_compact(
     return "\n".join(lines).strip()
 
 
+
+def _resolve_outline_query_fields(
+    db: Session,
+    query: ChapterQuery,
+    *,
+    nodes_map: dict[str, Any] | None = None,
+) -> ChapterQuery:
+    """按 outline_node_id / chapter_key 补齐祖先、L1 方向与有效评分引用。"""
+    from app.domains.outline.models import OutlineDirection
+    from app.domains.outline.repository import OutlineRepository
+
+    title = (query.title or "").strip()
+    ancestor_titles = list(query.ancestor_titles or ())
+    l1_direction_md = (query.l1_direction_md or "").strip()
+    chapter_key = (query.chapter_key or "").strip() or None
+    effective_refs = list(query.effective_score_refs or ())
+    outline_node_id = (query.outline_node_id or "").strip() or None
+
+    repo = OutlineRepository(db)
+    flat = list(nodes_map.values()) if nodes_map else repo.list_flat(query.project_id)
+    by_id = {n.id: n for n in flat} if flat else {}
+
+    node = by_id.get(outline_node_id) if outline_node_id else None
+    if node is None and chapter_key:
+        for n in flat:
+            if int(getattr(n, "level", 0) or 0) == 1 and (getattr(n, "chapter_key", None) or "").strip() == chapter_key:
+                node = n
+                outline_node_id = n.id
+                break
+    if node is None and title and not outline_node_id:
+        for n in flat:
+            if (n.title or "").strip() == title:
+                node = n
+                outline_node_id = n.id
+                break
+
+    if node is not None:
+        if not title:
+            title = (node.title or "").strip()
+        # 祖先路径
+        if not ancestor_titles:
+            chain: list[str] = []
+            cur = node
+            guard = 0
+            while cur is not None and guard < 16:
+                parent_id = getattr(cur, "parent_id", None)
+                if not parent_id:
+                    break
+                parent = by_id.get(parent_id)
+                if parent is None:
+                    break
+                chain.append((parent.title or "").strip())
+                cur = parent
+                guard += 1
+            ancestor_titles = list(reversed([x for x in chain if x]))
+        # L1
+        cur = node
+        guard = 0
+        while cur is not None and int(getattr(cur, "level", 0) or 0) > 1 and guard < 16:
+            parent = by_id.get(getattr(cur, "parent_id", None))
+            if parent is None:
+                break
+            cur = parent
+            guard += 1
+        l1 = cur if cur is not None and int(getattr(cur, "level", 0) or 0) == 1 else None
+        if l1 is not None:
+            chapter_key = (getattr(l1, "chapter_key", None) or "").strip() or chapter_key
+            if not l1_direction_md and chapter_key:
+                drow = db.scalars(
+                    select(OutlineDirection).where(
+                        OutlineDirection.project_id == query.project_id,
+                        OutlineDirection.chapter_key == chapter_key,
+                    )
+                ).first()
+                if drow is None:
+                    # 标题兜底仅用于历史无 key 数据
+                    for d in repo.list_directions(query.project_id):
+                        if (d.title or "").strip() == (l1.title or "").strip():
+                            drow = d
+                            break
+                if drow is not None:
+                    l1_direction_md = (drow.content_md or "").strip()
+        # effective score refs：自身 → 向上继承
+        if not effective_refs:
+            walk = node
+            g = 0
+            while walk is not None and g < 16:
+                refs = repo.loads_score_refs(getattr(walk, "score_refs_json", None))
+                if refs:
+                    effective_refs = [str(x) for x in refs if str(x).strip()]
+                    break
+                parent_id = getattr(walk, "parent_id", None)
+                walk = by_id.get(parent_id) if parent_id else None
+                g += 1
+
+    return ChapterQuery(
+        project_id=query.project_id,
+        chapter_key=chapter_key,
+        outline_node_id=outline_node_id,
+        title=title,
+        ancestor_titles=tuple(ancestor_titles),
+        l1_direction_md=l1_direction_md,
+        effective_score_refs=tuple(effective_refs),
+        project_role=query.project_role,
+        work_object=query.work_object,
+        biz_type=query.biz_type,
+        biz_subtype=query.biz_subtype,
+        biz_detail=query.biz_detail,
+    )
+
+
 @dataclass(frozen=True)
 class ChapterQuery:
     """章级工程上下文唯一查询键；禁止入口内按 sort/标题猜绑方向。"""
@@ -557,7 +693,7 @@ def assemble_chapter_context(
     nodes_map: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """唯一装配入口：按 ChapterQuery 产出 ChapterContextPack 字典。"""
-    _ = nodes_map
+    query = _resolve_outline_query_fields(db, query, nodes_map=nodes_map)
     project = db.get(Project, query.project_id)
     row = db.get(ParseResult, query.project_id)
     overview: dict[str, Any] = {}
@@ -603,22 +739,23 @@ def assemble_chapter_context(
         raw = overview.get("title") or overview.get("name")
         title = str(raw).strip() if raw else ""
 
-    # 已确认 role / biz → 不得再猜；仅缺省时关键词推断
-    role = (query.project_role or "").strip()
-    if role not in PROJECT_ROLES:
-        role = ""
+    # 已确认工程类别优先；禁止标题/关键词推断覆盖已确认 biz
     confirmed_biz_role = role_from_project_biz(biz_type, biz_subtype)
-    if not role and confirmed_biz_role and confirmed_biz_role in PROJECT_ROLES:
+    if confirmed_biz_role and confirmed_biz_role in PROJECT_ROLES:
         role = confirmed_biz_role
-    if not role and not confirmed_biz_role:
-        role = infer_project_role(
-            project_title=title,
-            overview=overview,
-            md_excerpt=md_excerpt,
-            evidence_regions=regions,
-        )
-    if not role:
-        role = "其他"
+    else:
+        role = (query.project_role or "").strip()
+        if role not in PROJECT_ROLES:
+            role = ""
+        if not role:
+            role = infer_project_role(
+                project_title=title,
+                overview=overview,
+                md_excerpt=md_excerpt,
+                evidence_regions=regions,
+            )
+        if not role:
+            role = "其他"
 
     work_object = (query.work_object or "").strip()
     if work_object not in WORK_OBJECTS:
@@ -641,7 +778,10 @@ def assemble_chapter_context(
                 break
 
     score_details = _filter_overlapping_scores(
-        scores, chapter_title=query.title, work_object=work_object
+        scores,
+        chapter_title=query.title,
+        work_object=work_object,
+        prefer_refs=list(query.effective_score_refs or ()),
     )
     requirements = _filter_overlapping_requirements(
         scope, chapter_title=query.title, work_object=work_object
