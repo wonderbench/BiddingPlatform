@@ -42,6 +42,8 @@ from app.domains.knowledge.schemas import (
     KnowledgeEvidenceListPublic,
     KnowledgeEvidencePublic,
     KnowledgeItemPublic,
+    KnowledgeReferenceListPublic,
+    KnowledgeReferencePublic,
     OutlineNodeKnowledgePolicy,
     ProjectKnowledgePolicy,
 )
@@ -72,6 +74,8 @@ PUBLIC_DTO_MODELS: tuple[type[BaseModel], ...] = (
     KnowledgeItemPublic,
     KnowledgeEvidencePublic,
     KnowledgeEvidenceListPublic,
+    KnowledgeReferencePublic,
+    KnowledgeReferenceListPublic,
     GalleryPublic,
     GalleryImagePublic,
     ImageReferencePublic,

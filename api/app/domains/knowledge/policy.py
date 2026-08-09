@@ -152,7 +152,11 @@ class KnowledgePolicyService:
             )
             return
         valid: list[str] = []
+        seen: set[str] = set()
         for kid in ids:
+            if kid in seen:
+                continue
+            seen.add(kid)
             item = self._knowledge.get_visible_for_user(kid, project.user_id)
             if item is not None and item.status == KnowledgeStatus.READY.value:
                 valid.append(kid)
@@ -276,7 +280,24 @@ class KnowledgePolicyService:
         except ValueError:
             mode = OutlineNodeKnowledgeMode.INHERIT
         ids = self._list_node_ref_ids(node.id) if mode == OutlineNodeKnowledgeMode.SELECTED else []
+        # 空 selected 对外降级为 inherit，避免响应校验 ValueError → 500
+        if mode == OutlineNodeKnowledgeMode.SELECTED and not ids:
+            return OutlineNodeKnowledgePolicy(
+                mode=OutlineNodeKnowledgeMode.INHERIT,
+                knowledge_ids=[],
+            )
         return OutlineNodeKnowledgePolicy(mode=mode, knowledge_ids=ids)
+
+    def _dedupe_ids(self, knowledge_ids: list[str]) -> list[str]:
+        seen: set[str] = set()
+        out: list[str] = []
+        for kid in knowledge_ids:
+            cleaned = str(kid).strip()
+            if not cleaned or cleaned in seen:
+                continue
+            seen.add(cleaned)
+            out.append(cleaned)
+        return out
 
     def _write_project_policy(
         self,
@@ -286,6 +307,7 @@ class KnowledgePolicyService:
         knowledge_ids: list[str],
         selected_by: str | None,
     ) -> None:
+        knowledge_ids = self._dedupe_ids(knowledge_ids)
         project.knowledge_mode = mode
         # 双写旧 JSON，兼容窗
         project.knowledge_ids_json = (
@@ -314,6 +336,7 @@ class KnowledgePolicyService:
         knowledge_ids: list[str],
         selected_by: str | None,
     ) -> None:
+        knowledge_ids = self._dedupe_ids(knowledge_ids)
         node.knowledge_mode = mode
         self._db.execute(
             delete(OutlineNodeKnowledgeRef).where(

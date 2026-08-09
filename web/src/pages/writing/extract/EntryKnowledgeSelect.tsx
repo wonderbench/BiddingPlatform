@@ -102,9 +102,12 @@ export function EntryKnowledgeSelect({
         onChange={(e) => {
           const nextMode = e.target.value as ProjectKnowledgeMode;
           setMode(nextMode);
-          const nextIds = nextMode === 'selected' ? ids : [];
-          if (nextMode !== 'selected') setIds([]);
-          void persist({ mode: nextMode, knowledge_ids: nextIds });
+          if (nextMode === 'selected') {
+            // 先切本地 UI，待用户选满至少一份后再持久化（空 selected 会被后端拒绝）
+            return;
+          }
+          setIds([]);
+          void persist({ mode: nextMode, knowledge_ids: [] });
         }}
         style={{ marginBottom: 8 }}
       />

@@ -252,6 +252,33 @@ class ChapterService:
                     stale=stale,
                 )
             )
+        # 旧稿仅有 knowledge_hits、无证据行：回退展示 legacy_unverifiable
+        if not items:
+            for order, hit in enumerate(
+                _parse_knowledge_hits(chapter.knowledge_hits_json),
+                start=1,
+            ):
+                items.append(
+                    KnowledgeEvidencePublic(
+                        id=f"legacy:{chapter.id}:{hit.id}:{order}",
+                        chapter_id=chapter.id,
+                        job_id=None,
+                        chapter_version=int(chapter.version or 1),
+                        knowledge_item_id=hit.id,
+                        knowledge_title_snapshot=hit.title,
+                        chunk_id=None,
+                        heading_path="",
+                        retrieval_mode=KnowledgeRetrievalMode.LEGACY_UNVERIFIABLE,
+                        item_content_hash=None,
+                        excerpt_text="（历史版本仅记录资料标题，无可核验摘录）",
+                        excerpt_hash="",
+                        prompt_order=order,
+                        retriever_version="legacy",
+                        knowledge_revision=None,
+                        created_at=chapter.updated_at,
+                        stale=False,
+                    )
+                )
         return KnowledgeEvidenceListPublic(
             items=items,
             unused_reason=chapter.knowledge_unused_reason,

@@ -18,6 +18,7 @@ import {
   type WritingStyle,
 } from './writeMeta';
 import { buildKnowledgeSelectOptionGroups } from '../../knowledge/knowledgeLabels';
+import { NodeKnowledgePolicyFields } from './NodeKnowledgePolicyFields';
 import styles from './WriteParagraphSettingsModal.module.css';
 
 const PARAGRAPH_MODE_OPTS: {
@@ -284,36 +285,13 @@ export function WriteParagraphSettingsModal({
               </div>
             </div>
 
-            <div className={styles.field}>
-              <span className={styles.label}>知识策略</span>
-              <Select
-                value={knowledgeMode}
-                options={[
-                  { value: 'inherit', label: '继承项目' },
-                  { value: 'selected', label: '指定资料' },
-                  { value: 'none', label: '本章禁用' },
-                ]}
-                onChange={(m: OutlineNodeKnowledgeMode) => {
-                  setKnowledgeMode(m);
-                  if (m !== 'selected') setKnowledgeIds([]);
-                }}
-                style={{ width: 160 }}
-              />
-            </div>
-            {knowledgeMode === 'selected' ? (
-              <div className={styles.field}>
-                <span className={styles.label}>选择知识库</span>
-                <Select
-                  mode="multiple"
-                  allowClear
-                  placeholder="从知识库中选择"
-                  value={knowledgeIds}
-                  options={kbOptions}
-                  onChange={setKnowledgeIds}
-                  optionFilterProp="label"
-                />
-              </div>
-            ) : null}
+                        <NodeKnowledgePolicyFields
+              knowledgeMode={knowledgeMode}
+              knowledgeIds={knowledgeIds}
+              options={kbOptions}
+              onModeChange={setKnowledgeMode}
+              onIdsChange={setKnowledgeIds}
+            />
 
             <div className={styles.field}>
               <div className={styles.fieldHead}>
@@ -444,36 +422,13 @@ export function WriteParagraphSettingsModal({
               </div>
             </div>
 
-            <div className={styles.field}>
-              <span className={styles.label}>知识策略</span>
-              <Select
-                value={knowledgeMode}
-                options={[
-                  { value: 'inherit', label: '继承项目' },
-                  { value: 'selected', label: '指定资料' },
-                  { value: 'none', label: '本章禁用' },
-                ]}
-                onChange={(m: OutlineNodeKnowledgeMode) => {
-                  setKnowledgeMode(m);
-                  if (m !== 'selected') setKnowledgeIds([]);
-                }}
-                style={{ width: 160 }}
-              />
-            </div>
-            {knowledgeMode === 'selected' ? (
-              <div className={styles.field}>
-                <span className={styles.label}>选择知识库</span>
-                <Select
-                  mode="multiple"
-                  allowClear
-                  placeholder="从知识库中选择"
-                  value={knowledgeIds}
-                  options={kbOptions}
-                  onChange={setKnowledgeIds}
-                  optionFilterProp="label"
-                />
-              </div>
-            ) : null}
+                        <NodeKnowledgePolicyFields
+              knowledgeMode={knowledgeMode}
+              knowledgeIds={knowledgeIds}
+              options={kbOptions}
+              onModeChange={setKnowledgeMode}
+              onIdsChange={setKnowledgeIds}
+            />
 
             <div className={styles.field}>
               <span className={styles.label}>正文写作风格</span>

@@ -81,6 +81,20 @@ class KnowledgeFacetsPublic(BaseModel):
     categories: list[KnowledgeFacetCount]
 
 
+class KnowledgeReferencePublic(BaseModel):
+    """项目/节点策略对知识资料的引用位置。"""
+
+    kind: str
+    project_id: str
+    project_title: str
+    node_id: str | None = None
+    node_title: str | None = None
+
+
+class KnowledgeReferenceListPublic(BaseModel):
+    items: list[KnowledgeReferencePublic] = Field(default_factory=list)
+
+
 class ProjectKnowledgePolicy(BaseModel):
     """项目默认知识引用策略。"""
 

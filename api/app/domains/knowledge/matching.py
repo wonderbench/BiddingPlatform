@@ -282,55 +282,31 @@ def match_knowledge_excerpts(
         # selected：范围内全部块打分（FTS 弱命中时仍可用白名单正文）
         candidates = chunking.list_chunks_for_items(db, scope_ids)
     else:
-        # auto：chunk FTS 全局召回，再按所有者可见性过滤
-        fts_hits = fts.search_chunks(
-            db,
-            query,
-            item_ids=None,
-            limit=max(FTS_RECALL_LIMIT, limit * CHUNKS_PER_ITEM * 4),
-        )
-        hit_item_ids = []
-        seen_items: set[str] = set()
-        candidate_ids = []
-        for cid, iid, _rank in fts_hits:
-            candidate_ids.append(cid)
-            if iid not in seen_items:
-                seen_items.add(iid)
-                hit_item_ids.append(iid)
-        scoped_items = repo.get_by_ids_for_match(hit_item_ids, user_id)
-        if not scoped_items and not standards:
-            # 无 FTS 命中时再扫标准编号需可见条目；暂无近期 ready 作兜底范围
-            if standards:
-                scoped_items = repo.list_ready_for_match(user_id, limit=80)
-                _ensure_chunks_for_items(db, scoped_items, files_root)
-            else:
-                return KnowledgeMatchResult(
-                    text="",
-                    hits=[],
-                    unused_reason="no_strong_chunk",
-                    retrieval_mode=resolved_mode,
-                )
+        # auto：先限定所有者可见 ready，再在范围内 chunk FTS（避免他人高分挤占召回窗）
+        scoped_items = repo.list_ready_for_match(user_id, limit=500)
+        if not scoped_items:
+            return KnowledgeMatchResult(
+                text="",
+                hits=[],
+                unused_reason="no_visible_items",
+                retrieval_mode=resolved_mode,
+            )
         by_id = {item.id: item for item in scoped_items}
         scope_ids = list(by_id.keys())
         _ensure_chunks_for_items(db, scoped_items, files_root)
+        fts_hits = fts.search_chunks(
+            db,
+            query,
+            item_ids=scope_ids,
+            limit=max(FTS_RECALL_LIMIT, limit * CHUNKS_PER_ITEM * 4),
+        )
+        candidate_ids = [cid for cid, _iid, _rank in fts_hits]
         all_chunks = chunking.list_chunks_for_items(db, scope_ids)
         by_chunk = {c.id: c for c in all_chunks}
-        allowed = set(scope_ids)
-        candidates = [
-            by_chunk[cid]
-            for cid in candidate_ids
-            if cid in by_chunk and by_chunk[cid].knowledge_item_id in allowed
-        ]
+        candidates = [by_chunk[cid] for cid in candidate_ids if cid in by_chunk]
         if standards:
             std_lower = [s.lower() for s in standards]
             seen = {c.id for c in candidates}
-            # 标准号可能不在 FTS 词法内：在可见 ready 块上补扫
-            if not all_chunks:
-                ready = repo.list_ready_for_match(user_id, limit=80)
-                _ensure_chunks_for_items(db, ready, files_root)
-                for item in ready:
-                    by_id.setdefault(item.id, item)
-                all_chunks = chunking.list_chunks_for_items(db, list(by_id.keys()))
             for chunk in all_chunks:
                 if chunk.id in seen:
                     continue

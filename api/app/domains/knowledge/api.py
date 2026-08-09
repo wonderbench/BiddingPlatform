@@ -83,6 +83,16 @@ def reparse_knowledge(
     return success(data=data.model_dump(mode="json"))
 
 
+@router.get("/{item_id}/references")
+def list_knowledge_references(
+    item_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = KnowledgeService(db).list_references(user.id, item_id)
+    return success(data=data.model_dump(mode="json"))
+
+
 @router.delete("/{item_id}")
 def delete_knowledge(
     item_id: str,

@@ -1466,6 +1466,18 @@ export function deleteKnowledge(id: string): Promise<null> {
   return apiRequest<null>(`/knowledge/${id}`, { method: 'DELETE' });
 }
 
+export function listKnowledgeReferences(
+  id: string,
+): Promise<{ items: Array<{
+  kind: string;
+  project_id: string;
+  project_title: string;
+  node_id?: string | null;
+  node_title?: string | null;
+}> }> {
+  return apiRequest(`/knowledge/${id}/references`);
+}
+
 // status 在 OpenAPI 为 string；framework/report_summary 被展成自由 dict，UI 仍读 groups
 export type AuditProjectPublic = Omit<
   AuditProjectPublicGenerated,

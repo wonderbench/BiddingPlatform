@@ -320,3 +320,136 @@ def test_m33_migration_upgrade_smoke(
         )
 
     get_settings.cache_clear()
+
+
+def test_empty_node_selected_read_degrades_to_inherit(policy_client: TestClient) -> None:
+    """节点 knowledge_mode=selected 但引用表为空时，GET 不得 500。"""
+    from app.domains.outline.models import OutlineNode
+
+    factory = policy_client.sync_session_factory  # type: ignore[attr-defined]
+    session = factory()
+    try:
+        create_user(session, "worker_empty_sel", UserRole.WORKER.value)
+    finally:
+        session.close()
+    headers = {"Authorization": f"Bearer {login_token(policy_client, 'worker_empty_sel')}"}
+    created = policy_client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={"title": "空 selected", "biz_type": "道路工程", "current_step": "extract"},
+    )
+    assert created.status_code == 200, created.text
+    body = created.json()
+    assert body.get("code") == 0, body
+    project_id = body["data"]["id"]
+    # 最小目录
+    leaf_id = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+    policy_client.patch(
+        f"/api/v1/projects/{project_id}/parse-result",
+        headers=headers,
+        json={"overview": {"title": "t", "summary": "s"}, "markdown_text": "# a"},
+    )
+    policy_client.post(
+        f"/api/v1/projects/{project_id}/parse-result/confirm",
+        headers=headers,
+        json={"acknowledge_empty_scores": True},
+    )
+    policy_client.put(
+        f"/api/v1/projects/{project_id}/plan",
+        headers=headers,
+        json={"content_md": "p"},
+    )
+    policy_client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={})
+    put = policy_client.put(
+        f"/api/v1/projects/{project_id}/outline",
+        headers=headers,
+        json={
+            "nodes": [
+                {
+                    "id": leaf_id,
+                    "title": "第一节",
+                    "level": 1,
+                    "target_words": 800,
+                    "sort": 0,
+                }
+            ]
+        },
+    )
+    assert put.status_code == 200
+
+    session = factory()
+    try:
+        node = session.get(OutlineNode, leaf_id)
+        assert node is not None
+        node.knowledge_mode = "selected"
+        session.commit()
+    finally:
+        session.close()
+
+    got = policy_client.get(
+        f"/api/v1/projects/{project_id}/outline/nodes/{leaf_id}/knowledge-policy",
+        headers=headers,
+    )
+    assert got.status_code == 200
+    assert got.json()["data"]["mode"] == "inherit"
+    assert got.json()["data"]["knowledge_ids"] == []
+
+
+def test_knowledge_delete_blocked_when_referenced(policy_client: TestClient) -> None:
+    headers_factory = policy_client.sync_session_factory  # type: ignore[attr-defined]
+    session = headers_factory()
+    try:
+        create_user(session, "worker_kb_inuse", UserRole.WORKER.value)
+    finally:
+        session.close()
+    headers = {"Authorization": f"Bearer {login_token(policy_client, 'worker_kb_inuse')}"}
+    files_root = Path(get_settings().FILES_ROOT)
+    created = policy_client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={"title": "引用保护", "biz_type": "道路工程", "current_step": "extract"},
+    )
+    assert created.status_code == 200, created.text
+    body = created.json()
+    assert body.get("code") == 0, body
+    project_id = body["data"]["id"]
+
+    session = headers_factory()
+    try:
+        from app.domains.auth.models import User
+
+        user = session.query(User).filter_by(username="worker_kb_inuse").one()
+        body = "# 规范\n\n正文"
+        rel = f"knowledge/{user.id}/kb-inuse.md"
+        abs_path = files_root / rel
+        abs_path.parent.mkdir(parents=True, exist_ok=True)
+        abs_path.write_text(body, encoding="utf-8")
+        item = KnowledgeItem(
+            id="kb-inuse-1",
+            user_id=user.id,
+            title="被引用资料",
+            path=rel,
+            status="ready",
+            scope="user",
+            size=len(body),
+        )
+        session.add(item)
+        session.commit()
+    finally:
+        session.close()
+
+    put = policy_client.put(
+        f"/api/v1/projects/{project_id}/knowledge-policy",
+        headers=headers,
+        json={"mode": "selected", "knowledge_ids": ["kb-inuse-1"]},
+    )
+    assert put.status_code == 200, put.text
+
+    refs = policy_client.get("/api/v1/knowledge/kb-inuse-1/references", headers=headers)
+    assert refs.status_code == 200
+    assert len(refs.json()["data"]["items"]) >= 1
+
+    deleted = policy_client.delete("/api/v1/knowledge/kb-inuse-1", headers=headers)
+    assert deleted.status_code == 409
+    assert deleted.json()["code"] == 40988
+    assert deleted.json()["data"]["locations"]

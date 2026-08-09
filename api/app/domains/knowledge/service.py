@@ -20,18 +20,22 @@ from app.domains.knowledge.enums import (
     KnowledgeStatus,
 )
 from app.domains.knowledge.errors import (
+    KnowledgeInUseError,
     KnowledgeNotFoundError,
     KnowledgeReparseError,
     KnowledgeUploadError,
 )
 from app.domains.knowledge.matching import resolve_item_body
 from app.domains.knowledge.models import KnowledgeItem
+from app.domains.knowledge.refs import list_active_knowledge_references
 from app.domains.knowledge.repository import KnowledgeRepository
 from app.domains.knowledge.schemas import (
     KnowledgeContentPublic,
     KnowledgeFacetCount,
     KnowledgeFacetsPublic,
     KnowledgeItemPublic,
+    KnowledgeReferenceListPublic,
+    KnowledgeReferencePublic,
 )
 
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024
@@ -249,6 +253,10 @@ class KnowledgeService:
         if row is None:
             raise KnowledgeNotFoundError()
 
+        locations = list_active_knowledge_references(self._db, item_id)
+        if locations:
+            raise KnowledgeInUseError(locations=locations)
+
         abs_path = self._files_root / row.path
         fts.ensure_schema(self._db)
         fts.delete_item(self._db, row.id)
@@ -257,6 +265,15 @@ class KnowledgeService:
         self._db.commit()
         if abs_path.is_file():
             abs_path.unlink(missing_ok=True)
+
+    def list_references(self, user_id: str, item_id: str) -> KnowledgeReferenceListPublic:
+        row = self._repo.get_visible_for_user(item_id, user_id)
+        if row is None:
+            raise KnowledgeNotFoundError()
+        locs = list_active_knowledge_references(self._db, item_id)
+        return KnowledgeReferenceListPublic(
+            items=[KnowledgeReferencePublic.model_validate(x) for x in locs]
+        )
 
     @staticmethod
     def _safe_filename(name: str) -> str:

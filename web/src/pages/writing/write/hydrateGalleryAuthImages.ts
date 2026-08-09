@@ -8,12 +8,12 @@ const BLOB_IN_MD_RE = /!\[[^\]]*]\((blob:[^)]+)\)/g;
 export function isGalleryAuthImageSrc(src: string | null | undefined): boolean {
   if (!src) return false;
   if (src.startsWith('blob:') || src.startsWith('data:')) return false;
-  try {
-    if (src.startsWith('http://') || src.startsWith('https://')) {
-      const path = new URL(src).pathname;
-      return GALLERY_FILE_SRC_RE.test(path);
-    }
-  } catch {
+  // 拒绝绝对 URL / 协议相对 URL，避免 Markdown 可控外链触发带 Authorization 的跨域请求
+  if (
+    src.startsWith('http://') ||
+    src.startsWith('https://') ||
+    src.startsWith('//')
+  ) {
     return false;
   }
   return GALLERY_FILE_SRC_RE.test(src);

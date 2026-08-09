@@ -31,3 +31,15 @@ class KnowledgeReferenceInvalidError(AppError):
 class KnowledgeReferenceNotReadyError(AppError):
     def __init__(self, message: str = "知识资料尚未就绪，不可引用") -> None:
         super().__init__(message=message, code=40084, http_status=400)
+
+
+class KnowledgeInUseError(AppError):
+    """资料仍被项目/章节策略引用，禁止删除。"""
+
+    def __init__(self, locations: list[dict] | None = None) -> None:
+        super().__init__(
+            message="知识资料仍被引用，无法删除",
+            code=40988,
+            http_status=409,
+            data={"locations": locations or []},
+        )

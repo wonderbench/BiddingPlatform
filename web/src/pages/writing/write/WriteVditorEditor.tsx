@@ -219,7 +219,9 @@ export const WriteVditorEditor = forwardRef<
     const host = hostRef.current;
     if (!vd || !readyRef.current || !host) return;
     try {
-      if (vd.getValue() !== value) {
+      // hydrate 后 DOM 里是 blob:，getValue 可能带回 blob；须消毒后再与受控 value 比较
+      const current = sanitizeGalleryBlobMarkdown(vd.getValue(), host);
+      if (current !== value) {
         vd.setValue(value, true);
         // 切章 / 外部写回：回收旧 blob 并重新鉴权预览
         revokeHydrateRef.current?.();

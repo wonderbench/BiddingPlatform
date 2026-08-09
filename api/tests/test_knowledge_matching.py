@@ -357,3 +357,53 @@ def test_selected_scope_no_cross_user_chunk_leak(
 
     db.close()
     get_settings.cache_clear()
+
+
+def test_auto_scopes_chunk_fts_to_visible_items(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """auto 先限定可见条目再 FTS，他人高分不得挤占召回窗。"""
+    db = _make_db(tmp_path, monkeypatch)
+    files_root = Path(get_settings().FILES_ROOT)
+
+    for item_id, user_id, title, body in [
+        (
+            "owner-weak",
+            "owner-u",
+            "一般养护",
+            "# 养护\n\n弱相关：日常巡查记录表。",
+        ),
+        (
+            "other-strong",
+            "other-u",
+            "施工组织设计专项",
+            "# 施工组织设计\n\nOTHER_STRONG 强相关施工组织设计流水施工。",
+        ),
+    ]:
+        rel = f"knowledge/{user_id}/{item_id}.md"
+        abs_path = files_root / rel
+        abs_path.parent.mkdir(parents=True, exist_ok=True)
+        abs_path.write_text(body, encoding="utf-8")
+        _upsert_item(
+            db,
+            KnowledgeItem(
+                id=item_id,
+                user_id=user_id,
+                title=title,
+                path=rel,
+                status="ready",
+                scope="user",
+                size=len(body),
+            ),
+            files_root,
+        )
+
+    result = match_knowledge_excerpts(
+        db,
+        "owner-u",
+        "施工组织设计",
+        mode="auto",
+    )
+    assert "OTHER_STRONG" not in result.text
+    db.close()
+    get_settings.cache_clear()
