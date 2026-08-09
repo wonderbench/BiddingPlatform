@@ -204,22 +204,35 @@ def _write_meta_prompt_section(meta: dict | None) -> str:
     return "## 本章写作设置\n" + "\n".join(lines)
 
 
-def _explicit_knowledge_ids(meta: dict | None, project: Project | None) -> list[str]:
-    """节点 write_meta.knowledge_ids 优先；否则回退项目级引用。"""
-    if meta is not None:
-        raw_ids = meta.get("knowledge_ids")
-        if isinstance(raw_ids, list):
-            node_ids = [str(x) for x in raw_ids if str(x).strip()]
-            if node_ids:
-                return node_ids
-    if project is not None and project.knowledge_ids_json:
-        try:
-            raw = json.loads(project.knowledge_ids_json)
-            if isinstance(raw, list):
-                return [str(x) for x in raw if str(x).strip()]
-        except json.JSONDecodeError:
-            return []
-    return []
+def _resolve_knowledge_match(
+    db: Session,
+    *,
+    project: Project | None,
+    outline_node_id: str | None,
+    node_title: str,
+    score_query_text: str | None,
+):
+    """按节点/项目策略匹配知识；资产主体固定为 project.user_id。"""
+    from app.domains.knowledge.policy import KnowledgePolicyService
+
+    if project is None:
+        return match_knowledge_excerpts(
+            db,
+            "",
+            node_title,
+            score_query_text=score_query_text,
+            mode="none",
+        )
+    node = db.get(OutlineNode, outline_node_id) if outline_node_id else None
+    effective = KnowledgePolicyService(db).resolve_effective_for_node(project, node)
+    return match_knowledge_excerpts(
+        db,
+        project.user_id,
+        node_title,
+        score_query_text=score_query_text,
+        mode=effective.mode,
+        selected_ids=effective.knowledge_ids or None,
+    )
 
 
 def _chapter_score_prompt_section(
@@ -323,13 +336,12 @@ def _generate_chapter_content(
     meta_section = _write_meta_prompt_section(write_meta)
     score_query_text = score_section.replace("## 本章须响应的评分点\n", "").strip() or None
     project = db.get(Project, project_id)
-    explicit_ids = _explicit_knowledge_ids(write_meta, project)
-    knowledge_match = match_knowledge_excerpts(
+    knowledge_match = _resolve_knowledge_match(
         db,
-        user_id,
-        node_title,
+        project=project,
+        outline_node_id=outline_node_id,
+        node_title=node_title,
         score_query_text=score_query_text,
-        explicit_ids=explicit_ids or None,
     )
     knowledge_ctx = knowledge_match.text
     knowledge_hits = knowledge_match.hits

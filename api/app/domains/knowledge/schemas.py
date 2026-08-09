@@ -2,9 +2,14 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from app.domains.knowledge.enums import KnowledgeScope, KnowledgeStatus
+from app.domains.knowledge.enums import (
+    OutlineNodeKnowledgeMode,
+    ProjectKnowledgeMode,
+    KnowledgeScope,
+    KnowledgeStatus,
+)
 
 
 class KnowledgeItemPublic(BaseModel):
@@ -42,3 +47,40 @@ class KnowledgeFacetCount(BaseModel):
 class KnowledgeFacetsPublic(BaseModel):
     scopes: list[KnowledgeFacetCount]
     categories: list[KnowledgeFacetCount]
+
+
+class ProjectKnowledgePolicy(BaseModel):
+    """项目默认知识引用策略。"""
+
+    mode: ProjectKnowledgeMode = ProjectKnowledgeMode.AUTO
+    knowledge_ids: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_mode_ids(self) -> "ProjectKnowledgePolicy":
+        ids = [x.strip() for x in self.knowledge_ids if x and str(x).strip()]
+        self.knowledge_ids = ids
+        if self.mode == ProjectKnowledgeMode.SELECTED:
+            if not ids:
+                raise ValueError("selected 模式至少选择一份知识资料")
+        elif ids:
+            raise ValueError(f"{self.mode.value} 模式不得携带 knowledge_ids")
+        return self
+
+
+class OutlineNodeKnowledgePolicy(BaseModel):
+    """章节节点知识引用策略。"""
+
+    mode: OutlineNodeKnowledgeMode = OutlineNodeKnowledgeMode.INHERIT
+    knowledge_ids: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_mode_ids(self) -> "OutlineNodeKnowledgePolicy":
+        ids = [x.strip() for x in self.knowledge_ids if x and str(x).strip()]
+        self.knowledge_ids = ids
+        if self.mode == OutlineNodeKnowledgeMode.SELECTED:
+            if not ids:
+                raise ValueError("selected 模式至少选择一份知识资料")
+        elif ids:
+            raise ValueError(f"{self.mode.value} 模式不得携带 knowledge_ids")
+        return self
+

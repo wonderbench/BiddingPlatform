@@ -166,6 +166,7 @@ def test_match_prefers_heading_chunk_not_file_head(
 
 
 def test_explicit_ids_prefer_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """selected 严格白名单：只注入指定条目，不 FTS 补召回。"""
     db = _make_db(tmp_path, monkeypatch)
     files_root = Path(get_settings().FILES_ROOT)
     user_id = "u-kb-explicit"
@@ -200,7 +201,9 @@ def test_explicit_ids_prefer_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     text = result.text
     assert "专项安全管控细则" in text
     assert "无关标题甲" in text
+    assert "流水施工组织设计正文" not in text
     assert any(h.id == "exp1" for h in result.hits)
+    assert all(h.id == "exp1" for h in result.hits)
 
     db.close()
     get_settings.cache_clear()
@@ -253,9 +256,11 @@ def test_zero_score_chunks_do_not_include_file_head(
     assert "未找到与本章强相关的分块" in explicit.text
     assert head_prose not in explicit.text
 
-    # 非显式：弱分块丢弃，不得注入文首散文
+    # 非显式：弱分块丢弃，不得注入文首散文；K1 起也不再注入标题占位
     auto = match_knowledge_excerpts(db, user_id, chapter_title)
     assert head_prose not in auto.text
+    assert "可供参考的标题" not in auto.text
+    assert auto.text == ""
 
     db.close()
     get_settings.cache_clear()

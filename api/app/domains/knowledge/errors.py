@@ -16,3 +16,18 @@ class KnowledgeUploadError(AppError):
 class KnowledgeReparseError(AppError):
     def __init__(self, message: str = "知识库重解析失败") -> None:
         super().__init__(message=message, code=40081, http_status=400)
+
+
+class KnowledgePolicyInvalidError(AppError):
+    def __init__(self, message: str = "知识引用策略不合法") -> None:
+        super().__init__(message=message, code=40082, http_status=400)
+
+
+class KnowledgeReferenceInvalidError(AppError):
+    def __init__(self, message: str = "知识引用无效或不存在") -> None:
+        super().__init__(message=message, code=40083, http_status=400)
+
+
+class KnowledgeReferenceNotReadyError(AppError):
+    def __init__(self, message: str = "知识资料尚未就绪，不可引用") -> None:
+        super().__init__(message=message, code=40084, http_status=400)

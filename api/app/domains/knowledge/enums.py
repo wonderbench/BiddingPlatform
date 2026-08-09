@@ -25,6 +25,22 @@ class KnowledgeCategory(StrEnum):
     OTHER = "other"
 
 
+class ProjectKnowledgeMode(StrEnum):
+    """项目默认知识引用策略。"""
+
+    AUTO = "auto"
+    SELECTED = "selected"
+    NONE = "none"
+
+
+class OutlineNodeKnowledgeMode(StrEnum):
+    """章节节点知识引用策略；inherit 解析为项目策略。"""
+
+    INHERIT = "inherit"
+    SELECTED = "selected"
+    NONE = "none"
+
+
 # 列表过滤「未分类」（用户上传未填）
 UNCATEGORIZED = "uncategorized"
 

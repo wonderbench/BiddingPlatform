@@ -3,11 +3,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ApiError,
   fetchImageKeywords,
+  fetchProjectKnowledgePolicy,
   patchChapter,
-  updateProject,
+  putProjectKnowledgePolicy,
   type ChapterPublic,
   type GalleryImagePublic,
   type KnowledgeItemPublic,
+  type ProjectKnowledgeMode,
 } from '../../../api/client';
 import {
   responseLevelLabel,
@@ -69,6 +71,7 @@ export function WriteChapterDrawer({
   onSaved,
   onRewrite,
   onKnowledgeChange,
+  onKnowledgeBusyChange,
   openImagesToken = 0,
 }: {
   open: boolean;
@@ -82,6 +85,7 @@ export function WriteChapterDrawer({
   onSaved: (chapter: ChapterPublic) => void;
   onRewrite: () => void;
   onKnowledgeChange: (ids: string[]) => void;
+  onKnowledgeBusyChange?: (busy: boolean) => void;
   /** 递增时打开插图面板（补充插图入口） */
   openImagesToken?: number;
 }) {
@@ -89,6 +93,7 @@ export function WriteChapterDrawer({
   const [content, setContent] = useState('');
   const [saving, setSaving] = useState(false);
   const [savingKb, setSavingKb] = useState(false);
+  const [kbMode, setKbMode] = useState<ProjectKnowledgeMode>('auto');
   const [activePanel, setActivePanel] = useState<EditorToolPanel>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
@@ -134,6 +139,24 @@ export function WriteChapterDrawer({
       setActivePanel('images');
     }
   }, [open, openImagesToken]);
+
+  useEffect(() => {
+    if (!open || !projectId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const policy = await fetchProjectKnowledgePolicy(projectId);
+        if (cancelled) return;
+        setKbMode(policy.mode);
+        onKnowledgeChange(policy.knowledge_ids);
+      } catch {
+        /* 抽屉内局部失败不阻断编辑 */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, projectId, onKnowledgeChange]);
 
   const hits = useMemo(
     () => scanChapterScoreResponses(content, scoreItems),
@@ -381,33 +404,79 @@ export function WriteChapterDrawer({
             {!fullscreen ? (
               <>
             <div className={styles.editorField}>
-              <div className={styles.editorFieldLabel}>引用知识库</div>
+              <div className={styles.editorFieldLabel}>项目知识策略</div>
               <Select
-                mode="multiple"
-                allowClear
                 size="small"
                 className={styles.editorSelect}
-                placeholder="写作时优先引用的资料"
-                value={knowledgeIds}
+                value={kbMode}
                 loading={savingKb}
-                options={knowledgeSelectOptions}
-                onChange={(ids: string[]) => {
-                  onKnowledgeChange(ids);
+                options={[
+                  { value: 'auto', label: '自动召回' },
+                  { value: 'selected', label: '指定资料' },
+                  { value: 'none', label: '不使用' },
+                ]}
+                onChange={(nextMode: ProjectKnowledgeMode) => {
+                  setKbMode(nextMode);
+                  const nextIds = nextMode === 'selected' ? knowledgeIds : [];
+                  if (nextMode !== 'selected') onKnowledgeChange([]);
                   void (async () => {
                     setSavingKb(true);
+                    onKnowledgeBusyChange?.(true);
                     try {
-                      const updated = await updateProject(projectId, { knowledge_ids: ids });
-                      onKnowledgeChange(updated.knowledge_ids ?? ids);
+                      const updated = await putProjectKnowledgePolicy(projectId, {
+                        mode: nextMode,
+                        knowledge_ids: nextIds,
+                      });
+                      setKbMode(updated.mode);
+                      onKnowledgeChange(updated.knowledge_ids);
                     } catch (err) {
-                      message.error(err instanceof ApiError ? err.message : '保存知识库引用失败');
+                      message.error(err instanceof ApiError ? err.message : '保存知识策略失败');
                     } finally {
                       setSavingKb(false);
+                      onKnowledgeBusyChange?.(false);
                     }
                   })();
                 }}
-                optionFilterProp="label"
-                maxTagCount="responsive"
               />
+              {kbMode === 'selected' ? (
+                <Select
+                  mode="multiple"
+                  allowClear
+                  size="small"
+                  className={styles.editorSelect}
+                  style={{ marginTop: 8 }}
+                  placeholder="选择写作时引用的资料"
+                  value={knowledgeIds}
+                  loading={savingKb}
+                  options={knowledgeSelectOptions}
+                  onChange={(ids: string[]) => {
+                    onKnowledgeChange(ids);
+                    if (ids.length === 0) {
+                      message.warning('指定资料模式至少选择一份');
+                      return;
+                    }
+                    void (async () => {
+                      setSavingKb(true);
+                      onKnowledgeBusyChange?.(true);
+                      try {
+                        const updated = await putProjectKnowledgePolicy(projectId, {
+                          mode: 'selected',
+                          knowledge_ids: ids,
+                        });
+                        setKbMode(updated.mode);
+                        onKnowledgeChange(updated.knowledge_ids);
+                      } catch (err) {
+                        message.error(err instanceof ApiError ? err.message : '保存知识策略失败');
+                      } finally {
+                        setSavingKb(false);
+                        onKnowledgeBusyChange?.(false);
+                      }
+                    })();
+                  }}
+                  optionFilterProp="label"
+                  maxTagCount="responsive"
+                />
+              ) : null}
             </div>
             <div className={styles.editorField}>
               <div className={styles.editorFieldLabel}>评分点对照</div>

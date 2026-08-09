@@ -554,7 +554,7 @@ export function WritingPlanPage() {
             </div>
             <div style={{ padding: '8px 12px 4px', fontSize: 12 }}>
               <div style={{ color: 'var(--color-text-secondary)', marginBottom: 4 }}>引用知识库</div>
-              <PlanKnowledgeReadonly knowledgeIds={knowledgeIds} />
+              <PlanKnowledgeReadonly projectId={id} knowledgeIds={knowledgeIds} />
             </div>
             <button
               type="button"

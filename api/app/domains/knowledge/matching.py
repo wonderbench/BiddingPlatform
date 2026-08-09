@@ -19,7 +19,6 @@ EXCERPT_TOTAL_BUDGET = 3200
 MATCH_LIMIT = 3
 FTS_RECALL_LIMIT = 8
 CHUNKS_PER_ITEM = 2
-FALLBACK_TITLE_LIMIT = 10
 MIN_CHUNK_SCORE = 2
 
 _TEXT_SUFFIXES = (".md", ".markdown", ".txt")
@@ -207,12 +206,30 @@ def match_knowledge_excerpts(
     *,
     score_query_text: str | None = None,
     explicit_ids: list[str] | None = None,
+    mode: str | None = None,
+    selected_ids: list[str] | None = None,
     limit: int = MATCH_LIMIT,
 ) -> KnowledgeMatchResult:
     """FTS5 召回 + 标题分块打分，返回 Prompt 摘录与命中条目（仅 id/title）。
 
-    explicit_ids 优先消耗预算（M13b 显式引用）；其余走 FTS 召回。
+    mode:
+      - none：不召回
+      - selected：仅白名单 ID（严格，不 FTS 补召回、无标题占位）
+      - auto：所有者可见 ready 资料上 FTS；无强相关时不注入标题清单
+    explicit_ids 为历史别名，等价于 mode=selected + selected_ids。
+    user_id 应为项目所有者（project.user_id），非 Job 操作者。
     """
+    resolved_mode = (mode or "").strip() or None
+    whitelist = list(selected_ids) if selected_ids else None
+    if whitelist is None and explicit_ids:
+        whitelist = list(explicit_ids)
+        resolved_mode = resolved_mode or "selected"
+    if resolved_mode is None:
+        resolved_mode = "selected" if whitelist else "auto"
+
+    if resolved_mode == "none":
+        return KnowledgeMatchResult(text="", hits=[])
+
     repo = KnowledgeRepository(db)
     query = f"{chapter_title} {score_query_text or ''}".strip()
     terms = _extract_terms(query)
@@ -251,41 +268,34 @@ def match_knowledge_excerpts(
             used_ids.add(item.id)
         return True
 
-    # 1) 显式引用优先占预算
-    if explicit_ids:
-        for item in repo.get_by_ids_for_match(list(explicit_ids), user_id):
-            if item.id in used_ids:
-                continue
-            if not _append_item(item, explicit=True):
-                break
+    # selected：严格白名单，不走 FTS 语料补充
+    if resolved_mode == "selected":
+        if whitelist:
+            for item in repo.get_by_ids_for_match(list(whitelist), user_id):
+                if item.id in used_ids:
+                    continue
+                if not _append_item(item, explicit=True):
+                    break
+        if blocks:
+            return KnowledgeMatchResult(text="\n\n".join(blocks), hits=hit_refs)
+        return KnowledgeMatchResult(text="", hits=[])
 
-    # 2) FTS5 召回 Top M，再按分块精排
-    if used < EXCERPT_TOTAL_BUDGET:
-        fts.ensure_schema(db)
-        hits = fts.search(db, query, limit=FTS_RECALL_LIMIT)
-        hit_ids = [item_id for item_id, _rank in hits if item_id not in used_ids]
-        matched = repo.get_by_ids_for_match(hit_ids, user_id)
-        fts_added = 0
-        for item in matched:
-            if item.id in used_ids:
-                continue
-            if fts_added >= limit:
-                break
-            if not _append_item(item, explicit=False):
-                break
-            # 仅当真正追加了强相关分块时计入 FTS 名额
-            if item.id in used_ids:
-                fts_added += 1
+    # auto：FTS5 召回 Top M，再按分块精排；无命中不注入标题占位
+    fts.ensure_schema(db)
+    hits = fts.search(db, query, limit=FTS_RECALL_LIMIT)
+    hit_ids = [item_id for item_id, _rank in hits]
+    matched = repo.get_by_ids_for_match(hit_ids, user_id)
+    fts_added = 0
+    for item in matched:
+        if item.id in used_ids:
+            continue
+        if fts_added >= limit:
+            break
+        if not _append_item(item, explicit=False):
+            break
+        if item.id in used_ids:
+            fts_added += 1
 
     if blocks:
         return KnowledgeMatchResult(text="\n\n".join(blocks), hits=hit_refs)
-
-    # 3) 无命中：标题列表回退
-    items = repo.list_ready_for_match(user_id, limit=FALLBACK_TITLE_LIMIT)
-    if not items:
-        return KnowledgeMatchResult(text="（暂无知识库资料）", hits=[])
-    titles = "\n".join(f"- {it.title}" for it in items[:FALLBACK_TITLE_LIMIT])
-    return KnowledgeMatchResult(
-        text=f"（未匹配到与本章强相关的资料，可供参考的标题）\n{titles}",
-        hits=[],
-    )
+    return KnowledgeMatchResult(text="", hits=[])

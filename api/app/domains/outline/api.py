@@ -20,6 +20,8 @@ from app.domains.outline.schemas import (
     OutlineReplaceRequest,
 )
 from app.domains.outline.service import OutlineService
+from app.domains.knowledge.policy import KnowledgePolicyService
+from app.domains.knowledge.schemas import OutlineNodeKnowledgePolicy
 
 router = APIRouter(prefix="/projects", tags=["outline"])
 
@@ -177,4 +179,27 @@ def outline_ai_diff(
     db: Session = Depends(get_db),
 ) -> dict:
     data = OutlineService(db).ai_diff(user, project_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.get("/{project_id}/outline/nodes/{node_id}/knowledge-policy")
+def get_outline_node_knowledge_policy(
+    project_id: str,
+    node_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = KnowledgePolicyService(db).get_node_policy(user, project_id, node_id)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.put("/{project_id}/outline/nodes/{node_id}/knowledge-policy")
+def put_outline_node_knowledge_policy(
+    project_id: str,
+    node_id: str,
+    payload: OutlineNodeKnowledgePolicy,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = KnowledgePolicyService(db).put_node_policy(user, project_id, node_id, payload)
     return success(data=data.model_dump(mode="json"))

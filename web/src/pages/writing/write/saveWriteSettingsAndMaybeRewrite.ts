@@ -2,6 +2,7 @@ import type { MessageInstance } from 'antd/es/message/interface';
 import {
   ApiError,
   flattenOutlineNodes,
+  putOutlineNodeKnowledgePolicy,
   rewriteChapter,
   saveOutline,
   type ChapterPublic,
@@ -94,6 +95,19 @@ export async function saveWriteSettingsAndMaybeRewrite(
 
   const treeWithMeta = mergeWriteMetaOntoTree(nextTree, nextMeta);
   await saveOutline(projectId, { nodes: flattenOutlineNodes(treeWithMeta) });
+  // 知识策略走专用端点；整树 saveOutline 会忽略 write_meta.knowledge_ids
+  const targetNodeIds = payload.isLeaf
+    ? [payload.nodeId]
+    : (() => {
+        const branch = findOutlineNode(treeWithMeta, payload.nodeId);
+        return branch ? collectDescendantLeafIds(branch) : [payload.nodeId];
+      })();
+  for (const nid of targetNodeIds) {
+    await putOutlineNodeKnowledgePolicy(projectId, nid, {
+      mode: payload.knowledgeMode,
+      knowledge_ids: payload.knowledgeIds,
+    });
+  }
   setTree(treeWithMeta);
   setWriteMeta(nextMeta);
   saveWriteMetaMap(projectId, nextMeta);

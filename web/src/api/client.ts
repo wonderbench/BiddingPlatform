@@ -420,6 +420,53 @@ export function updateProject(
   return apiRequest<ProjectPublic>(`/projects/${id}`, { method: 'PATCH', body: payload });
 }
 
+export type ProjectKnowledgeMode = 'auto' | 'selected' | 'none';
+export type OutlineNodeKnowledgeMode = 'inherit' | 'selected' | 'none';
+
+export type ProjectKnowledgePolicy = {
+  mode: ProjectKnowledgeMode;
+  knowledge_ids: string[];
+};
+
+export type OutlineNodeKnowledgePolicy = {
+  mode: OutlineNodeKnowledgeMode;
+  knowledge_ids: string[];
+};
+
+export function fetchProjectKnowledgePolicy(projectId: string): Promise<ProjectKnowledgePolicy> {
+  return apiRequest<ProjectKnowledgePolicy>(`/projects/${projectId}/knowledge-policy`);
+}
+
+export function putProjectKnowledgePolicy(
+  projectId: string,
+  payload: ProjectKnowledgePolicy,
+): Promise<ProjectKnowledgePolicy> {
+  return apiRequest<ProjectKnowledgePolicy>(`/projects/${projectId}/knowledge-policy`, {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
+export function fetchOutlineNodeKnowledgePolicy(
+  projectId: string,
+  nodeId: string,
+): Promise<OutlineNodeKnowledgePolicy> {
+  return apiRequest<OutlineNodeKnowledgePolicy>(
+    `/projects/${projectId}/outline/nodes/${nodeId}/knowledge-policy`,
+  );
+}
+
+export function putOutlineNodeKnowledgePolicy(
+  projectId: string,
+  nodeId: string,
+  payload: OutlineNodeKnowledgePolicy,
+): Promise<OutlineNodeKnowledgePolicy> {
+  return apiRequest<OutlineNodeKnowledgePolicy>(
+    `/projects/${projectId}/outline/nodes/${nodeId}/knowledge-policy`,
+    { method: 'PUT', body: payload },
+  );
+}
+
 export function deleteProject(id: string): Promise<null> {
   return apiRequest<null>(`/projects/${id}`, { method: 'DELETE' });
 }

@@ -2643,6 +2643,34 @@
         "title": "OutlineNodeInput",
         "type": "object"
       },
+      "OutlineNodeKnowledgeMode": {
+        "description": "章节节点知识引用策略；inherit 解析为项目策略。",
+        "enum": [
+          "inherit",
+          "selected",
+          "none"
+        ],
+        "title": "OutlineNodeKnowledgeMode",
+        "type": "string"
+      },
+      "OutlineNodeKnowledgePolicy": {
+        "description": "章节节点知识引用策略。",
+        "properties": {
+          "knowledge_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Knowledge Ids",
+            "type": "array"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/OutlineNodeKnowledgeMode",
+            "default": "inherit"
+          }
+        },
+        "title": "OutlineNodeKnowledgePolicy",
+        "type": "object"
+      },
       "OutlineNodePublic": {
         "properties": {
           "children": {
@@ -3448,6 +3476,34 @@
           "title"
         ],
         "title": "ProjectCreateRequest",
+        "type": "object"
+      },
+      "ProjectKnowledgeMode": {
+        "description": "项目默认知识引用策略。",
+        "enum": [
+          "auto",
+          "selected",
+          "none"
+        ],
+        "title": "ProjectKnowledgeMode",
+        "type": "string"
+      },
+      "ProjectKnowledgePolicy": {
+        "description": "项目默认知识引用策略。",
+        "properties": {
+          "knowledge_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Knowledge Ids",
+            "type": "array"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/ProjectKnowledgeMode",
+            "default": "auto"
+          }
+        },
+        "title": "ProjectKnowledgePolicy",
         "type": "object"
       },
       "ProjectPublic": {
@@ -8349,6 +8405,112 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/knowledge-policy": {
+      "get": {
+        "operationId": "get_project_knowledge_policy_api_v1_projects__project_id__knowledge_policy_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Project Knowledge Policy Api V1 Projects  Project Id  Knowledge Policy Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Project Knowledge Policy",
+        "tags": [
+          "projects"
+        ]
+      },
+      "put": {
+        "operationId": "put_project_knowledge_policy_api_v1_projects__project_id__knowledge_policy_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectKnowledgePolicy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Project Knowledge Policy Api V1 Projects  Project Id  Knowledge Policy Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Project Knowledge Policy",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/outline": {
       "get": {
         "operationId": "get_outline_api_v1_projects__project_id__outline_get",
@@ -9188,6 +9350,130 @@
           }
         ],
         "summary": "Generate Outline",
+        "tags": [
+          "outline"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/outline/nodes/{node_id}/knowledge-policy": {
+      "get": {
+        "operationId": "get_outline_node_knowledge_policy_api_v1_projects__project_id__outline_nodes__node_id__knowledge_policy_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Outline Node Knowledge Policy Api V1 Projects  Project Id  Outline Nodes  Node Id  Knowledge Policy Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Outline Node Knowledge Policy",
+        "tags": [
+          "outline"
+        ]
+      },
+      "put": {
+        "operationId": "put_outline_node_knowledge_policy_api_v1_projects__project_id__outline_nodes__node_id__knowledge_policy_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutlineNodeKnowledgePolicy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Outline Node Knowledge Policy Api V1 Projects  Project Id  Outline Nodes  Node Id  Knowledge Policy Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Outline Node Knowledge Policy",
         "tags": [
           "outline"
         ]

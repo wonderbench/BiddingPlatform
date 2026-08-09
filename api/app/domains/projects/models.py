@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -27,8 +27,10 @@ class Project(Base):
     appellation: Mapped[str | None] = mapped_column(String(64), nullable=True)
     current_step: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
     parse_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    # 项目显式引用的知识库条目 id 列表（JSON 数组）
+    # 项目显式引用的知识库条目 id 列表（JSON 数组；兼容窗双写）
     knowledge_ids_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 项目默认知识策略：auto | selected | none
+    knowledge_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="auto")
     # 导出页偏好（ExportOptions JSON），刷新后回填
     export_prefs_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -40,6 +42,30 @@ class Project(Base):
         DateTime(timezone=True),
         server_default=func.now(),
         onupdate=func.now(),
+        nullable=False,
+    )
+
+
+class ProjectKnowledgeRef(Base):
+    """项目选定知识资料（selected 模式白名单）。"""
+
+    __tablename__ = "project_knowledge_refs"
+
+    project_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    knowledge_item_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("knowledge_items.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    selected_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
         nullable=False,
     )
 
