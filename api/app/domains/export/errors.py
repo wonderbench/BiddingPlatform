@@ -1,5 +1,7 @@
 """导出域错误。"""
 
+from typing import Any
+
 from app.core.errors import AppError
 
 
@@ -16,3 +18,19 @@ class ExportBlockedError(AppError):
 class ExportNotReadyError(AppError):
     def __init__(self, message: str = "导出尚未完成") -> None:
         super().__init__(message=message, code=40072, http_status=400)
+
+
+class ExportImageInvalidError(AppError):
+    """存在失效图库图片且未确认占位导出。"""
+
+    def __init__(
+        self,
+        message: str = "正文含失效图片，请确认后以占位符导出",
+        issues: list[dict[str, Any]] | None = None,
+    ) -> None:
+        super().__init__(
+            message=message,
+            code=40073,
+            http_status=400,
+            data={"image_issues": issues or []},
+        )

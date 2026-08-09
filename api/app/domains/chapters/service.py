@@ -284,6 +284,9 @@ class ChapterService:
                 ChapterStatus.FAILED.value,
             ):
                 chapter.status = ChapterStatus.DRAFT.value
+            from app.domains.images.refs import sync_chapter_image_refs
+
+            sync_chapter_image_refs(self._db, chapter.id, chapter.content_md or "")
         if payload.status is not None:
             chapter.status = payload.status.value
         self._db.commit()

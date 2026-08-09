@@ -1082,6 +1082,48 @@
         "title": "ExportCheckItem",
         "type": "object"
       },
+      "ExportImageIssue": {
+        "description": "导出预检：章节内失效/缺失的图库图片。",
+        "properties": {
+          "chapter_id": {
+            "title": "Chapter Id",
+            "type": "string"
+          },
+          "chapter_title": {
+            "title": "Chapter Title",
+            "type": "string"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Image Id"
+          },
+          "reason": {
+            "description": "missing | file_missing | inaccessible",
+            "title": "Reason",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chapter_id",
+          "chapter_title",
+          "url",
+          "reason"
+        ],
+        "title": "ExportImageIssue",
+        "type": "object"
+      },
       "ExportListPublic": {
         "properties": {
           "items": {
@@ -1325,6 +1367,13 @@
             },
             "title": "Checks",
             "type": "array"
+          },
+          "image_issues": {
+            "items": {
+              "$ref": "#/components/schemas/ExportImageIssue"
+            },
+            "title": "Image Issues",
+            "type": "array"
           }
         },
         "required": [
@@ -1457,6 +1506,11 @@
       "ExportStartRequest": {
         "description": "启动导出。options 优先；blind_mode 保留兼容旧前端。",
         "properties": {
+          "allow_image_placeholder": {
+            "default": false,
+            "title": "Allow Image Placeholder",
+            "type": "boolean"
+          },
           "blind_mode": {
             "default": false,
             "title": "Blind Mode",
@@ -1748,6 +1802,71 @@
         "title": "ImageKeywordsResponse",
         "type": "object"
       },
+      "ImageReferenceListPublic": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ImageReferencePublic"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "title": "ImageReferenceListPublic",
+        "type": "object"
+      },
+      "ImageReferencePublic": {
+        "description": "章节对图库图片的引用位置。",
+        "properties": {
+          "alt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Alt"
+          },
+          "chapter_id": {
+            "title": "Chapter Id",
+            "type": "string"
+          },
+          "chapter_title": {
+            "title": "Chapter Title",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "project_title": {
+            "title": "Project Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "chapter_id",
+          "project_id",
+          "project_title",
+          "chapter_title",
+          "created_at"
+        ],
+        "title": "ImageReferencePublic",
+        "type": "object"
+      },
       "JobOutcome": {
         "description": "业务结果语义（写入 result.outcome；部分成功不等于 status 分裂）。",
         "enum": [
@@ -1867,6 +1986,17 @@
           "cancelled"
         ],
         "title": "JobStatus",
+        "type": "string"
+      },
+      "KnowledgeEnrichStatus": {
+        "description": "元数据富化状态（与解析 status 独立）。",
+        "enum": [
+          "pending",
+          "enriching",
+          "ready",
+          "failed"
+        ],
+        "title": "KnowledgeEnrichStatus",
         "type": "string"
       },
       "KnowledgeEvidenceListPublic": {
@@ -2072,6 +2202,10 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "enrich_status": {
+            "$ref": "#/components/schemas/KnowledgeEnrichStatus",
+            "default": "pending"
           },
           "file_ext": {
             "anyOf": [
@@ -7038,6 +7172,55 @@
           }
         ],
         "summary": "Download Gallery Image",
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/api/v1/images/images/{image_id}/references": {
+      "get": {
+        "operationId": "list_gallery_image_references_api_v1_images_images__image_id__references_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Gallery Image References Api V1 Images Images  Image Id  References Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Gallery Image References",
         "tags": [
           "images"
         ]

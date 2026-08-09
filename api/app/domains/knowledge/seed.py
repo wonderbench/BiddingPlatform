@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.domains.knowledge import chunking, fts
 from app.domains.knowledge.categorize import infer_category, load_category_map
-from app.domains.knowledge.enums import KnowledgeScope, KnowledgeStatus
+from app.domains.knowledge.enums import KnowledgeEnrichStatus, KnowledgeScope, KnowledgeStatus
 from app.domains.knowledge.matching import resolve_item_body
 from app.domains.knowledge.models import KnowledgeItem
 from app.domains.knowledge.repository import KnowledgeRepository
@@ -178,6 +178,7 @@ def _register_one(
         title=title,
         path=rel,
         status=KnowledgeStatus.READY.value,
+        enrich_status=KnowledgeEnrichStatus.READY.value,
         scope=KnowledgeScope.SYSTEM.value,
         category=category,
         content_hash=content_hash,

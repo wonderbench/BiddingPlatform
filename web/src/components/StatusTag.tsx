@@ -42,6 +42,17 @@ export function KnowledgeStatusTag({ status }: { status: string }) {
   return <Tag color={item.color}>{item.text}</Tag>;
 }
 
+export function KnowledgeEnrichStatusTag({ status }: { status: string }) {
+  const map: Record<string, { color: string; text: string }> = {
+    pending: { color: 'default', text: '待摘要' },
+    enriching: { color: 'processing', text: '摘要生成中' },
+    ready: { color: 'success', text: '摘要就绪' },
+    failed: { color: 'warning', text: '摘要失败' },
+  };
+  const item = map[status] ?? { color: 'default', text: status || '未知' };
+  return <Tag color={item.color}>{item.text}</Tag>;
+}
+
 export function ChapterStatusDot({
   status,
 }: {

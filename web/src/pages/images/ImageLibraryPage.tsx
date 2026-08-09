@@ -266,18 +266,18 @@ export function ImageLibraryPage() {
       <main className="img-lib-main">
         {!selected ? (
           <div className="img-lib-intro">
-            <h2 className="img-lib-intro-title">专属图片库・AI 智能解析・标书一键引用</h2>
+            <h2 className="img-lib-intro-title">图片库・手动管理・写入章节</h2>
             <p className="img-lib-intro-desc">
-              上传专属优质图片至个人图库中，AI 将自动解析图片内容，在 AI 标书生成时可直接选用引用。
+              维护系统预置与个人图库素材，在写标页手动插入到章节正文；导出时按鉴权 URL 嵌图。
             </p>
             <div className="img-lib-intro-features">
               <div className="img-lib-feature">
                 <div className="img-lib-feature-icon is-upload">
                   <PictureOutlined />
                 </div>
-                <div className="img-lib-feature-title">智能抽取方案图片</div>
+                <div className="img-lib-feature-title">上传与整理素材</div>
                 <div className="img-lib-feature-desc">
-                  提前在图片库上传素材，支持直接上传图片，或上传历史技术方案，系统将自动从中抽取图片。
+                  创建个人图库并上传 PNG / JPEG / WebP / GIF；系统图库只读可检索。暂不支持从历史方案自动抽图。
                 </div>
               </div>
               <div className="img-lib-feature-bridge" />
@@ -285,9 +285,9 @@ export function ImageLibraryPage() {
                 <div className="img-lib-feature-icon is-use">
                   <FolderOpenOutlined />
                 </div>
-                <div className="img-lib-feature-title">标书配图智能调用</div>
+                <div className="img-lib-feature-title">写作时手动插入</div>
                 <div className="img-lib-feature-desc">
-                  生成标书时，在图片设置里开启个人图库，系统将自动引用库中适配的图片。
+                  在章节编辑器中从图库选图插入 Markdown；不自动配图。被章节引用的图片删除前会提示占用位置。
                 </div>
               </div>
             </div>

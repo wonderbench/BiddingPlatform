@@ -40,6 +40,32 @@ class Chapter(Base):
     )
 
 
+class ChapterImageRef(Base):
+    """章节正文引用的图库图片（删除保护与导出预检）。"""
+
+    __tablename__ = "chapter_image_refs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    chapter_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("chapters.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    image_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("gallery_images.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    alt: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
 class ChapterKnowledgeEvidence(Base):
     """章节生成实际注入的知识片段证据（与正文同事务发布）。"""
 

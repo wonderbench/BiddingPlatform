@@ -1,5 +1,7 @@
 """图片库域错误。"""
 
+from typing import Any
+
 from app.core.errors import AppError
 
 
@@ -23,3 +25,15 @@ class GallerySystemReadOnlyError(AppError):
 
     def __init__(self) -> None:
         super().__init__(message="系统图库为只读，不可修改", code=40385, http_status=403)
+
+
+class ImageInUseError(AppError):
+    """图片仍被章节正文引用，禁止删除。"""
+
+    def __init__(self, locations: list[dict[str, Any]] | None = None) -> None:
+        super().__init__(
+            message="图片仍被章节引用，无法删除",
+            code=40987,
+            http_status=409,
+            data={"locations": locations or []},
+        )

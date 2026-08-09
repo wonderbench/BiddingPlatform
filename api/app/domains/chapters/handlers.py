@@ -821,6 +821,9 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
                 ) if gen.fragments else _serialize_knowledge_hits(kb_hits)
                 chapter.status = ChapterStatus.DRAFT.value
                 chapter.version += 1
+                from app.domains.images.refs import sync_chapter_image_refs
+
+                sync_chapter_image_refs(db, chapter.id, content)
                 _publish_knowledge_evidence(
                     db,
                     chapter=chapter,
@@ -973,6 +976,9 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
         )
         chapter.status = ChapterStatus.DRAFT.value
         chapter.version += 1
+        from app.domains.images.refs import sync_chapter_image_refs
+
+        sync_chapter_image_refs(db, chapter.id, content)
         _publish_knowledge_evidence(
             db,
             chapter=chapter,

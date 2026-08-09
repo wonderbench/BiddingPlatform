@@ -26,12 +26,14 @@ type Props = {
   preflightLoading: boolean;
   preflightFailed: boolean;
   saveAsPrefs: boolean;
+  allowImagePlaceholder: boolean;
   exporting: boolean;
   savingPrefs: boolean;
   onApplyProfile: (next: ExportProfile) => void;
   onRestoreFormalDefaults: () => void;
   onPatchOptions: (patch: Partial<ExportOptions>) => void;
   onSaveAsPrefsChange: (checked: boolean) => void;
+  onAllowImagePlaceholderChange: (checked: boolean) => void;
   onStartExport: () => void;
   onSavePrefsOnly: () => void;
   onRetryPreflight: () => void;
@@ -92,28 +94,39 @@ export function ExportSettingsPanel({
   preflightLoading,
   preflightFailed,
   saveAsPrefs,
+  allowImagePlaceholder,
   exporting,
   savingPrefs,
   onApplyProfile,
   onRestoreFormalDefaults,
   onPatchOptions,
   onSaveAsPrefsChange,
+  onAllowImagePlaceholderChange,
   onStartExport,
   onSavePrefsOnly,
   onRetryPreflight,
 }: Props) {
   const [segment, setSegment] = useState<SegmentKey>('body');
   const blind = profile === 'blind';
+  const imageIssues = preflight?.image_issues ?? [];
+  const hasImageIssues = imageIssues.length > 0;
+  const baseReady =
+    Boolean(preflight) &&
+    !preflightFailed &&
+    !preflightLoading &&
+    Boolean(preflight?.checks?.find((c) => c.id === 'outline')?.ok) &&
+    Boolean(preflight?.checks?.find((c) => c.id === 'content')?.ok);
   const exportDisabled =
     exporting ||
     preflightLoading ||
     preflightFailed ||
     !preflight ||
-    !preflight.can_export;
+    (!preflight.can_export && !(hasImageIssues && allowImagePlaceholder && baseReady));
   const hs = options.heading_styles;
   const ts = options.table_style;
   const blindHits = preflight?.blind_hits ?? [];
   const scoreCoverageWarn = preflight?.checks?.find((c) => c.id === 'score_coverage' && !c.ok);
+  const imagesCheck = preflight?.checks?.find((c) => c.id === 'images' && !c.ok);
 
   const patchHeading = (key: 'h1' | 'h2' | 'h3', next: HeadingStyleOptions) => {
     onPatchOptions({ heading_styles: { [key]: next } });
@@ -169,6 +182,38 @@ export function ExportSettingsPanel({
             type="warning"
             showIcon
             message={scoreCoverageWarn.message}
+          />
+        ) : null}
+
+        {hasImageIssues ? (
+          <Alert
+            className={styles.gateAlert}
+            type="error"
+            showIcon
+            message={imagesCheck?.message || `正文含 ${imageIssues.length} 处失效图片，默认阻断导出`}
+            description={
+              <div>
+                <ul style={{ margin: '8px 0', paddingLeft: 18 }}>
+                  {imageIssues.slice(0, 8).map((issue) => (
+                    <li key={`${issue.chapter_id}-${issue.image_id || issue.url}`}>
+                      「{issue.chapter_title || '未命名章节'}」
+                      {issue.reason === 'missing'
+                        ? '图片已删除'
+                        : issue.reason === 'file_missing'
+                          ? '图片文件缺失'
+                          : '无权限访问'}
+                    </li>
+                  ))}
+                  {imageIssues.length > 8 ? <li>…其余 {imageIssues.length - 8} 处</li> : null}
+                </ul>
+                <Checkbox
+                  checked={allowImagePlaceholder}
+                  onChange={(e) => onAllowImagePlaceholderChange(e.target.checked)}
+                >
+                  确认以占位符导出缺图（正式交稿前请补齐图片）
+                </Checkbox>
+              </div>
+            }
           />
         ) : null}
 

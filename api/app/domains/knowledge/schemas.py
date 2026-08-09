@@ -5,6 +5,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field, model_validator
 
 from app.domains.knowledge.enums import (
+    KnowledgeEnrichStatus,
     KnowledgeRetrievalMode,
     OutlineNodeKnowledgeMode,
     ProjectKnowledgeMode,
@@ -17,6 +18,7 @@ class KnowledgeItemPublic(BaseModel):
     id: str
     title: str
     status: KnowledgeStatus
+    enrich_status: KnowledgeEnrichStatus = KnowledgeEnrichStatus.PENDING
     scope: KnowledgeScope = KnowledgeScope.USER
     category: str | None = None
     keywords: str | None = None

@@ -12,7 +12,12 @@ from app.core.config import get_settings
 from app.domains.auth.models import User
 from app.domains.chapters.repository import ChapterRepository
 from app.domains.export.enums import ExportStatus
-from app.domains.export.errors import ExportBlockedError, ExportNotFoundError, ExportNotReadyError
+from app.domains.export.errors import (
+    ExportBlockedError,
+    ExportImageInvalidError,
+    ExportNotFoundError,
+    ExportNotReadyError,
+)
 from app.domains.export.models import Export
 from app.domains.export.options import (
     options_to_payload,
@@ -22,6 +27,7 @@ from app.domains.export.options import (
 from app.domains.export.repository import ExportRepository
 from app.domains.export.schemas import (
     ExportCheckItem,
+    ExportImageIssue,
     ExportListPublic,
     ExportOptions,
     ExportPrefsPublic,
@@ -31,6 +37,7 @@ from app.domains.export.schemas import (
     ExportStartRequest,
     ExportStartResponse,
 )
+from app.domains.images.refs import scan_export_image_issues
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
@@ -39,6 +46,12 @@ from app.domains.outline.score_coverage import compute_score_coverage
 from app.domains.projects.access import assert_project_access
 from app.domains.projects.models import Project
 from app.domains.projects.repository import ProjectRepository
+
+_REASON_LABEL = {
+    "missing": "图片已删除",
+    "file_missing": "图片文件缺失",
+    "inaccessible": "无权限访问",
+}
 
 
 class ExportService:
@@ -101,6 +114,15 @@ class ExportService:
         if not has_content:
             raise ExportBlockedError("请至少完成一个章节的正文后再导出")
 
+        titles = {n.id: n.title for n in flat}
+        files_root = Path(get_settings().FILES_ROOT)
+        image_issues = scan_export_image_issues(
+            self._db, user, files_root, chapters, titles
+        )
+        allow_placeholder = bool(body and body.allow_image_placeholder)
+        if image_issues and not allow_placeholder:
+            raise ExportImageInvalidError(issues=image_issues)
+
         export_id = str(uuid4())
         export_row = Export(
             id=export_id,
@@ -122,6 +144,7 @@ class ExportService:
                     "export_id": export_id,
                     "blind_mode": options.blind_mode,
                     "options": options_to_payload(options),
+                    "allow_image_placeholder": allow_placeholder,
                 },
             )
         )
@@ -174,6 +197,12 @@ class ExportService:
         contents = [(c.content_md or "") for c in chapters]
         has_content = any(t.strip() for t in contents)
         heading_ok = bool(flat)
+        titles = {n.id: n.title for n in flat}
+        files_root = Path(get_settings().FILES_ROOT)
+        raw_issues = scan_export_image_issues(
+            self._db, user, files_root, chapters, titles
+        )
+        image_issues = [ExportImageIssue.model_validate(item) for item in raw_issues]
         image_count = sum(t.count("![") for t in contents)
         table_count = sum(
             1
@@ -181,6 +210,21 @@ class ExportService:
             for line in t.splitlines()
             if line.strip().startswith("|") and line.strip().endswith("|")
         )
+
+        if not image_count:
+            images_ok = True
+            images_msg = "正文未引用 Markdown 图片"
+        elif not image_issues:
+            images_ok = True
+            images_msg = f"正文含 Markdown 图片标记 {image_count} 处，图库引用均可解析"
+        else:
+            images_ok = False
+            sample = "；".join(
+                f"「{i.chapter_title or '未命名'}」{_REASON_LABEL.get(i.reason, i.reason)}"
+                for i in image_issues[:3]
+            )
+            more = f"等 {len(image_issues)} 处" if len(image_issues) > 3 else f"共 {len(image_issues)} 处"
+            images_msg = f"存在失效图片（{more}）：{sample}。默认阻断导出，确认后可以占位符继续"
 
         checks = [
             ExportCheckItem(
@@ -195,8 +239,8 @@ class ExportService:
             ),
             ExportCheckItem(
                 id="images",
-                ok=True,
-                message=f"正文含 Markdown 图片标记 {image_count} 处（缺文件将占位）",
+                ok=images_ok,
+                message=images_msg,
             ),
             ExportCheckItem(
                 id="tables",
@@ -241,11 +285,12 @@ class ExportService:
         blind_hits = scan_blind_risks(
             [*(n.title for n in flat), *contents],
         )
-        can_export = heading_ok and has_content
+        can_export = heading_ok and has_content and images_ok
         return ExportPreflightPublic(
             checks=checks,
             blind_hits=blind_hits,
             can_export=can_export,
+            image_issues=image_issues,
         )
 
     def get_export(self, user: User, export_id: str) -> ExportPublic:

@@ -6,6 +6,7 @@ import {
 } from 'react';
 import Vditor from 'vditor';
 import 'vditor/dist/index.css';
+import { hydrateGalleryAuthImages, sanitizeGalleryBlobMarkdown } from './hydrateGalleryAuthImages';
 import styles from './WritePage.module.css';
 
 export type WriteVditorEditorHandle = {
@@ -38,6 +39,7 @@ export const WriteVditorEditor = forwardRef<
   const initialValueRef = useRef(value);
   const disabledRef = useRef(disabled);
   const onSelectionChangeRef = useRef(onSelectionChange);
+  const revokeHydrateRef = useRef<(() => void) | null>(null);
   onChangeRef.current = onChange;
   valueRef.current = value;
   disabledRef.current = disabled;
@@ -64,7 +66,11 @@ export const WriteVditorEditor = forwardRef<
           } else {
             vd.insertValue(text);
           }
-          onChangeRef.current(vd.getValue());
+          onChangeRef.current(
+            hostRef.current
+              ? sanitizeGalleryBlobMarkdown(vd.getValue(), hostRef.current)
+              : vd.getValue(),
+          );
         } catch {
           /* 实例已销毁时忽略 */
         }
@@ -72,7 +78,9 @@ export const WriteVditorEditor = forwardRef<
       getValue() {
         if (!readyRef.current) return '';
         try {
-          return vdRef.current?.getValue() ?? '';
+          const raw = vdRef.current?.getValue() ?? '';
+          const host = hostRef.current;
+          return host ? sanitizeGalleryBlobMarkdown(raw, host) : raw;
         } catch {
           return '';
         }
@@ -119,9 +127,16 @@ export const WriteVditorEditor = forwardRef<
         } catch {
           /* ignore */
         }
+        // 图库鉴权 URL 需 Bearer；blob 仅写 DOM，不回写 Markdown
+        revokeHydrateRef.current?.();
+        revokeHydrateRef.current = hydrateGalleryAuthImages(host);
       },
       input: (text) => {
-        if (!cancelled) onChangeRef.current(text);
+        if (cancelled) return;
+        const hostEl = hostRef.current;
+        onChangeRef.current(
+          hostEl ? sanitizeGalleryBlobMarkdown(text, hostEl) : text,
+        );
       },
     });
     vdRef.current = vd;
@@ -183,6 +198,8 @@ export const WriteVditorEditor = forwardRef<
       cancelled = true;
       host.removeEventListener('mouseup', onMouseUp);
       host.removeEventListener('keyup', onKeyUp);
+      revokeHydrateRef.current?.();
+      revokeHydrateRef.current = null;
       const wasReady = readyRef.current;
       readyRef.current = false;
       vdRef.current = null;
@@ -199,10 +216,14 @@ export const WriteVditorEditor = forwardRef<
 
   useEffect(() => {
     const vd = vdRef.current;
-    if (!vd || !readyRef.current) return;
+    const host = hostRef.current;
+    if (!vd || !readyRef.current || !host) return;
     try {
       if (vd.getValue() !== value) {
         vd.setValue(value, true);
+        // 切章 / 外部写回：回收旧 blob 并重新鉴权预览
+        revokeHydrateRef.current?.();
+        revokeHydrateRef.current = hydrateGalleryAuthImages(host);
       }
     } catch {
       /* ignore */

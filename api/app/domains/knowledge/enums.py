@@ -9,6 +9,15 @@ class KnowledgeStatus(StrEnum):
     PROCESSING = "processing"
 
 
+class KnowledgeEnrichStatus(StrEnum):
+    """元数据富化状态（与解析 status 独立）。"""
+
+    PENDING = "pending"
+    ENRICHING = "enriching"
+    READY = "ready"
+    FAILED = "failed"
+
+
 class KnowledgeScope(StrEnum):
     USER = "user"
     SYSTEM = "system"

@@ -13,7 +13,12 @@ from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
 from app.domains.knowledge import chunking, fts
-from app.domains.knowledge.enums import CATEGORY_DIR_NAMES, KnowledgeScope, KnowledgeStatus
+from app.domains.knowledge.enums import (
+    CATEGORY_DIR_NAMES,
+    KnowledgeEnrichStatus,
+    KnowledgeScope,
+    KnowledgeStatus,
+)
 from app.domains.knowledge.errors import (
     KnowledgeNotFoundError,
     KnowledgeReparseError,
@@ -140,12 +145,18 @@ class KnowledgeService:
         status = (
             KnowledgeStatus.PROCESSING.value if needs_parse else KnowledgeStatus.READY.value
         )
+        enrich_status = (
+            KnowledgeEnrichStatus.PENDING.value
+            if needs_parse
+            else KnowledgeEnrichStatus.ENRICHING.value
+        )
         row = KnowledgeItem(
             id=item_id,
             user_id=user_id,
             title=title[:255],
             path=formal_rel,
             status=status,
+            enrich_status=enrich_status,
             scope=KnowledgeScope.USER.value,
             category=cat,
             size=len(content),
@@ -199,6 +210,7 @@ class KnowledgeService:
         ext = abs_path.suffix.lower()
         if ext in _PARSE_EXT:
             row.status = KnowledgeStatus.PROCESSING.value
+            row.enrich_status = KnowledgeEnrichStatus.PENDING.value
             self._jobs.create_job(
                 JobCreateInput(
                     type=JobType.PARSE_KNOWLEDGE.value,
@@ -214,6 +226,7 @@ class KnowledgeService:
 
         if ext in _TEXT_EXT:
             row.status = KnowledgeStatus.READY.value
+            row.enrich_status = KnowledgeEnrichStatus.ENRICHING.value
             body = resolve_item_body(self._files_root, row)
             chunking.index_item_text(self._db, row, body=body)
             self._jobs.create_job(
@@ -254,10 +267,16 @@ class KnowledgeService:
     @staticmethod
     def _to_public(row: KnowledgeItem) -> KnowledgeItemPublic:
         ext = Path(row.path).suffix.lstrip(".").lower() or None
+        enrich_raw = getattr(row, "enrich_status", None) or KnowledgeEnrichStatus.PENDING.value
+        try:
+            enrich_status = KnowledgeEnrichStatus(enrich_raw)
+        except ValueError:
+            enrich_status = KnowledgeEnrichStatus.PENDING
         return KnowledgeItemPublic(
             id=row.id,
             title=row.title,
             status=KnowledgeStatus(row.status),
+            enrich_status=enrich_status,
             scope=KnowledgeScope(row.scope),
             category=row.category,
             keywords=row.keywords,

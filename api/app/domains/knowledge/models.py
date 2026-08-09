@@ -22,6 +22,10 @@ class KnowledgeItem(Base):
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     path: Mapped[str] = mapped_column(String(1024), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="ready")
+    # 关键词/摘要 LLM 富化；与解析 status 独立
+    enrich_status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="pending"
+    )
     scope: Mapped[str] = mapped_column(String(16), nullable=False, default="user")
     # 分栏类目：与 _system/{category}/ 或用户自选对齐
     category: Mapped[str | None] = mapped_column(String(32), nullable=True)

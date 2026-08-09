@@ -428,6 +428,13 @@
   background: var(--color-bg-surface);
 }
 
+.vditorHost :global(img.gallery-auth-broken) {
+  outline: 1px dashed var(--color-border);
+  min-width: 96px;
+  min-height: 48px;
+  background: var(--color-bg-layout);
+}
+
 .vditorHost :global(.vditor) {
   border: none;
   border-radius: 0;

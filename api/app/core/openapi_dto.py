@@ -31,7 +31,12 @@ from app.domains.export.schemas import (
     ExportPreflightPublic,
     ExportPublic,
 )
-from app.domains.images.schemas import GalleryImagePublic, GalleryPublic
+from app.domains.images.schemas import (
+    GalleryImagePublic,
+    GalleryPublic,
+    ImageReferenceListPublic,
+    ImageReferencePublic,
+)
 from app.domains.jobs.schemas import JobPublic
 from app.domains.knowledge.schemas import (
     KnowledgeEvidenceListPublic,
@@ -69,6 +74,8 @@ PUBLIC_DTO_MODELS: tuple[type[BaseModel], ...] = (
     KnowledgeEvidenceListPublic,
     GalleryPublic,
     GalleryImagePublic,
+    ImageReferencePublic,
+    ImageReferenceListPublic,
     AuditProjectPublic,
     AuditFindingPublic,
     AuditReportPublic,

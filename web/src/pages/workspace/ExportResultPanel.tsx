@@ -10,6 +10,7 @@ type Props = {
 };
 
 export function ExportResultPanel({ history, preflight, onDownload }: Props) {
+  const imageBlocked = Boolean(preflight?.image_issues?.length);
   return (
     <div className={`card panel ${styles.resultPanel}`}>
       {preflight && !preflight.can_export ? (
@@ -17,7 +18,11 @@ export function ExportResultPanel({ history, preflight, onDownload }: Props) {
           style={{ marginBottom: 12 }}
           type="warning"
           showIcon
-          message="暂不可导出，请先完成目录与正文"
+          message={
+            imageBlocked
+              ? '存在失效图片，默认不可导出；可在左侧确认后以占位符导出'
+              : '暂不可导出，请先完成目录与正文'
+          }
         />
       ) : null}
 

@@ -113,6 +113,8 @@ class ExportStartRequest(BaseModel):
     options: ExportOptions | None = None
     # 为 true 时把本次 options 写入项目导出偏好
     save_as_prefs: bool = False
+    # 预检发现失效图片时须显式确认，才允许以占位符继续导出
+    allow_image_placeholder: bool = False
 
 
 class ExportStartResponse(BaseModel):
@@ -153,7 +155,18 @@ class ExportCheckItem(BaseModel):
     message: str
 
 
+class ExportImageIssue(BaseModel):
+    """导出预检：章节内失效/缺失的图库图片。"""
+
+    chapter_id: str
+    chapter_title: str
+    image_id: str | None = None
+    url: str
+    reason: str = Field(description="missing | file_missing | inaccessible")
+
+
 class ExportPreflightPublic(BaseModel):
     checks: list[ExportCheckItem]
     blind_hits: list[str] = Field(default_factory=list)
     can_export: bool = True
+    image_issues: list[ExportImageIssue] = Field(default_factory=list)

@@ -19,10 +19,13 @@ class AppError(Exception):
         message: str,
         code: int = 40000,
         http_status: int = 400,
+        data: object | None = None,
     ) -> None:
         self.message = message
         self.code = code
         self.http_status = http_status
+        # 可选结构化附加信息（如 IMAGE_IN_USE 引用位置），默认不出现在 envelope
+        self.data = data
         super().__init__(message)
 
 
@@ -31,7 +34,11 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def app_error_handler(_request: Request, exc: AppError) -> JSONResponse:
         return JSONResponse(
             status_code=exc.http_status,
-            content=failure(message=exc.message, code=exc.code),
+            content=failure(
+                message=exc.message,
+                code=exc.code,
+                data=jsonable_encoder(exc.data) if exc.data is not None else None,
+            ),
         )
 
     @app.exception_handler(StarletteHTTPException)
