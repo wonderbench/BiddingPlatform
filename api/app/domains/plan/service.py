@@ -210,17 +210,45 @@ class PlanService:
         if not (payload.content_md or "").strip():
             raise PlanGenerateError("规划内容不能为空")
 
-        content, truncated = truncate_plan_markdown(payload.content_md)
-        # 失败草稿原文未改动：禁止原样正式化
+        incoming = (payload.content_md or "").strip()
+        # 失败草稿：先比原始输入与 preview hash，再截断
         if bool(meta_pre.get("failed")) or bool(meta_pre.get("unpublished_draft")):
-            incoming_hash = _content_hash(content)
+            incoming_hash = _content_hash(incoming)
             stored_hash = meta_pre.get("draft_content_hash")
+            preview = _draft_preview(meta_pre) or ""
+            preview_hash = _content_hash(preview) if preview else None
             raw = meta_pre.get("draft_raw")
-            raw_hash = _content_hash(str(raw)) if isinstance(raw, str) and raw.strip() else None
+            raw_hash = (
+                _content_hash(str(raw)[:200_000])
+                if isinstance(raw, str) and raw.strip()
+                else None
+            )
+            draft_md = meta_pre.get("draft_md")
+            md_hash = (
+                _content_hash(str(draft_md)[:200_000])
+                if isinstance(draft_md, str) and draft_md.strip()
+                else None
+            )
             if stored_hash and incoming_hash == stored_hash:
+                raise PlanDraftNotEditableError()
+            if preview_hash and incoming_hash == preview_hash:
                 raise PlanDraftNotEditableError()
             if raw_hash and incoming_hash == raw_hash:
                 raise PlanDraftNotEditableError()
+            if md_hash and incoming_hash == md_hash:
+                raise PlanDraftNotEditableError()
+
+        content, truncated = truncate_plan_markdown(incoming)
+        # 正式化前：实质 Markdown 结构校验（防「改一字」绕过）
+        if bool(meta_pre.get("failed")) or bool(meta_pre.get("unpublished_draft")):
+            from app.domains.plan.validators import validate_plan_markdown
+
+            validation = validate_plan_markdown(content, require_length=False)
+            if not validation.ok:
+                raise PlanDraftNotEditableError(
+                    "失败草稿须先整理为有效规划 Markdown 后再保存："
+                    + "；".join(validation.errors[:2])
+                )
 
         meta = _loads_meta(row.meta_json)
         meta["truncated"] = truncated
@@ -232,6 +260,7 @@ class PlanService:
         meta.pop("fail_reason", None)
         meta.pop("unpublished_draft", None)
         meta.pop("draft_content_hash", None)
+        meta.pop("draft_revision", None)
         meta["failed"] = False
         meta["plan_validation_ok"] = True
         if payload.catalog_style:

@@ -644,7 +644,10 @@ def _generate_chapter_content(
                 )
 
     try:
-        llm_out = openai_compat.chat_stream(
+        from app.integrations.llm.structured_chat import chat_structured_stream
+
+        # 章节正文为自由 Markdown：关 thinking，不开 JSON
+        llm_out = chat_structured_stream(
             messages=messages,
             model=resolved.model_id,
             base_url=resolved.base_url,
@@ -652,6 +655,8 @@ def _generate_chapter_content(
             temperature=rendered.temperature,
             max_tokens=rendered.max_tokens,
             on_delta=_commit_partial,
+            want_json=False,
+            disable_thinking=True,
         )
     except LlmError:
         actor = db.get(User, user_id)
@@ -689,6 +694,7 @@ def _generate_chapter_content(
         prompt_tokens=llm_out.usage.prompt_tokens,
         completion_tokens=llm_out.usage.completion_tokens,
         total_tokens=llm_out.usage.total_tokens,
+        reasoning_tokens=llm_out.usage.reasoning_tokens,
         status="succeeded",
         duration_ms=llm_out.duration_ms,
         ttft_ms=llm_out.ttft_ms,

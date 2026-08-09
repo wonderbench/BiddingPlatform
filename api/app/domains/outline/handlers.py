@@ -53,7 +53,6 @@ from app.domains.jobs.progress import publish_job_progress
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
-from app.integrations.llm import openai_compat
 from app.integrations.llm.base import ChatMessage, LlmError
 from app.integrations.llm.credentials import resolve_llm_for_user
 from app.integrations.llm.json_util import (
@@ -71,6 +70,7 @@ from app.integrations.llm.prompts.outline import (
     render_outline_preview,
 )
 from app.integrations.llm.prompts import RenderedPrompt
+from app.integrations.llm.structured_chat import chat_structured_stream
 
 logger = logging.getLogger(__name__)
 
@@ -292,7 +292,8 @@ def _llm_direction_content(
         )
 
     try:
-        llm_out = openai_compat.chat_stream(
+        # 编写方向为 JSON 结构化输出，走能力感知入口（关 thinking + json_object）
+        llm_out = chat_structured_stream(
             messages=list(rendered.messages),
             model=resolved.model_id,
             base_url=resolved.base_url,
@@ -300,6 +301,8 @@ def _llm_direction_content(
             temperature=rendered.temperature,
             max_tokens=rendered.max_tokens,
             on_delta=_on_delta,
+            want_json=True,
+            disable_thinking=True,
         )
         raw = llm_out.content
     except LlmError as exc:
@@ -339,6 +342,7 @@ def _llm_direction_content(
         prompt_tokens=llm_out.usage.prompt_tokens,
         completion_tokens=llm_out.usage.completion_tokens,
         total_tokens=llm_out.usage.total_tokens,
+        reasoning_tokens=llm_out.usage.reasoning_tokens,
         status="succeeded",
         prompt_key=rendered.key,
         prompt_version=rendered.version,
@@ -561,7 +565,7 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job) -> dict:
         )
 
     try:
-        llm_out = openai_compat.chat_stream(
+        llm_out = chat_structured_stream(
             messages=messages,
             model=resolved.model_id,
             base_url=resolved.base_url,
@@ -569,6 +573,8 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job) -> dict:
             temperature=rendered.temperature,
             max_tokens=rendered.max_tokens,
             on_delta=_on_preview_delta,
+            want_json=True,
+            disable_thinking=True,
         )
         raw = llm_out.content
     except LlmError as exc:
@@ -603,6 +609,7 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job) -> dict:
         prompt_tokens=llm_out.usage.prompt_tokens,
         completion_tokens=llm_out.usage.completion_tokens,
         total_tokens=llm_out.usage.total_tokens,
+        reasoning_tokens=llm_out.usage.reasoning_tokens,
         status="succeeded",
         prompt_key=rendered.key,
         prompt_version=rendered.version,
@@ -711,7 +718,7 @@ def _llm_directions_batch(
         )
 
     try:
-        llm_out = openai_compat.chat_stream(
+        llm_out = chat_structured_stream(
             messages=list(rendered.messages),
             model=resolved.model_id,
             base_url=resolved.base_url,
@@ -719,6 +726,8 @@ def _llm_directions_batch(
             temperature=rendered.temperature,
             max_tokens=rendered.max_tokens,
             on_delta=_on_batch_delta if rows else None,
+            want_json=True,
+            disable_thinking=True,
         )
         raw = llm_out.content
     except LlmError as exc:
@@ -791,6 +800,7 @@ def _llm_directions_batch(
         prompt_tokens=llm_out.usage.prompt_tokens,
         completion_tokens=llm_out.usage.completion_tokens,
         total_tokens=llm_out.usage.total_tokens,
+        reasoning_tokens=llm_out.usage.reasoning_tokens,
         status="succeeded",
         prompt_key=rendered.key,
         prompt_version=rendered.version,
@@ -1083,20 +1093,24 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
             merged_raw: list[dict] = []
             total_prompt = 0
             total_completion = 0
+            total_reasoning = 0
             last_finish = None
             for ch in top_chapters:
                 batch_rendered = _render_for_scope(f"一级章：{ch}", [ch])
-                batch_out = openai_compat.chat_stream(
+                batch_out = chat_structured_stream(
                     messages=list(batch_rendered.messages),
                     model=resolved.model_id,
                     base_url=resolved.base_url,
                     api_key=resolved.api_key,
                     temperature=batch_rendered.temperature,
                     max_tokens=batch_rendered.max_tokens,
+                    want_json=True,
+                    disable_thinking=True,
                 )
                 reject_if_finish_length(batch_out, kind="目录")
                 total_prompt += batch_out.usage.prompt_tokens or 0
                 total_completion += batch_out.usage.completion_tokens or 0
+                total_reasoning += batch_out.usage.reasoning_tokens or 0
                 last_finish = batch_out.finish_reason
                 dto = extract_and_validate_object(
                     batch_out.content or "", model=OutlineLlmOutput, kind="目录"
@@ -1125,12 +1139,13 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
                     prompt_tokens=total_prompt,
                     completion_tokens=total_completion,
                     total_tokens=total_prompt + total_completion,
+                    reasoning_tokens=total_reasoning,
                 ),
                 finish_reason=last_finish,
             )
             rendered = batch_rendered  # 末批用于日志
         else:
-            llm_out = openai_compat.chat_stream(
+            llm_out = chat_structured_stream(
                 messages=chat_messages,
                 model=resolved.model_id,
                 base_url=resolved.base_url,
@@ -1138,6 +1153,8 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
                 temperature=rendered.temperature,
                 max_tokens=rendered.max_tokens,
                 on_delta=_on_outline_delta,
+                want_json=True,
+                disable_thinking=True,
             )
             raw = llm_out.content
     except LlmError as exc:
@@ -1217,6 +1234,7 @@ def handle_gen_outline(db: Session, job: Job) -> dict:
         prompt_tokens=llm_out.usage.prompt_tokens,
         completion_tokens=llm_out.usage.completion_tokens,
         total_tokens=llm_out.usage.total_tokens,
+        reasoning_tokens=llm_out.usage.reasoning_tokens,
         status="succeeded",
         duration_ms=getattr(llm_out, "duration_ms", None),
         ttft_ms=getattr(llm_out, "ttft_ms", None),

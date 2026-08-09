@@ -664,9 +664,12 @@ export function WritingEntryPage() {
       });
       await finishParseJob(job, opts.displayName, extractMode);
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : '解析失败';
+      // 业务失败才标 failed；传输层异常保留 pending/running，便于重试
+      const msg = err instanceof ApiError ? err.message : '服务暂不可用，请检查本地 API';
       setParseError(msg);
-      setJobStatus('failed');
+      if (err instanceof ApiError) {
+        setJobStatus('failed');
+      }
       message.error(msg);
     } finally {
       setRecognizing(false);

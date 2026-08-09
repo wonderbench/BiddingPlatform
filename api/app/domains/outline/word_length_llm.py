@@ -25,11 +25,11 @@ from app.domains.parse.score_items import normalize_score_items
 from app.domains.plan.context_budget import format_score_short_index
 from app.domains.plan.prompt_inputs import load_project_biz
 from app.domains.settings_ai.repository import SettingsAiRepository
-from app.integrations.llm import openai_compat
 from app.integrations.llm.base import LlmError
 from app.integrations.llm.credentials import resolve_llm_for_user
 from app.integrations.llm.json_util import extract_and_validate_object, reject_if_finish_length
 from app.integrations.llm.prompts.outline import render_outline_word_length
+from app.integrations.llm.structured_chat import chat_structured
 
 logger = logging.getLogger(__name__)
 
@@ -135,13 +135,15 @@ def assign_gears_via_llm(
             biz_type=biz.biz_type,
         )
         try:
-            llm_out = openai_compat.chat(
+            llm_out = chat_structured(
                 messages=list(rendered.messages),
                 model=resolved.model_id,
                 base_url=resolved.base_url,
                 api_key=resolved.api_key,
                 temperature=rendered.temperature,
                 max_tokens=rendered.max_tokens,
+                want_json=True,
+                disable_thinking=True,
             )
             reject_if_finish_length(llm_out, kind="篇幅档位")
             dto = extract_and_validate_object(
@@ -169,6 +171,7 @@ def assign_gears_via_llm(
                 prompt_tokens=llm_out.usage.prompt_tokens,
                 completion_tokens=llm_out.usage.completion_tokens,
                 total_tokens=llm_out.usage.total_tokens,
+                reasoning_tokens=llm_out.usage.reasoning_tokens,
                 status="succeeded",
                 prompt_key=rendered.key,
                 prompt_version=rendered.version,

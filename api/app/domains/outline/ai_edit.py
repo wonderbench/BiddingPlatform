@@ -20,11 +20,11 @@ from app.domains.outline.repository import OutlineRepository
 from app.domains.outline.stream_peek import peek_preview_items
 from app.domains.plan.context import build_parse_context
 from app.domains.projects.models import Project
-from app.integrations.llm import openai_compat
 from app.integrations.llm.base import LlmError
 from app.integrations.llm.json_util import extract_json_array
 from app.integrations.llm.prompts import resolve_job_prompt_snapshot
 from app.integrations.llm.prompts.base import PromptVersionUnavailableError
+from app.integrations.llm.structured_chat import chat_structured_stream
 
 logger = logging.getLogger(__name__)
 
@@ -122,7 +122,7 @@ def _chat_json_array(
         publish_job_progress(db, job, payload)
 
     try:
-        llm_out = openai_compat.chat_stream(
+        llm_out = chat_structured_stream(
             messages=messages,
             model=resolved.model_id,
             base_url=resolved.base_url,
@@ -130,6 +130,8 @@ def _chat_json_array(
             max_tokens=max_tokens,
             temperature=temperature if temperature is not None else 0.2,
             on_delta=_on_delta,
+            want_json=True,
+            disable_thinking=True,
         )
         raw = llm_out.content
     except LlmError as exc:
@@ -169,6 +171,7 @@ def _chat_json_array(
         prompt_tokens=llm_out.usage.prompt_tokens,
         completion_tokens=llm_out.usage.completion_tokens,
         total_tokens=llm_out.usage.total_tokens,
+        reasoning_tokens=llm_out.usage.reasoning_tokens,
         status="succeeded",
         prompt_key=prompt_key,
         prompt_version=prompt_version,

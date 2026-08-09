@@ -16,9 +16,10 @@ CANONICAL_SECTION_TITLES: dict[str, str] = {
     "org": "三、组织与职责",
 }
 
-# 与 v6 Prompt 目标一致；渲染后允许 ±15% 容差
+# 与 v6 Prompt 目标一致；渲染长度相对各节 target_chars 合计 ±15%
 TARGET_CHARS_MIN = 1800
 TARGET_CHARS_MAX = 2800
+# 无合计时的兜底（测试与旧数据）
 RENDER_CHARS_MIN = int(TARGET_CHARS_MIN * 0.85)  # 1530
 RENDER_CHARS_MAX = int(TARGET_CHARS_MAX * 1.15)  # 3220
 
@@ -27,17 +28,15 @@ class PlanSection(BaseModel):
     key: str = Field(min_length=1, max_length=64)
     title: str = Field(min_length=1, max_length=200)
     body: str = Field(min_length=1)
-    target_chars: int | None = Field(default=None, ge=0, le=5000)
+    target_chars: int = Field(ge=0, le=5000)
 
     def to_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {
+        return {
             "key": self.key,
             "title": self.title,
             "body": self.body,
+            "target_chars": self.target_chars,
         }
-        if self.target_chars is not None:
-            out["target_chars"] = self.target_chars
-        return out
 
     @field_validator("body")
     @classmethod
@@ -55,14 +54,14 @@ def _coerce_section(item: dict[str, Any], *, index: int) -> PlanSection:
         title = CANONICAL_SECTION_TITLES.get(key, key)
     body = str(item.get("body") or "").strip()
     raw_tc = item.get("target_chars")
-    target_chars: int | None = None
-    if raw_tc is not None and str(raw_tc).strip() != "":
-        try:
-            target_chars = int(raw_tc)
-        except (TypeError, ValueError) as exc:
-            raise LlmError(f"规划章节第 {index + 1} 项 target_chars 非法") from exc
-        if target_chars < 0:
-            raise LlmError(f"规划章节第 {index + 1} 项 target_chars 不得为负")
+    if raw_tc is None or str(raw_tc).strip() == "":
+        raise LlmError(f"规划章节第 {index + 1} 项缺少 target_chars")
+    try:
+        target_chars = int(raw_tc)
+    except (TypeError, ValueError) as exc:
+        raise LlmError(f"规划章节第 {index + 1} 项 target_chars 非法") from exc
+    if target_chars < 0:
+        raise LlmError(f"规划章节第 {index + 1} 项 target_chars 不得为负")
     try:
         return PlanSection(key=key, title=title, body=body, target_chars=target_chars)
     except Exception as exc:  # noqa: BLE001 — 转业务错误
@@ -86,21 +85,23 @@ def validate_plan_sections(sections: list[PlanSection]) -> None:
             prefix = expected.split("、")[0] + "、"
             if not (sec.title or "").startswith(prefix):
                 raise LlmError(f"规划章节 {sec.key} 标题须以「{prefix}」开头")
-    targets = [s.target_chars for s in sections if s.target_chars is not None]
-    if targets:
-        total = sum(targets)
-        if total < TARGET_CHARS_MIN or total > TARGET_CHARS_MAX:
-            raise LlmError(
-                f"规划章节 target_chars 合计 {total} 超出 {TARGET_CHARS_MIN}–{TARGET_CHARS_MAX}"
-            )
-
-
-def validate_rendered_plan_length(md: str) -> None:
-    n = len((md or "").strip())
-    if n < RENDER_CHARS_MIN or n > RENDER_CHARS_MAX:
+    total = sum(s.target_chars for s in sections)
+    if total < TARGET_CHARS_MIN or total > TARGET_CHARS_MAX:
         raise LlmError(
-            f"规划渲染长度 {n} 字超出允许范围 {RENDER_CHARS_MIN}–{RENDER_CHARS_MAX}"
+            f"规划章节 target_chars 合计 {total} 超出 {TARGET_CHARS_MIN}–{TARGET_CHARS_MAX}"
         )
+
+
+def validate_rendered_plan_length(md: str, *, target_sum: int | None = None) -> None:
+    """相对 target_chars 合计 ±15%；无合计时用全局兜底带。"""
+    n = len((md or "").strip())
+    if target_sum is not None and target_sum > 0:
+        lo = int(target_sum * 0.85)
+        hi = int(target_sum * 1.15)
+    else:
+        lo, hi = RENDER_CHARS_MIN, RENDER_CHARS_MAX
+    if n < lo or n > hi:
+        raise LlmError(f"规划渲染长度 {n} 字超出允许范围 {lo}–{hi}")
 
 
 def parse_plan_sections(text: str) -> list[PlanSection]:
@@ -147,7 +148,7 @@ def render_plan_sections_md(
             lines.append(body)
             lines.append("")
     md = "\n".join(lines).rstrip() + "\n"
-    validate_rendered_plan_length(md)
+    validate_rendered_plan_length(md, target_sum=sum(s.target_chars for s in sections))
     return md
 
 
