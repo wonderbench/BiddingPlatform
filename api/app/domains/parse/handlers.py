@@ -15,6 +15,7 @@ from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
 from app.domains.jobs.models import Job
 from app.domains.parse.enums import ParseStatus
 from app.domains.parse.models import ParseResult
+from app.domains.parse.completeness import apply_parse_completeness
 from app.domains.parse.service import upsert_parse_result
 from app.domains.parse.structure import extract_structure_from_markdown
 from app.domains.parse.score_extract import enrich_structure_with_llm_scores
@@ -28,6 +29,63 @@ from app.domains.sources.models import SourceFile
 from app.integrations.mineru import MineruError, parse_document_to_markdown
 
 logger = logging.getLogger(__name__)
+
+
+def _fill_tech_dir_from_scores(structure: dict) -> dict:
+    """无目录模板时，用评分项名称作为技术标目录依据（写标默认路径）。"""
+    overview = dict(structure.get("overview") or {})
+    existing = overview.get("tech_dir")
+    if isinstance(existing, list) and any(str(x).strip() for x in existing):
+        return structure
+    scores = structure.get("scores") if isinstance(structure.get("scores"), list) else []
+    names: list[str] = []
+    seen: set[str] = set()
+    for item in scores:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        names.append(name)
+        if len(names) >= 40:
+            break
+    if not names:
+        return structure
+    overview["tech_dir"] = names
+    overview["tech_dir_source"] = "score_items"
+    quality = dict(structure.get("quality") or {})
+    quality["tech_dir_extract"] = "from_scores"
+    quality["tech_dir_count"] = len(names)
+    structure = dict(structure)
+    structure["overview"] = overview
+    structure["quality"] = quality
+    return structure
+
+
+def _publish_parse_result(
+    db: Session,
+    project_id: str,
+    structure: dict,
+    *,
+    markdown_path: str | None,
+) -> str:
+    """评分兜底目录 → 完成度 → 落库；返回 parse_status。"""
+    structure = _fill_tech_dir_from_scores(structure)
+    parse_status = apply_parse_completeness(structure)
+    upsert_parse_result(
+        db,
+        project_id,
+        overview=structure["overview"],
+        scores=structure["scores"],
+        veto=structure["veto"],
+        quality=structure["quality"],
+        boq=structure.get("boq"),
+        boq_items=structure.get("boq_items"),
+        markdown_path=markdown_path,
+        parse_status=parse_status,
+    )
+    return parse_status
 
 
 def _preserve_user_overview_fields(structure: dict, existing: ParseResult | None) -> dict:
@@ -88,6 +146,10 @@ def _enrich_after_heuristic(
             overview["summary"] = old_ov["summary"]
             if old_ov.get("summary_source"):
                 overview["summary_source"] = old_ov["summary_source"]
+            if isinstance(old_ov.get("facts"), dict):
+                overview["facts"] = old_ov["facts"]
+            if isinstance(old_ov.get("missing_fields"), list):
+                overview["missing_fields"] = old_ov["missing_fields"]
             structure["overview"] = overview
             quality = dict(structure.get("quality") or {})
             quality["overview_extract"] = "preserved_on_score_refresh"
@@ -144,6 +206,10 @@ def _enrich_after_heuristic(
                 overview = dict(structure.get("overview") or {})
                 overview["summary"] = old_ov["summary"]
                 overview["summary_source"] = "llm"
+                if isinstance(old_ov.get("facts"), dict):
+                    overview["facts"] = old_ov["facts"]
+                if isinstance(old_ov.get("missing_fields"), list):
+                    overview["missing_fields"] = old_ov["missing_fields"]
                 structure["overview"] = overview
                 quality["overview_extract"] = "preserved_llm"
             # light：保留已 LLM 抽到的技术标目录要求
@@ -240,22 +306,14 @@ def handle_parse_markdown(db: Session, job: Job) -> dict:
 
     # MD 路径直接复用已上传文件作为 markdown_path
     _assert_publish(db, job)
-    upsert_parse_result(
-        db,
-        project_id,
-        overview=structure["overview"],
-        scores=structure["scores"],
-        veto=structure["veto"],
-        quality=structure["quality"],
-        boq=structure.get("boq"),
-        boq_items=structure.get("boq_items"),
-        markdown_path=source.path,
-        parse_status=ParseStatus.SUCCEEDED.value,
+    parse_status = _publish_parse_result(
+        db, project_id, structure, markdown_path=source.path
     )
     return {
         "project_id": project_id,
         "markdown_path": source.path,
         "section_count": structure["quality"].get("section_count", 0),
+        "parse_status": parse_status,
     }
 
 
@@ -301,17 +359,8 @@ def handle_extract_structure(db: Session, job: Job) -> dict:
         structure["quality"] = quality
 
     _assert_publish(db, job)
-    upsert_parse_result(
-        db,
-        project_id,
-        overview=structure["overview"],
-        scores=structure["scores"],
-        veto=structure["veto"],
-        quality=structure["quality"],
-        boq=structure.get("boq"),
-        boq_items=structure.get("boq_items"),
-        markdown_path=markdown_path,
-        parse_status=ParseStatus.SUCCEEDED.value,
+    parse_status = _publish_parse_result(
+        db, project_id, structure, markdown_path=markdown_path
     )
     return {
         "project_id": project_id,
@@ -320,6 +369,7 @@ def handle_extract_structure(db: Session, job: Job) -> dict:
         "boq_chars": structure["quality"].get("boq_chars", 0),
         "score_count": len(structure.get("scores") or []),
         "title": (structure.get("overview") or {}).get("title"),
+        "parse_status": parse_status,
     }
 
 
@@ -423,16 +473,11 @@ def handle_parse_mineru(db: Session, job: Job) -> dict:
         quality.update({k: v for k, v in resolve_meta.items() if v})
         structure["quality"] = quality
     _assert_publish(db, job)
-    upsert_parse_result(
-        db,
-        project_id,
-        overview=structure["overview"],
-        scores=structure["scores"],
-        veto=structure["veto"],
-        quality=structure["quality"],
-        boq=structure.get("boq"),
-        boq_items=structure.get("boq_items"),
-        markdown_path=md_rel,
-        parse_status=ParseStatus.SUCCEEDED.value,
+    parse_status = _publish_parse_result(
+        db, project_id, structure, markdown_path=md_rel
     )
-    return {"project_id": project_id, "markdown_path": md_rel}
+    return {
+        "project_id": project_id,
+        "markdown_path": md_rel,
+        "parse_status": parse_status,
+    }

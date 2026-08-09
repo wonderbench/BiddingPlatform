@@ -16,6 +16,7 @@ from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.domains.parse.llm_call import dto_to_json_text, parse_llm_json, record_parse_usage
 from app.domains.parse.llm_schemas import OverviewChunkLlmOutput, OverviewLlmOutput
+from app.domains.parse.region_locate import pick_atx_start, pick_plain_anchor_start
 from app.domains.projects.models import Project
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.integrations.llm import openai_compat  # noqa: F401 — 测试 monkeypatch 入口
@@ -61,38 +62,17 @@ _SCORE_CHAPTER_END_RE = re.compile(
 
 
 def _overview_region_text(markdown_text: str) -> str:
-    """截取概况相关正文：ATX 招标书/采购需求等优先，止于下一章、附件或评分章。"""
+    """截取概况相关正文：ATX 真章优先，止于下一章、附件或评分章。
+
+    丢弃「见/对应第五章」类条款引用，避免只喂到须知短段。
+    """
     text = markdown_text or ""
     if not text.strip():
         return ""
 
-    start: int | None = None
-    atx_hits = list(_ATX_OVERVIEW_RE.finditer(text))
-    if atx_hits:
-        chosen = atx_hits[-1]
-        for m in atx_hits:
-            title = m.group("title") or ""
-            if re.search(r"第[一二三四五六七八九十百千零〇两\d]+[章节篇]", title):
-                chosen = m
-                break
-        start = chosen.start()
-    else:
-        positions: list[int] = []
-        for key in _OVERVIEW_ANCHORS:
-            cursor = 0
-            while True:
-                i = text.find(key, cursor)
-                if i < 0:
-                    break
-                positions.append(i)
-                cursor = i + len(key)
-        if positions:
-            floor = min(len(text) // 10, 8000)
-            late = [p for p in positions if p >= floor]
-            start = late[0] if late else positions[-1]
-            nl = text.rfind("\n", max(0, start - 120), start)
-            if nl >= 0:
-                start = nl + 1
+    start = pick_atx_start(text, _ATX_OVERVIEW_RE)
+    if start is None:
+        start = pick_plain_anchor_start(text, _OVERVIEW_ANCHORS)
 
     if start is None:
         if len(text) <= _CHUNK_LIMIT * 2:
@@ -230,6 +210,8 @@ def enrich_structure_with_llm_overview(
     total_tokens = 0
     succeeded_chunks = 0
     summary = ""
+    facts_payload: dict[str, Any] | None = None
+    missing_fields: list[str] = []
     last_rendered = None
     last_llm: LlmResult | None = None
     validation_status = "pass"
@@ -256,6 +238,8 @@ def enrich_structure_with_llm_overview(
             )
             last_llm = llm_out
             summary = dto.summary_md
+            facts_payload = dto.facts.model_dump()
+            missing_fields = list(dto.missing_fields)
             if len(summary) < 80:
                 raise LlmError("概况 LLM 输出过短")
             prompt_tokens = llm_out.usage.prompt_tokens
@@ -371,6 +355,8 @@ def enrich_structure_with_llm_overview(
             if vstat == "repaired":
                 validation_status = "repaired"
             summary = merge_dto.summary_md
+            facts_payload = merge_dto.facts.model_dump()
+            missing_fields = list(merge_dto.missing_fields)
             if len(summary) < 80:
                 raise LlmError("概况合并输出过短")
             prompt_tokens += merge_out.usage.prompt_tokens
@@ -414,15 +400,26 @@ def enrich_structure_with_llm_overview(
             validation_status="failed",
         )
         logger.warning("概况 LLM 失败，保留启发式：%s", exc.message)
+        quality = dict(structure.get("quality") or {})
+        quality["overview_extract"] = "failed"
+        quality["overview_region_chars"] = len(region)
+        structure["quality"] = quality
         return structure
     except Exception:
         logger.exception("概况 LLM 异常，保留启发式")
+        quality = dict(structure.get("quality") or {})
+        quality["overview_extract"] = "failed"
+        quality["overview_region_chars"] = len(region)
+        structure["quality"] = quality
         return structure
 
     structure = dict(structure)
     overview = dict(overview)
     overview["summary"] = summary
     overview["summary_source"] = "llm"
+    if facts_payload is not None:
+        overview["facts"] = facts_payload
+        overview["missing_fields"] = missing_fields
     structure["overview"] = overview
     quality = dict(structure.get("quality") or {})
     quality["overview_extract"] = "llm"

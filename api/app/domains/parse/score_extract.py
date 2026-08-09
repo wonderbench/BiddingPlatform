@@ -16,6 +16,7 @@ from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.domains.parse.llm_call import parse_llm_json, record_parse_usage
 from app.domains.parse.llm_schemas import ScoreExtractLlmOutput
+from app.domains.parse.region_locate import pick_atx_start, pick_plain_anchor_start
 from app.domains.parse.score_items import normalize_score_items
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.integrations.llm import openai_compat  # noqa: F401 — 测试 monkeypatch 入口
@@ -29,12 +30,20 @@ logger = logging.getLogger(__name__)
 _CHUNK_LIMIT = 28000
 _CHUNK_OVERLAP = 600
 _MAX_CHUNKS = 12
-_SCORE_ANCHORS = ("评分标准", "评标办法", "综合评分", "评分细则", "评标标准")
+# 「详细评审」常见于政府采购综合评分表标题
+_SCORE_ANCHORS = (
+    "评分标准",
+    "评标办法",
+    "综合评分",
+    "评分细则",
+    "评标标准",
+    "详细评审",
+)
 # 优先 ATX 真标题（避免命中文首总目录里的「评分标准」）
 _ATX_SCORE_RE = re.compile(
     r"(?m)^(#{1,3})\s+"
     r"(?:\*\*|<strong>)?"
-    r"(?P<title>[^\n]{0,80}?(?:评分标准|评标办法|综合评分|评分细则|评标标准)[^\n]*)"
+    r"(?P<title>[^\n]{0,80}?(?:评分标准|评标办法|综合评分|评分细则|评标标准|详细评审)[^\n]*)"
 )
 _NEXT_CHAPTER_RE = re.compile(
     r"(?m)^#{1,3}\s+(?:\*\*|<strong>)?第[一二三四五六七八九十百千零〇两\d]+[章节篇]"
@@ -57,38 +66,17 @@ def _markdown_window_for_scores(markdown_text: str, limit: int) -> str:
 
 
 def _score_region_text(markdown_text: str) -> str:
-    """截取评分相关正文：ATX 评分章优先，止于下一章或附件。"""
+    """截取评分相关正文：ATX 真章优先，止于下一章或附件。
+
+    丢弃「见第六章《评标标准》」类交叉引用，避免抽成否决项噪声。
+    """
     text = markdown_text or ""
     if not text.strip():
         return ""
 
-    start: int | None = None
-    atx_hits = list(_ATX_SCORE_RE.finditer(text))
-    if atx_hits:
-        chosen = atx_hits[-1]
-        for m in atx_hits:
-            title = m.group("title") or ""
-            if re.search(r"第[一二三四五六七八九十百千零〇两\d]+[章节篇]", title):
-                chosen = m
-                break
-        start = chosen.start()
-    else:
-        positions: list[int] = []
-        for key in _SCORE_ANCHORS:
-            cursor = 0
-            while True:
-                i = text.find(key, cursor)
-                if i < 0:
-                    break
-                positions.append(i)
-                cursor = i + len(key)
-        if positions:
-            floor = min(len(text) // 10, 8000)
-            late = [p for p in positions if p >= floor]
-            start = late[0] if late else positions[-1]
-            nl = text.rfind("\n", max(0, start - 120), start)
-            if nl >= 0:
-                start = nl + 1
+    start = pick_atx_start(text, _ATX_SCORE_RE)
+    if start is None:
+        start = pick_plain_anchor_start(text, _SCORE_ANCHORS)
 
     if start is None:
         if len(text) <= _CHUNK_LIMIT * 2:

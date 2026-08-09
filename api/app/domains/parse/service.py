@@ -399,9 +399,14 @@ class ParseService:
             project_id=project_id,
         )
 
-        # 确认后推进到规划步骤（已到更后阶段则不回退）
+        # 确认后推进到规划；用户已确认则可从 partial 升为 succeeded
         project.current_step = advance_project_step(project.current_step, ProjectStep.PLAN)
-        if project.parse_status in (None, ParseStatus.PENDING.value, ParseStatus.RUNNING.value):
+        if project.parse_status in (
+            None,
+            ParseStatus.PENDING.value,
+            ParseStatus.RUNNING.value,
+            ParseStatus.PARTIAL.value,
+        ):
             project.parse_status = ParseStatus.SUCCEEDED.value
         self._db.commit()
         return self._to_public(row)
