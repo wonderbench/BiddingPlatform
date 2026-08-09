@@ -1,4 +1,4 @@
-"""目录 AI 扩展 / 优化 / 差异化 Job 处理器。"""
+"""目录 AI 扩展 / 优化 / 差异化 Job 处理器（切片 E：registry + DTO）。"""
 
 from __future__ import annotations
 
@@ -12,22 +12,16 @@ from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.domains.jobs.models import Job
 from app.domains.jobs.progress import publish_job_progress
-from app.domains.outline.ai_edit_prompts import (
-    diff_system_prompt,
-    diff_user_prompt,
-    expand_system_prompt,
-    expand_user_prompt,
-    optimize_system_prompt,
-    optimize_user_prompt,
-    serialize_subtree_text,
-)
+from app.domains.outline.ai_edit_prompts import build_ai_edit_rendered, serialize_subtree_text
 from app.domains.outline.handlers import OutlineJobError, _resolve_llm
+from app.domains.outline.llm_schemas import validate_ai_edit_nodes
 from app.domains.outline.models import OutlineNode
 from app.domains.outline.repository import OutlineRepository
 from app.domains.outline.stream_peek import peek_preview_items
 from app.domains.plan.context import build_parse_context
+from app.domains.projects.models import Project
 from app.integrations.llm import openai_compat
-from app.integrations.llm.base import ChatMessage, LlmError
+from app.integrations.llm.base import LlmError
 from app.integrations.llm.json_util import extract_json_array
 
 logger = logging.getLogger(__name__)
@@ -63,6 +57,17 @@ def _nested_to_public_dicts(items: list, base_level: int) -> list[dict]:
     return out
 
 
+def _project_biz(db: Session, project_id: str) -> tuple[str | None, str | None, str | None]:
+    project = db.get(Project, project_id)
+    if project is None:
+        return None, None, None
+    return (
+        getattr(project, "biz_type", None),
+        getattr(project, "biz_subtype", None),
+        getattr(project, "biz_detail", None),
+    )
+
+
 def _chat_json_array(
     *,
     db: Session,
@@ -70,11 +75,16 @@ def _chat_json_array(
     user_id: str,
     project_id: str,
     resolved,
-    messages: list[ChatMessage],
+    messages: list,
     operation: str,
     max_tokens: int | None = None,
+    temperature: float | None = None,
     base_level: int = 1,
     result_meta: dict | None = None,
+    prompt_key: str | None = None,
+    prompt_version: str | None = None,
+    rendered_prompt_hash: str | None = None,
+    input_chars: int | None = None,
 ) -> list[dict]:
     last_item_n = 0
     last_commit_at = 0.0
@@ -109,6 +119,7 @@ def _chat_json_array(
             base_url=resolved.base_url,
             api_key=resolved.api_key,
             max_tokens=max_tokens,
+            temperature=temperature if temperature is not None else 0.2,
             on_delta=_on_delta,
         )
         raw = llm_out.content
@@ -125,8 +136,16 @@ def _chat_json_array(
             operation=operation,
             status="failed",
             error_code="llm_error",
+            prompt_key=prompt_key,
+            prompt_version=prompt_version,
+            rendered_prompt_hash=rendered_prompt_hash,
+            input_chars=input_chars,
+            requested_max_tokens=max_tokens,
         )
         raise OutlineJobError(exc.message) from exc
+
+    if (llm_out.finish_reason or "").strip().lower() == "length":
+        raise OutlineJobError("模型输出被截断（finish_reason=length），目录编辑结果未发布")
 
     actor = db.get(User, user_id)
     record_usage(
@@ -142,6 +161,13 @@ def _chat_json_array(
         completion_tokens=llm_out.usage.completion_tokens,
         total_tokens=llm_out.usage.total_tokens,
         status="succeeded",
+        prompt_key=prompt_key,
+        prompt_version=prompt_version,
+        rendered_prompt_hash=rendered_prompt_hash,
+        input_chars=input_chars,
+        output_chars=len(raw or ""),
+        requested_max_tokens=max_tokens,
+        finish_reason=llm_out.finish_reason,
     )
 
     try:
@@ -191,24 +217,25 @@ def handle_outline_ai_expand(db: Session, job: Job) -> dict:
     subtree_text = serialize_subtree_text(flat, node_id)
     parse_ctx = build_parse_context(db, project_id, md_limit=1600, purpose="outline")
     resolved = _resolve_llm(db, user_id, job, payload)
+    biz_type, biz_subtype, biz_detail = _project_biz(db, project_id)
 
-    messages = [
-        ChatMessage(role="system", content=expand_system_prompt(max_depth=max_depth, count=count)),
-        ChatMessage(
-            role="user",
-            content=expand_user_prompt(
-                mode=mode,
-                anchor_title=node.title,
-                anchor_level=node.level,
-                subtree_text=subtree_text,
-                parse_ctx=parse_ctx,
-                user_require=user_require,
-                catalog_style=catalog_style,
-                max_depth=max_depth,
-                count=count,
-            ),
-        ),
-    ]
+    action_label = "子节点（挂在锚点下）" if mode == "add_child" else "同级节点（插在锚点之后）"
+    require = (
+        f"操作：增加{action_label}。\n锚点标题：{node.title}\n锚点层级：L{node.level}\n"
+        f"{user_require}"
+    )
+    rendered = build_ai_edit_rendered(
+        action="expand",
+        outline_scope=subtree_text or "（空）",
+        outline_basis=parse_ctx,
+        user_require=require,
+        catalog_style=catalog_style,
+        count=count,
+        max_depth=max_depth,
+        biz_type=biz_type,
+        biz_subtype=biz_subtype,
+        biz_detail=biz_detail,
+    )
     base_level = min(6, node.level + 1) if mode == "add_child" else node.level
     raw_items = _chat_json_array(
         db=db,
@@ -216,14 +243,24 @@ def handle_outline_ai_expand(db: Session, job: Job) -> dict:
         user_id=user_id,
         project_id=project_id,
         resolved=resolved,
-        messages=messages,
+        messages=list(rendered.messages),
         operation="outline_ai_expand",
-        max_tokens=min(2400, 400 + count * 350),
+        max_tokens=rendered.max_tokens,
+        temperature=rendered.temperature,
         base_level=base_level,
         result_meta={"action": mode, "node_id": node_id},
+        prompt_key=rendered.key,
+        prompt_version=rendered.version,
+        rendered_prompt_hash=rendered.prompt_hash,
+        input_chars=rendered.input_chars,
     )
-
-    nodes = _nested_to_public_dicts(raw_items, base_level)
+    try:
+        validated = validate_ai_edit_nodes(raw_items, action="expand", count=count)
+    except ValueError as exc:
+        raise OutlineJobError(str(exc)) from exc
+    nodes = _nested_to_public_dicts(
+        [n.model_dump() for n in validated], base_level
+    )
     if not nodes:
         raise OutlineJobError("模型返回的目录为空")
 
@@ -232,6 +269,8 @@ def handle_outline_ai_expand(db: Session, job: Job) -> dict:
         "node_id": node_id,
         "nodes": nodes,
         "model_ref": resolved.model_ref,
+        "prompt_key": rendered.key,
+        "prompt_version": rendered.version,
     }
 
 
@@ -258,32 +297,42 @@ def handle_outline_ai_optimize(db: Session, job: Job) -> dict:
     subtree_text = serialize_subtree_text(flat, node_id)
     parse_ctx = build_parse_context(db, project_id, md_limit=1600, purpose="outline")
     resolved = _resolve_llm(db, user_id, job, payload)
+    biz_type, biz_subtype, biz_detail = _project_biz(db, project_id)
 
-    messages = [
-        ChatMessage(role="system", content=optimize_system_prompt()),
-        ChatMessage(
-            role="user",
-            content=optimize_user_prompt(
-                subtree_text=subtree_text,
-                parse_ctx=parse_ctx,
-                user_require=user_require,
-                catalog_style=catalog_style,
-            ),
-        ),
-    ]
+    rendered = build_ai_edit_rendered(
+        action="optimize",
+        outline_scope=subtree_text or "（空）",
+        outline_basis=parse_ctx,
+        user_require=user_require,
+        catalog_style=catalog_style,
+        biz_type=biz_type,
+        biz_subtype=biz_subtype,
+        biz_detail=biz_detail,
+    )
     raw_items = _chat_json_array(
         db=db,
         job=job,
         user_id=user_id,
         project_id=project_id,
         resolved=resolved,
-        messages=messages,
+        messages=list(rendered.messages),
         operation="outline_ai_optimize",
-        max_tokens=2200,
+        max_tokens=rendered.max_tokens,
+        temperature=rendered.temperature,
         base_level=node.level,
         result_meta={"action": "optimize", "node_id": node_id},
+        prompt_key=rendered.key,
+        prompt_version=rendered.version,
+        rendered_prompt_hash=rendered.prompt_hash,
+        input_chars=rendered.input_chars,
     )
-    nodes = _nested_to_public_dicts(raw_items, node.level)
+    try:
+        validated = validate_ai_edit_nodes(raw_items, action="optimize")
+    except ValueError as exc:
+        raise OutlineJobError(str(exc)) from exc
+    nodes = _nested_to_public_dicts(
+        [n.model_dump() for n in validated], node.level
+    )
     if not nodes:
         raise OutlineJobError("模型返回的目录为空")
 
@@ -292,6 +341,8 @@ def handle_outline_ai_optimize(db: Session, job: Job) -> dict:
         "node_id": node_id,
         "nodes": nodes,
         "model_ref": resolved.model_ref,
+        "prompt_key": rendered.key,
+        "prompt_version": rendered.version,
     }
 
 
@@ -320,6 +371,12 @@ def handle_outline_ai_diff(db: Session, job: Job) -> dict:
         raise OutlineJobError("目录为空，无法差异化")
 
     all_l1 = node_id is None
+    # 整本一级章超过 60 节点时按一级章分批提示（不发起 6000 tokens 大树）
+    if all_l1 and len([n for n in flat if n.level == 1]) > 60:
+        raise OutlineJobError(
+            "一级章过多（>60），请按一级章分批差异化，勿一次请求整本大树"
+        )
+
     anchor: OutlineNode | None = None
     if all_l1:
         subtree_text = serialize_subtree_text(flat, None)
@@ -329,39 +386,55 @@ def handle_outline_ai_diff(db: Session, job: Job) -> dict:
         if anchor is None:
             raise OutlineJobError("目录节点不存在")
         subtree_text = serialize_subtree_text(flat, node_id)
-        # 节点差异化返回替换子节点，level 从锚点下一级起
         base_level = min(6, anchor.level + 1)
 
     parse_ctx = build_parse_context(db, project_id, md_limit=1600, purpose="outline")
     resolved = _resolve_llm(db, user_id, job, payload)
+    biz_type, biz_subtype, biz_detail = _project_biz(db, project_id)
 
-    messages = [
-        ChatMessage(role="system", content=diff_system_prompt(all_l1=all_l1)),
-        ChatMessage(
-            role="user",
-            content=diff_user_prompt(
-                subtree_text=subtree_text,
-                parse_ctx=parse_ctx,
-                user_require=user_require,
-                catalog_style=catalog_style,
-                start_level=start_level if start_level is not None else (anchor.level if anchor else 1),
-                all_l1=all_l1,
-            ),
-        ),
-    ]
+    scope = "全部一级章节" if all_l1 else "指定节点子树"
+    require = f"范围：{scope}。"
+    if start_level is not None:
+        require += f"差异化起始层级：L{start_level}。"
+    elif anchor is not None:
+        require += f"差异化起始层级：L{anchor.level}。"
+    require += f"\n{user_require.strip() or '（无额外要求：突出项目特征与可落地表述）'}"
+
+    rendered = build_ai_edit_rendered(
+        action="differentiate",
+        outline_scope=subtree_text or "（空）",
+        outline_basis=parse_ctx,
+        user_require=require,
+        catalog_style=catalog_style,
+        biz_type=biz_type,
+        biz_subtype=biz_subtype,
+        biz_detail=biz_detail,
+        all_l1=all_l1,
+    )
     raw_items = _chat_json_array(
         db=db,
         job=job,
         user_id=user_id,
         project_id=project_id,
         resolved=resolved,
-        messages=messages,
+        messages=list(rendered.messages),
         operation="outline_ai_diff",
-        max_tokens=6000 if all_l1 else 2800,
+        max_tokens=rendered.max_tokens,
+        temperature=rendered.temperature,
         base_level=base_level,
         result_meta={"action": "diff", "node_id": node_id},
+        prompt_key=rendered.key,
+        prompt_version=rendered.version,
+        rendered_prompt_hash=rendered.prompt_hash,
+        input_chars=rendered.input_chars,
     )
-    nodes = _nested_to_public_dicts(raw_items, base_level)
+    try:
+        validated = validate_ai_edit_nodes(raw_items, action="differentiate")
+    except ValueError as exc:
+        raise OutlineJobError(str(exc)) from exc
+    nodes = _nested_to_public_dicts(
+        [n.model_dump() for n in validated], base_level
+    )
     if not nodes:
         raise OutlineJobError("模型返回的目录为空")
 
@@ -370,4 +443,6 @@ def handle_outline_ai_diff(db: Session, job: Job) -> dict:
         "node_id": node_id,
         "nodes": nodes,
         "model_ref": resolved.model_ref,
+        "prompt_key": rendered.key,
+        "prompt_version": rendered.version,
     }

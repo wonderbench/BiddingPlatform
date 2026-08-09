@@ -18,20 +18,26 @@ from app.integrations.llm.prompts.base import (
     wrap_user_requirements,
 )
 from app.integrations.llm.prompts import chapter as chapter_mod
+from app.integrations.llm.prompts import knowledge as knowledge_mod
 from app.integrations.llm.prompts import outline as outline_mod
 from app.integrations.llm.prompts import parse as parse_mod
 from app.integrations.llm.prompts import plan as plan_mod
 from app.integrations.llm.prompts.chapter import (
+    render_chapter_image_keywords,
     render_chapter_rewrite,
+    render_chapter_text_transform,
     render_chapter_write,
+    render_chapter_write_assist,
 )
 from app.integrations.llm.prompts.fence import fence_untrusted
 from app.integrations.llm.prompts.industry import (
     get_industry_profile,
     industry_profile_label,
 )
+from app.integrations.llm.prompts.knowledge import render_knowledge_enrich
 from app.integrations.llm.prompts.outline import (
     build_outline_system,
+    render_outline_ai_edit,
     render_outline_directions,
     render_outline_generate,
     render_outline_preview,
@@ -53,12 +59,14 @@ SPECS.update(plan_mod.SPECS)
 SPECS.update(outline_mod.SPECS)
 SPECS.update(chapter_mod.SPECS)
 SPECS.update(parse_mod.SPECS)
+SPECS.update(knowledge_mod.SPECS)
 
 CURRENT: dict[str, str] = {}
 CURRENT.update(plan_mod.CURRENT)
 CURRENT.update(outline_mod.CURRENT)
 CURRENT.update(chapter_mod.CURRENT)
 CURRENT.update(parse_mod.CURRENT)
+CURRENT.update(knowledge_mod.CURRENT)
 
 
 def get_prompt(key: str, version: str | None = None) -> PromptSpec:
@@ -125,9 +133,14 @@ __all__ = [
     "industry_profile_label",
     "list_prompt_keys",
     "list_prompt_versions",
+    "render_chapter_image_keywords",
     "render_chapter_rewrite",
+    "render_chapter_text_transform",
     "render_chapter_write",
+    "render_chapter_write_assist",
     "render_json_syntax_repair",
+    "render_knowledge_enrich",
+    "render_outline_ai_edit",
     "render_outline_directions",
     "render_outline_generate",
     "render_outline_preview",

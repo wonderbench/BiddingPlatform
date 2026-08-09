@@ -1,28 +1,15 @@
-"""Step4 段落设置 AI 帮写：提示词拼装（纯文本输出，非 JSON）。"""
+"""Step4 段落设置 AI 帮写：走 chapter.write_assist v2。"""
 
 from __future__ import annotations
 
 from typing import Literal
 
-from app.integrations.llm.base import ChatMessage
+from app.integrations.llm.prompts.chapter import render_chapter_write_assist
 
 WriteAssistField = Literal["direction", "require"]
 
-DIRECTION_MAX_CHARS = 800
-REQUIRE_MAX_CHARS = 1200
-
-_FIELD_SPEC: dict[WriteAssistField, tuple[str, int, str]] = {
-    "direction": (
-        "正文编写方向",
-        DIRECTION_MAX_CHARS,
-        "用一两段中文说明本章应如何展开论述的方向与侧重点，勿写完整正文。",
-    ),
-    "require": (
-        "正文编写要求",
-        REQUIRE_MAX_CHARS,
-        "用条目或短段落列出本章正文必须满足的具体要求（结构、要点、禁区等），勿写完整正文。",
-    ),
-}
+DIRECTION_MAX_CHARS = 500
+REQUIRE_MAX_CHARS = 700
 
 
 def build_write_assist_messages(
@@ -33,33 +20,51 @@ def build_write_assist_messages(
     plan_excerpt: str,
     score_snippet: str,
     hint: str | None,
-) -> list[ChatMessage]:
-    label, max_chars, instruction = _FIELD_SPEC[field]
-    hint_block = ""
-    if hint and hint.strip():
-        hint_block = f"\n\n## 用户补充提示\n{hint.strip()[:500]}"
-    score_block = ""
-    if score_snippet.strip():
-        score_block = f"\n\n## 相关评分点（节选）\n{score_snippet.strip()}"
+    biz_type: str | None = None,
+    biz_subtype: str | None = None,
+    biz_detail: str | None = None,
+):
+    """兼容旧接口：返回 messages；同时可取 RenderedPrompt 属性见 build_write_assist_rendered。"""
+    rendered = build_write_assist_rendered(
+        field=field,
+        node_title=node_title,
+        path_titles=path_titles,
+        plan_excerpt=plan_excerpt,
+        score_snippet=score_snippet,
+        hint=hint,
+        biz_type=biz_type,
+        biz_subtype=biz_subtype,
+        biz_detail=biz_detail,
+    )
+    return list(rendered.messages)
 
-    system = (
-        "你是投标技术方案写作助手。根据目录位置与写作规划，生成简短中文「"
-        f"{label}」草稿。"
-        f"只输出纯文本，不要标题、不要 Markdown 代码块、不要 JSON。"
-        f"篇幅控制在约 {max_chars} 字以内。"
+
+def build_write_assist_rendered(
+    *,
+    field: WriteAssistField,
+    node_title: str,
+    path_titles: str,
+    plan_excerpt: str,
+    score_snippet: str,
+    hint: str | None,
+    biz_type: str | None = None,
+    biz_subtype: str | None = None,
+    biz_detail: str | None = None,
+):
+    plan = (plan_excerpt or "").strip()
+    if len(plan) > 1200:
+        plan = plan[:1200] + "\n…（规划已截断）"
+    path = path_titles or node_title or "未命名"
+    return render_chapter_write_assist(
+        field=field,
+        chapter_path=path,
+        score_items=score_snippet or "",
+        plan_excerpt=plan,
+        user_hint=(hint or "").strip(),
+        biz_type=biz_type,
+        biz_subtype=biz_subtype,
+        biz_detail=biz_detail,
     )
-    user = (
-        f"## 任务\n{instruction}\n\n"
-        f"## 目录路径\n{path_titles or node_title}\n\n"
-        f"## 当前节点标题\n{node_title}\n\n"
-        f"## 写作规划（摘录）\n{plan_excerpt}"
-        f"{score_block}"
-        f"{hint_block}"
-    )
-    return [
-        ChatMessage(role="system", content=system),
-        ChatMessage(role="user", content=user),
-    ]
 
 
 def cap_assist_text(field: WriteAssistField, text: str) -> str:

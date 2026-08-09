@@ -174,7 +174,7 @@ def test_generate_chapter_injects_score_section(
                 mid_visible.append(row.content_md if row else None)
             finally:
                 peek.close()
-        final = mid + "\n## 质量\n\n正文段落。"
+        final = mid + "\n### 质量\n\n正文段落。"
         if callable(on_delta):
             on_delta(final)
         return LlmResult(
@@ -288,7 +288,7 @@ def test_generate_chapter_injects_write_meta(
     def fake_stream(**kwargs: object) -> LlmResult:
         captured_messages.append(kwargs.get("messages"))
         return LlmResult(
-            content="## 正文\n\n段落。",
+            content="### 正文\n\n段落。",
             usage=LlmUsage(prompt_tokens=3, completion_tokens=5, total_tokens=8),
         )
 
@@ -361,13 +361,14 @@ def test_generate_chapter_injects_write_meta(
         session.close()
 
     assert captured_messages
+    system_content = next(m.content for m in captured_messages[0] if m.role == "system")
     user_content = next(m.content for m in captured_messages[0] if m.role == "user")
-    assert "本章写作设置" in user_content
-    assert "突出工期保障" in user_content
-    assert "写清人员配置" in user_content
-    assert "小标题分段" in user_content
-    assert "数据论证" in user_content
-    assert "图表" in user_content
+    assert "写作设置" in user_content
+    assert "突出工期保障" in system_content or "突出工期保障" in user_content
+    assert "写清人员配置" in system_content or "写清人员配置" in user_content
+    assert "paragraph_mode=titled" in system_content
+    assert "writing_style=data" in system_content
+    assert "chart=true" in system_content
 
 
 def test_start_write_node_busy_when_generating(client: TestClient) -> None:
@@ -622,18 +623,24 @@ def test_list_chapters_summary_omits_content_body(client: TestClient) -> None:
 def test_chapter_quality_flags_soft_markers() -> None:
     title = "质量保障措施"
     overshoot = "字" * 130
-    flags = _chapter_quality_flags(
+    result = _chapter_quality_flags(
         f"# {title}\n\n含若干承诺，并按相关规定执行。\n\n{overshoot}",
         title,
         target_words=100,
     )
+    flags = result["flags"]
+    assert result["status"] == "failed"
     assert "overshoot_gt_120" in flags
-    assert "leading_heading_eq_title" in flags
+    assert "leading_heading_eq_title" in flags or "forbidden_h1_or_h2" in flags
     assert "placeholder_若干" in flags
     assert "placeholder_相关规定" in flags
 
-    clean = _chapter_quality_flags("本节说明养护频次拟按计划执行。", title, target_words=100)
-    assert clean == []
+    clean = _chapter_quality_flags(
+        "本节说明养护频次拟按计划执行。", title, target_words=100
+    )
+    # 无目标过短可能 warning，但不应 failed
+    assert clean["status"] in ("pass", "warning")
+    assert "leading_heading_eq_title" not in clean["flags"]
 
 
 def test_slice_plan_for_chapter_prefers_heading() -> None:

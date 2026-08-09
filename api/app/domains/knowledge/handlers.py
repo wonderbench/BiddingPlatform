@@ -26,9 +26,11 @@ from app.domains.knowledge.matching import resolve_item_body
 from app.domains.knowledge.models import KnowledgeItem
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.integrations.llm import openai_compat
-from app.integrations.llm.base import ChatMessage, LlmError
+from app.integrations.llm.base import LlmError
 from app.integrations.llm.credentials import resolve_llm_for_user
-from app.integrations.llm.json_util import extract_json_object
+from app.integrations.llm.json_util import extract_and_validate_object
+from app.integrations.llm.prompts.knowledge import render_knowledge_enrich
+from app.domains.knowledge.llm_schemas import KnowledgeEnrichLlmOutput
 from app.integrations.mineru import MineruError, parse_document_to_markdown
 
 logger = logging.getLogger(__name__)
@@ -140,27 +142,18 @@ def handle_enrich_knowledge(db: Session, job: Job) -> dict:
         db.commit()
         return {"knowledge_item_id": item_id, "degraded": True, "reason": exc.message}
 
-    messages = [
-        ChatMessage(
-            role="system",
-            content=(
-                "你是投标资料整理助手。根据用户给出的资料正文，输出一个 JSON 对象，"
-                "字段：keywords（数组，5–10 个中文关键词）、summary（一句中文摘要）。"
-                "只输出 JSON，不要解释。"
-            ),
-        ),
-        ChatMessage(
-            role="user",
-            content=f"标题：{item.title}\n\n正文：\n{body[:8000]}",
-        ),
-    ]
-
+    rendered = render_knowledge_enrich(
+        knowledge_title=item.title or "",
+        knowledge_body=body,
+    )
     try:
         llm_out = openai_compat.chat(
-            messages=messages,
+            messages=list(rendered.messages),
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
+            temperature=rendered.temperature,
+            max_tokens=rendered.max_tokens,
         )
     except LlmError as exc:
         logger.warning("enrich_knowledge llm failed item=%s: %s", item_id, exc.message)
@@ -175,10 +168,22 @@ def handle_enrich_knowledge(db: Session, job: Job) -> dict:
             operation="enrich_knowledge",
             status="failed",
             error_code="llm_error",
+            prompt_key=rendered.key,
+            prompt_version=rendered.version,
+            rendered_prompt_hash=rendered.prompt_hash,
+            input_chars=rendered.input_chars,
+            requested_max_tokens=rendered.max_tokens,
         )
         db.commit()
-        # 条目保持 ready，标题索引已在上传/解析时写入
         return {"knowledge_item_id": item_id, "degraded": True, "reason": exc.message}
+
+    if (llm_out.finish_reason or "").strip().lower() == "length":
+        db.commit()
+        return {
+            "knowledge_item_id": item_id,
+            "degraded": True,
+            "reason": "finish_reason=length",
+        }
 
     actor = db.get(User, user_id)
     record_usage(
@@ -193,16 +198,32 @@ def handle_enrich_knowledge(db: Session, job: Job) -> dict:
         completion_tokens=llm_out.usage.completion_tokens,
         total_tokens=llm_out.usage.total_tokens,
         status="succeeded",
+        prompt_key=rendered.key,
+        prompt_version=rendered.version,
+        rendered_prompt_hash=rendered.prompt_hash,
+        input_chars=rendered.input_chars,
+        output_chars=len(llm_out.content or ""),
+        requested_max_tokens=rendered.max_tokens,
+        finish_reason=llm_out.finish_reason,
     )
 
     try:
-        data = extract_json_object(llm_out.content, kind="知识摘要")
-        keywords = _normalize_keywords(data.get("keywords"))
-        summary = _normalize_summary(data.get("summary"))
+        dto = extract_and_validate_object(
+            llm_out.content, model=KnowledgeEnrichLlmOutput, kind="知识摘要"
+        )
+        keywords = _normalize_keywords(dto.keywords)
+        summary = _normalize_summary(dto.summary)
     except LlmError as exc:
-        logger.warning("enrich_knowledge parse json failed item=%s: %s", item_id, exc)
-        db.commit()
-        return {"knowledge_item_id": item_id, "degraded": True, "reason": "bad_json"}
+        try:
+            from app.integrations.llm.json_util import extract_json_object
+
+            data = extract_json_object(llm_out.content, kind="知识摘要")
+            keywords = _normalize_keywords(data.get("keywords"))
+            summary = _normalize_summary(data.get("summary"))
+        except LlmError:
+            logger.warning("enrich_knowledge parse json failed item=%s: %s", item_id, exc)
+            db.commit()
+            return {"knowledge_item_id": item_id, "degraded": True, "reason": "bad_json"}
 
     if keywords:
         item.keywords = keywords

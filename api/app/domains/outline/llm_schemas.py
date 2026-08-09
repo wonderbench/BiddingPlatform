@@ -146,3 +146,70 @@ class WordLengthLlmOutput(_StrictModel):
                 )
             if item.gear not in allowed_gears:
                 raise ValueError(f"非法 gear：{item.gear}")
+
+
+class AiEditNestedNode(_StrictModel):
+    """ai_edit 预览树节点（无 id，前端分配）。"""
+
+    title: str = Field(min_length=1, max_length=80)
+    children: list[AiEditNestedNode] = Field(default_factory=list)
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def _title_strip(cls, v: Any) -> str:
+        return str(v or "").strip()
+
+    @field_validator("children", mode="before")
+    @classmethod
+    def _children_list(cls, v: Any) -> list:
+        if v is None:
+            return []
+        if not isinstance(v, list):
+            raise ValueError("children 须为数组")
+        return v
+
+
+AiEditNestedNode.model_rebuild()
+
+
+class AiEditExpandOutput(_StrictModel):
+    """expand：恰好 count 个直接子节点。"""
+
+    nodes: list[AiEditNestedNode] = Field(min_length=1, max_length=20)
+
+    def assert_count(self, count: int) -> None:
+        if len(self.nodes) != count:
+            raise ValueError(f"expand 须恰好 {count} 个节点，实际 {len(self.nodes)}")
+
+
+class AiEditOptimizeOutput(_StrictModel):
+    """optimize：单一根节点及其完整子树。"""
+
+    nodes: list[AiEditNestedNode] = Field(min_length=1, max_length=1)
+
+
+class AiEditDifferentiateOutput(_StrictModel):
+    """differentiate：一个或多个根（整本一级或子树替换列表）。"""
+
+    nodes: list[AiEditNestedNode] = Field(min_length=1, max_length=80)
+
+
+def validate_ai_edit_nodes(
+    raw_items: list,
+    *,
+    action: str,
+    count: int | None = None,
+) -> list[AiEditNestedNode]:
+    """将 LLM 数组校验为动作专用 DTO，返回节点列表。"""
+    if not isinstance(raw_items, list) or not raw_items:
+        raise ValueError("目录编辑结果为空")
+    if action == "expand":
+        dto = AiEditExpandOutput.model_validate({"nodes": raw_items})
+        if count is not None:
+            dto.assert_count(int(count))
+        return list(dto.nodes)
+    if action == "optimize":
+        dto = AiEditOptimizeOutput.model_validate({"nodes": raw_items})
+        return list(dto.nodes)
+    dto = AiEditDifferentiateOutput.model_validate({"nodes": raw_items})
+    return list(dto.nodes)

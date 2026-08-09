@@ -220,12 +220,47 @@ OUTLINE_WORD_LENGTH_V2 = PromptSpec(
     industry_mode="complexity",
 )
 
+# ─── §6.13 outline.ai_edit v2（复用 generate 行业/事实约束 + 动作附加）───
+
+_AI_EDIT_V2_BODY = """你是投标技术文件目录编辑助手。目录编辑须遵守与目录生成相同的行业、事实与节点约束：标题宜为 4–28 字短语；层级连续；score_refs 只能引用输入提供的评分项 ID；不得把无依据行业工序当作差异化或优化内容。
+
+只输出 JSON 数组，元素形如 {"title":"...","children":[...]}；不要 Markdown 围栏，不要解释。
+
+当前动作：{{action}}
+
+{{action_constraint}}"""
+
+_AI_EDIT_V2_USER = """当前操作范围和原目录树：
+{{outline_scope_fenced}}
+
+相关评分项和目录依据：
+{{outline_basis_fenced}}
+
+项目硬事实：
+{{hard_facts_fenced}}
+
+{{user_requirements_block}}"""
+
+OUTLINE_AI_EDIT_V2 = PromptSpec(
+    key="outline.ai_edit",
+    version="v2",
+    description="目录 AI 扩展/优化/差异化",
+    system_template="{{common_system_guard}}\n\n" + _AI_EDIT_V2_BODY,
+    user_template=_AI_EDIT_V2_USER,
+    output_kind="json",
+    temperature=0.2,
+    max_tokens_policy="outline_ai_edit_diff",
+    validator_name="AiEditNestedOutput",
+    industry_mode="full",
+)
+
 SPECS: dict[tuple[str, str], PromptSpec] = {
     ("outline.generate", "v1"): OUTLINE_GENERATE_V1,
     ("outline.generate", "v2"): OUTLINE_GENERATE_V2,
     ("outline.directions", "v2"): OUTLINE_DIRECTIONS_V2,
     ("outline.preview", "v2"): OUTLINE_PREVIEW_V2,
     ("outline.word_length", "v2"): OUTLINE_WORD_LENGTH_V2,
+    ("outline.ai_edit", "v2"): OUTLINE_AI_EDIT_V2,
 }
 
 CURRENT: dict[str, str] = {
@@ -233,6 +268,7 @@ CURRENT: dict[str, str] = {
     "outline.directions": "v2",
     "outline.preview": "v2",
     "outline.word_length": "v2",
+    "outline.ai_edit": "v2",
 }
 
 
@@ -527,4 +563,85 @@ def render_outline_word_length(
         max_tokens=max_tokens or 1200,
         industry_profile_version=profile.version if profile else None,
         industry_profile_label=industry_profile_label(biz_type),
+    )
+
+
+_AI_EDIT_ACTION_CONSTRAINTS = {
+    "expand": (
+        "expand：只为指定父节点生成恰好 {{count}} 个直接子节点；不得修改父节点及其他节点；"
+        "返回数组中每个元素为直接子节点，相对嵌套深度不超过 {{max_depth}}。"
+    ),
+    "optimize": (
+        "optimize：只优化指定子树的标题、顺序和必要层级；保留原有评分引用和业务含义；"
+        "返回单一根节点及其完整子树（数组仅含一个根元素）。"
+    ),
+    "differentiate": (
+        "differentiate：根据用户要求调整指定范围；未点名的节点保持不变；"
+        "禁止把“差异化”理解为增加无依据行业工序。"
+    ),
+}
+
+
+def ai_edit_max_tokens(action: str, *, count: int = 3, all_l1: bool = False) -> int:
+    if action == "expand":
+        return min(1800, 400 + max(1, count) * 260)
+    if action == "optimize":
+        return 2200
+    # differentiate
+    if all_l1:
+        return 3000
+    return 3000
+
+
+def render_outline_ai_edit(
+    *,
+    action: str,
+    outline_scope: str,
+    outline_basis: str = "",
+    hard_facts: str = "",
+    user_requirements: str = "",
+    count: int = 3,
+    max_depth: int = 2,
+    biz_type: str | None = None,
+    biz_subtype: str | None = None,
+    biz_detail: str | None = None,
+    all_l1: bool = False,
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+) -> RenderedPrompt:
+    """装配 outline.ai_edit v2。"""
+    constraint_tpl = _AI_EDIT_ACTION_CONSTRAINTS.get(
+        action, _AI_EDIT_ACTION_CONSTRAINTS["differentiate"]
+    )
+    constraint = _fill(
+        constraint_tpl,
+        count=str(max(1, int(count))),
+        max_depth=str(max(1, int(max_depth))),
+    )
+    system, profile_ver, profile_lbl = _industry_system(
+        OUTLINE_AI_EDIT_V2,
+        biz_type=biz_type,
+        biz_subtype=biz_subtype,
+        biz_detail=biz_detail,
+        extra={"action": action, "action_constraint": constraint},
+    )
+    req_block = wrap_user_requirements(user_requirements) or (
+        "<USER_REQUIREMENTS>\n（无）\n</USER_REQUIREMENTS>"
+    )
+    user = _fill(
+        OUTLINE_AI_EDIT_V2.user_template,
+        outline_scope_fenced=fence_untrusted(outline_scope or "（空）", name="outline_scope"),
+        outline_basis_fenced=fence_untrusted(outline_basis or "（无）", name="outline_basis"),
+        hard_facts_fenced=fence_untrusted(hard_facts or "（无）", name="hard_facts"),
+        user_requirements_block=req_block,
+    )
+    tokens = max_tokens or ai_edit_max_tokens(action, count=count, all_l1=all_l1)
+    return build_rendered_prompt(
+        OUTLINE_AI_EDIT_V2,
+        system_content=system,
+        user_content=user,
+        temperature=temperature,
+        max_tokens=tokens,
+        industry_profile_version=profile_ver,
+        industry_profile_label=profile_lbl,
     )
