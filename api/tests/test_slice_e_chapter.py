@@ -29,13 +29,14 @@ from app.integrations.llm.prompts.outline import render_outline_ai_edit
 def test_extract_protected_facts_covers_road_standards_and_duration() -> None:
     """道路主场景标准号与工期须命中，避免重写硬事实保护静默失效。"""
     facts = extract_protected_facts(
-        "依据 JTG 3432-2024、JTG/T 3610-2019 与 CJJ 1-2008，工期 120天。"
+        "依据 JTG 3432-2024、JTG/T 3610-2019 与 CJJ 1-2008，工期 120天、36个月。"
     )
     joined = " ".join(sorted(facts))
     assert "JTG 3432-2024" in joined
     assert "JTG/T 3610-2019" in joined
     assert "CJJ 1-2008" in joined
     assert "120天" in joined
+    assert "36个月" in joined
 
 
 def test_current_versions_after_slice_e() -> None:
