@@ -1,5 +1,5 @@
 import { DownOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
-import { App, Button, Dropdown, Input, Segmented, Space, Spin, Table } from 'antd';
+import { Alert, App, Button, Dropdown, Input, Segmented, Space, Spin, Table } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -31,6 +31,21 @@ import { extractPlanOutline } from '../../utils/planOutline';
 import { coerceScoreItems, type ScoreItem } from '../../utils/scoreItems';
 
 const PLAN_POLL_MS = 250;
+const PLAN_PROGRESS_PLACEHOLDERS = new Set([
+  '正在生成规划结构…',
+  '（正在生成结构化规划章节…）',
+]);
+
+/** 失败/未发布草稿时，须有实质正文才可进目录 */
+function isSubstantialPlanContent(text: string): boolean {
+  const t = text.trim();
+  if (t.length <= 50) return false;
+  if (PLAN_PROGRESS_PLACEHOLDERS.has(t)) return false;
+  for (const p of PLAN_PROGRESS_PLACEHOLDERS) {
+    if (t.startsWith(p)) return false;
+  }
+  return true;
+}
 
 type CtxKey = 'score' | 'overview' | 'boq';
 type ViewMode = 'preview' | 'edit';
@@ -108,6 +123,9 @@ export function WritingPlanPage() {
   const [providers, setProviders] = useState<ProviderPublic[]>([]);
   /** 加载失败态：页面内可重试；期间禁用保存/下一步，避免空稿覆盖服务端正式稿 */
   const [loadFailed, setLoadFailed] = useState(false);
+  /** 生成失败原因（持久 Alert） */
+  const [failReason, setFailReason] = useState<string | null>(null);
+  const [unpublishedDraft, setUnpublishedDraft] = useState(false);
   /** 重试计数：自增即重跑进页加载逻辑（复用生成中恢复等既有分支） */
   const [retryNonce, setRetryNonce] = useState(0);
   const autoStartedRef = useRef(false);
@@ -133,6 +151,8 @@ export function WritingPlanPage() {
     setContent(plan.content_md || '');
     setEmpty(!plan.content_md?.trim());
     setTruncated(Boolean(plan.truncated));
+    setFailReason(plan.fail_reason?.trim() || null);
+    setUnpublishedDraft(Boolean(plan.unpublished_draft));
     if (typeof plan.revision === 'number' && plan.revision >= 1) {
       setPlanRevision(plan.revision);
     }
@@ -399,6 +419,11 @@ export function WritingPlanPage() {
       message.warning('请先编写或生成规划内容');
       return;
     }
+    // 失败/未发布草稿：须有实质正文才可进目录配置
+    if ((failReason || unpublishedDraft) && !isSubstantialPlanContent(content)) {
+      message.warning('规划未完整发布，请编辑充实正文后保存，或重新生成');
+      return;
+    }
     setCatalogOpen(true);
   };
 
@@ -545,7 +570,12 @@ export function WritingPlanPage() {
                 <Button
                   type="primary"
                   loading={saving}
-                  disabled={generating || loadFailed}
+                  disabled={
+                    generating ||
+                    loadFailed ||
+                    ((Boolean(failReason) || unpublishedDraft) &&
+                      !isSubstantialPlanContent(content))
+                  }
                   onClick={() => void onConfirmNext()}
                 >
                   生成方案目录
@@ -670,6 +700,15 @@ export function WritingPlanPage() {
           </aside>
 
           <div className="wc-doc-panel">
+            {failReason && !generating ? (
+              <Alert
+                type="warning"
+                showIcon
+                style={{ margin: '8px 12px 0' }}
+                message={`生成未完整发布：${failReason}`}
+                description="已保留草稿预览。请编辑充实后保存，或重新生成后再进入目录。"
+              />
+            ) : null}
             <div className="wc-doc-head">
               <strong>项目规划</strong>
               <Space size="middle">

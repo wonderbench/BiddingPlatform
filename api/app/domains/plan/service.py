@@ -11,7 +11,13 @@ from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
 from app.domains.parse.models import ParseResult
-from app.domains.plan.errors import PlanGenerateError, PlanNotFoundError
+from app.domains.plan.errors import (
+    PlanBusyError,
+    PlanGenerateError,
+    PlanNotFoundError,
+    PlanNotReadyError,
+    PlanVersionConflictError,
+)
 from app.domains.plan.models import WritingPlan
 from app.domains.plan.repository import PlanRepository
 from app.domains.plan.schemas import (
@@ -24,6 +30,13 @@ from app.domains.plan.truncate import truncate_plan_markdown
 from app.domains.projects.access import assert_project_access
 from app.domains.projects.enums import ProjectStep, advance_project_step
 
+_PROGRESS_PLACEHOLDERS = frozenset(
+    {
+        "正在生成规划结构…",
+        "（正在生成结构化规划章节…）",
+    }
+)
+
 
 def _loads_meta(raw: str | None) -> dict:
     if not raw:
@@ -33,6 +46,35 @@ def _loads_meta(raw: str | None) -> dict:
         return data if isinstance(data, dict) else {}
     except json.JSONDecodeError:
         return {}
+
+
+def _looks_like_progress(text: str, progress_message: str | None = None) -> bool:
+    t = (text or "").strip()
+    if not t:
+        return False
+    if t in _PROGRESS_PLACEHOLDERS:
+        return True
+    prog = (progress_message or "").strip()
+    return bool(prog) and t == prog
+
+
+def _draft_preview(meta: dict) -> str | None:
+    """未发布草稿预览：优先 draft_md，其次 draft_raw；永不返回进度占位符。"""
+    progress = meta.get("progress_message") if isinstance(meta.get("progress_message"), str) else None
+    draft = meta.get("draft_md")
+    if isinstance(draft, str) and draft.strip() and not _looks_like_progress(draft, progress):
+        return draft
+    raw = meta.get("draft_raw")
+    if isinstance(raw, str) and raw.strip() and not _looks_like_progress(raw, progress):
+        return raw
+    return None
+
+
+def _is_substantial_plan_content(text: str) -> bool:
+    t = (text or "").strip()
+    if len(t) <= 50:
+        return False
+    return not _looks_like_progress(t)
 
 
 def _sanitize_chapter_depths(raw: dict[str, int] | None) -> dict[str, int] | None:
@@ -154,15 +196,13 @@ class PlanService:
             payload.expected_revision is not None
             and int(getattr(row, "revision", 1) or 1) != payload.expected_revision
         ):
-            from app.domains.plan.errors import PlanVersionConflictError
-
             raise PlanVersionConflictError()
 
         meta_pre = _loads_meta(row.meta_json)
-        if bool(meta_pre.get("generating")) and payload.content_md != (row.content_md or ""):
-            from app.domains.plan.errors import PlanBusyError
-
+        if bool(meta_pre.get("generating")):
             raise PlanBusyError()
+        if not (payload.content_md or "").strip():
+            raise PlanGenerateError("规划内容不能为空")
 
         content, truncated = truncate_plan_markdown(payload.content_md)
         meta = _loads_meta(row.meta_json)
@@ -170,6 +210,8 @@ class PlanService:
         meta["generating"] = False
         # 用户保存即发布：清除失败态与未发布草稿标记
         meta.pop("draft_md", None)
+        meta.pop("draft_raw", None)
+        meta.pop("progress_message", None)
         meta.pop("fail_reason", None)
         meta.pop("unpublished_draft", None)
         meta["failed"] = False
@@ -211,6 +253,17 @@ class PlanService:
         if row is None:
             raise PlanNotFoundError()
 
+        meta = _loads_meta(row.meta_json)
+        if bool(meta.get("generating")):
+            raise PlanNotReadyError("规划正在生成，请稍后再确认")
+        content = (row.content_md or "").strip()
+        if not content:
+            raise PlanNotReadyError("规划内容为空，请先生成或编辑后保存")
+        # 失败且未发布：无实质正式稿时不得推进目录
+        if bool(meta.get("failed")) and bool(meta.get("unpublished_draft")):
+            if not _is_substantial_plan_content(content):
+                raise PlanNotReadyError("规划未完整发布，请编辑保存后再确认")
+
         row.confirmed = True
         project.current_step = advance_project_step(project.current_step, ProjectStep.OUTLINE)
         self._db.commit()
@@ -242,6 +295,7 @@ class PlanService:
         meta = _loads_meta(row.meta_json)
         generating = bool(meta.get("generating"))
         truncated = bool(meta.get("truncated"))
+        failed = bool(meta.get("failed"))
         if isinstance(meta.get("catalog_style"), str):
             catalog_style = meta["catalog_style"]
         if isinstance(meta.get("catalog_level"), int):
@@ -256,15 +310,20 @@ class PlanService:
             word_length_mode = meta["word_length_mode"]
         if isinstance(meta.get("segment_word_count"), int):
             segment_word_count = meta["segment_word_count"]
-        # 生成中或失败保留的未发布草稿：优先展示 draft 预览
-        preview = row.content_md
-        draft = meta.get("draft_md")
-        unpublished = bool(meta.get("unpublished_draft")) and isinstance(draft, str) and bool(draft.strip())
+        # 未发布草稿：draft_md / draft_raw；进度文案不得冒充正文
+        preview = row.content_md or ""
+        draft_preview = _draft_preview(meta)
+        unpublished = bool(meta.get("unpublished_draft")) and bool(draft_preview)
         fail_reason = meta.get("fail_reason") if isinstance(meta.get("fail_reason"), str) else None
-        if generating and isinstance(draft, str) and draft:
-            preview = draft
-        elif unpublished:
-            preview = draft
+        if generating and draft_preview:
+            preview = draft_preview
+        elif unpublished and draft_preview:
+            preview = draft_preview
+        if _looks_like_progress(
+            preview,
+            meta.get("progress_message") if isinstance(meta.get("progress_message"), str) else None,
+        ):
+            preview = row.content_md or ""
         return PlanPublic(
             project_id=row.project_id,
             content_md=preview,
@@ -280,6 +339,7 @@ class PlanService:
             catalog_chapters=catalog_chapters,
             word_length_mode=word_length_mode,
             segment_word_count=segment_word_count,
+            failed=failed,
             fail_reason=fail_reason,
             unpublished_draft=unpublished,
         )

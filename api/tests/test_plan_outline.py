@@ -257,26 +257,28 @@ def _admin_headers(client: TestClient) -> dict[str, str]:
 
 def test_gen_plan_job_with_fake_llm(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     sections_json = json.dumps(
-        [
-            {
-                "key": "overall",
-                "title": "一、项目总体认知与响应",
-                "body": "AI 规划总体认知。",
-                "target_chars": 200,
-            },
-            {
-                "key": "path",
-                "title": "二、总体实施或服务路径",
-                "body": "实施路径说明。",
-                "target_chars": 160,
-            },
-            {
-                "key": "org",
-                "title": "三、组织与职责",
-                "body": "组织与职责说明。",
-                "target_chars": 120,
-            },
-        ],
+        {
+            "sections": [
+                {
+                    "key": "overall",
+                    "title": "一、项目总体认知与响应",
+                    "body": "AI 规划总体认知。",
+                    "target_chars": 200,
+                },
+                {
+                    "key": "path",
+                    "title": "二、总体实施或服务路径",
+                    "body": "实施路径说明。",
+                    "target_chars": 160,
+                },
+                {
+                    "key": "org",
+                    "title": "三、组织与职责",
+                    "body": "组织与职责说明。",
+                    "target_chars": 120,
+                },
+            ]
+        },
         ensure_ascii=False,
     )
 

@@ -14,6 +14,8 @@ class LlmUsage:
     prompt_tokens: int
     completion_tokens: int
     total_tokens: int
+    # DeepSeek V4 thinking 等：推理消耗；未返回时为 0
+    reasoning_tokens: int = 0
 
 
 @dataclass(frozen=True)

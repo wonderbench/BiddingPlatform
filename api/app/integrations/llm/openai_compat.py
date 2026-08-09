@@ -12,6 +12,9 @@ import httpx
 from app.integrations.llm.base import ChatMessage, LlmError, LlmResult, LlmUsage
 from app.integrations.llm.http_pool import get_http_client
 
+# DeepSeek V4 等：结构化任务默认关闭 thinking，避免推理耗尽 max_tokens
+THINKING_DISABLED: dict[str, str] = {"type": "disabled"}
+
 
 def _normalize_base_url(base_url: str) -> str:
     root = base_url.rstrip("/")
@@ -23,11 +26,27 @@ def _normalize_base_url(base_url: str) -> str:
 def _usage_from_raw(usage_raw: object) -> LlmUsage:
     if not isinstance(usage_raw, dict):
         return LlmUsage(prompt_tokens=0, completion_tokens=0, total_tokens=0)
+    reasoning = 0
+    details = usage_raw.get("completion_tokens_details")
+    if isinstance(details, dict):
+        reasoning = int(details.get("reasoning_tokens") or 0)
+    # 部分网关平铺 reasoning_tokens
+    if not reasoning:
+        reasoning = int(usage_raw.get("reasoning_tokens") or 0)
     return LlmUsage(
         prompt_tokens=int(usage_raw.get("prompt_tokens") or 0),
         completion_tokens=int(usage_raw.get("completion_tokens") or 0),
         total_tokens=int(usage_raw.get("total_tokens") or 0),
+        reasoning_tokens=reasoning,
     )
+
+
+def _message_content(message: dict[str, Any]) -> str:
+    """只取最终正文；reasoning_content 永不充当 content。"""
+    raw = message.get("content")
+    if raw is None:
+        return ""
+    return str(raw).strip()
 
 
 def chat(
@@ -40,11 +59,12 @@ def chat(
     temperature: float = 0.4,
     max_tokens: int | None = None,
     response_format: dict | None = None,
+    thinking: dict[str, Any] | None = None,
 ) -> LlmResult:
     """非流式对话，返回 assistant 文本与 token 用量（缺失时记 0）。
 
-    response_format：可选透传（如 json_schema）。部分兼容网关不支持时会 400；
-    调用方若需回退，可捕获后去掉 response_format 重试（本层不自动吞语义）。
+    response_format / thinking：可选透传。部分兼容网关不支持时会 400；
+    调用方若需回退，可捕获后去掉字段重试（本层不自动吞语义）。
     """
     url = f"{_normalize_base_url(base_url)}/chat/completions"
     headers = {
@@ -61,6 +81,8 @@ def chat(
         body["max_tokens"] = int(max_tokens)
     if response_format is not None:
         body["response_format"] = response_format
+    if thinking is not None:
+        body["thinking"] = thinking
 
     client = get_http_client()
     t0 = time.monotonic()
@@ -97,7 +119,10 @@ def chat(
 
     try:
         data = response.json()
-        content = str(data["choices"][0]["message"]["content"]).strip()
+        message = data["choices"][0]["message"]
+        if not isinstance(message, dict):
+            raise LlmError("模型响应格式异常，无法解析正文")
+        content = _message_content(message)
         usage = _usage_from_raw(data.get("usage"))
         finish = None
         choices = data.get("choices")
@@ -111,6 +136,8 @@ def chat(
             finish_reason=str(finish) if finish else None,
             retries=retries,
         )
+    except LlmError:
+        raise
     except (KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError) as exc:
         raise LlmError("模型响应格式异常，无法解析正文") from exc
 
@@ -125,11 +152,12 @@ def chat_stream(
     temperature: float = 0.4,
     max_tokens: int | None = None,
     response_format: dict | None = None,
+    thinking: dict[str, Any] | None = None,
     on_delta: Callable[[str], None] | None = None,
 ) -> LlmResult:
     """流式对话：累积正文并回调 on_delta(accumulated)，返回最终 LlmResult。
 
-    response_format 透传规则同 chat()：不支持时由调用方决定是否去字段重试。
+    仅累积 delta.content；忽略 reasoning_content。
     """
     url = f"{_normalize_base_url(base_url)}/chat/completions"
     headers = {
@@ -147,6 +175,8 @@ def chat_stream(
         body["max_tokens"] = int(max_tokens)
     if response_format is not None:
         body["response_format"] = response_format
+    if thinking is not None:
+        body["thinking"] = thinking
 
     accumulated = ""
     usage = LlmUsage(prompt_tokens=0, completion_tokens=0, total_tokens=0)
@@ -193,6 +223,7 @@ def chat_stream(
                 delta = choice0.get("delta") if isinstance(choice0, dict) else None
                 if not isinstance(delta, dict):
                     continue
+                # 只取最终正文增量，忽略 reasoning_content
                 piece = delta.get("content")
                 if piece is None or piece == "":
                     continue

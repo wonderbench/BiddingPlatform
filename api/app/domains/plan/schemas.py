@@ -44,5 +44,6 @@ class PlanPublic(BaseModel):
     word_length_mode: str | None = None
     segment_word_count: int | None = None
     # 生成失败说明；未发布草稿时 content_md 可为截断预览
+    failed: bool = False
     fail_reason: str | None = None
     unpublished_draft: bool = False

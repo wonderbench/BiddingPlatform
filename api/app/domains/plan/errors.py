@@ -21,3 +21,8 @@ class PlanVersionConflictError(AppError):
 class PlanBusyError(AppError):
     def __init__(self, message: str = "规划正在生成，请稍后再保存") -> None:
         super().__init__(message=message, code=40942, http_status=409)
+
+
+class PlanNotReadyError(AppError):
+    def __init__(self, message: str = "规划未就绪，请编辑保存后再确认") -> None:
+        super().__init__(message=message, code=40943, http_status=409)

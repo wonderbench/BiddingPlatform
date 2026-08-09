@@ -76,8 +76,8 @@ def test_rendered_hash_changes_when_message_changes() -> None:
     b = render_plan_generate(user_content="上下文 B", biz_type="道路工程")
     assert a.prompt_hash != b.prompt_hash
     assert len(a.prompt_hash) == 64
-    # v6 默认 target_chars_max=4000 → ceil(4000×1.3)+256
-    assert a.max_tokens == 5456
+    # v6 默认压到 target_chars_max=2800 → ceil(2800×1.3)+256
+    assert a.max_tokens == 3896
     assert a.temperature == 0.3
     assert a.version == "v6"
     # 任一字符变化即改变 hash

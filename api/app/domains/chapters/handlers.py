@@ -467,7 +467,7 @@ def _generate_chapter_content(
     parse_ctx = (
         shared_parse_ctx
         if shared_parse_ctx is not None
-        else build_parse_context(db, project_id, md_limit=PARSE_SNIPPET_LIMIT)
+        else build_parse_context(db, project_id, md_limit=PARSE_SNIPPET_LIMIT, purpose="chapter")
     )
     if len(parse_ctx) > PARSE_SNIPPET_LIMIT:
         parse_ctx = parse_ctx[:PARSE_SNIPPET_LIMIT] + "\n…（招文已截断）"
@@ -916,7 +916,9 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
         )
     except LlmError as exc:
         raise ChapterJobError(exc.message) from exc
-    shared_parse_ctx = build_parse_context(db, project_id, md_limit=PARSE_SNIPPET_LIMIT)
+    shared_parse_ctx = build_parse_context(
+        db, project_id, md_limit=PARSE_SNIPPET_LIMIT, purpose="chapter"
+    )
     shared_plan_ctx = _load_plan_md(db, project_id)
 
     written = 0

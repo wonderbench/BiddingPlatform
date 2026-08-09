@@ -12,11 +12,15 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.domains.parse.models import ParseResult
 from app.domains.parse.score_items import normalize_score_items
-from app.domains.parse.procurement_scope import format_procurement_scope_for_prompt
+from app.domains.parse.procurement_scope import (
+    format_procurement_scope_for_prompt,
+    format_requirements_for_prompt,
+)
 from app.domains.plan.context import (
     extract_hard_facts,
     format_catalog_block,
     format_hard_facts_block,
+    format_structured_parse_blocks,
     resolve_catalog_basis,
 )
 from app.domains.plan.context_budget import (
@@ -224,6 +228,18 @@ def build_plan_prompt_inputs(db: Session, project_id: str) -> PlanPromptInputs:
             + hard_block
         )
 
+    # 规划路径补否决条款短索引（与 build_parse_context purpose=plan 对齐）
+    veto = _loads(row.veto_json, [])
+    blocks = format_structured_parse_blocks(
+        overview if isinstance(overview, dict) else None,
+        scores,
+        veto,
+        purpose="plan",
+    )
+    veto_block = blocks.get("veto") or ""
+    if veto_block:
+        hard_block = hard_block + "\n\n否决/废标条款：\n" + veto_block
+
     parts, truncated = assemble_plan_context_parts(
         hard_facts=hard_block,
         overview=overview_text or "（无）",
@@ -259,6 +275,7 @@ def build_directions_prompt_inputs(
     hard = "（无）"
     tender = "（无）"
     boq = ""
+    req_block = ""
     if row is not None:
         overview = _loads(row.overview_json, {})
         title = None
@@ -267,6 +284,14 @@ def build_directions_prompt_inputs(
             raw_title = overview.get("title") or overview.get("name")
             title = str(raw_title).strip() if raw_title else None
             summary = str(overview.get("summary") or "") or None
+            req_block = format_requirements_for_prompt(
+                overview.get("procurement_scope")
+                if isinstance(overview.get("procurement_scope"), dict)
+                else None,
+                purpose="directions",
+                limit=36,
+                max_chars=2200,
+            )
         md_excerpt, md_full = _read_md_excerpt(row, md_limit=1800)
         boq_excerpt = str(row.boq_text)[:2500] if getattr(row, "boq_text", None) else None
         facts = extract_hard_facts(
@@ -288,13 +313,21 @@ def build_directions_prompt_inputs(
     named, truncated = assemble_named_blocks(
         [
             ("hard_facts", hard, 1),
-            ("boq", boq, 2),
-            ("tender", tender, 3),
+            ("requirements", req_block, 2),
+            ("boq", boq, 3),
+            ("tender", tender, 4),
         ],
         budget=DIRECTIONS_CONTEXT_BUDGET - 2000,
     )
     relevant = "\n\n".join(
-        x for x in (named.get("hard_facts"), named.get("boq"), named.get("tender")) if x
+        x
+        for x in (
+            named.get("hard_facts"),
+            ("采购需求/服务内容：\n" + named["requirements"]) if named.get("requirements") else "",
+            named.get("boq"),
+            named.get("tender"),
+        )
+        if x
     )
     plan_excerpt = (plan_text or "（尚无写作规划）")[:2000]
     return DirectionsPromptInputs(
@@ -323,6 +356,7 @@ def build_outline_prompt_inputs(
     row = db.get(ParseResult, project_id)
     scores: Any = []
     hard = "（无）"
+    req_block = ""
     if row is not None:
         scores = _loads(row.scores_json, [])
         overview = _loads(row.overview_json, {})
@@ -332,6 +366,14 @@ def build_outline_prompt_inputs(
             raw_title = overview.get("title") or overview.get("name")
             title = str(raw_title).strip() if raw_title else None
             summary = str(overview.get("summary") or "") or None
+            req_block = format_requirements_for_prompt(
+                overview.get("procurement_scope")
+                if isinstance(overview.get("procurement_scope"), dict)
+                else None,
+                purpose="outline",
+                limit=36,
+                max_chars=2200,
+            )
         md_excerpt, md_full = _read_md_excerpt(row, md_limit=1800)
         facts = extract_hard_facts(
             title=title,
@@ -349,18 +391,23 @@ def build_outline_prompt_inputs(
         [
             ("catalog_basis", catalog_block, 1),
             ("directions", directions_block or "（无）", 2),
-            ("score_catalog", score_index, 3),
-            ("plan_excerpt", (plan_text or "")[:2500], 4),
-            ("hard_facts", hard, 5),
+            ("requirements", req_block, 3),
+            ("score_catalog", score_index, 4),
+            ("plan_excerpt", (plan_text or "")[:2500], 5),
+            ("hard_facts", hard, 6),
         ],
         budget=OUTLINE_CONTEXT_BUDGET,
     )
+    req_named = named.get("requirements") or ""
+    hard_named = named.get("hard_facts") or hard
+    if req_named:
+        hard_named = ("采购需求/服务内容：\n" + req_named + "\n\n" + hard_named).strip()
     return OutlinePromptInputs(
         catalog_basis=named.get("catalog_basis") or catalog_block,
         directions=named.get("directions") or "（无）",
         plan_excerpt=named.get("plan_excerpt") or "（无）",
         score_catalog=named.get("score_catalog") or score_index,
-        hard_facts=named.get("hard_facts") or hard,
+        hard_facts=hard_named,
         basis_mode=basis_mode,
         catalog_lines=catalog,
         chapter_count=chapter_count,

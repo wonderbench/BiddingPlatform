@@ -13,7 +13,9 @@ from app.domains.parse.evidence_pack import collect_evidence_regions
 
 _TAG_RE = re.compile(r"<[^>]+>")
 _WS_RE = re.compile(r"\s+")
-_NUM_ITEM_RE = re.compile(r"^\s*(?:#{1,3}\s*)?(\d+)[、\.．]\s*(.+)$")
+_NUM_ITEM_RE = re.compile(
+    r"^\s*(?:#{1,3}\s*)?((?:\d+)|[一二三四五六七八九十]+)[、\.．]\s*(.+)$"
+)
 _SCOPE_LABEL_RE = re.compile(
     r"(?:监理内容|服务内容|采购内容|工作内容|服务范围)\s*[：:]\s*(.+?)(?=\n\s*\d+[\.、]|\n\s*#|\Z)",
     re.S,
@@ -148,7 +150,8 @@ def extract_procurement_scope(markdown_text: str) -> dict[str, Any]:
             "detail": title[:800],
             "source": "rule_procurement",
             "confidence": 0.7,
-            "evidence": evidence_hint,
+            # 无更细 span 时用标题前 80 字作证据提示，避免一律 "procurement"
+            "evidence": (title[:80] if evidence_hint == "procurement" else evidence_hint),
         }
         item = normalize_requirement_item(raw)
         if item:

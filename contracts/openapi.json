@@ -3637,6 +3637,11 @@
             "default": null,
             "title": "Fail Reason"
           },
+          "failed": {
+            "default": false,
+            "title": "Failed",
+            "type": "boolean"
+          },
           "generating": {
             "default": false,
             "title": "Generating",
