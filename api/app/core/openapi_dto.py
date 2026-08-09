@@ -31,9 +31,22 @@ from app.domains.export.schemas import (
     ExportPreflightPublic,
     ExportPublic,
 )
-from app.domains.images.schemas import GalleryImagePublic, GalleryPublic
+from app.domains.images.schemas import (
+    GalleryImagePublic,
+    GalleryPublic,
+    ImageReferenceListPublic,
+    ImageReferencePublic,
+)
 from app.domains.jobs.schemas import JobPublic
-from app.domains.knowledge.schemas import KnowledgeItemPublic
+from app.domains.knowledge.schemas import (
+    KnowledgeEvidenceListPublic,
+    KnowledgeEvidencePublic,
+    KnowledgeItemPublic,
+    KnowledgeReferenceListPublic,
+    KnowledgeReferencePublic,
+    OutlineNodeKnowledgePolicy,
+    ProjectKnowledgePolicy,
+)
 from app.domains.outline.schemas import OutlineConfirmResponse, OutlineNodePublic, OutlineTreePublic
 from app.domains.parse.schemas import ParseResultPublic
 from app.domains.plan.schemas import PlanPublic
@@ -45,6 +58,8 @@ PUBLIC_DTO_MODELS: tuple[type[BaseModel], ...] = (
     UserPublic,
     TokenData,
     ProjectPublic,
+    ProjectKnowledgePolicy,
+    OutlineNodeKnowledgePolicy,
     JobPublic,
     ChapterPublic,
     ChapterListPublic,
@@ -57,8 +72,14 @@ PUBLIC_DTO_MODELS: tuple[type[BaseModel], ...] = (
     ParseResultPublic,
     PlanPublic,
     KnowledgeItemPublic,
+    KnowledgeEvidencePublic,
+    KnowledgeEvidenceListPublic,
+    KnowledgeReferencePublic,
+    KnowledgeReferenceListPublic,
     GalleryPublic,
     GalleryImagePublic,
+    ImageReferencePublic,
+    ImageReferenceListPublic,
     AuditProjectPublic,
     AuditFindingPublic,
     AuditReportPublic,

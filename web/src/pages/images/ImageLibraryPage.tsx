@@ -1,7 +1,6 @@
 import {
   DeleteOutlined,
   EditOutlined,
-  FileWordOutlined,
   FolderOpenOutlined,
   PictureOutlined,
   PlusOutlined,
@@ -212,14 +211,6 @@ export function ImageLibraryPage() {
     if (ok > 0) message.success(`已上传 ${ok} 张图片`);
   };
 
-  const extractFromDoc = (file: File) => {
-    if (!selectedId || isSystem) return;
-    message.loading({ content: `正在从「${file.name}」抽取图片…`, key: 'extract' });
-    window.setTimeout(() => {
-      message.info({ content: '文档抽图尚未接入后端，请直接上传图片', key: 'extract' });
-    }, 400);
-  };
-
   const removeImage = (id: string) => {
     if (isSystem) {
       message.warning('系统图库图片不可删除');
@@ -266,18 +257,18 @@ export function ImageLibraryPage() {
       <main className="img-lib-main">
         {!selected ? (
           <div className="img-lib-intro">
-            <h2 className="img-lib-intro-title">专属图片库・AI 智能解析・标书一键引用</h2>
+            <h2 className="img-lib-intro-title">图片库・手动管理・写入章节</h2>
             <p className="img-lib-intro-desc">
-              上传专属优质图片至个人图库中，AI 将自动解析图片内容，在 AI 标书生成时可直接选用引用。
+              维护系统预置与个人图库素材，在写标页手动插入到章节正文；导出时按鉴权 URL 嵌图。
             </p>
             <div className="img-lib-intro-features">
               <div className="img-lib-feature">
                 <div className="img-lib-feature-icon is-upload">
                   <PictureOutlined />
                 </div>
-                <div className="img-lib-feature-title">智能抽取方案图片</div>
+                <div className="img-lib-feature-title">上传与整理素材</div>
                 <div className="img-lib-feature-desc">
-                  提前在图片库上传素材，支持直接上传图片，或上传历史技术方案，系统将自动从中抽取图片。
+                  创建个人图库并上传 PNG / JPEG / WebP / GIF；系统图库只读可检索。暂不支持从历史方案自动抽图。
                 </div>
               </div>
               <div className="img-lib-feature-bridge" />
@@ -285,9 +276,9 @@ export function ImageLibraryPage() {
                 <div className="img-lib-feature-icon is-use">
                   <FolderOpenOutlined />
                 </div>
-                <div className="img-lib-feature-title">标书配图智能调用</div>
+                <div className="img-lib-feature-title">写作时手动插入</div>
                 <div className="img-lib-feature-desc">
-                  生成标书时，在图片设置里开启个人图库，系统将自动引用库中适配的图片。
+                  在章节编辑器中从图库选图插入 Markdown；不自动配图。被章节引用的图片删除前会提示占用位置。
                 </div>
               </div>
             </div>
@@ -378,27 +369,6 @@ export function ImageLibraryPage() {
                   <p className="img-lib-upload-hint">
                     单个文件大小不超过 10MB，支持 PNG、JPG、JPEG、WebP、GIF，每次上传 5 个
                   </p>
-                </Upload.Dragger>
-
-                <Upload.Dragger
-                  accept=".doc,.docx"
-                  maxCount={1}
-                  showUploadList={false}
-                  beforeUpload={(file) => {
-                    if (file.size > 50 * 1024 * 1024) {
-                      message.error('文件需 ≤50MB');
-                      return Upload.LIST_IGNORE;
-                    }
-                    extractFromDoc(file);
-                    return false;
-                  }}
-                  className="img-lib-upload-pane is-doc"
-                >
-                  <p className="img-lib-upload-icon">
-                    <FileWordOutlined />
-                  </p>
-                  <p className="img-lib-upload-title">文档抽图</p>
-                  <p className="img-lib-upload-hint">文件大小不超过 50MB，支持 docx、doc</p>
                 </Upload.Dragger>
               </div>
             )}

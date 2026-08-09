@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -19,6 +18,7 @@ from app.domains.export.score_index import build_score_index_rows, load_scores_f
 from app.domains.export.service import ExportService
 from app.domains.images.access import assert_gallery_image_access
 from app.domains.images.errors import GalleryImageNotFoundError, GalleryNotFoundError
+from app.domains.images.refs import GALLERY_FILE_RE
 from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
 from app.domains.jobs.models import Job
 from app.domains.outline.repository import OutlineRepository
@@ -27,8 +27,6 @@ from app.domains.projects.models import Project
 from app.integrations.docx_export import DocxExportOptions, build_project_docx, save_docx
 
 logger = logging.getLogger(__name__)
-
-_GALLERY_FILE_RE = re.compile(r"/api/v1/images/images/([^/]+)/file")
 
 
 class ExportJobError(Exception):
@@ -46,7 +44,7 @@ def _make_gallery_image_resolver(db: Session, files_root: Path, user: User):
     """将正文中的图库鉴权 URL 解析为本地文件路径；须通过图库可见性断言。"""
 
     def resolve(url: str) -> Path | None:
-        match = _GALLERY_FILE_RE.search(url or "")
+        match = GALLERY_FILE_RE.search(url or "")
         if not match:
             return None
         try:

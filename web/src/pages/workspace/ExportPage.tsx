@@ -61,6 +61,7 @@ export function ExportPage() {
   const [preflightFailed, setPreflightFailed] = useState(false);
   const [projectTitle, setProjectTitle] = useState('');
   const [saveAsPrefs, setSaveAsPrefs] = useState(true);
+  const [allowImagePlaceholder, setAllowImagePlaceholder] = useState(false);
 
   const profile = (options.profile ?? 'normal') as ExportProfile;
 
@@ -161,8 +162,14 @@ export function ExportPage() {
       message.warning('导出预检未完成，请稍后重试');
       return;
     }
-    if (!preflight.can_export) {
-      message.warning('请先完成目录与至少一个章节正文');
+    const imageIssues = preflight.image_issues ?? [];
+    const hasImageIssues = imageIssues.length > 0;
+    if (!preflight.can_export && !(hasImageIssues && allowImagePlaceholder)) {
+      message.warning(
+        hasImageIssues
+          ? '存在失效图片，请勾选确认以占位符导出'
+          : '请先完成目录与至少一个章节正文',
+      );
       return;
     }
     setExporting(true);
@@ -178,6 +185,7 @@ export function ExportPage() {
         options,
         blind_mode: Boolean(options.blind_mode || options.profile === 'blind'),
         save_as_prefs: saveAsPrefs,
+        allow_image_placeholder: allowImagePlaceholder && hasImageIssues,
       });
       message.info('正在生成 DOCX…');
       try {
@@ -200,7 +208,15 @@ export function ExportPage() {
     } finally {
       setExporting(false);
     }
-  }, [id, options, preflight, preflightFailed, preflightLoading, saveAsPrefs]);
+  }, [
+    allowImagePlaceholder,
+    id,
+    options,
+    preflight,
+    preflightFailed,
+    preflightLoading,
+    saveAsPrefs,
+  ]);
 
   const savePrefsOnly = useCallback(async () => {
     if (!id) return;
@@ -254,12 +270,14 @@ export function ExportPage() {
             preflightLoading={preflightLoading}
             preflightFailed={preflightFailed}
             saveAsPrefs={saveAsPrefs}
+            allowImagePlaceholder={allowImagePlaceholder}
             exporting={exporting}
             savingPrefs={savingPrefs}
             onApplyProfile={applyProfile}
             onRestoreFormalDefaults={restoreFormalDefaults}
             onPatchOptions={patchOptions}
             onSaveAsPrefsChange={setSaveAsPrefs}
+            onAllowImagePlaceholderChange={setAllowImagePlaceholder}
             onStartExport={() => void startExport()}
             onSavePrefsOnly={() => void savePrefsOnly()}
             onRetryPreflight={() => void reloadMeta()}

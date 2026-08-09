@@ -9,6 +9,15 @@ class KnowledgeStatus(StrEnum):
     PROCESSING = "processing"
 
 
+class KnowledgeEnrichStatus(StrEnum):
+    """元数据富化状态（与解析 status 独立）。"""
+
+    PENDING = "pending"
+    ENRICHING = "enriching"
+    READY = "ready"
+    FAILED = "failed"
+
+
 class KnowledgeScope(StrEnum):
     USER = "user"
     SYSTEM = "system"
@@ -23,6 +32,32 @@ class KnowledgeCategory(StrEnum):
     TESTING = "testing"
     MANAGEMENT = "management"
     OTHER = "other"
+
+
+class ProjectKnowledgeMode(StrEnum):
+    """项目默认知识引用策略。"""
+
+    AUTO = "auto"
+    SELECTED = "selected"
+    NONE = "none"
+
+
+class OutlineNodeKnowledgeMode(StrEnum):
+    """章节节点知识引用策略；inherit 解析为项目策略。"""
+
+    INHERIT = "inherit"
+    SELECTED = "selected"
+    NONE = "none"
+
+
+class KnowledgeRetrievalMode(StrEnum):
+    """写作注入证据上的有效召回模式（区分节点/项目白名单）。"""
+
+    PROJECT_SELECTED = "project_selected"
+    NODE_SELECTED = "node_selected"
+    AUTO = "auto"
+    NONE = "none"
+    LEGACY_UNVERIFIABLE = "legacy_unverifiable"
 
 
 # 列表过滤「未分类」（用户上传未填）

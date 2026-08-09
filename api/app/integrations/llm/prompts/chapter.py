@@ -124,9 +124,7 @@ _CHAPTER_WRITE_V5_USER = """## 章节路径
 ## 本章须响应的评分点
 {{score_items_fenced}}
 
-## 可参考知识资料
-{{knowledge_context_fenced}}
-
+{{knowledge_block}}
 {{user_requirements_block}}
 
 请撰写本章正文。"""
@@ -508,6 +506,13 @@ def render_chapter_write(
     req_block = wrap_user_requirements(user_requirements) or (
         "<USER_REQUIREMENTS>\n（无）\n</USER_REQUIREMENTS>"
     )
+    # 无真实知识摘录时整段省略，避免空围栏误导模型
+    knowledge_block = ""
+    if (knowledge_context or "").strip():
+        knowledge_block = (
+            "## 可参考知识资料\n"
+            f"{fence_untrusted(knowledge_context, name='knowledge')}\n"
+        )
     user = _fill(
         spec.user_template,
         chapter_path_fenced=fence_untrusted(chapter_path or "（无）", name="chapter_path"),
@@ -516,9 +521,13 @@ def render_chapter_write(
         plan_excerpt_fenced=fence_untrusted(plan_excerpt or "（无）", name="plan"),
         tender_context_fenced=fence_untrusted(tender_context or "（无）", name="tender"),
         score_items_fenced=fence_untrusted(score_items or "（无）", name="scores"),
+        knowledge_block=knowledge_block,
+        # 兼容旧模板占位
         knowledge_context_fenced=fence_untrusted(
-            knowledge_context or "（无）", name="knowledge"
-        ),
+            knowledge_context, name="knowledge"
+        )
+        if (knowledge_context or "").strip()
+        else "",
         user_requirements_block=req_block,
     )
     return build_rendered_prompt(

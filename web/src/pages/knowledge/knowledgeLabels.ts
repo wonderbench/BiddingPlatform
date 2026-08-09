@@ -46,7 +46,7 @@ export function knowledgeSelectLabel(item: KnowledgeItemPublic): string {
 }
 
 type SelectOption = { value: string; label: string };
-type SelectOptionGroup = { label: string; options: SelectOption[] };
+export type SelectOptionGroup = { label: string; options: SelectOption[] };
 
 /** 按内置 / 我的分组，供写标 Select 使用 */
 export function buildKnowledgeSelectOptionGroups(

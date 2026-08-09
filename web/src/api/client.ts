@@ -10,7 +10,10 @@ import type {
   ExportPreflightPublic as ExportPreflightPublicGenerated,
   ExportPublic as ExportPublicGenerated,
   JobPublic as JobPublicGenerated,
+  KnowledgeEvidenceListPublic as KnowledgeEvidenceListPublicGenerated,
+  KnowledgeEvidencePublic as KnowledgeEvidencePublicGenerated,
   KnowledgeItemPublic as KnowledgeItemPublicGenerated,
+  KnowledgeRetrievalMode as KnowledgeRetrievalModeGenerated,
   OutlineNodePublic as OutlineNodePublicGenerated,
   OutlineTreePublic as OutlineTreePublicGenerated,
   ParseResultPublic as ParseResultPublicGenerated,
@@ -418,6 +421,53 @@ export function updateProject(
   }>,
 ): Promise<ProjectPublic> {
   return apiRequest<ProjectPublic>(`/projects/${id}`, { method: 'PATCH', body: payload });
+}
+
+export type ProjectKnowledgeMode = 'auto' | 'selected' | 'none';
+export type OutlineNodeKnowledgeMode = 'inherit' | 'selected' | 'none';
+
+export type ProjectKnowledgePolicy = {
+  mode: ProjectKnowledgeMode;
+  knowledge_ids: string[];
+};
+
+export type OutlineNodeKnowledgePolicy = {
+  mode: OutlineNodeKnowledgeMode;
+  knowledge_ids: string[];
+};
+
+export function fetchProjectKnowledgePolicy(projectId: string): Promise<ProjectKnowledgePolicy> {
+  return apiRequest<ProjectKnowledgePolicy>(`/projects/${projectId}/knowledge-policy`);
+}
+
+export function putProjectKnowledgePolicy(
+  projectId: string,
+  payload: ProjectKnowledgePolicy,
+): Promise<ProjectKnowledgePolicy> {
+  return apiRequest<ProjectKnowledgePolicy>(`/projects/${projectId}/knowledge-policy`, {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
+export function fetchOutlineNodeKnowledgePolicy(
+  projectId: string,
+  nodeId: string,
+): Promise<OutlineNodeKnowledgePolicy> {
+  return apiRequest<OutlineNodeKnowledgePolicy>(
+    `/projects/${projectId}/outline/nodes/${nodeId}/knowledge-policy`,
+  );
+}
+
+export function putOutlineNodeKnowledgePolicy(
+  projectId: string,
+  nodeId: string,
+  payload: OutlineNodeKnowledgePolicy,
+): Promise<OutlineNodeKnowledgePolicy> {
+  return apiRequest<OutlineNodeKnowledgePolicy>(
+    `/projects/${projectId}/outline/nodes/${nodeId}/knowledge-policy`,
+    { method: 'PUT', body: payload },
+  );
 }
 
 export function deleteProject(id: string): Promise<null> {
@@ -1130,6 +1180,19 @@ export function listChapters(
   return apiRequest<ChapterListPublic>(`/projects/${projectId}/chapters${q}`);
 }
 
+export type KnowledgeRetrievalMode = KnowledgeRetrievalModeGenerated;
+export type KnowledgeEvidencePublic = KnowledgeEvidencePublicGenerated;
+export type KnowledgeEvidenceListPublic = KnowledgeEvidenceListPublicGenerated;
+
+export function listChapterKnowledgeEvidence(
+  projectId: string,
+  chapterId: string,
+): Promise<KnowledgeEvidenceListPublic> {
+  return apiRequest<KnowledgeEvidenceListPublic>(
+    `/projects/${projectId}/chapters/${chapterId}/knowledge-evidence`,
+  );
+}
+
 export function patchChapter(
   projectId: string,
   chapterId: string,
@@ -1401,6 +1464,18 @@ export function reparseKnowledge(id: string): Promise<KnowledgeItemPublic> {
 
 export function deleteKnowledge(id: string): Promise<null> {
   return apiRequest<null>(`/knowledge/${id}`, { method: 'DELETE' });
+}
+
+export function listKnowledgeReferences(
+  id: string,
+): Promise<{ items: Array<{
+  kind: string;
+  project_id: string;
+  project_title: string;
+  node_id?: string | null;
+  node_title?: string | null;
+}> }> {
+  return apiRequest(`/knowledge/${id}/references`);
 }
 
 // status 在 OpenAPI 为 string；framework/report_summary 被展成自由 dict，UI 仍读 groups

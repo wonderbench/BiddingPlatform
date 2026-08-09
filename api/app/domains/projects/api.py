@@ -7,6 +7,8 @@ from app.core.db import get_db
 from app.core.response import success
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
+from app.domains.knowledge.policy import KnowledgePolicyService
+from app.domains.knowledge.schemas import ProjectKnowledgePolicy
 from app.domains.projects.schemas import ProjectCreateRequest, ProjectUpdateRequest
 from app.domains.projects.service import ProjectService
 from app.domains.projects.rollback import ProjectRollbackService
@@ -106,3 +108,24 @@ def list_project_jobs(
     # 属主或同项目只读：过滤非本人 Job 仍可见状态（viewer/admin 可看）
     items = [JobService.to_public(j).model_dump(mode="json") for j in rows]
     return success(data={"items": items})
+
+
+@router.get("/{project_id}/knowledge-policy")
+def get_project_knowledge_policy(
+    project_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = KnowledgePolicyService(db).get_project_policy(user, project_id)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.put("/{project_id}/knowledge-policy")
+def put_project_knowledge_policy(
+    project_id: str,
+    payload: ProjectKnowledgePolicy,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = KnowledgePolicyService(db).put_project_policy(user, project_id, payload)
+    return success(data=data.model_dump(mode="json"))

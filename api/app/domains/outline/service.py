@@ -515,8 +515,19 @@ class OutlineService:
         if busy:
             raise OutlineBusyError()
 
+        from app.domains.knowledge.policy import strip_write_meta_knowledge_ids
+
         resolved_nodes: list[OutlineNode] = []
         for idx, item in enumerate(payload.nodes):
+            # 整树保存忽略树内 write_meta.knowledge_ids，避免覆盖策略表；保留库内已有 knowledge_ids 兼容展示
+            meta_for_store = strip_write_meta_knowledge_ids(item.write_meta)
+            existing = self._outline.get_node(project_id, item.id) if item.id else None
+            if existing is not None and existing.write_meta_json:
+                old_meta = self._outline.loads_write_meta(existing.write_meta_json)
+                if isinstance(old_meta, dict) and "knowledge_ids" in old_meta:
+                    base = dict(meta_for_store) if meta_for_store else {}
+                    base["knowledge_ids"] = old_meta.get("knowledge_ids") or []
+                    meta_for_store = base
             resolved_nodes.append(
                 OutlineNode(
                     id=item.id or str(uuid4()),
@@ -528,7 +539,10 @@ class OutlineService:
                     word_length_basis=item.word_length_basis,
                     sort=item.sort if item.sort else idx,
                     score_refs_json=self._outline.dumps_score_refs(item.score_refs),
-                    write_meta_json=self._outline.dumps_write_meta(item.write_meta),
+                    write_meta_json=self._outline.dumps_write_meta(meta_for_store),
+                    knowledge_mode=(
+                        existing.knowledge_mode if existing is not None else "inherit"
+                    ),
                 )
             )
         _validate_outline_parent_refs(resolved_nodes)

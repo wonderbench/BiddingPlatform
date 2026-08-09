@@ -5,9 +5,11 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { ExportCheckItem } from './exportCheckItem';
+import type { ExportImageIssue } from './exportImageIssue';
 
 export interface ExportPreflightPublic {
   blind_hits?: string[];
   can_export?: boolean;
   checks: ExportCheckItem[];
+  image_issues?: ExportImageIssue[];
 }

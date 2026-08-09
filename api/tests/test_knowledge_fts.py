@@ -66,10 +66,16 @@ def test_fts_ensure_schema_idempotent() -> None:
     try:
         fts.ensure_schema(db)
         fts.ensure_schema(db)
+        fts.ensure_chunk_schema(db)
+        fts.ensure_chunk_schema(db)
         row = db.execute(
             text("SELECT 1 FROM sqlite_master WHERE name='knowledge_fts'")
         ).fetchone()
         assert row is not None
+        crow = db.execute(
+            text("SELECT 1 FROM sqlite_master WHERE name='knowledge_chunk_fts'")
+        ).fetchone()
+        assert crow is not None
     finally:
         db.close()
 

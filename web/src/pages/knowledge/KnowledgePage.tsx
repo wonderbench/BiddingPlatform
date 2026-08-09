@@ -237,6 +237,10 @@ export function KnowledgePage() {
       await reload();
       await loadFacets();
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        message.error(err.message || '资料仍被项目或章节引用，无法删除');
+        return;
+      }
       message.error(err instanceof ApiError ? err.message : '删除失败');
     }
   };

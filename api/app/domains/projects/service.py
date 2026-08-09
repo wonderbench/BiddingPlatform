@@ -29,15 +29,6 @@ logger = logging.getLogger(__name__)
 _INDUSTRY_FIELDS = frozenset({"biz_type", "biz_subtype", "biz_detail"})
 
 
-def _dumps_knowledge_ids(ids: list[str] | None) -> str | None:
-    if not ids:
-        return None
-    cleaned = [str(x).strip() for x in ids if str(x).strip()]
-    if not cleaned:
-        return None
-    return json.dumps(cleaned, ensure_ascii=False)
-
-
 def _loads_knowledge_ids(raw: str | None) -> list[str]:
     if not raw:
         return []
@@ -82,9 +73,19 @@ class ProjectService:
             # 写标入口第一步；步骤推进只走域内确认用例
             current_step=ProjectStep.EXTRACT.value,
             parse_status=None,
-            knowledge_ids_json=_dumps_knowledge_ids(payload.knowledge_ids),
+            knowledge_mode="auto",
+            knowledge_ids_json=None,
         )
         self._projects.add(project)
+        self._db.flush()
+        # 旧 knowledge_ids 字段映射进策略表
+        from app.domains.knowledge.policy import KnowledgePolicyService
+
+        KnowledgePolicyService(self._db).apply_project_knowledge_ids_compat(
+            project,
+            payload.knowledge_ids,
+            selected_by=user.id,
+        )
         self._db.commit()
         self._db.refresh(project)
         record_activity(
@@ -120,7 +121,13 @@ class ProjectService:
         if "appellation" in data:
             project.appellation = data["appellation"]
         if "knowledge_ids" in data:
-            project.knowledge_ids_json = _dumps_knowledge_ids(data["knowledge_ids"])
+            from app.domains.knowledge.policy import KnowledgePolicyService
+
+            KnowledgePolicyService(self._db).apply_project_knowledge_ids_compat(
+                project,
+                data["knowledge_ids"],
+                selected_by=user.id,
+            )
         self._db.commit()
         self._db.refresh(project)
         record_activity(

@@ -1,19 +1,18 @@
-import { App, InputNumber, Modal, Select, Tag } from 'antd';
+import { App, InputNumber, Modal } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ApiError,
   fetchImageKeywords,
+  fetchProjectKnowledgePolicy,
   patchChapter,
-  updateProject,
   type ChapterPublic,
   type GalleryImagePublic,
   type KnowledgeItemPublic,
+  type ProjectKnowledgeMode,
 } from '../../../api/client';
 import {
-  responseLevelLabel,
   scanChapterScoreResponses,
   summarizeChapterResponses,
-  type ScoreResponseLevel,
 } from '../../../utils/scoreResponseScan';
 import type { ScoreItem } from '../../../utils/scoreItems';
 import { countContentChars } from '../../../utils/outlineTreeOps';
@@ -30,7 +29,8 @@ import {
 import { WriteEditorToolbar, type EditorToolPanel } from './WriteEditorToolbar';
 import { WriteImageInsertPanel } from './WriteImageInsertPanel';
 import { WriteKnowledgeHitsPanel } from './WriteKnowledgeHitsPanel';
-import { buildKnowledgeSelectOptionGroups } from '../../knowledge/knowledgeLabels';
+import { WriteProjectKnowledgeField } from './WriteProjectKnowledgeField';
+import { WriteChapterScorePanel } from './WriteChapterScorePanel';
 import { WriteSelectionBubble, type WriteSelectionBubbleAction } from './WriteSelectionBubble';
 import { WriteEditorErrorBoundary } from './WriteEditorErrorBoundary';
 import { WriteVditorEditor, type WriteVditorEditorHandle } from './WriteVditorEditor';
@@ -43,18 +43,6 @@ import styles from './WritePage.module.css';
 
 const HISTORY_CAP = 50;
 
-function levelTagColor(level: ScoreResponseLevel): string {
-  switch (level) {
-    case 'covered':
-      return 'success';
-    case 'weak':
-      return 'warning';
-    case 'missing':
-      return 'error';
-    default:
-      return 'default';
-  }
-}
 
 /** 右侧内嵌编辑分栏（对齐小晓 splitter-right，非遮罩 Drawer） */
 export function WriteChapterDrawer({
@@ -69,6 +57,7 @@ export function WriteChapterDrawer({
   onSaved,
   onRewrite,
   onKnowledgeChange,
+  onKnowledgeBusyChange,
   openImagesToken = 0,
 }: {
   open: boolean;
@@ -82,13 +71,17 @@ export function WriteChapterDrawer({
   onSaved: (chapter: ChapterPublic) => void;
   onRewrite: () => void;
   onKnowledgeChange: (ids: string[]) => void;
+  onKnowledgeBusyChange?: (busy: boolean) => void;
   /** 递增时打开插图面板（补充插图入口） */
   openImagesToken?: number;
 }) {
   const { message, modal } = App.useApp();
   const [content, setContent] = useState('');
   const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [savingKb, setSavingKb] = useState(false);
+  const [kbSaveFailed, setKbSaveFailed] = useState(false);
+  const [kbMode, setKbMode] = useState<ProjectKnowledgeMode>('auto');
   const [activePanel, setActivePanel] = useState<EditorToolPanel>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
@@ -135,16 +128,29 @@ export function WriteChapterDrawer({
     }
   }, [open, openImagesToken]);
 
+  useEffect(() => {
+    if (!open || !projectId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const policy = await fetchProjectKnowledgePolicy(projectId);
+        if (cancelled) return;
+        setKbMode(policy.mode);
+        onKnowledgeChange(policy.knowledge_ids);
+      } catch {
+        /* 抽屉内局部失败不阻断编辑 */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, projectId, onKnowledgeChange]);
+
   const hits = useMemo(
     () => scanChapterScoreResponses(content, scoreItems),
     [content, scoreItems],
   );
   const summary = useMemo(() => summarizeChapterResponses(hits), [hits]);
-
-  const knowledgeSelectOptions = useMemo(
-    () => buildKnowledgeSelectOptionGroups(knowledgeOptions),
-    [knowledgeOptions],
-  );
 
   const loadKeywords = async (force = false) => {
     if (!projectId || !chapter) return;
@@ -221,19 +227,35 @@ export function WriteChapterDrawer({
   const save = async () => {
     if (!projectId || !chapter) return;
     setSaving(true);
+    setSaveFailed(false);
     try {
       const updated = await patchChapter(projectId, chapter.id, {
         content_md: content,
         expected_version: chapter.version,
       });
       onSaved(updated);
+      setSaveFailed(false);
       message.success('已保存');
     } catch (e) {
+      setSaveFailed(true);
       message.error(e instanceof ApiError ? e.message : '保存失败');
     } finally {
       setSaving(false);
     }
   };
+
+  const contentDirty = Boolean(chapter) && content !== (chapter?.content_md ?? '');
+  const pendingSelected =
+    kbMode === 'selected' && knowledgeIds.length === 0;
+  // dirty / saving / failed 时阻断 AI；人工编辑仍可用
+  const aiBlocked =
+    writing ||
+    saving ||
+    savingKb ||
+    saveFailed ||
+    kbSaveFailed ||
+    contentDirty ||
+    pendingSelected;
 
   const confirmInsertTable = () => {
     applyContent(`${content.trimEnd()}${markdownTableTemplate(tableRows, tableCols)}`);
@@ -319,12 +341,22 @@ export function WriteChapterDrawer({
         title={chapter?.title ?? '正文'}
         hasContent={Boolean(content.trim())}
         writing={writing}
+        aiBlocked={aiBlocked}
         saving={saving}
         fullscreen={fullscreen}
         activePanel={activePanel}
         canUndo={history.length > 0}
         canRedo={future.length > 0}
-        onRewrite={onRewrite}
+        onRewrite={() => {
+          if (aiBlocked) {
+            if (contentDirty) message.warning('请先保存正文后再生成');
+            else if (pendingSelected) message.warning('指定资料模式请先选择至少一份资料');
+            else if (saveFailed || kbSaveFailed) message.warning('请先处理保存失败后再生成');
+            else message.warning('保存中，请稍候');
+            return;
+          }
+          onRewrite();
+        }}
         onSave={() => void save()}
         onTogglePanel={(panel) => setActivePanel((cur) => (cur === panel ? null : panel))}
         onClearMedia={clearMedia}
@@ -380,64 +412,29 @@ export function WriteChapterDrawer({
             {/* 全屏沉浸态隐藏附属配置，避免干扰正文阅读 */}
             {!fullscreen ? (
               <>
-            <div className={styles.editorField}>
-              <div className={styles.editorFieldLabel}>引用知识库</div>
-              <Select
-                mode="multiple"
-                allowClear
-                size="small"
-                className={styles.editorSelect}
-                placeholder="写作时优先引用的资料"
-                value={knowledgeIds}
-                loading={savingKb}
-                options={knowledgeSelectOptions}
-                onChange={(ids: string[]) => {
-                  onKnowledgeChange(ids);
-                  void (async () => {
-                    setSavingKb(true);
-                    try {
-                      const updated = await updateProject(projectId, { knowledge_ids: ids });
-                      onKnowledgeChange(updated.knowledge_ids ?? ids);
-                    } catch (err) {
-                      message.error(err instanceof ApiError ? err.message : '保存知识库引用失败');
-                    } finally {
-                      setSavingKb(false);
-                    }
-                  })();
-                }}
-                optionFilterProp="label"
-                maxTagCount="responsive"
-              />
-            </div>
-            <div className={styles.editorField}>
-              <div className={styles.editorFieldLabel}>评分点对照</div>
-              <div className={styles.scoreList}>
-                {scoreItems.length === 0 ? (
-                  <span className={styles.scoreEmpty}>本章未映射评分点</span>
-                ) : (
-                  hits.map((hit) => (
-                    <div key={hit.item.id} className={styles.scoreItem}>
-                      <div className={styles.scoreItemHead}>
-                        <span>{hit.item.name}</span>
-                        <Tag color={levelTagColor(hit.level)} bordered={false}>
-                          {responseLevelLabel(hit.level)}
-                        </Tag>
-                      </div>
-                      {(hit.item.detail || '').trim() ? (
-                        <div className={styles.scoreItemDetail}>{hit.item.detail}</div>
-                      ) : null}
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
+            <WriteProjectKnowledgeField
+              projectId={projectId}
+              kbMode={kbMode}
+              knowledgeIds={knowledgeIds}
+              knowledgeOptions={knowledgeOptions}
+              savingKb={savingKb}
+              disabled={writing}
+              onModeChange={setKbMode}
+              onIdsChange={onKnowledgeChange}
+              onSavingChange={setSavingKb}
+              onBusyChange={onKnowledgeBusyChange}
+              onSaveFailedChange={setKbSaveFailed}
+            />
+            <WriteChapterScorePanel scoreItems={scoreItems} hits={hits} />
               </>
             ) : null}
           </div>
 
           {activePanel === 'knowledge' ? (
             <WriteKnowledgeHitsPanel
-              hits={chapter.knowledge_hits ?? []}
+              projectId={projectId}
+              chapterId={chapter.id}
+              chapterVersion={chapter.version}
               knowledgeOptions={knowledgeOptions}
               onClose={() => setActivePanel(null)}
             />

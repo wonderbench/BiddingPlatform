@@ -1,7 +1,7 @@
 import { Button, Space, Table, Tag } from 'antd';
 import dayjs from 'dayjs';
 import type { KnowledgeItemPublic } from '../../api/client';
-import { KnowledgeStatusTag } from '../../components/StatusTag';
+import { KnowledgeEnrichStatusTag, KnowledgeStatusTag } from '../../components/StatusTag';
 import { categoryLabel } from './knowledgeLabels';
 
 function formatSize(size: number | null | undefined): string {
@@ -34,7 +34,7 @@ export function KnowledgeTable({
       dataIndex: 'title',
       ellipsis: true,
       // 窄屏优先保住名称可读宽度，其余列压缩或横向滚动
-      width: 312,
+      width: 280,
       render: (title: string, row: KnowledgeItemPublic) => (
         <Space size={6}>
           <span title={title}>{title}</span>
@@ -61,6 +61,16 @@ export function KnowledgeTable({
       dataIndex: 'status',
       width: 72,
       render: (s: KnowledgeItemPublic['status']) => <KnowledgeStatusTag status={s} />,
+    },
+    {
+      title: '摘要',
+      dataIndex: 'enrich_status',
+      width: 100,
+      render: (s: KnowledgeItemPublic['enrich_status'] | undefined, row: KnowledgeItemPublic) => {
+        if (row.status === 'processing') return <Tag>等待解析</Tag>;
+        if (row.status === 'failed') return '—';
+        return <KnowledgeEnrichStatusTag status={s || 'pending'} />;
+      },
     },
     {
       title: '大小',

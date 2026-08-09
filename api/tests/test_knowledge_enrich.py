@@ -122,6 +122,7 @@ def test_enrich_knowledge_writes_keywords_and_usage(
         assert item is not None
         assert item.keywords and "质量保证" in item.keywords
         assert item.summary and "养护" in item.summary
+        assert item.enrich_status == "ready"
 
         usage = db.scalars(
             select(UsageLog).where(UsageLog.operation == "enrich_knowledge")

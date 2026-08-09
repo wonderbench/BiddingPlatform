@@ -12,21 +12,30 @@ from app.core.config import get_settings
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
-from app.domains.knowledge import fts
-from app.domains.knowledge.enums import CATEGORY_DIR_NAMES, KnowledgeScope, KnowledgeStatus
+from app.domains.knowledge import chunking, fts
+from app.domains.knowledge.enums import (
+    CATEGORY_DIR_NAMES,
+    KnowledgeEnrichStatus,
+    KnowledgeScope,
+    KnowledgeStatus,
+)
 from app.domains.knowledge.errors import (
+    KnowledgeInUseError,
     KnowledgeNotFoundError,
     KnowledgeReparseError,
     KnowledgeUploadError,
 )
 from app.domains.knowledge.matching import resolve_item_body
 from app.domains.knowledge.models import KnowledgeItem
+from app.domains.knowledge.refs import list_active_knowledge_references
 from app.domains.knowledge.repository import KnowledgeRepository
 from app.domains.knowledge.schemas import (
     KnowledgeContentPublic,
     KnowledgeFacetCount,
     KnowledgeFacetsPublic,
     KnowledgeItemPublic,
+    KnowledgeReferenceListPublic,
+    KnowledgeReferencePublic,
 )
 
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024
@@ -140,12 +149,18 @@ class KnowledgeService:
         status = (
             KnowledgeStatus.PROCESSING.value if needs_parse else KnowledgeStatus.READY.value
         )
+        enrich_status = (
+            KnowledgeEnrichStatus.PENDING.value
+            if needs_parse
+            else KnowledgeEnrichStatus.ENRICHING.value
+        )
         row = KnowledgeItem(
             id=item_id,
             user_id=user_id,
             title=title[:255],
             path=formal_rel,
             status=status,
+            enrich_status=enrich_status,
             scope=KnowledgeScope.USER.value,
             category=cat,
             size=len(content),
@@ -153,9 +168,8 @@ class KnowledgeService:
         try:
             self._repo.add(row)
             if not needs_parse:
-                fts.ensure_schema(self._db)
                 body = resolve_item_body(self._files_root, row)
-                fts.upsert_item(self._db, row.id, row.title, row.keywords, body)
+                chunking.index_item_text(self._db, row, body=body)
                 self._jobs.create_job(
                     JobCreateInput(
                         type=JobType.ENRICH_KNOWLEDGE.value,
@@ -200,6 +214,7 @@ class KnowledgeService:
         ext = abs_path.suffix.lower()
         if ext in _PARSE_EXT:
             row.status = KnowledgeStatus.PROCESSING.value
+            row.enrich_status = KnowledgeEnrichStatus.PENDING.value
             self._jobs.create_job(
                 JobCreateInput(
                     type=JobType.PARSE_KNOWLEDGE.value,
@@ -215,9 +230,9 @@ class KnowledgeService:
 
         if ext in _TEXT_EXT:
             row.status = KnowledgeStatus.READY.value
-            fts.ensure_schema(self._db)
+            row.enrich_status = KnowledgeEnrichStatus.ENRICHING.value
             body = resolve_item_body(self._files_root, row)
-            fts.upsert_item(self._db, row.id, row.title, row.keywords, body)
+            chunking.index_item_text(self._db, row, body=body)
             self._jobs.create_job(
                 JobCreateInput(
                     type=JobType.ENRICH_KNOWLEDGE.value,
@@ -238,13 +253,27 @@ class KnowledgeService:
         if row is None:
             raise KnowledgeNotFoundError()
 
+        locations = list_active_knowledge_references(self._db, item_id)
+        if locations:
+            raise KnowledgeInUseError(locations=locations)
+
         abs_path = self._files_root / row.path
         fts.ensure_schema(self._db)
         fts.delete_item(self._db, row.id)
+        chunking.delete_item_chunks(self._db, row.id)
         self._repo.delete(row)
         self._db.commit()
         if abs_path.is_file():
             abs_path.unlink(missing_ok=True)
+
+    def list_references(self, user_id: str, item_id: str) -> KnowledgeReferenceListPublic:
+        row = self._repo.get_visible_for_user(item_id, user_id)
+        if row is None:
+            raise KnowledgeNotFoundError()
+        locs = list_active_knowledge_references(self._db, item_id)
+        return KnowledgeReferenceListPublic(
+            items=[KnowledgeReferencePublic.model_validate(x) for x in locs]
+        )
 
     @staticmethod
     def _safe_filename(name: str) -> str:
@@ -255,10 +284,16 @@ class KnowledgeService:
     @staticmethod
     def _to_public(row: KnowledgeItem) -> KnowledgeItemPublic:
         ext = Path(row.path).suffix.lstrip(".").lower() or None
+        enrich_raw = getattr(row, "enrich_status", None) or KnowledgeEnrichStatus.PENDING.value
+        try:
+            enrich_status = KnowledgeEnrichStatus(enrich_raw)
+        except ValueError:
+            enrich_status = KnowledgeEnrichStatus.PENDING
         return KnowledgeItemPublic(
             id=row.id,
             title=row.title,
             status=KnowledgeStatus(row.status),
+            enrich_status=enrich_status,
             scope=KnowledgeScope(row.scope),
             category=row.category,
             keywords=row.keywords,

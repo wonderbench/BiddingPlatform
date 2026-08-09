@@ -2,8 +2,10 @@ import { App, Button, Divider, Input, Modal, Select, Segmented } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ApiError,
+  fetchOutlineNodeKnowledgePolicy,
   writeAssist,
   type KnowledgeItemPublic,
+  type OutlineNodeKnowledgeMode,
   type OutlineNodePublic,
   type WriteAssistField,
 } from '../../../api/client';
@@ -16,6 +18,7 @@ import {
   type WritingStyle,
 } from './writeMeta';
 import { buildKnowledgeSelectOptionGroups } from '../../knowledge/knowledgeLabels';
+import { NodeKnowledgePolicyFields } from './NodeKnowledgePolicyFields';
 import styles from './WriteParagraphSettingsModal.module.css';
 
 const PARAGRAPH_MODE_OPTS: {
@@ -62,6 +65,8 @@ export type WriteParagraphSettingsSave = {
   title: string;
   targetWords: number;
   meta: NodeWriteMeta;
+  knowledgeMode: OutlineNodeKnowledgeMode;
+  knowledgeIds: string[];
 };
 
 type Props = {
@@ -104,6 +109,7 @@ export function WriteParagraphSettingsModal({
   const [table, setTable] = useState(false);
   const [image, setImage] = useState(false);
   const [paragraphMode, setParagraphMode] = useState<ParagraphMode>('plain');
+  const [knowledgeMode, setKnowledgeMode] = useState<OutlineNodeKnowledgeMode>('inherit');
   const [knowledgeIds, setKnowledgeIds] = useState<string[]>([]);
   const [direction, setDirection] = useState('');
   const [directionOpen, setDirectionOpen] = useState(false);
@@ -137,12 +143,27 @@ export function WriteParagraphSettingsModal({
     setImage(meta.image);
     setParagraphMode(meta.paragraph_mode);
     setKnowledgeIds(meta.knowledge_ids ?? []);
+    setKnowledgeMode((meta.knowledge_ids?.length ? 'selected' : 'inherit') as OutlineNodeKnowledgeMode);
     setDirection(meta.direction ?? '');
     setDirectionOpen(Boolean((meta.direction ?? '').trim()));
     setRequire(meta.require ?? '');
     setWritingStyle(meta.writing_style);
     setAssistField(null);
-  }, [open, node, isLeaf, initialMeta]);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const policy = await fetchOutlineNodeKnowledgePolicy(projectId, node.id);
+        if (cancelled) return;
+        setKnowledgeMode(policy.mode);
+        setKnowledgeIds(policy.knowledge_ids);
+      } catch {
+        /* 回退 meta.knowledge_ids */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, node, isLeaf, initialMeta, projectId]);
 
   const kbOptions = useMemo(
     () => buildKnowledgeSelectOptionGroups(knowledgeOptions),
@@ -174,6 +195,10 @@ export function WriteParagraphSettingsModal({
 
   const handleOk = () => {
     if (!node) return;
+    if (knowledgeMode === 'selected' && knowledgeIds.length === 0) {
+      message.warning('指定资料模式至少选择一份');
+      return;
+    }
     const trimmed = title.trim() || node.title;
     const meta: NodeWriteMeta = {
       chart,
@@ -183,7 +208,7 @@ export function WriteParagraphSettingsModal({
       writing_style: writingStyle,
       direction: isLeaf ? direction.slice(0, 2000) : '',
       require: require.slice(0, 2000),
-      knowledge_ids: knowledgeIds,
+      knowledge_ids: knowledgeMode === 'selected' ? knowledgeIds : [],
     };
     onSave({
       nodeId: node.id,
@@ -191,6 +216,8 @@ export function WriteParagraphSettingsModal({
       title: trimmed,
       targetWords,
       meta,
+      knowledgeMode,
+      knowledgeIds: knowledgeMode === 'selected' ? knowledgeIds : [],
     });
   };
 
@@ -258,18 +285,13 @@ export function WriteParagraphSettingsModal({
               </div>
             </div>
 
-            <div className={styles.field}>
-              <span className={styles.label}>选择知识库</span>
-              <Select
-                mode="multiple"
-                allowClear
-                placeholder="从知识库中选择"
-                value={knowledgeIds}
-                options={kbOptions}
-                onChange={setKnowledgeIds}
-                optionFilterProp="label"
-              />
-            </div>
+                        <NodeKnowledgePolicyFields
+              knowledgeMode={knowledgeMode}
+              knowledgeIds={knowledgeIds}
+              options={kbOptions}
+              onModeChange={setKnowledgeMode}
+              onIdsChange={setKnowledgeIds}
+            />
 
             <div className={styles.field}>
               <div className={styles.fieldHead}>
@@ -400,18 +422,13 @@ export function WriteParagraphSettingsModal({
               </div>
             </div>
 
-            <div className={styles.field}>
-              <span className={styles.label}>选择知识库</span>
-              <Select
-                mode="multiple"
-                allowClear
-                placeholder="从知识库中选择"
-                value={knowledgeIds}
-                options={kbOptions}
-                onChange={setKnowledgeIds}
-                optionFilterProp="label"
-              />
-            </div>
+                        <NodeKnowledgePolicyFields
+              knowledgeMode={knowledgeMode}
+              knowledgeIds={knowledgeIds}
+              options={kbOptions}
+              onModeChange={setKnowledgeMode}
+              onIdsChange={setKnowledgeIds}
+            />
 
             <div className={styles.field}>
               <span className={styles.label}>正文写作风格</span>

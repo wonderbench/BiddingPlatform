@@ -22,7 +22,7 @@ from app.domains.chapters.handlers import (
     _plan_excerpt,
     _slice_plan_for_chapter,
 )
-from app.domains.chapters.models import Chapter
+from app.domains.chapters.models import Chapter, ChapterKnowledgeEvidence
 from app.domains.chapters.repository import ChapterRepository, leaf_outline_nodes
 from app.domains.chapters.image_keywords import (
     build_image_keywords_rendered,
@@ -41,6 +41,12 @@ from app.domains.chapters.schemas import (
     TextTransformResponse,
     WriteAssistRequest,
     WriteAssistResponse,
+)
+from app.domains.knowledge.enums import KnowledgeRetrievalMode
+from app.domains.knowledge.models import KnowledgeItem
+from app.domains.knowledge.schemas import (
+    KnowledgeEvidenceListPublic,
+    KnowledgeEvidencePublic,
 )
 from app.domains.chapters.text_transform import (
     build_text_transform_rendered,
@@ -182,6 +188,107 @@ class ChapterService:
             summary=summary,
         )
 
+    def list_knowledge_evidence(
+        self,
+        user: User,
+        project_id: str,
+        chapter_id: str,
+    ) -> KnowledgeEvidenceListPublic:
+        """返回当前章节版本对应的知识注入证据（只读）。"""
+        from sqlalchemy import select
+
+        assert_project_access(self._db, user, project_id, write=False)
+        chapter = self._chapters.get_for_project(project_id, chapter_id)
+        if chapter is None:
+            raise ChapterNotFoundError()
+        rows = list(
+            self._db.scalars(
+                select(ChapterKnowledgeEvidence)
+                .where(
+                    ChapterKnowledgeEvidence.chapter_id == chapter.id,
+                    ChapterKnowledgeEvidence.chapter_version == int(chapter.version or 1),
+                )
+                .order_by(ChapterKnowledgeEvidence.prompt_order.asc())
+            )
+        )
+        # 对比当前资料 content_hash，标记过期
+        item_ids = [r.knowledge_item_id for r in rows if r.knowledge_item_id]
+        current_hashes: dict[str, str | None] = {}
+        if item_ids:
+            for item in self._db.scalars(
+                select(KnowledgeItem).where(KnowledgeItem.id.in_(item_ids))
+            ):
+                current_hashes[item.id] = item.content_hash
+        items: list[KnowledgeEvidencePublic] = []
+        for row in rows:
+            try:
+                mode = KnowledgeRetrievalMode(row.retrieval_mode)
+            except ValueError:
+                mode = KnowledgeRetrievalMode.LEGACY_UNVERIFIABLE
+            cur_hash = (
+                current_hashes.get(row.knowledge_item_id)
+                if row.knowledge_item_id
+                else None
+            )
+            stale = bool(
+                row.item_content_hash
+                and cur_hash is not None
+                and cur_hash != row.item_content_hash
+            )
+            items.append(
+                KnowledgeEvidencePublic(
+                    id=row.id,
+                    chapter_id=row.chapter_id,
+                    job_id=row.job_id,
+                    chapter_version=row.chapter_version,
+                    knowledge_item_id=row.knowledge_item_id,
+                    knowledge_title_snapshot=row.knowledge_title_snapshot,
+                    chunk_id=row.chunk_id,
+                    heading_path=row.heading_path or "",
+                    retrieval_mode=mode,
+                    item_content_hash=row.item_content_hash,
+                    excerpt_text=row.excerpt_text,
+                    excerpt_hash=row.excerpt_hash,
+                    prompt_order=row.prompt_order,
+                    retriever_version=row.retriever_version,
+                    knowledge_revision=row.knowledge_revision,
+                    created_at=row.created_at,
+                    stale=stale,
+                )
+            )
+        # 旧稿仅有 knowledge_hits、无证据行：回退展示 legacy_unverifiable
+        if not items:
+            for order, hit in enumerate(
+                _parse_knowledge_hits(chapter.knowledge_hits_json),
+                start=1,
+            ):
+                items.append(
+                    KnowledgeEvidencePublic(
+                        id=f"legacy:{chapter.id}:{hit.id}:{order}",
+                        chapter_id=chapter.id,
+                        job_id=None,
+                        chapter_version=int(chapter.version or 1),
+                        knowledge_item_id=hit.id,
+                        knowledge_title_snapshot=hit.title,
+                        chunk_id=None,
+                        heading_path="",
+                        retrieval_mode=KnowledgeRetrievalMode.LEGACY_UNVERIFIABLE,
+                        item_content_hash=None,
+                        excerpt_text="（历史版本仅记录资料标题，无可核验摘录）",
+                        excerpt_hash="",
+                        prompt_order=order,
+                        retriever_version="legacy",
+                        knowledge_revision=None,
+                        created_at=chapter.updated_at,
+                        stale=False,
+                    )
+                )
+        return KnowledgeEvidenceListPublic(
+            items=items,
+            unused_reason=chapter.knowledge_unused_reason,
+            chapter_version=int(chapter.version or 1),
+        )
+
     def patch_chapter(
         self,
         user: User,
@@ -208,6 +315,9 @@ class ChapterService:
                 ChapterStatus.FAILED.value,
             ):
                 chapter.status = ChapterStatus.DRAFT.value
+            from app.domains.images.refs import sync_chapter_image_refs
+
+            sync_chapter_image_refs(self._db, chapter.id, chapter.content_md or "")
         if payload.status is not None:
             chapter.status = payload.status.value
         self._db.commit()

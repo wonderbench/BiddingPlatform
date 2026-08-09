@@ -143,6 +143,7 @@ export function WritingWritePage() {
   const [scoreItems, setScoreItems] = useState<ScoreItem[]>([]);
   const [knowledgeIds, setKnowledgeIds] = useState<string[]>([]);
   const [knowledgeOptions, setKnowledgeOptions] = useState<KnowledgeItemPublic[]>([]);
+  const [knowledgePolicyBusy, setKnowledgePolicyBusy] = useState(false);
   const [drawerNodeId, setDrawerNodeId] = useState<string | null>(null);
   const [settingsNodeId, setSettingsNodeId] = useState<string | null>(null);
   /** edit=树行设置；rewrite=编辑栏先设后编 */
@@ -432,6 +433,10 @@ export function WritingWritePage() {
 
   const runWriteJob = async (opts?: { nodeIds?: string[]; force?: boolean }) => {
     if (!id) return;
+    if (knowledgePolicyBusy || settingsSaving) {
+      message.warning('知识策略保存中，请稍后再生成');
+      return;
+    }
     setWriting(true);
     setPartialErrors([]);
     try {
@@ -482,6 +487,10 @@ export function WritingWritePage() {
 
   const generateLeaf = async (nodeId: string) => {
     if (!id) return;
+    if (knowledgePolicyBusy || settingsSaving) {
+      message.warning('知识策略保存中，请稍后再生成');
+      return;
+    }
     const chapter = chapterByNode.get(nodeId);
     if (chapter && isChapterDone(chapter)) {
       setWriting(true);
@@ -718,7 +727,7 @@ export function WritingWritePage() {
                   type="primary"
                   size="large"
                   icon={<ThunderboltOutlined />}
-                  disabled={leaves.length === 0}
+                  disabled={leaves.length === 0 || knowledgePolicyBusy || settingsSaving}
                   onClick={startBatchAll}
                 >
                   {batchFooterLabel}
@@ -836,7 +845,7 @@ export function WritingWritePage() {
                   onMoveUp: (nodeId) => onMoveSibling(nodeId, 'up'),
                   onMoveDown: (nodeId) => onMoveSibling(nodeId, 'down'),
                   onDeleteNode,
-                  writing,
+                  writing: writing || knowledgePolicyBusy || settingsSaving,
                 }}
               />
             </div>
@@ -855,6 +864,7 @@ export function WritingWritePage() {
             }}
             onRewrite={rewriteDrawer}
             onKnowledgeChange={setKnowledgeIds}
+            onKnowledgeBusyChange={setKnowledgePolicyBusy}
             openImagesToken={openImagesToken}
           />
         </div>

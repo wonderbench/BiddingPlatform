@@ -10,6 +10,7 @@ import type { ExportOptions } from './exportOptions';
  * 启动导出。options 优先；blind_mode 保留兼容旧前端。
  */
 export interface ExportStartRequest {
+  allow_image_placeholder?: boolean;
   blind_mode?: boolean;
   options?: ExportOptions | null;
   save_as_prefs?: boolean;

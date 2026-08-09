@@ -91,34 +91,58 @@ def _seed_to_outline(client: TestClient, headers: dict[str, str]) -> str:
 
 
 @pytest.mark.parametrize(
-    "write_meta",
+    ("write_meta", "expected_meta"),
     [
-        {
-            "chart": True,
-            "table": False,
-            "image": True,
-            "paragraph_mode": "titled",
-            "writing_style": "data",
-            "direction": "突出响应时限",
-            "require": "引用评分项",
-            "knowledge_ids": ["kb-1", "kb-2"],
-        },
-        {
-            "chart": False,
-            "table": True,
-            "image": False,
-            "paragraph_mode": "plain",
-            "writing_style": "concise",
-            "direction": "",
-            "require": "",
-            "knowledge_ids": [],
-        },
-        None,
+        (
+            {
+                "chart": True,
+                "table": False,
+                "image": True,
+                "paragraph_mode": "titled",
+                "writing_style": "data",
+                "direction": "突出响应时限",
+                "require": "引用评分项",
+                "knowledge_ids": ["kb-1", "kb-2"],
+            },
+            # 整树 PUT 剥离 knowledge_ids，策略改走专用端点，避免覆盖策略表
+            {
+                "chart": True,
+                "table": False,
+                "image": True,
+                "paragraph_mode": "titled",
+                "writing_style": "data",
+                "direction": "突出响应时限",
+                "require": "引用评分项",
+            },
+        ),
+        (
+            {
+                "chart": False,
+                "table": True,
+                "image": False,
+                "paragraph_mode": "plain",
+                "writing_style": "concise",
+                "direction": "",
+                "require": "",
+                "knowledge_ids": [],
+            },
+            {
+                "chart": False,
+                "table": True,
+                "image": False,
+                "paragraph_mode": "plain",
+                "writing_style": "concise",
+                "direction": "",
+                "require": "",
+            },
+        ),
+        (None, None),
     ],
 )
 def test_outline_write_meta_roundtrip(
     client: TestClient,
     write_meta: dict | None,
+    expected_meta: dict | None,
 ) -> None:
     headers = {"Authorization": f"Bearer {_token(client)}"}
     project_id = _seed_to_outline(client, headers)
@@ -157,4 +181,4 @@ def test_outline_write_meta_roundtrip(
     kids = roots[0].get("children") or []
     assert len(kids) == 1
     assert kids[0]["id"] == leaf_id
-    assert kids[0].get("write_meta") == write_meta
+    assert kids[0].get("write_meta") == expected_meta

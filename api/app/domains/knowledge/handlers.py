@@ -20,8 +20,8 @@ from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
 from app.domains.jobs.models import Job
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
-from app.domains.knowledge import fts
-from app.domains.knowledge.enums import KnowledgeStatus
+from app.domains.knowledge import chunking
+from app.domains.knowledge.enums import KnowledgeEnrichStatus, KnowledgeStatus
 from app.domains.knowledge.matching import resolve_item_body
 from app.domains.knowledge.models import KnowledgeItem
 from app.domains.settings_ai.repository import SettingsAiRepository
@@ -81,6 +81,10 @@ def _normalize_summary(raw: Any) -> str | None:
 
 
 def _enqueue_enrich(db: Session, *, user_id: str | None, item_id: str) -> None:
+    item = db.get(KnowledgeItem, item_id)
+    if item is not None:
+        item.enrich_status = KnowledgeEnrichStatus.ENRICHING.value
+        db.flush()
     JobService(db).create_job(
         JobCreateInput(
             type=JobType.ENRICH_KNOWLEDGE.value,
@@ -105,10 +109,14 @@ def handle_enrich_knowledge(db: Session, job: Job) -> dict:
     body = resolve_item_body(files_root, item)
     if not body.strip():
         # 无正文：保留标题索引，不阻断上传路径
+        item.enrich_status = KnowledgeEnrichStatus.READY.value
+        db.commit()
         return {"knowledge_item_id": item_id, "skipped": True, "reason": "empty_body"}
 
     user_id = job.user_id or item.user_id
     if not user_id:
+        item.enrich_status = KnowledgeEnrichStatus.FAILED.value
+        db.commit()
         return {
             "knowledge_item_id": item_id,
             "degraded": True,
@@ -139,6 +147,7 @@ def handle_enrich_knowledge(db: Session, job: Job) -> dict:
             status="failed",
             error_code="llm_config",
         )
+        item.enrich_status = KnowledgeEnrichStatus.FAILED.value
         db.commit()
         return {"knowledge_item_id": item_id, "degraded": True, "reason": exc.message}
 
@@ -174,6 +183,7 @@ def handle_enrich_knowledge(db: Session, job: Job) -> dict:
             input_chars=rendered.input_chars,
             requested_max_tokens=rendered.max_tokens,
         )
+        item.enrich_status = KnowledgeEnrichStatus.FAILED.value
         db.commit()
         return {"knowledge_item_id": item_id, "degraded": True, "reason": exc.message}
 
@@ -222,6 +232,7 @@ def handle_enrich_knowledge(db: Session, job: Job) -> dict:
             summary = _normalize_summary(data.get("summary"))
         except LlmError:
             logger.warning("enrich_knowledge parse json failed item=%s: %s", item_id, exc)
+            item.enrich_status = KnowledgeEnrichStatus.FAILED.value
             db.commit()
             return {"knowledge_item_id": item_id, "degraded": True, "reason": "bad_json"}
 
@@ -229,10 +240,10 @@ def handle_enrich_knowledge(db: Session, job: Job) -> dict:
         item.keywords = keywords
     if summary:
         item.summary = summary
+    item.enrich_status = KnowledgeEnrichStatus.READY.value
 
     _assert_publish(db, job)
-    fts.ensure_schema(db)
-    fts.upsert_item(db, item.id, item.title, item.keywords, body)
+    chunking.index_item_text(db, item, body=body)
     db.commit()
 
     return {
@@ -340,8 +351,7 @@ def handle_parse_knowledge(db: Session, job: Job) -> dict:
     _assert_publish(db, job)
     item.parsed_md_path = md_rel
     item.status = KnowledgeStatus.READY.value
-    fts.ensure_schema(db)
-    fts.upsert_item(db, item.id, item.title, item.keywords, md_text)
+    chunking.index_item_text(db, item, body=md_text)
     db.flush()
 
     # create_job 会 commit；解析成功后再排队关键词摘要

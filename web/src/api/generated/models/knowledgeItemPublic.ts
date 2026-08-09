@@ -4,12 +4,14 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { KnowledgeEnrichStatus } from './knowledgeEnrichStatus';
 import type { KnowledgeScope } from './knowledgeScope';
 import type { KnowledgeStatus } from './knowledgeStatus';
 
 export interface KnowledgeItemPublic {
   category?: string | null;
   created_at: string;
+  enrich_status?: KnowledgeEnrichStatus;
   /** 扩展名，如 md/txt/pdf */
   file_ext?: string | null;
   id: string;

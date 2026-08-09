@@ -15,14 +15,21 @@ from app.domains.auth.models import User
 from app.domains.auth.repository import UserRepository
 from app.domains.images.access import assert_gallery_access, assert_gallery_image_access
 from app.domains.images.enums import GalleryImageStatus, GalleryScope
-from app.domains.images.errors import GalleryImageNotFoundError, GalleryUploadError
+from app.domains.images.errors import (
+    GalleryImageNotFoundError,
+    GalleryUploadError,
+    ImageInUseError,
+)
 from app.domains.images.models import GalleryImage, ImageGallery
+from app.domains.images.refs import list_references_for_image, list_references_for_images
 from app.domains.images.repository import ImageGalleryRepository
 from app.domains.images.schemas import (
     GalleryCreateRequest,
     GalleryImagePublic,
     GalleryPublic,
     GalleryUpdateRequest,
+    ImageReferenceListPublic,
+    ImageReferencePublic,
 )
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
@@ -79,6 +86,10 @@ class ImageGalleryService:
     def delete_gallery(self, user: User, gallery_id: str) -> None:
         row = assert_gallery_access(self._db, user, gallery_id, write=True)
         images = self._repo.list_images_for_gallery(gallery_id)
+        image_ids = [image.id for image in images]
+        locations = list_references_for_images(self._db, image_ids)
+        if locations:
+            raise ImageInUseError(locations)
         for image in images:
             self._unlink_image_file(image.path)
         self._repo.delete_gallery(row)
@@ -173,10 +184,20 @@ class ImageGalleryService:
 
     def delete_image(self, user: User, image_id: str) -> None:
         row = assert_gallery_image_access(self._db, user, image_id, write=True)
+        locations = list_references_for_image(self._db, image_id)
+        if locations:
+            raise ImageInUseError(locations)
         path = row.path
         self._repo.delete_image(row)
         self._db.commit()
         self._unlink_image_file(path)
+
+    def list_image_references(self, user: User, image_id: str) -> ImageReferenceListPublic:
+        assert_gallery_image_access(self._db, user, image_id, write=False)
+        locations = list_references_for_image(self._db, image_id)
+        return ImageReferenceListPublic(
+            items=[ImageReferencePublic.model_validate(item) for item in locations]
+        )
 
     def resolve_image_file(self, user: User, image_id: str) -> tuple[Path, str, str]:
         """鉴权后返回图片绝对路径、下载文件名与 media_type。"""

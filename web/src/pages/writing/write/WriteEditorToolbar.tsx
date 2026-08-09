@@ -18,6 +18,7 @@ export function WriteEditorToolbar({
   title,
   hasContent,
   writing,
+  aiBlocked = false,
   saving,
   fullscreen,
   activePanel,
@@ -36,6 +37,8 @@ export function WriteEditorToolbar({
   title: string;
   hasContent: boolean;
   writing: boolean;
+  /** dirty / saving / failed 等导致阻断 AI 生成 */
+  aiBlocked?: boolean;
   saving: boolean;
   fullscreen: boolean;
   activePanel: EditorToolPanel;
@@ -59,7 +62,12 @@ export function WriteEditorToolbar({
       {writing ? (
         <span className={styles.editorStatus}>生成中</span>
       ) : (
-        <Button size="small" className={styles.rewriteBtn} disabled={writing} onClick={onRewrite}>
+        <Button
+          size="small"
+          className={styles.rewriteBtn}
+          disabled={aiBlocked}
+          onClick={onRewrite}
+        >
           {hasContent ? '重编本段' : '生成本段'}
         </Button>
       )}
@@ -88,11 +96,11 @@ export function WriteEditorToolbar({
               onClick={onClearMedia}
             />
           </Tooltip>
-          <Tooltip title="查看知识库引用">
+          <Tooltip title="本次生成知识依据">
             <Button
               type="text"
               size="small"
-              aria-label="查看知识库引用"
+              aria-label="本次生成知识依据"
               icon={<BookOutlined />}
               className={activePanel === 'knowledge' ? styles.toolIconActive : undefined}
               onClick={() => onTogglePanel('knowledge')}

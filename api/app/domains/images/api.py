@@ -104,6 +104,16 @@ def delete_gallery_image(
     return success(data=None)
 
 
+@router.get("/images/{image_id}/references")
+def list_gallery_image_references(
+    image_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ImageGalleryService(db).list_image_references(user, image_id)
+    return success(data=data.model_dump(mode="json"))
+
+
 @router.get("/images/{image_id}/file")
 def download_gallery_image(
     image_id: str,

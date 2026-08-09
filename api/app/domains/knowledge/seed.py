@@ -11,9 +11,9 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.domains.knowledge import fts
+from app.domains.knowledge import chunking, fts
 from app.domains.knowledge.categorize import infer_category, load_category_map
-from app.domains.knowledge.enums import KnowledgeScope, KnowledgeStatus
+from app.domains.knowledge.enums import KnowledgeEnrichStatus, KnowledgeScope, KnowledgeStatus
 from app.domains.knowledge.matching import resolve_item_body
 from app.domains.knowledge.models import KnowledgeItem
 from app.domains.knowledge.repository import KnowledgeRepository
@@ -96,6 +96,7 @@ def scan_and_register_system_knowledge(db: Session) -> dict[str, int]:
             if row.path in seen_rels:
                 continue
             fts.delete_item(db, row.id)
+            chunking.delete_item_chunks(db, row.id)
             repo.delete(row)
             stats["pruned"] += 1
 
@@ -152,7 +153,7 @@ def _register_one(
         if changed:
             db.flush()
             body = resolve_item_body(files_root, existing)
-            fts.upsert_item(db, existing.id, existing.title, existing.keywords, body)
+            chunking.index_item_text(db, existing, body=body)
             stats["updated"] += 1
         else:
             stats["skipped"] += 1
@@ -167,7 +168,7 @@ def _register_one(
         by_path.size = len(data)
         db.flush()
         body = resolve_item_body(files_root, by_path)
-        fts.upsert_item(db, by_path.id, by_path.title, by_path.keywords, body)
+        chunking.index_item_text(db, by_path, body=body)
         stats["updated"] += 1
         return rel
 
@@ -177,6 +178,7 @@ def _register_one(
         title=title,
         path=rel,
         status=KnowledgeStatus.READY.value,
+        enrich_status=KnowledgeEnrichStatus.READY.value,
         scope=KnowledgeScope.SYSTEM.value,
         category=category,
         content_hash=content_hash,
@@ -184,6 +186,6 @@ def _register_one(
     )
     repo.add(row)
     body = resolve_item_body(files_root, row)
-    fts.upsert_item(db, row.id, row.title, row.keywords, body)
+    chunking.index_item_text(db, row, body=body)
     stats["created"] += 1
     return rel
