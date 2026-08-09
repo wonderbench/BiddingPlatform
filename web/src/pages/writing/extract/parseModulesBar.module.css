@@ -1,0 +1,64 @@
+.bar {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-secondary);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--color-bg-container, #fff);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.head {
+  margin-bottom: 8px;
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 18px 120px 1fr;
+  gap: 8px;
+  padding: 3px 0;
+  align-items: baseline;
+}
+
+.mark {
+  text-align: center;
+  color: var(--color-text-secondary);
+}
+
+.label {
+  color: var(--color-text);
+}
+
+.detail {
+  color: var(--color-text-secondary);
+}
+
+.done .mark {
+  color: var(--color-success, #389e0d);
+}
+
+.running .mark,
+.running .detail {
+  color: var(--color-primary, #1677ff);
+}
+
+.absent .detail {
+  color: var(--color-text-tertiary, #8c8c8c);
+}
+
+.failed .mark,
+.failed .detail {
+  color: var(--color-warning, #d48806);
+}
+
+.pending .detail {
+  color: var(--color-text-tertiary, #8c8c8c);
+}

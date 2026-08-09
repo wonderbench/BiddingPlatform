@@ -16,6 +16,7 @@ from app.domains.jobs.models import Job
 from app.domains.parse.enums import ParseStatus
 from app.domains.parse.models import ParseResult
 from app.domains.parse.completeness import apply_parse_completeness
+from app.domains.parse.preview import publish_parse_preview
 from app.domains.parse.service import upsert_parse_result
 from app.domains.parse.structure import extract_structure_from_markdown
 from app.domains.parse.score_extract import enrich_structure_with_llm_scores
@@ -29,6 +30,45 @@ from app.domains.sources.models import SourceFile
 from app.integrations.mineru import MineruError, parse_document_to_markdown
 
 logger = logging.getLogger(__name__)
+
+
+def _annotate_absent_modules(structure: dict) -> dict:
+    """清单/暗标：无内容时记 absent，避免与抽取失败混淆。"""
+    quality = dict(structure.get("quality") or {})
+    items = structure.get("boq_items") if isinstance(structure.get("boq_items"), list) else []
+    boq = structure.get("boq") if isinstance(structure.get("boq"), str) else ""
+    if items or (boq and len(boq.strip()) > 40):
+        quality["boq_status"] = "done"
+    else:
+        quality["boq_status"] = "absent"
+        quality["boq_note"] = "源文件未包含清单明细"
+    overview = structure.get("overview") if isinstance(structure.get("overview"), dict) else {}
+    dark = str(overview.get("dark_create") or overview.get("dark_requirements") or "").strip()
+    if dark:
+        quality["dark_status"] = "done"
+    else:
+        quality["dark_status"] = "absent"
+        quality["dark_note"] = "原文未明确暗标要求"
+    structure = dict(structure)
+    structure["quality"] = quality
+    return structure
+
+
+def _checkpoint(
+    db: Session,
+    job: Job,
+    project_id: str,
+    structure: dict,
+    *,
+    markdown_path: str | None,
+    stage: str,
+    running: str | None = None,
+) -> None:
+    """阶段完成：仅发 Job preview（不中途 upsert，避免冲掉用户已保存评分/概况）。"""
+    _ = project_id, markdown_path
+    structure = _annotate_absent_modules(structure)
+    publish_parse_preview(db, job, structure, stage=stage, running=running)
+
 
 
 def _fill_tech_dir_from_scores(structure: dict) -> dict:
@@ -69,10 +109,14 @@ def _publish_parse_result(
     structure: dict,
     *,
     markdown_path: str | None,
+    job: Job | None = None,
 ) -> str:
     """评分兜底目录 → 完成度 → 落库；返回 parse_status。"""
+    structure = _annotate_absent_modules(structure)
     structure = _fill_tech_dir_from_scores(structure)
     parse_status = apply_parse_completeness(structure)
+    if job is not None:
+        publish_parse_preview(db, job, structure, stage="done")
     upsert_parse_result(
         db,
         project_id,
@@ -89,7 +133,7 @@ def _publish_parse_result(
 
 
 def _preserve_user_overview_fields(structure: dict, existing: ParseResult | None) -> dict:
-    """重抽时保留用户已选标段与目录依据手改字段。"""
+    """重抽时保留用户已选标段、目录依据手改，以及已确认的概况/评分。"""
     if existing is None:
         return structure
     try:
@@ -110,8 +154,35 @@ def _preserve_user_overview_fields(structure: dict, existing: ParseResult | None
     ):
         if key in old and old[key] is not None:
             overview[key] = old[key]
+    # 用户已编辑确认的概况不被重抽覆盖
+    if old.get("summary_user_edited") and isinstance(old.get("summary"), str) and old["summary"].strip():
+        overview["summary"] = old["summary"]
+        overview["summary_user_edited"] = True
+        if old.get("summary_source"):
+            overview["summary_source"] = old["summary_source"]
+        if isinstance(old.get("facts"), dict):
+            overview["facts"] = old["facts"]
+        if isinstance(old.get("missing_fields"), list):
+            overview["missing_fields"] = old["missing_fields"]
     structure = dict(structure)
     structure["overview"] = overview
+
+    try:
+        old_q = json.loads(existing.quality_json or "{}")
+    except json.JSONDecodeError:
+        old_q = {}
+    if isinstance(old_q, dict) and old_q.get("scores_user_edited"):
+        try:
+            scores = json.loads(existing.scores_json or "[]")
+            veto = json.loads(existing.veto_json or "[]")
+        except json.JSONDecodeError:
+            scores, veto = [], []
+        structure["scores"] = normalize_score_items(scores)
+        structure["veto"] = normalize_score_items(veto)
+        quality = dict(structure.get("quality") or {})
+        quality["scores_user_edited"] = True
+        quality["score_extract"] = "preserved"
+        structure["quality"] = quality
     return structure
 
 
@@ -125,15 +196,28 @@ def _enrich_after_heuristic(
     model_ref: str | None,
     preserve_scores: bool = False,
     refresh_scores: bool = False,
+    markdown_path: str | None = None,
 ) -> dict:
     """启发式之后：可选概况 LLM、评分 LLM；可保留已有评分。
 
     refresh_scores：保留库内概况，只重跑评分多段抽取（避免多耗一次概况 LLM）。
+    各阶段发布 parse_preview，供前端模块渐进展示。
     """
+    project_id = job.project_id or ""
     existing = (
         db.get(ParseResult, job.project_id)
         if (preserve_scores or refresh_scores)
         else None
+    )
+
+    structure = _annotate_absent_modules(structure)
+    _checkpoint(
+        db,
+        job,
+        project_id,
+        structure,
+        markdown_path=markdown_path,
+        stage="heuristic",
     )
 
     if refresh_scores and existing is not None:
@@ -150,11 +234,14 @@ def _enrich_after_heuristic(
                 overview["facts"] = old_ov["facts"]
             if isinstance(old_ov.get("missing_fields"), list):
                 overview["missing_fields"] = old_ov["missing_fields"]
+            if old_ov.get("summary_user_edited"):
+                overview["summary_user_edited"] = True
             structure["overview"] = overview
             quality = dict(structure.get("quality") or {})
             quality["overview_extract"] = "preserved_on_score_refresh"
             structure["quality"] = quality
     else:
+        publish_parse_preview(db, job, structure, stage="overview", running="overview")
         structure = enrich_structure_with_llm_overview(
             db,
             user_id=job.user_id,
@@ -165,6 +252,15 @@ def _enrich_after_heuristic(
             quality_tier=quality_tier,
             model_ref=model_ref,
         )
+        _checkpoint(
+            db,
+            job,
+            project_id,
+            structure,
+            markdown_path=markdown_path,
+            stage="overview",
+        )
+        publish_parse_preview(db, job, structure, stage="tech_dir", running="tech_dir")
         structure = enrich_structure_with_llm_tech_dir(
             db,
             user_id=job.user_id,
@@ -174,6 +270,14 @@ def _enrich_after_heuristic(
             project_id=job.project_id,
             quality_tier=quality_tier,
             model_ref=model_ref,
+        )
+        _checkpoint(
+            db,
+            job,
+            project_id,
+            structure,
+            markdown_path=markdown_path,
+            stage="tech_dir",
         )
 
     if preserve_scores and existing is not None:
@@ -199,13 +303,20 @@ def _enrich_after_heuristic(
                 old_ov = {}
             if (
                 isinstance(old_ov, dict)
-                and old_ov.get("summary_source") == "llm"
-                and isinstance(old_ov.get("summary"), str)
-                and len(old_ov["summary"].strip()) >= 80
+                and (
+                    old_ov.get("summary_user_edited")
+                    or (
+                        old_ov.get("summary_source") == "llm"
+                        and isinstance(old_ov.get("summary"), str)
+                        and len(old_ov["summary"].strip()) >= 80
+                    )
+                )
             ):
                 overview = dict(structure.get("overview") or {})
                 overview["summary"] = old_ov["summary"]
-                overview["summary_source"] = "llm"
+                overview["summary_source"] = old_ov.get("summary_source") or "llm"
+                if old_ov.get("summary_user_edited"):
+                    overview["summary_user_edited"] = True
                 if isinstance(old_ov.get("facts"), dict):
                     overview["facts"] = old_ov["facts"]
                 if isinstance(old_ov.get("missing_fields"), list):
@@ -217,19 +328,29 @@ def _enrich_after_heuristic(
             new_tech = (structure.get("overview") or {}).get("tech_dir") if isinstance(structure.get("overview"), dict) else None
             if (
                 isinstance(old_ov, dict)
-                and old_ov.get("tech_dir_source") == "llm"
+                and old_ov.get("tech_dir_source") in ("llm", "score_items")
                 and isinstance(old_tech, list)
                 and len(old_tech) > 0
                 and not (isinstance(new_tech, list) and len(new_tech) > 0)
             ):
                 overview = dict(structure.get("overview") or {})
                 overview["tech_dir"] = old_tech
-                overview["tech_dir_source"] = "llm"
+                overview["tech_dir_source"] = old_ov.get("tech_dir_source") or "llm"
                 structure["overview"] = overview
                 quality["tech_dir_extract"] = "preserved_llm"
         structure["quality"] = quality
-        return _preserve_user_overview_fields(structure, existing)
+        out = _preserve_user_overview_fields(structure, existing)
+        _checkpoint(
+            db,
+            job,
+            project_id,
+            out,
+            markdown_path=markdown_path,
+            stage="scores",
+        )
+        return out
 
+    publish_parse_preview(db, job, structure, stage="scores", running="scores")
     structure = enrich_structure_with_llm_scores(
         db,
         user_id=job.user_id,
@@ -249,7 +370,16 @@ def _enrich_after_heuristic(
         quality["re_extract"] = True
         quality["scores_refreshed"] = True
         structure["quality"] = quality
-    return _preserve_user_overview_fields(structure, existing)
+    out = _preserve_user_overview_fields(structure, existing)
+    _checkpoint(
+        db,
+        job,
+        project_id,
+        out,
+        markdown_path=markdown_path,
+        stage="scores",
+    )
+    return out
 
 
 class ParseJobError(Exception):
@@ -297,6 +427,7 @@ def handle_parse_markdown(db: Session, job: Job) -> dict:
         structure=structure,
         quality_tier=quality_tier,
         model_ref=model_ref,
+        markdown_path=source.path,
     )
     resolve_meta = payload.get("model_resolve")
     if isinstance(resolve_meta, dict) and resolve_meta:
@@ -307,7 +438,7 @@ def handle_parse_markdown(db: Session, job: Job) -> dict:
     # MD 路径直接复用已上传文件作为 markdown_path
     _assert_publish(db, job)
     parse_status = _publish_parse_result(
-        db, project_id, structure, markdown_path=source.path
+        db, project_id, structure, markdown_path=source.path, job=job
     )
     return {
         "project_id": project_id,
@@ -351,6 +482,7 @@ def handle_extract_structure(db: Session, job: Job) -> dict:
         model_ref=model_ref,
         preserve_scores=preserve_scores,
         refresh_scores=refresh_scores,
+        markdown_path=markdown_path,
     )
     resolve_meta = payload.get("model_resolve")
     if isinstance(resolve_meta, dict) and resolve_meta:
@@ -360,7 +492,7 @@ def handle_extract_structure(db: Session, job: Job) -> dict:
 
     _assert_publish(db, job)
     parse_status = _publish_parse_result(
-        db, project_id, structure, markdown_path=markdown_path
+        db, project_id, structure, markdown_path=markdown_path, job=job
     )
     return {
         "project_id": project_id,
@@ -466,6 +598,7 @@ def handle_parse_mineru(db: Session, job: Job) -> dict:
         structure=structure,
         quality_tier=quality_tier,
         model_ref=model_ref,
+        markdown_path=md_rel,
     )
     resolve_meta = payload.get("model_resolve")
     if isinstance(resolve_meta, dict) and resolve_meta:
@@ -474,7 +607,7 @@ def handle_parse_mineru(db: Session, job: Job) -> dict:
         structure["quality"] = quality
     _assert_publish(db, job)
     parse_status = _publish_parse_result(
-        db, project_id, structure, markdown_path=md_rel
+        db, project_id, structure, markdown_path=md_rel, job=job
     )
     return {
         "project_id": project_id,

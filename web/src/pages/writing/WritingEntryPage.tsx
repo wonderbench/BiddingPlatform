@@ -22,9 +22,10 @@ import {
   createProject,
   fetchProject,
   getParseResult,
+  listProjectActiveJobs,
   listProjectSources,
   patchParseResult,
-  pollJobUntilDone,
+  waitJobTerminal,
   reExtractParseStructure,
   formatExistingToc,
   startProjectParse,
@@ -33,6 +34,7 @@ import {
   type ParseResultPublic,
   type BoqItem,
   type LotOption,
+  type JobPublic,
 } from '../../api/client';
 import { SectionBar, WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 import {
@@ -65,6 +67,12 @@ import {
   readParseQuality,
   type ParsedQualitySnapshot,
 } from './extract/parseQuality';
+import { ParseModulesBar } from './extract/ParseModulesBar';
+import {
+  PARSE_JOB_TYPES,
+  readParsePreview,
+  type ParsePreview,
+} from './extract/parsePreview';
 import { parseParseOverview } from './extract/parseParseOverview';
 import { preserveWritingMainScroll } from './extract/preserveWritingMainScroll';
 import { WritingCreatePipeline } from './WritingCreatePipeline';
@@ -120,6 +128,8 @@ export function WritingEntryPage() {
   const [projectParseStatus, setProjectParseStatus] = useState<string | null>(null);
   const [lastParseTier, setLastParseTier] = useState<'light' | 'quality' | null>(null);
   const [overviewFacts, setOverviewFacts] = useState<OverviewFacts | null>(null);
+  const [parsePreview, setParsePreview] = useState<ParsePreview | null>(null);
+  const [darkAbsentNote, setDarkAbsentNote] = useState<string | null>(null);
   const boqAttachInputRef = useRef<HTMLInputElement>(null);
   const [savingManual, setSavingManual] = useState(false);
 
@@ -218,6 +228,8 @@ export function WritingEntryPage() {
             project.parse_status === 'partial'
           ) {
             setJobStatus(project.parse_status);
+          } else if (project.parse_status === 'running' || project.parse_status === 'pending') {
+            setJobStatus(project.parse_status);
           } else if (result) {
             const q = readParseQuality(result);
             setJobStatus(q.completeness === 'partial' ? 'partial' : 'succeeded');
@@ -227,6 +239,33 @@ export function WritingEntryPage() {
           if (!(err instanceof ApiError && err.code === 40430)) {
             /* 非阻断 */
           }
+        }
+
+        // 刷新续接：挂接进行中的解析 Job，继续收模块 preview
+        try {
+          const active = await listProjectActiveJobs(id);
+          if (cancelled) return;
+          const parseJob = (active.items || []).find((j) => PARSE_JOB_TYPES.has(j.type));
+          if (parseJob) {
+            setRecognizing(true);
+            setJobStatus(parseJob.status);
+            applyJobPreview(parseJob);
+            const job = await waitJobTerminal(parseJob.id, {
+              timeoutMs: 12 * 60 * 1000,
+              onUpdate: (j) => {
+                if (!cancelled) applyJobPreview(j);
+              },
+            });
+            if (cancelled) return;
+            await finishParseJob(
+              job,
+              primary?.original_name || project.title || '招标文件',
+              'quality',
+            );
+            setRecognizing(false);
+          }
+        } catch {
+          if (!cancelled) setRecognizing(false);
         }
       } catch {
         // 非阻断：页面仍可继续上传/补录
@@ -468,6 +507,16 @@ export function WritingEntryPage() {
     if (qualitySnap.completeness === 'partial') {
       setProjectParseStatus('partial');
     }
+    const q = result.quality;
+    if (q && typeof q === 'object') {
+      const darkStatus = (q as Record<string, unknown>).dark_status;
+      const darkNote = (q as Record<string, unknown>).dark_note;
+      if (darkStatus === 'absent' && typeof darkNote === 'string') {
+        setDarkAbsentNote(darkNote);
+      } else {
+        setDarkAbsentNote(null);
+      }
+    }
     setTocText(tocTitles.length ? tocTitles.join('\n') : '');
     setTechDirText(techDirTitles.length ? techDirTitles.join('\n') : '');
     if (existingTitles.length) {
@@ -491,6 +540,72 @@ export function WritingEntryPage() {
     }
   };
 
+  /** Job 中间 parse_preview → 模块先完成先展示 */
+  const applyJobPreview = (job: JobPublic) => {
+    const preview = readParsePreview(job.result);
+    if (!preview) return;
+    setParsePreview(preview);
+    setJobStatus(job.status);
+    if (preview.overview_summary) {
+      setOverview(preview.overview_summary);
+      if (preview.overview_facts) {
+        setOverviewFacts(parseOverviewFacts({ facts: preview.overview_facts }));
+      }
+      setExtracted(true);
+    }
+    if (preview.scores) {
+      setScoreItems(coerceScoreItems(preview.scores));
+      setExtracted(true);
+    }
+    if (preview.tech_dir?.length) {
+      setTechDirText(preview.tech_dir.join('\n'));
+    }
+    if (preview.boq_items && Array.isArray(preview.boq_items) && preview.boq_items.length) {
+      setBoqItems(preview.boq_items as BoqItem[]);
+    } else if (typeof preview.boq === 'string' && preview.boq.trim()) {
+      setBoq(preview.boq);
+    }
+    const dark = preview.modules?.dark;
+    if (dark?.status === 'absent' && dark.note) {
+      setDarkAbsentNote(dark.note);
+    }
+  };
+
+  const finishParseJob = async (
+    job: JobPublic,
+    displayName: string,
+    tier: 'light' | 'quality',
+  ) => {
+    setJobStatus(job.status);
+    if (job.status === 'failed') {
+      const err =
+        job.error ||
+        '解析失败。可改用 Markdown 上传或下方手动补录，不会堵死流程。';
+      setParseError(err);
+      message.warning(err);
+      return;
+    }
+    const id = projectId || routeId;
+    if (!id) return;
+    const result = await getParseResult(id);
+    applyParseResult(result, displayName);
+    setLastParseTier(tier);
+    setParsePreview(readParsePreview(job.result));
+    const q = readParseQuality(result);
+    if (q.completeness === 'partial') {
+      setJobStatus('partial');
+      setProjectParseStatus('partial');
+      message.warning(
+        q.completenessReasons.length
+          ? `解析部分完成：${q.completenessReasons.join('；')}`
+          : '解析部分完成，请核验概况与评分后继续',
+      );
+    } else {
+      setProjectParseStatus('succeeded');
+      message.success(tier === 'light' ? '结构重抽完成' : '解析完成');
+    }
+  };
+
   const runParse = async (opts: {
     kind: 'original' | 'md';
     sourceId: string;
@@ -508,6 +623,7 @@ export function WritingEntryPage() {
     setRecognizing(true);
     setParseError(null);
     setJobStatus('pending');
+    setParsePreview(null);
     setExtracted(false);
     try {
       const mode = opts.kind === 'md' ? 'markdown' : 'mineru';
@@ -518,35 +634,11 @@ export function WritingEntryPage() {
         model_tier: model,
       });
       setJobStatus(started.parse_status || 'running');
-      const job = await pollJobUntilDone(started.job_id, {
-        intervalMs: 800,
+      const job = await waitJobTerminal(started.job_id, {
         timeoutMs: 12 * 60 * 1000,
+        onUpdate: applyJobPreview,
       });
-      setJobStatus(job.status);
-      if (job.status === 'failed') {
-        const err =
-          job.error ||
-          '解析失败。可改用 Markdown 上传或下方手动补录，不会堵死流程。';
-        setParseError(err);
-        message.warning(err);
-        return;
-      }
-      const result = await getParseResult(id);
-      applyParseResult(result, opts.displayName);
-      setLastParseTier(extractMode);
-      const q = readParseQuality(result);
-      if (q.completeness === 'partial') {
-        setJobStatus('partial');
-        setProjectParseStatus('partial');
-        message.warning(
-          q.completenessReasons.length
-            ? `解析部分完成：${q.completenessReasons.join('；')}`
-            : '解析部分完成，请核验概况与评分后继续',
-        );
-      } else {
-        setProjectParseStatus('succeeded');
-        message.success(opts.kind === 'md' ? 'Markdown 解析完成' : '解析完成');
-      }
+      await finishParseJob(job, opts.displayName, extractMode);
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '解析失败';
       setParseError(msg);
@@ -584,6 +676,7 @@ export function WritingEntryPage() {
     setRecognizing(true);
     setParseError(null);
     setJobStatus('pending');
+    setParsePreview(null);
     try {
       const started = await reExtractParseStructure(id, {
         ...(refreshScores
@@ -591,11 +684,10 @@ export function WritingEntryPage() {
           : { quality_tier: qualityTier, model_tier: model }),
       });
       setJobStatus(started.parse_status || 'running');
-      const job = await pollJobUntilDone(started.job_id, {
-        intervalMs: 500,
+      const job = await waitJobTerminal(started.job_id, {
         timeoutMs: refreshScores || qualityTier === 'quality' ? 5 * 60 * 1000 : 2 * 60 * 1000,
+        onUpdate: applyJobPreview,
       });
-      setJobStatus(job.status);
       if (job.status === 'failed') {
         const err = job.error || '重抽结构失败';
         setParseError(err);
@@ -605,6 +697,7 @@ export function WritingEntryPage() {
       const result = await getParseResult(id);
       applyParseResult(result, fileName || title || '招标文件');
       setLastParseTier(refreshScores ? 'quality' : qualityTier);
+      setParsePreview(readParsePreview(job.result));
       const q = readParseQuality(result);
       if (q.completeness === 'partial') {
         setJobStatus('partial');
@@ -1277,6 +1370,7 @@ export function WritingEntryPage() {
                 description={parseBanner.description}
               />
             ) : null}
+            <ParseModulesBar preview={parsePreview} recognizing={recognizing} />
             <Upload.Dragger
               accept=".pdf,.doc,.docx,.md,.markdown,.txt"
               maxCount={1}
@@ -1644,6 +1738,15 @@ export function WritingEntryPage() {
 
           <section className="wc-block">
             <SectionBar title="暗标要求" />
+            {darkAbsentNote ? (
+              <Alert
+                type="info"
+                showIcon
+                style={{ marginBottom: 12 }}
+                message="原文未明确暗标要求"
+                description={`${darkAbsentNote}。可手工补录后继续；与抽取失败不同。`}
+              />
+            ) : null}
             <div className="dark-list">
               <button
                 type="button"
