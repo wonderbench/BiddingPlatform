@@ -64,27 +64,27 @@ def _parse_points(cell: str) -> float | None:
 
 
 def _iter_score_tables(markdown_text: str) -> list[str]:
-    """优先含评分表头的 table；否则退回正文内全部 table。"""
+    """仅返回带评分表头语义的 table，避免普通数量表误入。"""
     text = markdown_text or ""
     preferred: list[str] = []
-    others: list[str] = []
     for m in _TABLE_RE.finditer(text):
         block = m.group(0)
-        head = _strip_md_noise(block[:400])
-        if any(k in head for k in ("评分因素", "评分细则", "分值", "详细评审")):
+        head = _strip_md_noise(block[:500])
+        # 须同时像「评分因素 + 分值」，或明确「详细评审/评分细则」
+        has_factor = "评分因素" in head or "评审因素" in head
+        has_points_col = "分值" in head or "得分" in head
+        has_detail = "评分细则" in head or "评审标准" in head or "详细评审" in head
+        if (has_factor and has_points_col) or (has_detail and has_points_col):
             preferred.append(block)
-        else:
-            others.append(block)
-    return preferred or others
+    return preferred
 
 
 def parse_score_tables(markdown_text: str) -> dict[str, Any]:
     """从 Markdown 内 HTML 表解析评分行。
 
     返回：
-      rows: [{name, points, detail, section, category, source}]
-      sum_check: {tech, business, quote, other, total, ok, expected_total?}
-      table_count, row_count
+      rows, sum_check, table_count, row_count, accepted
+    accepted：表头语义成立且行数≥3，且总分落在合理区间（或明确 ok）。
     """
     rows: list[dict[str, Any]] = []
     tables = _iter_score_tables(markdown_text)
@@ -181,12 +181,16 @@ def parse_score_tables(markdown_text: str) -> dict[str, Any]:
         except (TypeError, ValueError):
             pass
     total = sum(sums.values())
-    # 常见综合评分满分 100
+    # 常见综合评分满分 100；亦接受 50–120 的合理总分（避免工程量表 600 误入）
     ok = abs(total - 100.0) < 0.51 if deduped else False
+    plausible = bool(deduped) and 50.0 <= total <= 120.0
+    has_score_cats = sums["tech"] > 0 or sums["quote"] > 0 or sums["business"] > 0
+    accepted = len(deduped) >= 3 and plausible and has_score_cats and (ok or plausible)
     return {
         "rows": deduped,
         "table_count": len(tables),
         "row_count": len(deduped),
+        "accepted": accepted,
         "sum_check": {
             "quote": sums["quote"],
             "business": sums["business"],

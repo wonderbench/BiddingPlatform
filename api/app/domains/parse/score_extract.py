@@ -19,6 +19,7 @@ from app.domains.parse.llm_schemas import ScoreExtractLlmOutput
 from app.domains.parse.region_locate import pick_atx_start, pick_plain_anchor_start
 from app.domains.parse.score_items import normalize_score_items
 from app.domains.parse.score_table import classify_score_row, parse_score_tables
+from app.domains.parse.veto_extract import extract_veto_rules, merge_veto_lists
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.integrations.llm import openai_compat  # noqa: F401 — 测试 monkeypatch 入口
 from app.integrations.llm.base import LlmError, LlmResult, LlmUsage
@@ -240,15 +241,20 @@ def enrich_structure_with_llm_scores(
 
     # 规则优先：MinerU HTML 评分表拆行 + 四分类（不消耗 token）
     table = parse_score_tables(markdown_text)
-    if table["row_count"] >= 3:
+    if table.get("accepted") and table["row_count"] >= 3:
         scores = normalize_score_items(table["rows"], default_source="table")
+        # 否决通道独立：表规则成功后仍抽 veto，不短路
+        veto = extract_veto_rules(markdown_text)
         structure = dict(structure)
         structure["scores"] = scores
+        structure["veto"] = veto
         quality = dict(structure.get("quality") or {})
         quality["score_extract"] = "table"
         quality["score_count"] = len(scores)
         quality["score_sum_check"] = table["sum_check"]
         quality["score_table_count"] = table["table_count"]
+        quality["veto_extract"] = "rule" if veto else "rule_empty"
+        quality["veto_count"] = len(veto)
         structure["quality"] = quality
         return structure
 
@@ -416,6 +422,8 @@ def enrich_structure_with_llm_scores(
     veto = merge_score_item_lists(
         normalize_score_items(all_veto_raw, default_source="llm")
     )
+    # 与规则否决合并，避免 LLM 空结果丢掉原文废标句
+    veto = merge_veto_lists(extract_veto_rules(markdown_text), veto)
     scores = _scrub_truncation_noise(scores)
     veto = _scrub_truncation_noise(veto)
     for item in scores:
@@ -438,6 +446,7 @@ def enrich_structure_with_llm_scores(
     quality["score_extract"] = "llm" if scores else "llm_empty"
     quality["score_count"] = len(scores)
     quality["veto_count"] = len(veto)
+    quality["veto_extract"] = "llm+rule" if veto else "llm_empty"
     quality["score_chunks"] = len(chunks)
     quality["score_chunks_ok"] = succeeded_chunks
     quality["score_region_chars"] = len(region)

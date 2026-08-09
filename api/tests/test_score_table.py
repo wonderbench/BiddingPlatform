@@ -2,24 +2,14 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from app.domains.parse.score_table import parse_score_tables, tech_titles_from_rows
-
-_SAMPLE = (
-    Path(__file__).resolve().parents[2]
-    / "data"
-    / "files"
-    / "projects"
-    / "597f9155-11cd-4be9-8252-1369796c358f"
-    / "parse_mineru_d1665b1b.md"
-)
+from tests.fixtures.parse_snippets import SCORE_TABLE_MD
 
 
 def test_sample_score_table_classifies_10_24_66() -> None:
-    assert _SAMPLE.is_file()
-    result = parse_score_tables(_SAMPLE.read_text(encoding="utf-8"))
+    result = parse_score_tables(SCORE_TABLE_MD)
     check = result["sum_check"]
+    assert result["accepted"] is True
     assert check["quote"] == 10
     assert check["business"] == 24
     assert check["tech"] == 66

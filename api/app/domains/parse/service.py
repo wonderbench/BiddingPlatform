@@ -269,14 +269,58 @@ class ParseService:
         if "overview" in data:
             ov = data["overview"]
             if isinstance(ov, dict):
-                # 手工保存概况 → 重抽时保留
-                ov = dict(ov)
-                ov["summary_user_edited"] = True
-                data["overview"] = ov
+                # 字段级合并：保留库内 facts / missing_fields / summary_source 等，
+                # 避免前端重建 payload 时整体抹掉解析元数据
+                existing_ov = self._loads(row.overview_json, {})
+                if not isinstance(existing_ov, dict):
+                    existing_ov = {}
+                merged_ov = dict(existing_ov)
+                merged_ov.update(ov)
+                for keep in (
+                    "facts",
+                    "missing_fields",
+                    "summary_source",
+                    "procurement_scope",
+                    "tech_dir",
+                    "tech_dir_source",
+                    "lots",
+                    "lot_rules",
+                ):
+                    if keep not in ov and keep in existing_ov:
+                        merged_ov[keep] = existing_ov[keep]
+                # 手工保存概况正文 → 重抽时保留
+                merged_ov["summary_user_edited"] = True
+                data["overview"] = merged_ov
             row.overview_json = json.dumps(data["overview"], ensure_ascii=False)
         if "scores" in data:
-            # 写入前归一化，保证后续 prompt 与 score_refs 可引用稳定 id
-            normalized = normalize_score_items(data["scores"], default_source="manual")
+            # 写入前归一化；若前端未带 category/section，从旧行按 id/name 回填
+            incoming = data["scores"] if isinstance(data["scores"], list) else []
+            old_scores = self._loads(row.scores_json, [])
+            old_by_id = {
+                str(x.get("id")): x
+                for x in (old_scores if isinstance(old_scores, list) else [])
+                if isinstance(x, dict) and x.get("id")
+            }
+            old_by_name = {
+                str(x.get("name") or "").strip(): x
+                for x in (old_scores if isinstance(old_scores, list) else [])
+                if isinstance(x, dict) and str(x.get("name") or "").strip()
+            }
+            enriched: list[Any] = []
+            for item in incoming:
+                if not isinstance(item, dict):
+                    enriched.append(item)
+                    continue
+                row_item = dict(item)
+                prev = old_by_id.get(str(row_item.get("id") or "")) or old_by_name.get(
+                    str(row_item.get("name") or "").strip()
+                )
+                if prev:
+                    for k in ("category", "section", "confidence"):
+                        if row_item.get(k) in (None, "") and prev.get(k) not in (None, ""):
+                            row_item[k] = prev[k]
+                enriched.append(row_item)
+            normalized = normalize_score_items(enriched, default_source="manual")
             row.scores_json = json.dumps(normalized, ensure_ascii=False)
             existing_q = self._loads(row.quality_json, {})
             if not isinstance(existing_q, dict):
