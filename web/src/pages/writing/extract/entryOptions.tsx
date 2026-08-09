@@ -6,6 +6,7 @@ import {
   TrophyOutlined,
 } from '@ant-design/icons';
 import type { ReactNode } from 'react';
+import { EngineeringIndustry } from './bizIndustry';
 
 export const extractModes: {
   key: 'light' | 'quality';
@@ -66,5 +67,15 @@ export const techDirEmptyHint =
   '暂未抽到技术标目录模板要求（与招文总目录不同）。可手动补录，或高质量解析后由 LLM 补抽。';
 export const existingTocHint = '可粘贴已有技术标目录，或点「提取已有目录」智能整理';
 export const boqEmptyHint = '暂无工程量清单，请从招标文件或附件提取';
+/** 监理/检测：源文件常无清单，空结果不一定是抽取失败 */
+export const boqEmptyHintSupervision =
+  '源文件通常不含工程量清单明细；若采购包另附清单，请用「从附件提取」上传，或手动补录';
 export const partBasisHint =
   '展示清单草稿，可手改为分部分项目录；清单→自动成章属后续能力（P2）';
+
+export function boqEmptyHintForBiz(bizKey: string): string {
+  if (bizKey === EngineeringIndustry.监理检测 || bizKey.includes('监理')) {
+    return boqEmptyHintSupervision;
+  }
+  return boqEmptyHint;
+}

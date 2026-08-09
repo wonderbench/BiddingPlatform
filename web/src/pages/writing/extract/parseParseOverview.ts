@@ -21,6 +21,8 @@ export type ParsedParseOverview = {
   lots: LotOption[];
   selectedLotId: string | null;
   lotRules: string;
+  /** overview.facts 原始对象（可空） */
+  facts: Record<string, unknown> | null;
   /** overview 非对象时清空标段相关状态 */
   resetLots: boolean;
 };
@@ -45,6 +47,7 @@ export function parseParseOverview(ov: unknown): ParsedParseOverview {
     lots: [],
     selectedLotId: null,
     lotRules: '',
+    facts: null,
     resetLots: true,
   };
 
@@ -114,6 +117,10 @@ export function parseParseOverview(ov: unknown): ParsedParseOverview {
       ? obj.selected_lot_id
       : null;
   const lotRules = typeof obj.lot_rules === 'string' ? obj.lot_rules : '';
+  const facts =
+    obj.facts && typeof obj.facts === 'object' && !Array.isArray(obj.facts)
+      ? (obj.facts as Record<string, unknown>)
+      : null;
 
   return {
     summary,
@@ -128,6 +135,7 @@ export function parseParseOverview(ov: unknown): ParsedParseOverview {
     lots: parsedLots,
     selectedLotId,
     lotRules,
+    facts,
     resetLots: false,
   };
 }
