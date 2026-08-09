@@ -27,6 +27,35 @@ def test_unit_signals_works_vs_goods() -> None:
     assert goods is not None and goods["subject_type"] == "goods"
 
 
+def test_review_construction_org_stays_services_with_work_object() -> None:
+    item = normalize_requirement_item(
+        {"title": "审查施工组织设计", "kind": "work_task"}
+    )
+    assert item is not None
+    assert item["subject_type"] == "services"
+    assert item["work_object"] in ("组织设计", "文件成果")
+
+
+def test_format_requirements_prefers_work_object_tag() -> None:
+    text = format_requirements_for_prompt(
+        {
+            "summary": "范围摘要",
+            "items": [
+                {
+                    "title": "审查施工组织设计",
+                    "subject_type": "works",  # 故意给错的 legacy 值
+                    "work_object": "组织设计",
+                    "category": "task",
+                    "kind": "task",
+                }
+            ],
+        },
+        purpose="outline",
+    )
+    assert "[工作任务/组织设计]" in text
+    assert "/works" not in text
+
+
 def test_format_requirements_includes_subject_type_tag() -> None:
     text = format_requirements_for_prompt(
         {
@@ -42,4 +71,5 @@ def test_format_requirements_includes_subject_type_tag() -> None:
         },
         purpose="outline",
     )
+    # work_object=其他时回退展示 subject_type
     assert "[工作任务/services]" in text

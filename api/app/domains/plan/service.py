@@ -213,11 +213,12 @@ class PlanService:
         incoming = (payload.content_md or "").strip()
         # 失败草稿：先比原始输入与 preview hash，再截断
         if bool(meta_pre.get("failed")) or bool(meta_pre.get("unpublished_draft")):
-            # 草稿并发：旧页不得覆盖新失败草稿
-            if payload.expected_draft_revision is not None:
-                cur_draft_rev = int(meta_pre.get("draft_revision") or 0)
-                if cur_draft_rev != int(payload.expected_draft_revision):
-                    raise PlanVersionConflictError()
+            # 存在失败草稿时必须携带 expected_draft_revision，禁止省略绕过
+            if payload.expected_draft_revision is None:
+                raise PlanVersionConflictError()
+            cur_draft_rev = int(meta_pre.get("draft_revision") or 0)
+            if cur_draft_rev != int(payload.expected_draft_revision):
+                raise PlanVersionConflictError()
             incoming_hash = _content_hash(incoming)
             stored_hash = meta_pre.get("draft_content_hash")
             preview = _draft_preview(meta_pre) or ""

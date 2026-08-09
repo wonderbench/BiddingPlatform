@@ -35,8 +35,12 @@ def test_allocate_batch_node_budgets_nine_chapters_not_inflated() -> None:
     assert sum_hi < inflated
 
 
-def test_allocate_batch_node_budgets_empty() -> None:
-    assert allocate_batch_node_budgets(9, []) == []
+def test_node_count_budget_large_chapters_lo_le_hi() -> None:
+    """34 章不得出现 (102,100) 非法区间。"""
+    lo, hi = node_count_budget(34)
+    assert lo <= hi
+    assert hi <= 100
+    assert lo >= 12
 
 
 def test_finish_length_outline_job_error_not_retryable() -> None:

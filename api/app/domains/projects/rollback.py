@@ -19,20 +19,15 @@ from app.domains.projects.errors import ProjectRollbackError
 from app.domains.projects.schemas import ProjectRollbackRequest, ProjectRollbackResponse
 from app.domains.projects.step_events import append_step_event
 
+from app.domains.outline.constants import OUTLINE_MUTATING_JOB_TYPES
+
 # 写标流水线相关 Job；回退时一律协作取消（含解析/导出，防回退后旧任务写回）
 _PIPELINE_JOB_TYPES = [
     JobType.PARSE_MINERU.value,
     JobType.PARSE_MARKDOWN.value,
     JobType.EXTRACT_STRUCTURE.value,
     JobType.GEN_PLAN.value,
-    JobType.GEN_OUTLINE.value,
-    JobType.GEN_OUTLINE_DIRECTIONS.value,
-    JobType.GEN_OUTLINE_DIRECTION_ONE.value,
-    JobType.GEN_OUTLINE_CHAPTER_PREVIEW.value,
-    JobType.OUTLINE_AI_EXPAND.value,
-    JobType.OUTLINE_AI_OPTIMIZE.value,
-    JobType.OUTLINE_AI_DIFF.value,
-    JobType.ALLOC_WORD_LENGTH.value,
+    *OUTLINE_MUTATING_JOB_TYPES,
     JobType.WRITE_CHAPTERS.value,
     JobType.REWRITE_CHAPTER.value,
     JobType.EXPORT_DOCX.value,

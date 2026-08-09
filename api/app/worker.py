@@ -181,11 +181,15 @@ def process_one(db: Session, worker_id: str) -> bool:
         else:
             # 确定性业务错误（如 finish_length）原样重试无意义
             retryable = getattr(exc, "retryable", True)
-            if retryable is False:
-                repo.mark_failed(job, exc.message)
+            msg = getattr(exc, "message", str(exc))
+            # 取消优先：即使 retryable=False 也置 cancelled，勿标 failed
+            if bool(getattr(job, "cancel_requested", False)) or "用户取消" in (msg or ""):
+                repo.mark_cancelled(job, msg or "用户取消")
+            elif retryable is False:
+                repo.mark_failed(job, msg)
             else:
-                repo.mark_failed_or_retry(job, exc.message, max_attempts)
-            logger.warning("job failed id=%s: %s", job.id, exc.message)
+                repo.mark_failed_or_retry(job, msg, max_attempts)
+            logger.warning("job failed id=%s: %s", job.id, msg)
     except Exception as exc:  # noqa: BLE001 — 终端化，避免租约悬挂
         logger.exception("job crashed id=%s", job.id)
         if not is_lease_lost(job.id):
