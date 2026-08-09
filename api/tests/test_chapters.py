@@ -16,10 +16,12 @@ from app.core.db import get_db
 from app.domains.auth.models import User
 from app.domains.chapters.handlers import (
     _chapter_quality_flags,
+    _effective_score_refs,
     _generate_chapter_content,
     _slice_plan_for_chapter,
 )
 from app.domains.chapters.models import Chapter
+from app.domains.outline.models import OutlineNode
 from app.integrations.llm import openai_compat
 from app.integrations.llm.base import LlmResult, LlmUsage
 from app.integrations.llm.credentials import ResolvedLlm
@@ -658,3 +660,30 @@ def test_slice_plan_for_chapter_prefers_heading() -> None:
     head = _slice_plan_for_chapter("无匹配标题的规划正文" + ("甲" * 2000), "无关章", "无关章")
     assert len(head) <= 1600 + len("\n…（规划已截断）")
     assert head.startswith("无匹配标题")
+
+
+def test_effective_score_refs_includes_parent_then_self_order() -> None:
+    """叶子自身 refs 优先，再并入祖先；去重保序。"""
+    parent = OutlineNode(
+        id="p",
+        project_id="proj",
+        parent_id=None,
+        title="一级章",
+        level=1,
+        target_words=0,
+        sort=0,
+        score_refs_json='["s_parent", "s_shared"]',
+    )
+    child = OutlineNode(
+        id="c",
+        project_id="proj",
+        parent_id="p",
+        title="叶子节",
+        level=2,
+        target_words=0,
+        sort=0,
+        score_refs_json='["s_child", "s_shared"]',
+    )
+    nodes_map = {"p": parent, "c": child}
+    refs = _effective_score_refs(child, nodes_map)
+    assert refs == ["s_child", "s_shared", "s_parent"]

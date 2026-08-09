@@ -107,6 +107,18 @@ class OutlineService:
         )
         return OutlineTreePublic(project_id=project_id, nodes=roots, confirmed=confirmed)
 
+    def _ensure_outline_replace_idle(self, project_id: str) -> None:
+        """整树/方向覆盖类 Job 互斥：已有进行中则拒绝再投递。"""
+        from app.domains.jobs.repository import JobRepository
+        from app.domains.outline.constants import OUTLINE_REPLACE_BUSY_JOB_TYPES
+
+        busy = JobRepository(self._db).list_active_for_project(
+            project_id,
+            OUTLINE_REPLACE_BUSY_JOB_TYPES,
+        )
+        if busy:
+            raise OutlineBusyError("目录生成任务进行中，请稍后再试")
+
     def generate(
         self,
         user: User,
@@ -117,6 +129,8 @@ class OutlineService:
 
         if self._db.get(ParseResult, project_id) is None:
             raise OutlineGenerateError("建议先完成招文解析；也可手动编写目录并保存")
+
+        self._ensure_outline_replace_idle(project_id)
 
         if project.current_step in (ProjectStep.DRAFT.value, ProjectStep.EXTRACT.value, ProjectStep.PLAN.value):
             project.current_step = ProjectStep.OUTLINE.value
@@ -342,6 +356,8 @@ class OutlineService:
         if not titles:
             raise OutlineGenerateError("无法解析章名，请先配置目录分章或完成解析")
 
+        self._ensure_outline_replace_idle(project_id)
+
         # 正式方向保留至 Job 成功发布；章名仅入 payload 供 handler 建草稿
         if project.current_step in (
             ProjectStep.DRAFT.value,
@@ -383,6 +399,8 @@ class OutlineService:
         titles = resolve_outline_chapter_titles(self._db, project_id)
         if not titles:
             raise OutlineGenerateError("无法解析章名，请先配置目录分章或完成解析")
+
+        self._ensure_outline_replace_idle(project_id)
 
         if project.current_step in (
             ProjectStep.DRAFT.value,

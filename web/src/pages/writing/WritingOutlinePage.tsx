@@ -51,13 +51,18 @@ import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 import { ModelSelect } from '../../components/ModelSelect';
 import { confirmProjectRollback } from './confirmProjectRollback';
 import { JobProgressHint } from './JobProgressHint';
-import { clearJob, rememberJob } from './jobSession';
+import { rememberJob } from './jobSession';
 import {
   attachOutlineJob,
+  OUTLINE_JOB_WATCH_MS,
   resolveOutlineActiveJob,
   type OutlineGenPhase,
 } from './outlineJobAttach';
-import { readOutlineRunSnapshot, type OutlineDraftNode } from './outlineRunSnapshot';
+import {
+  directionSummary,
+  readOutlineRunSnapshot,
+  type OutlineDraftNode,
+} from './outlineRunSnapshot';
 import {
   addChildNode,
   appendChildren,
@@ -283,6 +288,9 @@ export function WritingOutlinePage() {
   /** 生成中未发布预览（来自 Job.result 累计快照） */
   const [previewDirections, setPreviewDirections] = useState<OutlineDirectionPublic[]>([]);
   const [previewTree, setPreviewTree] = useState<OutlineNodePublic[]>([]);
+  const previewSeqRef = useRef(0);
+  const [coverageHint, setCoverageHint] = useState<string | null>(null);
+  const [previewUnpublished, setPreviewUnpublished] = useState(false);
   const [projectTitle, setProjectTitle] = useState('');
   const [loading, setLoading] = useState(true);
   const [genPhase, setGenPhase] = useState<GenPhase>('idle');
@@ -318,13 +326,21 @@ export function WritingOutlinePage() {
   const activeJobIdRef = useRef<string | null>(null);
   const recoveringRef = useRef(false);
 
-  const generating = genPhase !== 'idle';
+  const generating = genPhase !== 'idle' && genPhase !== 'reconnecting';
+  const watching = genPhase !== 'idle';
   const displayDirections =
-    generating && previewDirections.length > 0 ? previewDirections : directions;
-  const displayTree = generating && previewTree.length > 0 ? previewTree : tree;
+    (watching || previewUnpublished) && previewDirections.length > 0
+      ? previewDirections
+      : directions;
+  const displayTree =
+    (watching || previewUnpublished) && previewTree.length > 0 ? previewTree : tree;
 
   const applyRunSnapshot = useCallback((result: unknown) => {
-    const snap = readOutlineRunSnapshot(result);
+    const snap = readOutlineRunSnapshot(result, { minSeq: previewSeqRef.current });
+    if (snap.seq > 0 && snap.seq < previewSeqRef.current) return;
+    if (snap.seq > previewSeqRef.current) {
+      previewSeqRef.current = snap.seq;
+    }
     if (snap.stage) setGenPhase(snap.stage);
     if (snap.directions.length) {
       setPreviewDirections(
@@ -339,6 +355,7 @@ export function WritingOutlinePage() {
           preview_json: null,
         })),
       );
+      setPreviewUnpublished(true);
     }
     if (snap.nodes.length) {
       const toPublic = (n: OutlineDraftNode): OutlineNodePublic => ({
@@ -352,6 +369,13 @@ export function WritingOutlinePage() {
         children: (n.children || []).map(toPublic),
       });
       setPreviewTree(snap.nodes.map(toPublic));
+      setPreviewUnpublished(true);
+    }
+    if (snap.coverage_hint) setCoverageHint(snap.coverage_hint);
+    else if (typeof snap.leaf_inherited_coverage === 'number' && snap.leaf_inherited_coverage < 0.7) {
+      setCoverageHint(
+        `叶节点有效评分覆盖约 ${Math.round(snap.leaf_inherited_coverage * 100)}%，请人工核对`,
+      );
     }
   }, []);
 
@@ -470,33 +494,42 @@ export function WritingOutlinePage() {
       setGenPhase(active.phase);
       activeJobIdRef.current = active.job.id;
       applyRunSnapshot(active.job.result);
+      let keepWatch = false;
       try {
         const job = await attachOutlineJob({
           projectId: id,
           jobId: active.job.id,
+          timeoutMs: OUTLINE_JOB_WATCH_MS,
           onUpdate: (j) => {
             applyRunSnapshot(j.result);
           },
+          onReconnect: () => setGenPhase('reconnecting'),
         });
         if (job.status === 'cancelled') {
           message.info('已取消生成');
-          setPreviewDirections([]);
-          setPreviewTree([]);
+          setPreviewUnpublished(true);
         } else if (job.status !== 'succeeded') {
           message.error(job.error || '任务失败');
-          setPreviewDirections([]);
-          setPreviewTree([]);
+          setPreviewUnpublished(true);
         } else if (active.job.type === 'gen_outline_pipeline') {
+          setPreviewUnpublished(false);
           setPreviewDirections([]);
           setPreviewTree([]);
           await loadDirections();
           await loadOutline();
           const cov = readOutlineRunSnapshot(job.result);
-          if (typeof cov.scheme_coverage === 'number' && cov.scheme_coverage < 0.7) {
-            message.warning(
-              `目录已生成；技术方案评分覆盖约 ${Math.round(cov.scheme_coverage * 100)}%，请人工核对`,
-            );
+          if (cov.coverage_hint) {
+            setCoverageHint(cov.coverage_hint);
+            message.warning(cov.coverage_hint);
+          } else if (
+            typeof cov.leaf_inherited_coverage === 'number' &&
+            cov.leaf_inherited_coverage < 0.7
+          ) {
+            const hint = `目录已生成；叶节点有效评分覆盖约 ${Math.round(cov.leaf_inherited_coverage * 100)}%，请人工核对`;
+            setCoverageHint(hint);
+            message.warning(hint);
           } else {
+            setCoverageHint(null);
             message.success('目录已生成');
           }
         } else if (active.phase === 'directions') {
@@ -510,12 +543,17 @@ export function WritingOutlinePage() {
           navigate(`/bids/${id}/write`);
         }
       } catch (err) {
-        message.error(err instanceof ApiError ? err.message : '恢复任务失败');
+        keepWatch = true;
+        setGenPhase('reconnecting');
+        setPreviewUnpublished(true);
+        message.warning(err instanceof ApiError ? err.message : '连接中断，可刷新继续跟踪后台任务');
       } finally {
-        activeJobIdRef.current = null;
-        setGenPhase('idle');
         recoveringRef.current = false;
-        await Promise.all([loadOutline(), loadDirections()]);
+        if (!keepWatch) {
+          activeJobIdRef.current = null;
+          setGenPhase('idle');
+          await Promise.all([loadOutline(), loadDirections()]);
+        }
       }
     })();
   }, [id, loadOutline, loadDirections, loadParseContext, navigate]);
@@ -757,7 +795,8 @@ export function WritingOutlinePage() {
   }, []);
 
   const treeData = useMemo(() => {
-    const source = generating && previewTree.length > 0 ? previewTree : tree;
+    const source =
+      (watching || previewUnpublished) && previewTree.length > 0 ? previewTree : tree;
     const base = toTreeData(source);
     const plainTitle = (key: string) => plainTitleById.get(key) ?? '';
     return mapTreeEditable({
@@ -779,6 +818,8 @@ export function WritingOutlinePage() {
   }, [
     tree,
     previewTree,
+    previewUnpublished,
+    watching,
     editId,
     editTitle,
     plainTitleById,
@@ -816,7 +857,9 @@ export function WritingOutlinePage() {
   }, [allNodeKeys]);
 
   const statusHint =
-    genPhase === 'directions'
+    genPhase === 'reconnecting'
+      ? '连接中断，后台任务可能仍在运行，可刷新继续跟踪…'
+      : genPhase === 'directions'
       ? '编写方向生成中，请勿离开…'
       : genPhase === 'tree'
         ? '预览目录生成中，请勿离开…'
@@ -836,10 +879,14 @@ export function WritingOutlinePage() {
   };
 
   const onGenerate = async () => {
-    if (!id || generating) return;
+    if (!id || watching) return;
     setGenPhase('directions');
     setPreviewDirections([]);
     setPreviewTree([]);
+    setPreviewUnpublished(false);
+    previewSeqRef.current = 0;
+    setCoverageHint(null);
+    let keepWatch = false;
     try {
       const { job_id } = await generateOutlinePipeline(
         id,
@@ -847,53 +894,60 @@ export function WritingOutlinePage() {
       );
       activeJobIdRef.current = job_id;
       rememberJob('outline', id, job_id);
-      // 生成中只消费 Job.result 累计快照，不轮询正式表
       const job = await attachOutlineJob({
         projectId: id,
         jobId: job_id,
+        timeoutMs: OUTLINE_JOB_WATCH_MS,
         onUpdate: (j) => {
           applyRunSnapshot(j.result);
         },
+        onReconnect: () => setGenPhase('reconnecting'),
       });
       if (job.status === 'cancelled') {
         message.info('已取消生成');
-        setPreviewDirections([]);
-        setPreviewTree([]);
+        setPreviewUnpublished(true);
         await loadDirections();
         await loadOutline();
         return;
       }
       if (job.status !== 'succeeded') {
         message.error(job.error || '目录生成失败，可手动编辑后保存');
-        setPreviewDirections([]);
-        setPreviewTree([]);
+        setPreviewUnpublished(true);
         await loadDirections();
         await loadOutline();
         return;
       }
+      setPreviewUnpublished(false);
       setPreviewDirections([]);
       setPreviewTree([]);
       await loadDirections();
       await loadOutline();
       const cov = readOutlineRunSnapshot(job.result);
-      if (
-        typeof cov.scheme_coverage === 'number' &&
-        cov.scheme_coverage < 0.7 &&
-        cov.scheme_coverage >= 0
+      if (cov.coverage_hint) {
+        setCoverageHint(cov.coverage_hint);
+        message.warning(cov.coverage_hint);
+      } else if (
+        typeof cov.leaf_inherited_coverage === 'number' &&
+        cov.leaf_inherited_coverage < 0.7 &&
+        cov.leaf_inherited_coverage >= 0
       ) {
-        message.warning(
-          `目录已生成；技术方案评分覆盖约 ${Math.round(cov.scheme_coverage * 100)}%，请人工核对`,
-        );
+        const hint = `目录已生成；叶节点有效评分覆盖约 ${Math.round(cov.leaf_inherited_coverage * 100)}%，请人工核对`;
+        setCoverageHint(hint);
+        message.warning(hint);
       } else {
+        setCoverageHint(null);
         message.success('目录已生成');
       }
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : '生成失败';
-      message.error(msg);
+      keepWatch = true;
+      setGenPhase('reconnecting');
+      setPreviewUnpublished(true);
+      message.warning(err instanceof ApiError ? err.message : '生成观察中断，可刷新继续跟踪后台任务');
     } finally {
-      activeJobIdRef.current = null;
-      if (id) clearJob('outline', id);
-      setGenPhase('idle');
+      if (!keepWatch) {
+        activeJobIdRef.current = null;
+        setGenPhase('idle');
+      }
     }
   };
 
@@ -1005,11 +1059,16 @@ export function WritingOutlinePage() {
             </Dropdown>
           }
           center={
-            generating ? (
-              <JobProgressHint
-                text={statusHint || '目录生成中…'}
-                onCancel={onCancelGenerate}
-              />
+            watching ? (
+              <Space direction="vertical" size={4} style={{ width: '100%' }}>
+                <JobProgressHint
+                  text={statusHint || '目录生成中…'}
+                  onCancel={onCancelGenerate}
+                />
+                {coverageHint ? <div className="meta">{coverageHint}</div> : null}
+              </Space>
+            ) : coverageHint ? (
+              <div className="meta">{coverageHint}</div>
             ) : (
               <Space>
                 <ModelSelect
@@ -1098,10 +1157,17 @@ export function WritingOutlinePage() {
                                   第{idx + 1}章 {d.title}
                                   {generating && genPhase === 'directions' && !d.content_md.trim()
                                     ? '（生成中…）'
-                                    : generating && d.content_md.trim()
-                                      ? '（预览）'
-                                      : ''}
+                                    : previewUnpublished && d.content_md.trim()
+                                      ? '（未发布预览）'
+                                      : generating && d.content_md.trim()
+                                        ? '（预览）'
+                                        : ''}
                                 </span>
+                                {directionSummary(d.content_md) ? (
+                                  <div className="meta outline-dir-summary">
+                                    {directionSummary(d.content_md)}
+                                  </div>
+                                ) : null}
                               </button>
                               <Button
                                 size="small"

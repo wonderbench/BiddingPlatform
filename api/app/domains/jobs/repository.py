@@ -194,17 +194,46 @@ class JobRepository:
         job.result_json = result_json
         job.updated_at = now
 
-    def mark_succeeded(self, job: Job, result_json: str) -> None:
-        """仅当前租约持有者可将 RUNNING 置为成功；无租约时保留测试直写路径。"""
-        now = _utc_now()
+    @staticmethod
+    def _terminal_cas_filters(
+        job: Job,
+        *,
+        claim_generation: int | None,
+        require_not_cancelled: bool = False,
+    ) -> list:
+        """终态 CAS：RUNNING + 可选租约持有者 / 认领代数 / 未取消。"""
+        filters = [Job.id == job.id, Job.status == JobStatus.RUNNING.value]
         owner = job.lease_owner
         if owner:
+            filters.append(Job.lease_owner == owner)
+        if claim_generation is not None:
+            filters.append(Job.claim_generation == claim_generation)
+        if require_not_cancelled:
+            filters.append(Job.cancel_requested.is_(False))
+        return filters
+
+    def mark_succeeded(
+        self,
+        job: Job,
+        result_json: str,
+        *,
+        claim_generation: int | None = None,
+    ) -> None:
+        """仅当前租约持有者可将 RUNNING 置为成功；无租约时保留测试直写路径。
+
+        提供 claim_generation 时 CAS 代数；成功路径要求 cancel_requested=false。
+        """
+        now = _utc_now()
+        owner = job.lease_owner
+        if owner or claim_generation is not None:
             result = self._db.execute(
                 update(Job)
                 .where(
-                    Job.id == job.id,
-                    Job.lease_owner == owner,
-                    Job.status == JobStatus.RUNNING.value,
+                    *self._terminal_cas_filters(
+                        job,
+                        claim_generation=claim_generation,
+                        require_not_cancelled=True,
+                    )
                 )
                 .values(
                     status=JobStatus.SUCCEEDED.value,
@@ -221,6 +250,8 @@ class JobRepository:
                 return
             self._db.commit()
             self._db.refresh(job)
+            return
+        if bool(getattr(job, "cancel_requested", False)):
             return
         job.status = JobStatus.SUCCEEDED.value
         job.result_json = result_json
@@ -250,18 +281,22 @@ class JobRepository:
         self._db.commit()
         return True
 
-    def mark_cancelled(self, job: Job, error: str = "用户取消") -> None:
+    def mark_cancelled(
+        self,
+        job: Job,
+        error: str = "用户取消",
+        *,
+        claim_generation: int | None = None,
+    ) -> None:
         """终端取消：不重试；result.outcome=cancelled。"""
         now = _utc_now()
         result_json = json.dumps({"outcome": "cancelled"}, ensure_ascii=False)
         owner = job.lease_owner
-        if owner:
+        if owner or claim_generation is not None:
             result = self._db.execute(
                 update(Job)
                 .where(
-                    Job.id == job.id,
-                    Job.lease_owner == owner,
-                    Job.status == JobStatus.RUNNING.value,
+                    *self._terminal_cas_filters(job, claim_generation=claim_generation)
                 )
                 .values(
                     status=JobStatus.CANCELLED.value,
@@ -287,16 +322,20 @@ class JobRepository:
         job.updated_at = now
         self._db.commit()
 
-    def mark_failed(self, job: Job, error: str) -> None:
+    def mark_failed(
+        self,
+        job: Job,
+        error: str,
+        *,
+        claim_generation: int | None = None,
+    ) -> None:
         now = _utc_now()
         owner = job.lease_owner
-        if owner:
+        if owner or claim_generation is not None:
             result = self._db.execute(
                 update(Job)
                 .where(
-                    Job.id == job.id,
-                    Job.lease_owner == owner,
-                    Job.status == JobStatus.RUNNING.value,
+                    *self._terminal_cas_filters(job, claim_generation=claim_generation)
                 )
                 .values(
                     status=JobStatus.FAILED.value,
@@ -320,13 +359,20 @@ class JobRepository:
         job.updated_at = now
         self._db.commit()
 
-    def mark_failed_or_retry(self, job: Job, error: str, max_attempts: int) -> None:
+    def mark_failed_or_retry(
+        self,
+        job: Job,
+        error: str,
+        max_attempts: int,
+        *,
+        claim_generation: int | None = None,
+    ) -> None:
         """未达最大认领次数则回到 pending 等待重试，否则终端失败。
 
         用户取消（cancel_requested / 错误文案含「用户取消」）置 cancelled，不重试。
         """
         if bool(getattr(job, "cancel_requested", False)) or "用户取消" in (error or ""):
-            self.mark_cancelled(job, error)
+            self.mark_cancelled(job, error, claim_generation=claim_generation)
             return
         now = _utc_now()
         next_status = (
@@ -335,13 +381,11 @@ class JobRepository:
             else JobStatus.FAILED.value
         )
         owner = job.lease_owner
-        if owner:
+        if owner or claim_generation is not None:
             result = self._db.execute(
                 update(Job)
                 .where(
-                    Job.id == job.id,
-                    Job.lease_owner == owner,
-                    Job.status == JobStatus.RUNNING.value,
+                    *self._terminal_cas_filters(job, claim_generation=claim_generation)
                 )
                 .values(
                     status=next_status,
