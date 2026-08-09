@@ -1,7 +1,6 @@
 import {
   DeleteOutlined,
   EditOutlined,
-  FileWordOutlined,
   FolderOpenOutlined,
   PictureOutlined,
   PlusOutlined,
@@ -212,14 +211,6 @@ export function ImageLibraryPage() {
     if (ok > 0) message.success(`已上传 ${ok} 张图片`);
   };
 
-  const extractFromDoc = (file: File) => {
-    if (!selectedId || isSystem) return;
-    message.loading({ content: `正在从「${file.name}」抽取图片…`, key: 'extract' });
-    window.setTimeout(() => {
-      message.info({ content: '文档抽图尚未接入后端，请直接上传图片', key: 'extract' });
-    }, 400);
-  };
-
   const removeImage = (id: string) => {
     if (isSystem) {
       message.warning('系统图库图片不可删除');
@@ -378,27 +369,6 @@ export function ImageLibraryPage() {
                   <p className="img-lib-upload-hint">
                     单个文件大小不超过 10MB，支持 PNG、JPG、JPEG、WebP、GIF，每次上传 5 个
                   </p>
-                </Upload.Dragger>
-
-                <Upload.Dragger
-                  accept=".doc,.docx"
-                  maxCount={1}
-                  showUploadList={false}
-                  beforeUpload={(file) => {
-                    if (file.size > 50 * 1024 * 1024) {
-                      message.error('文件需 ≤50MB');
-                      return Upload.LIST_IGNORE;
-                    }
-                    extractFromDoc(file);
-                    return false;
-                  }}
-                  className="img-lib-upload-pane is-doc"
-                >
-                  <p className="img-lib-upload-icon">
-                    <FileWordOutlined />
-                  </p>
-                  <p className="img-lib-upload-title">文档抽图</p>
-                  <p className="img-lib-upload-hint">文件大小不超过 50MB，支持 docx、doc</p>
                 </Upload.Dragger>
               </div>
             )}
