@@ -650,19 +650,25 @@ def chapter_preview_user_prompt(
     return body
 
 
-def format_directions_block(items: list[tuple[str, str]]) -> str:
+def format_directions_block(items: list[tuple[str, str, str]] | list[tuple[str, str]]) -> str:
     """将章级编写方向格式化为目录生成 prompt 前缀。
 
+    优先三元组 (chapter_key, title, content)；兼容历史二元组 (title, content)。
     单章过长时截断，避免目录 Job 上下文爆炸；保留编号结构头部即可。
     """
     if not items:
         return ""
     lines = []
-    for idx, (title, content) in enumerate(items):
+    for idx, row in enumerate(items):
+        if len(row) >= 3:
+            chapter_key, title, content = row[0], row[1], row[2]
+        else:
+            chapter_key, title, content = "", row[0], row[1]
         body = (content or "").strip() or "（待补充）"
         if len(body) > 900:
             body = body[:900] + "…"
-        lines.append(f"{idx + 1}. {title}：\n{body}")
+        key_part = f"chapter_key={chapter_key}｜" if (chapter_key or "").strip() else ""
+        lines.append(f"{idx + 1}. {key_part}{title}：\n{body}")
     return "编写方向摘要：\n" + "\n\n".join(lines) + "\n\n"
 
 

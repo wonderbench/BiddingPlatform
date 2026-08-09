@@ -280,11 +280,12 @@ def test_format_directions_block_truncates_long_body() -> None:
     from app.domains.plan.context import format_directions_block
 
     long_body = "要点" * 1200
-    block = format_directions_block([("章A", long_body)])
+    block = format_directions_block([("ck-a", "章A", long_body)])
     assert block.startswith("编写方向摘要")
+    assert "chapter_key=ck-a" in block
     assert "章A" in block
     assert "…" in block
-    assert len(block) < len(long_body) + 80
+    assert len(block) < len(long_body) + 120
 
 
 def test_build_parse_context_directions_injects_boq(session: Session) -> None:

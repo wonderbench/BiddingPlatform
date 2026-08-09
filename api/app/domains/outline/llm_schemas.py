@@ -132,12 +132,45 @@ class OutlineLlmOutput(_StrictModel):
             seen_order.append(node.node_key)
         return self
 
-    def assert_l1_chapter_keys(self, allowlist: set[str] | list[str] | tuple[str, ...]) -> None:
-        """L1 的 chapter_key 必须与服务端 allowlist 一一对应、无增删、无重复。"""
-        expected = {str(x).strip() for x in allowlist if str(x).strip()}
+    def assert_l1_chapter_keys(
+        self,
+        expected: list[tuple[str, str]] | set[str] | tuple[str, ...],
+    ) -> None:
+        """按 L1 出现顺序逐项校验 (chapter_key, title)；禁止仅集合相等的对调。
+
+        兼容旧调用：传入 set/tuple[str] 时仅校验 key 集合（测试过渡）；生产一律传有序列表。
+        """
         l1 = [n for n in self.nodes if int(n.level) == 1]
         if not l1:
             raise ValueError("目录缺少一级节点")
+        # 有序映射：list[(chapter_key, title)]
+        if isinstance(expected, list) and (
+            not expected or isinstance(expected[0], tuple)
+        ):
+            pairs = [(str(k).strip(), str(t).strip()) for k, t in expected if str(k).strip()]
+            if len(l1) != len(pairs):
+                raise ValueError(
+                    f"一级节点数不符：期望 {len(pairs)}，实际 {len(l1)}"
+                )
+            seen: set[str] = set()
+            for idx, (node, (ck, title)) in enumerate(zip(l1, pairs)):
+                got_key = (node.chapter_key or "").strip()
+                if not got_key:
+                    raise ValueError(f"一级节点 {node.node_key} 缺少 chapter_key")
+                if got_key in seen:
+                    raise ValueError(f"一级节点 chapter_key 重复：{got_key}")
+                seen.add(got_key)
+                if got_key != ck:
+                    raise ValueError(
+                        f"第{idx + 1}个一级 chapter_key 不符：期望 {ck}，实际 {got_key}"
+                    )
+                if (node.title or "").strip() != title:
+                    raise ValueError(
+                        f"第{idx + 1}个一级 title 不符：期望 {title}，实际 {node.title}"
+                    )
+            return
+        # 兼容：仅集合
+        expected_set = {str(x).strip() for x in expected if str(x).strip()}
         got: list[str] = []
         for n in l1:
             ck = (n.chapter_key or "").strip()
@@ -147,9 +180,9 @@ class OutlineLlmOutput(_StrictModel):
         if len(got) != len(set(got)):
             raise ValueError("一级节点 chapter_key 重复")
         got_set = set(got)
-        if got_set != expected:
-            missing = sorted(expected - got_set)
-            extra = sorted(got_set - expected)
+        if got_set != expected_set:
+            missing = sorted(expected_set - got_set)
+            extra = sorted(got_set - expected_set)
             raise ValueError(
                 "一级 chapter_key 与服务端不一致"
                 + (f"；缺失 {missing}" if missing else "")

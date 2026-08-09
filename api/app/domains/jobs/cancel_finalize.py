@@ -39,7 +39,15 @@ def finalize_cancelled_job(db: Session, job: Job) -> None:
             _finalize_parse_knowledge(db, job)
         elif job_type in (JobType.WRITE_CHAPTERS.value, JobType.REWRITE_CHAPTER.value):
             _finalize_write_or_rewrite(db, job)
-        # outline / enrich_knowledge / alloc_word_length：无入队前 busy，no-op
+        from app.domains.outline.write_lock import (
+            is_outline_mutating_type,
+            release_outline_write_lock_for_job,
+        )
+
+        if is_outline_mutating_type(job_type):
+            release_outline_write_lock_for_job(
+                db, job_type, job.id, job.project_id
+            )
     except Exception:  # noqa: BLE001
         logger.exception(
             "cancel finalizer failed job_id=%s type=%s", job.id, job_type

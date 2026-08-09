@@ -228,38 +228,39 @@ def _nodes_from_drafts(project_id: str, drafts: list[dict]) -> list[OutlineNode]
 
 def _apply_l1_chapter_keys_from_allowlist(
     nodes: list[OutlineNode],
-    allowlist_keys: set[str] | list[str],
-    *,
-    dto_nodes: list | None = None,
+    expected_pairs: list[tuple[str, str]],
 ) -> None:
-    """将模型回传的 L1 chapter_key 写入节点；须与 allowlist 一一对应，禁止标题/顺序猜绑。"""
-    expected = {str(x).strip() for x in allowlist_keys if str(x).strip()}
+    """将已校验的有序 (chapter_key, title) 写入 L1 节点；禁止集合对调/标题猜绑。"""
+    pairs = [(str(k).strip(), str(t).strip()) for k, t in expected_pairs if str(k).strip()]
     l1_nodes = [n for n in nodes if int(getattr(n, "level", 0) or 0) == 1]
     if not l1_nodes:
         raise OutlineJobError("目录缺少一级节点，无法绑定 chapter_key")
+    if len(l1_nodes) != len(pairs):
+        raise OutlineJobError(
+            f"一级节点数与 chapter_key 数不一致：节点 {len(l1_nodes)}，key {len(pairs)}"
+        )
+    for node, (ck, title) in zip(l1_nodes, pairs):
+        got_key = (getattr(node, "chapter_key", None) or "").strip()
+        if got_key and got_key != ck:
+            raise OutlineJobError(
+                f"一级 chapter_key 与顺序不符：期望 {ck}，实际 {got_key}"
+            )
+        if title and (node.title or "").strip() != title:
+            raise OutlineJobError(
+                f"一级 title 与 chapter_key 不符：期望 {title}，实际 {node.title}"
+            )
+        node.chapter_key = ck
 
-    keys_from_dto: list[str] = []
-    if dto_nodes:
-        for n in dto_nodes:
-            if int(getattr(n, "level", 0) or 0) != 1:
-                continue
-            ck = (getattr(n, "chapter_key", None) or "").strip()
-            if ck:
-                keys_from_dto.append(ck)
 
-    if keys_from_dto:
-        if len(keys_from_dto) != len(l1_nodes):
-            raise OutlineJobError("一级节点数与模型 chapter_key 数不一致")
-        if set(keys_from_dto) != expected or len(keys_from_dto) != len(set(keys_from_dto)):
-            raise OutlineJobError("一级 chapter_key 与服务端 allowlist 不一致")
-        for node, ck in zip(l1_nodes, keys_from_dto):
-            node.chapter_key = ck
-        return
-
-    got = [(getattr(n, "chapter_key", None) or "").strip() for n in l1_nodes]
-    if all(got) and set(got) == expected and len(got) == len(set(got)):
-        return
-    raise OutlineJobError("一级节点缺少合法 chapter_key，拒绝按标题/顺序猜绑")
+def _direction_key_title_pairs(drafts: list) -> list[tuple[str, str]]:
+    """有序 (chapter_key, title)，供 Prompt allowlist 与 L1 校验。"""
+    out: list[tuple[str, str]] = []
+    for d in drafts:
+        ck = (getattr(d, "chapter_key", None) or "").strip()
+        title = (getattr(d, "title", None) or "").strip()
+        if ck and title:
+            out.append((ck, title))
+    return out
 
 
 def _init_direction_drafts(payload: dict, repo: OutlineRepository, project_id: str) -> list[_DraftDirection]:
@@ -393,7 +394,7 @@ def _apply_directions_llm(
     directions: list,
     raw_items: list[dict],
 ) -> int:
-    """优先 chapter_key，其次 title，再回退索引。支持正式行或草稿。"""
+    """仅按 chapter_key（兼容 chapter_id）匹配；禁止下标猜绑身份。"""
     by_key = {
         str(x.get("chapter_key") or x.get("chapter_id") or "").strip(): str(
             x.get("content") or x.get("content_md") or ""
@@ -401,20 +402,10 @@ def _apply_directions_llm(
         for x in raw_items
         if str(x.get("chapter_key") or x.get("chapter_id") or "").strip()
     }
-    by_title = {
-        str(x.get("title") or "").strip(): str(x.get("content") or x.get("content_md") or "").strip()
-        for x in raw_items
-        if str(x.get("title") or "").strip()
-    }
     updated = 0
-    for idx, row in enumerate(directions):
+    for row in directions:
         row_key = str(getattr(row, "chapter_key", "") or "").strip()
         content = by_key.get(row_key, "") if row_key else ""
-        if not content:
-            content = by_title.get(row.title.strip(), "")
-        if not content and idx < len(raw_items):
-            item = raw_items[idx]
-            content = str(item.get("content") or item.get("content_md") or "").strip()
         if content:
             row.content_md = content
             updated += 1
@@ -742,12 +733,40 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job, claim: ExecutionCl
     plan = db.get(WritingPlan, project_id)
     plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划。）"
     biz = load_project_biz(db, project_id)
+    dir_key = (getattr(direction, "chapter_key", None) or "").strip()
+    dir_block = (
+        f"chapter_key={dir_key}｜{direction.title}\n{(direction.content_md or '（待补充）')[:2200]}"
+        if dir_key
+        else (direction.content_md or "（待补充）")[:2200]
+    )
+    # 单章预览经 ChapterQuery 装配章级上下文（禁止仅全局文首）
+    from app.domains.plan.chapter_context import (
+        ChapterQuery,
+        assemble_chapter_context,
+        format_chapter_context_compact,
+    )
+
+    preview_pack = assemble_chapter_context(
+        db,
+        ChapterQuery(
+            project_id=project_id,
+            chapter_key=dir_key or None,
+            title=direction.title or "",
+            l1_direction_md=direction.content_md or "",
+            biz_type=biz.biz_type,
+            biz_subtype=biz.biz_subtype,
+            biz_detail=biz.biz_detail,
+        ),
+        plan_text=plan_text,
+    )
+    compact = format_chapter_context_compact(preview_pack)
     rendered = render_outline_preview(
-        catalog_basis=f"本章：{direction.title}",
-        directions=(direction.content_md or "（待补充）")[:2200],
-        plan_excerpt=(plan_text or "")[:1800],
-        score_catalog=build_parse_context(db, project_id, md_limit=1200, purpose="outline"),
-        hard_facts="（见评分与招文）",
+        catalog_basis=f"本章：{direction.title}" + (f"（chapter_key={dir_key}）" if dir_key else ""),
+        directions=dir_block,
+        plan_excerpt=(compact or plan_text or "")[:1800],
+        score_catalog=str(preview_pack.get("score_details") or "")[:1200]
+        or build_parse_context(db, project_id, md_limit=1200, purpose="outline"),
+        hard_facts=str(preview_pack.get("hard_facts") or "（见评分与招文）")[:800],
         user_requirements=str(extra_require or ""),
         catalog_style=str(catalog_style or "通用"),
         target_depth=level,
@@ -1042,37 +1061,29 @@ def _llm_directions_batch(
         items = [x.model_dump() for x in dto.items]
         validation_status = "passed"
     except (LlmError, ValueError) as exc:
-        # 形状失败时尝试历史数组回退，供结构补强路径
-        try:
-            peeked = peek_preview_items(raw or "")
-            if peeked:
-                items = peeked
-                validation_status = "repaired"
-            else:
-                raise OutlineJobError(str(exc)) from exc
-        except OutlineJobError:
-            record_usage(
-                db,
-                user_id=user_id,
-                username=actor.username if actor else None,
-                project_id=project_id,
-                job_id=job.id,
-                provider=resolved.model_ref,
-                model=resolved.model_id,
-                operation=operation,
-                status="failed",
-                error_code="validation",
-                prompt_tokens=llm_out.usage.prompt_tokens,
-                completion_tokens=llm_out.usage.completion_tokens,
-                total_tokens=llm_out.usage.total_tokens,
-                reasoning_tokens=llm_out.usage.reasoning_tokens,
-                prompt_key=rendered.key,
-                prompt_version=rendered.version,
-                rendered_prompt_hash=rendered.prompt_hash,
-                finish_reason=llm_out.finish_reason,
-                validation_status="failed",
-            )
-            raise
+        # 身份/形状校验失败禁止 peek/index 回退，避免错 key 按下标写入
+        record_usage(
+            db,
+            user_id=user_id,
+            username=actor.username if actor else None,
+            project_id=project_id,
+            job_id=job.id,
+            provider=resolved.model_ref,
+            model=resolved.model_id,
+            operation=operation,
+            status="failed",
+            error_code="validation",
+            prompt_tokens=llm_out.usage.prompt_tokens,
+            completion_tokens=llm_out.usage.completion_tokens,
+            total_tokens=llm_out.usage.total_tokens,
+            reasoning_tokens=llm_out.usage.reasoning_tokens,
+            prompt_key=rendered.key,
+            prompt_version=rendered.version,
+            rendered_prompt_hash=rendered.prompt_hash,
+            finish_reason=llm_out.finish_reason,
+            validation_status="failed",
+        )
+        raise OutlineJobError(str(exc)) from exc
 
     record_usage(
         db,
@@ -1359,11 +1370,6 @@ def handle_gen_outline(
     repo = OutlineRepository(db)
     # 流水线传入草稿方向；独立 Job 读正式表
     if draft_directions is not None:
-        dir_pairs = [
-            (str(d.get("title") or ""), str(d.get("content_md") or ""))
-            for d in draft_directions
-            if isinstance(d, dict) and str(d.get("title") or "").strip()
-        ]
         dir_rows_for_batch = [
             _DraftDirection(
                 id=str(d.get("id") or uuid4()),
@@ -1389,7 +1395,6 @@ def handle_gen_outline(
                 dirty = True
         if dirty:
             db.commit()
-        dir_pairs = [(d.title, d.content_md) for d in formal_dirs]
         dir_rows_for_batch = [
             _DraftDirection(
                 id=d.id,
@@ -1400,15 +1405,26 @@ def handle_gen_outline(
             )
             for d in formal_dirs
         ]
+    dir_triples = [
+        (
+            (getattr(d, "chapter_key", None) or "").strip(),
+            d.title,
+            d.content_md or "",
+        )
+        for d in dir_rows_for_batch
+        if (d.title or "").strip()
+    ]
+    expected_l1 = _direction_key_title_pairs(dir_rows_for_batch)
     directions_block: str | None = None
-    if dir_pairs:
-        directions_block = format_directions_block(dir_pairs)
+    if dir_triples:
+        directions_block = format_directions_block(dir_triples)
     outline_inputs = build_outline_prompt_inputs(
         db,
         project_id,
         plan_text=plan_text,
         directions_block=directions_block,
         catalog_chapters=catalog_chapters,
+        direction_chapters=dir_triples or None,
     )
     biz_type, biz_subtype, biz_detail = _biz_from_snapshot(snapshot, outline_inputs.biz)
     lo, hi = node_count_budget(outline_inputs.chapter_count)
@@ -1525,13 +1541,19 @@ def handle_gen_outline(
             for idx, ch in enumerate(top_chapters):
                 b_lo, b_hi = batch_budgets[idx]
                 matched_dirs = [
-                    (d.title, d.content_md)
+                    (
+                        (getattr(d, "chapter_key", None) or "").strip(),
+                        d.title,
+                        d.content_md or "",
+                    )
                     for d in dir_rows_for_batch
                     if (d.title or "").strip() == str(ch).strip()
                 ]
                 batch_directions = (
                     format_directions_block(matched_dirs) if matched_dirs else ""
                 )
+                matched_key = matched_dirs[0][0] if matched_dirs else ""
+                matched_md = matched_dirs[0][2] if matched_dirs else ""
                 # 分批注入章级上下文包，避免共用 plan[:2000]
                 batch_inputs = build_outline_prompt_inputs(
                     db,
@@ -1540,6 +1562,8 @@ def handle_gen_outline(
                     directions_block=batch_directions or None,
                     catalog_chapters=catalog_chapters,
                     chapter_title=str(ch),
+                    chapter_key=matched_key or None,
+                    l1_direction_md=matched_md,
                 )
                 batch_rendered = _render_for_scope(
                     f"一级章：{ch}",
@@ -1601,14 +1625,17 @@ def handle_gen_outline(
                     batch_out.content or "", model=OutlineLlmOutput, kind="目录"
                 )
                 dto.assert_score_refs_allowlist(outline_inputs.score_allowlist)
-                batch_keys = {
-                    (getattr(d, "chapter_key", None) or "").strip()
+                batch_expected = [
+                    (
+                        (getattr(d, "chapter_key", None) or "").strip(),
+                        (d.title or "").strip(),
+                    )
                     for d in dir_rows_for_batch
                     if (d.title or "").strip() == str(ch).strip()
                     and (getattr(d, "chapter_key", None) or "").strip()
-                }
-                if batch_keys:
-                    dto.assert_l1_chapter_keys(batch_keys)
+                ]
+                if batch_expected:
+                    dto.assert_l1_chapter_keys(batch_expected)
                 # 批次内 key 加前缀防冲突
                 prefix = ch[:12]
                 for n in dto.nodes:
@@ -1715,16 +1742,14 @@ def handle_gen_outline(
         try:
             dto = extract_and_validate_object(raw or "", model=OutlineLlmOutput, kind="目录")
             dto.assert_score_refs_allowlist(outline_inputs.score_allowlist)
-            allow_keys = {
-                (getattr(d, "chapter_key", None) or "").strip()
-                for d in dir_rows_for_batch
-                if (getattr(d, "chapter_key", None) or "").strip()
-            }
-            if allow_keys:
-                dto.assert_l1_chapter_keys(allow_keys)
+            if expected_l1:
+                dto.assert_l1_chapter_keys(expected_l1)
             nodes = nodes_from_outline_dto(project_id, dto, repo.dumps_score_refs)
+            validation_status = "passed"
         except (LlmError, ValueError) as exc:
-            # 兼容历史数组输出；有方向 allowlist 时仍须带合法 L1 key
+            # 有方向 key 协议时禁止历史数组/peek 绕过身份校验
+            if expected_l1:
+                raise OutlineJobError(str(exc)) from exc
             try:
                 nodes = nodes_from_llm_text(project_id, raw or "", repo.dumps_score_refs)
                 validation_status = "repaired"
@@ -1801,14 +1826,9 @@ def handle_gen_outline(
     except ValueError as exc:
         raise OutlineJobError(str(exc)) from exc
 
-    # L1 必须携带服务端 chapter_key，禁止标题/顺序猜绑（无方向 allowlist 时跳过）
-    allow_keys = {
-        (getattr(d, "chapter_key", None) or "").strip()
-        for d in dir_rows_for_batch
-        if (getattr(d, "chapter_key", None) or "").strip()
-    }
-    if allow_keys:
-        _apply_l1_chapter_keys_from_allowlist(nodes, allow_keys)
+    # L1 必须携带服务端 chapter_key，禁止标题/顺序猜绑（无方向时跳过）
+    if expected_l1:
+        _apply_l1_chapter_keys_from_allowlist(nodes, expected_l1)
 
     draft_node_dicts = [_node_to_draft(n) for n in nodes]
     _checkpoint(
@@ -1904,18 +1924,44 @@ def handle_gen_outline_pipeline(db: Session, job: Job, claim: ExecutionClaim) ->
             existing = parsed
     except json.JSONDecodeError:
         existing = {}
-    if existing.get("publish_phase") == "tree_committed":
+    if existing.get("publish_phase") in ("tree_committed", "alloc_committed"):
         result = {
             **{k: v for k, v in existing.items() if k != "partial"},
             "pipeline": True,
             "formal_published": True,
-            "resumed_from": "tree_committed",
+            "resumed_from": existing.get("publish_phase"),
         }
-        if include_alloc and "alloc" not in existing:
+        if (
+            existing.get("publish_phase") == "tree_committed"
+            and include_alloc
+            and "alloc" not in existing
+        ):
             _stage("alloc")
             alloc_result = handle_alloc_word_length(db, job, claim)
             result["alloc"] = alloc_result
             result["pipeline_stage"] = "alloc"
+            result["publish_phase"] = "alloc_committed"
+            try:
+                require_publish(db, job, claim)
+                from app.domains.jobs.progress import merge_terminal_result
+
+                db.refresh(job)
+                job.result_json = json.dumps(
+                    merge_terminal_result(
+                        job,
+                        {
+                            "alloc": alloc_result,
+                            "pipeline_stage": "alloc",
+                            "publish_phase": "alloc_committed",
+                            "formal_published": True,
+                            "partial": False,
+                        },
+                    ),
+                    ensure_ascii=False,
+                )
+                db.commit()
+            except Exception:  # noqa: BLE001
+                db.rollback()
         return result
 
     _stage("directions")
@@ -1956,9 +2002,29 @@ def handle_gen_outline_pipeline(db: Session, job: Job, claim: ExecutionClaim) ->
 
     try:
         require_publish(db, job, claim)
+        # coverage 在 commit 后尽力写入；publish_phase 必须与正式树同事务
+        phase_payload = {
+            "pipeline": True,
+            "pipeline_stage": "tree",
+            "directions": {
+                k: v for k, v in directions_result.items() if k != "draft_directions"
+            },
+            "outline": {k: v for k, v in outline_result.items() if k != "draft_nodes"},
+            "project_id": project_id,
+            "node_count": outline_result.get("node_count"),
+            "formal_published": True,
+            "publish_phase": "tree_committed",
+            "partial": False,
+        }
         with db.begin_nested():
             repo.replace_directions(project_id, _directions_from_drafts(project_id, dir_objs))
             repo.replace_all(project_id, nodes)
+            # 与正式稿同事务写入恢复标记（禁止仅靠事后 progress）
+            from app.domains.jobs.progress import merge_terminal_result
+
+            db.refresh(job)
+            merged_phase = merge_terminal_result(job, phase_payload)
+            job.result_json = json.dumps(merged_phase, ensure_ascii=False)
         db.commit()
     except LeaseLostError as exc:
         db.rollback()
@@ -1969,14 +2035,17 @@ def handle_gen_outline_pipeline(db: Session, job: Job, claim: ExecutionClaim) ->
 
     from app.domains.outline.score_coverage import compute_score_coverage
 
-    coverage = compute_score_coverage(db, project_id)
+    try:
+        coverage = compute_score_coverage(db, project_id)
+        cov = coverage.to_dict()
+    except Exception:  # noqa: BLE001 — coverage 失败不回滚已发布正式稿
+        cov = {}
     outline_public = {
         k: v
         for k, v in outline_result.items()
         if k != "draft_nodes"
     }
-    outline_public.update(coverage.to_dict())
-    cov = coverage.to_dict()
+    outline_public.update(cov)
     result: dict = {
         "pipeline": True,
         "pipeline_stage": "tree",
@@ -2010,16 +2079,39 @@ def handle_gen_outline_pipeline(db: Session, job: Job, claim: ExecutionClaim) ->
         "formal_published": True,
         "publish_phase": "tree_committed",
     }
-    _checkpoint(
-        db,
-        job,
-        claim,
-        **{k: v for k, v in result.items() if k not in ("partial",)},
-    )
+    # 尽力刷新快照（含 coverage）；失败不影响已持久化的 tree_committed
+    try:
+        _checkpoint(
+            db,
+            job,
+            claim,
+            **{k: v for k, v in result.items() if k not in ("partial",)},
+        )
+    except Exception:  # noqa: BLE001
+        pass
 
     if include_alloc:
         _stage("alloc")
         alloc_result = handle_alloc_word_length(db, job, claim)
         result["alloc"] = alloc_result
         result["pipeline_stage"] = "alloc"
+        result["publish_phase"] = "alloc_committed"
+        try:
+            require_publish(db, job, claim)
+            from app.domains.jobs.progress import merge_terminal_result
+
+            db.refresh(job)
+            job.result_json = json.dumps(
+                merge_terminal_result(job, {
+                    "alloc": alloc_result,
+                    "pipeline_stage": "alloc",
+                    "publish_phase": "alloc_committed",
+                    "formal_published": True,
+                    "partial": False,
+                }),
+                ensure_ascii=False,
+            )
+            db.commit()
+        except Exception:  # noqa: BLE001
+            db.rollback()
     return result

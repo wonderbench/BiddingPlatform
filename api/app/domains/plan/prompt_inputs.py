@@ -392,14 +392,18 @@ def build_outline_prompt_inputs(
     directions_block: str | None,
     catalog_chapters: list[str] | None = None,
     chapter_title: str | None = None,
+    chapter_key: str | None = None,
+    l1_direction_md: str = "",
+    direction_chapters: list[tuple[str, str, str]] | None = None,
 ) -> OutlinePromptInputs:
     """装配目录 Prompt 输入。
 
-    chapter_title 非空时为单章/分批模式：plan_excerpt 与 hard_facts
-    优先注入该章 ChapterContextPack，避免共用 plan[:2000]。
+    单章/分批：经 ChapterQuery 装配；整树：对各方向章组装 compact，禁止仅全局 plan 文首。
+    direction_chapters=[(chapter_key, title, content_md), ...]。
     """
     from app.domains.plan.chapter_context import (
-        build_chapter_context_pack,
+        ChapterQuery,
+        assemble_chapter_context,
         format_chapter_context_compact,
     )
     from app.domains.plan.context import load_catalog_basis
@@ -439,10 +443,17 @@ def build_outline_prompt_inputs(
         hard = format_hard_facts_block(facts)
 
     if chapter_title and str(chapter_title).strip():
-        pack = build_chapter_context_pack(
+        pack = assemble_chapter_context(
             db,
-            project_id,
-            chapter_title=str(chapter_title).strip(),
+            ChapterQuery(
+                project_id=project_id,
+                chapter_key=(chapter_key or "").strip() or None,
+                title=str(chapter_title).strip(),
+                l1_direction_md=l1_direction_md or "",
+                biz_type=biz.biz_type,
+                biz_subtype=biz.biz_subtype,
+                biz_detail=biz.biz_detail,
+            ),
             plan_text=plan_text or "",
         )
         chapter_pack_text = format_chapter_context_compact(pack)
@@ -458,6 +469,32 @@ def build_outline_prompt_inputs(
         bits = [x for x in (chapter_pack_text, pack_hard, pack_req, pack_score) if x]
         if bits:
             hard = "\n\n".join(bits)
+    elif direction_chapters:
+        # 整树：按方向章经 ChapterQuery 汇总，禁止仅 plan 文首
+        bits: list[str] = []
+        for ck, ct, cmd in direction_chapters[:12]:
+            if not (ct or "").strip():
+                continue
+            pack = assemble_chapter_context(
+                db,
+                ChapterQuery(
+                    project_id=project_id,
+                    chapter_key=(ck or "").strip() or None,
+                    title=str(ct).strip(),
+                    l1_direction_md=(cmd or "")[:2200],
+                    biz_type=biz.biz_type,
+                    biz_subtype=biz.biz_subtype,
+                    biz_detail=biz.biz_detail,
+                ),
+                plan_text=plan_text or "",
+            )
+            compact = format_chapter_context_compact(pack)
+            if compact:
+                bits.append(f"【{ct}】\n{compact}")
+        if bits:
+            joined = "\n\n".join(bits)
+            plan_for_prompt = joined[:2500]
+            hard = joined[:3200]
 
     score_index = format_score_short_index(scores, limit=500) or "（无）"
     allowlist = {str(x["id"]) for x in normalize_score_items(scores)}

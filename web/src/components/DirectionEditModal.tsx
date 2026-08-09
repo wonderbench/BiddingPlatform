@@ -107,12 +107,16 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
   const onRegenerate = async () => {
     if (!projectId || !direction) return;
     setRegenLoading(true);
-    setContentMd('');
-    const timer = pollWhileJob('content');
+    const previousContent = contentMd;
+    let timer: number | undefined;
     try {
       const { job_id } = await regenerateOutlineDirection(projectId, direction.id);
+      // 仅入队成功后清空，失败保留原文
+      setContentMd('');
+      timer = pollWhileJob('content');
       const job = await waitJobTerminal(job_id);
       if (job.status === 'failed') {
+        setContentMd(previousContent);
         message.error(job.error || '重新生成失败');
         return;
       }
@@ -123,10 +127,11 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
       }
       message.success('编写方向已重新生成');
     } catch (err) {
+      setContentMd(previousContent);
       const msg = err instanceof ApiError ? err.message : '重新生成失败';
       message.error(msg);
     } finally {
-      window.clearInterval(timer);
+      if (timer != null) window.clearInterval(timer);
       setRegenLoading(false);
     }
   };
@@ -134,16 +139,20 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
   const onPreview = async () => {
     if (!projectId || !direction) return;
     setPreviewLoading(true);
-    setPreviewJson('[]');
-    const timer = pollWhileJob('preview');
+    const previousPreview = previewJson;
+    let timer: number | undefined;
     try {
       const { job_id } = await previewOutlineDirectionChapter(projectId, direction.id, {
         catalog_style: catalogStyle,
         catalog_level: catalogLevel,
         extra_require: extraRequire.trim() || undefined,
       });
+      // 仅入队成功后清空预览，失败保留原预览
+      setPreviewJson('[]');
+      timer = pollWhileJob('preview');
       const job = await waitJobTerminal(job_id);
       if (job.status === 'failed') {
+        setPreviewJson(previousPreview);
         message.error(job.error || '目录预览生成失败');
         return;
       }
@@ -153,10 +162,11 @@ export function DirectionEditModal({ open, projectId, direction, onCancel, onApp
       }
       message.success('章目录预览已生成');
     } catch (err) {
+      setPreviewJson(previousPreview);
       const msg = err instanceof ApiError ? err.message : '目录预览生成失败';
       message.error(msg);
     } finally {
-      window.clearInterval(timer);
+      if (timer != null) window.clearInterval(timer);
       setPreviewLoading(false);
     }
   };

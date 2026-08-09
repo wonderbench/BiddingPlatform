@@ -326,6 +326,18 @@ def main() -> None:
         allow_demo_seeds=settings.ALLOW_DEMO_SEED_USERS,
     )
 
+    try:
+        from app.core.db import get_session_factory
+        from app.domains.outline.write_lock import reconcile_stale_outline_write_locks
+
+        SessionLocal = get_session_factory()
+        with SessionLocal() as session:
+            n = reconcile_stale_outline_write_locks(session)
+            if n:
+                logger.info("worker startup cleared stale outline locks count=%s", n)
+    except Exception:
+        logger.exception("worker startup outline lock reconcile failed")
+
     n = max(1, min(4, int(settings.JOB_WORKER_PROCESSES)))
     if n == 1:
         _run_loop(0)

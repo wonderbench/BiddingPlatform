@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from app.domains.outline.llm_schemas import DirectionsLlmOutput, OutlineLlmOutput
+from app.domains.plan.context import format_directions_block
 
 
 def test_directions_accepts_legacy_chapter_id_alias() -> None:
@@ -22,16 +23,16 @@ def test_directions_accepts_legacy_chapter_id_alias() -> None:
         dto.assert_matches_chapters([("x1", "第一章"), ("k2", "第二章")])
 
 
-def test_outline_l1_chapter_key_allowlist() -> None:
+def test_outline_l1_chapter_key_ordered_mapping() -> None:
     dto = OutlineLlmOutput.model_validate(
         {
             "nodes": [
                 {
                     "node_key": "n1",
                     "parent_key": None,
-                    "title": "一、施工组织",
+                    "title": "质量控制",
                     "level": 1,
-                    "chapter_key": "ck-a",
+                    "chapter_key": "ck-quality",
                     "score_refs": [],
                 },
                 {
@@ -44,24 +45,29 @@ def test_outline_l1_chapter_key_allowlist() -> None:
                 {
                     "node_key": "n3",
                     "parent_key": None,
-                    "title": "二、质量",
+                    "title": "进度控制",
                     "level": 1,
-                    "chapter_key": "ck-b",
+                    "chapter_key": "ck-progress",
                     "score_refs": [],
                 },
             ]
         }
     )
-    dto.assert_l1_chapter_keys({"ck-a", "ck-b"})
+    dto.assert_l1_chapter_keys(
+        [("ck-quality", "质量控制"), ("ck-progress", "进度控制")]
+    )
+    # 集合正确但对调 → 失败
     with pytest.raises(ValueError, match="chapter_key"):
-        dto.assert_l1_chapter_keys({"ck-a", "ck-x"})
+        dto.assert_l1_chapter_keys(
+            [("ck-progress", "质量控制"), ("ck-quality", "进度控制")]
+        )
     bad = OutlineLlmOutput.model_validate(
         {
             "nodes": [
                 {
                     "node_key": "n1",
                     "parent_key": None,
-                    "title": "一、施工组织",
+                    "title": "质量控制",
                     "level": 1,
                     "score_refs": [],
                 }
@@ -69,4 +75,13 @@ def test_outline_l1_chapter_key_allowlist() -> None:
         }
     )
     with pytest.raises(ValueError, match="缺少 chapter_key"):
-        bad.assert_l1_chapter_keys({"ck-a"})
+        bad.assert_l1_chapter_keys([("ck-quality", "质量控制")])
+
+
+def test_format_directions_block_includes_chapter_key() -> None:
+    block = format_directions_block(
+        [("uuid-a", "章A", "方向正文"), ("uuid-b", "章B", "另一方向")]
+    )
+    assert "chapter_key=uuid-a" in block
+    assert "chapter_key=uuid-b" in block
+    assert "章A" in block

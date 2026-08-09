@@ -82,6 +82,18 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         allow_demo_seeds=settings.ALLOW_DEMO_SEED_USERS,
     )
 
+    # 孤锁对账：终态 Job / 残留 human 持有者
+    try:
+        from app.domains.outline.write_lock import reconcile_stale_outline_write_locks
+
+        SessionLocal = get_session_factory()
+        with SessionLocal() as session:
+            n = reconcile_stale_outline_write_locks(session)
+            if n:
+                logger.info("启动清理目录写孤锁 count=%s", n)
+    except Exception:
+        logger.exception("启动时目录写锁对账失败")
+
     # 系统知识目录 + 启动扫描注册（失败不阻断服务）
     system_dir = Path(settings.FILES_ROOT) / "knowledge" / "_system"
     system_dir.mkdir(parents=True, exist_ok=True)

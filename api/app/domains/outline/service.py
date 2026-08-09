@@ -45,8 +45,11 @@ from app.domains.outline.schemas import (
 )
 from app.domains.outline.tree import build_tree, nodes_from_preview_subtree
 from app.domains.outline.write_lock import (
+    acquire_human_outline_write_lock,
     acquire_outline_write_lock,
     assert_no_outline_write_lock,
+    human_outline_write,
+    release_outline_write_lock,
 )
 from app.domains.outline.word_length import (
     DEFAULT_SEGMENT_WORDS,
@@ -194,24 +197,24 @@ class OutlineService:
         payload: OutlineDirectionUpdateRequest,
     ) -> OutlineDirectionPublic:
         assert_project_access(self._db, user, project_id, write=True)
-        assert_no_outline_write_lock(self._db, project_id)
-        row = self._outline.get_direction(project_id, direction_id)
-        if row is None:
-            raise OutlineDirectionNotFoundError()
-        if payload.title is not None:
-            row.title = payload.title.strip()
-        if payload.content_md is not None:
-            row.content_md = payload.content_md
-        if payload.sort is not None:
-            row.sort = payload.sort
-        if payload.catalog_style is not None:
-            row.catalog_style = payload.catalog_style.strip() or None
-        if payload.catalog_level is not None:
-            row.catalog_level = payload.catalog_level
-        if payload.extra_require is not None:
-            row.extra_require = payload.extra_require.strip() or None
-        self._db.commit()
-        return _direction_public(row)
+        with human_outline_write(self._db, project_id, user.id):
+            row = self._outline.get_direction(project_id, direction_id)
+            if row is None:
+                raise OutlineDirectionNotFoundError()
+            if payload.title is not None:
+                row.title = payload.title.strip()
+            if payload.content_md is not None:
+                row.content_md = payload.content_md
+            if payload.sort is not None:
+                row.sort = payload.sort
+            if payload.catalog_style is not None:
+                row.catalog_style = payload.catalog_style.strip() or None
+            if payload.catalog_level is not None:
+                row.catalog_level = payload.catalog_level
+            if payload.extra_require is not None:
+                row.extra_require = payload.extra_require.strip() or None
+            self._db.commit()
+            return _direction_public(row)
 
     def delete_direction(
         self,
@@ -220,15 +223,15 @@ class OutlineService:
         direction_id: str,
     ) -> OutlineDirectionListPublic:
         assert_project_access(self._db, user, project_id, write=True)
-        assert_no_outline_write_lock(self._db, project_id)
-        if not self._outline.delete_direction(project_id, direction_id):
-            raise OutlineDirectionNotFoundError()
-        self._db.commit()
-        rows = self._outline.list_directions(project_id)
-        return OutlineDirectionListPublic(
-            project_id=project_id,
-            items=[_direction_public(r) for r in rows],
-        )
+        with human_outline_write(self._db, project_id, user.id):
+            if not self._outline.delete_direction(project_id, direction_id):
+                raise OutlineDirectionNotFoundError()
+            self._db.commit()
+            rows = self._outline.list_directions(project_id)
+            return OutlineDirectionListPublic(
+                project_id=project_id,
+                items=[_direction_public(r) for r in rows],
+            )
 
     def regenerate_direction(
         self,
@@ -291,7 +294,21 @@ class OutlineService:
         payload: OutlineDirectionApplyPreviewRequest,
     ) -> OutlineDirectionApplyPreviewResponse:
         project = assert_project_access(self._db, user, project_id, write=True)
-        assert_no_outline_write_lock(self._db, project_id)
+        holder = acquire_human_outline_write_lock(self._db, project_id, user.id)
+        try:
+            return self._apply_direction_preview_body(
+                project, project_id, direction_id, payload
+            )
+        finally:
+            release_outline_write_lock(self._db, project_id=project_id, job_id=holder)
+
+    def _apply_direction_preview_body(
+        self,
+        project,
+        project_id: str,
+        direction_id: str,
+        payload: OutlineDirectionApplyPreviewRequest,
+    ) -> OutlineDirectionApplyPreviewResponse:
         row = self._outline.get_direction(project_id, direction_id)
         if row is None:
             raise OutlineDirectionNotFoundError()
@@ -594,8 +611,18 @@ class OutlineService:
         payload: OutlineReplaceRequest,
     ) -> OutlineTreePublic:
         project = assert_project_access(self._db, user, project_id, write=True)
-        assert_no_outline_write_lock(self._db, project_id)
+        holder = acquire_human_outline_write_lock(self._db, project_id, user.id)
+        try:
+            return self._replace_outline_body(project, project_id, payload)
+        finally:
+            release_outline_write_lock(self._db, project_id=project_id, job_id=holder)
 
+    def _replace_outline_body(
+        self,
+        project,
+        project_id: str,
+        payload: OutlineReplaceRequest,
+    ) -> OutlineTreePublic:
         # 生成中禁止整树覆盖，避免多标签与 AI 发布竞态
         from app.domains.jobs.repository import JobRepository
         from app.domains.outline.constants import OUTLINE_REPLACE_BUSY_JOB_TYPES
@@ -693,25 +720,28 @@ class OutlineService:
             )
 
         leaves = leaf_nodes(flat)
-        assert_no_outline_write_lock(self._db, project_id)
-        apply_target_words(
-            leaves,
-            mode=mode,
-            segment_word_count=segment,
-            score_points=None,
-        )
-        self._persist_word_length_meta(project_id, mode=mode, segment_word_count=segment)
+        holder = acquire_human_outline_write_lock(self._db, project_id, user.id)
+        try:
+            apply_target_words(
+                leaves,
+                mode=mode,
+                segment_word_count=segment,
+                score_points=None,
+            )
+            self._persist_word_length_meta(project_id, mode=mode, segment_word_count=segment)
 
-        project.current_step = advance_project_step(project.current_step, ProjectStep.WRITE)
-        ChapterService(self._db).ensure_chapters_for_project(project_id)
-        self._db.commit()
-        roots = build_tree(flat, self._outline.loads_score_refs)
-        return OutlineConfirmResponse(
-            project_id=project_id,
-            confirmed=True,
-            job_id=None,
-            nodes=roots,
-        )
+            project.current_step = advance_project_step(project.current_step, ProjectStep.WRITE)
+            ChapterService(self._db).ensure_chapters_for_project(project_id)
+            self._db.commit()
+            roots = build_tree(flat, self._outline.loads_score_refs)
+            return OutlineConfirmResponse(
+                project_id=project_id,
+                confirmed=True,
+                job_id=None,
+                nodes=roots,
+            )
+        finally:
+            release_outline_write_lock(self._db, project_id=project_id, job_id=holder)
 
     def apply_smart_word_length_and_advance(
         self,
