@@ -16,12 +16,17 @@ _CHART_PLACEHOLDER = re.compile(r"【图表建议：[^】]+】")
 _IMAGE_PLACEHOLDER = re.compile(r"【配图建议：[^】]+】")
 _MERMAID = re.compile(r"```\s*mermaid|^\s*(graph|sequenceDiagram|flowchart)\b", re.M | re.I)
 _HTTP_URL = re.compile(r"https?://\S+", re.I)
-# 常见硬事实：项目编号、标准号、金额、日期比例等
+# 常见硬事实：国标/行标（含道路 JTG、市政 CJJ）、金额、日期、工期等
 _PROTECTED_FACT = re.compile(
-    r"(?:GB/?T?\s*[\d.\-]+|JT[TG]/]/s]?/?[A-Z]?\s*[\d.\-]+|"
+    r"(?:"
+    r"GB/?T?\s*[\d.\-]+|"
+    r"JTG(?:/T)?\s*[\d.\-]+|"
+    r"JTJ\s*[\d.\-]+|"
+    r"CJJ(?:/T)?\s*[\d.\-]+|"
     r"\d{4}[-年]\d{1,2}[-月]\d{1,2}日?|"
-    r"\d+(?:\.\d+)?\s*(?:万元|元|%|％)|"
-    r"[A-Z]{1,6}[-_]?\d{2,}(?:[-_/]\d+)*)"
+    r"\d+(?:\.\d+)?\s*(?:万元|元|%|％|天|日)|"
+    r"[A-Z]{1,6}[-_]?\d{2,}(?:[-_/]\d+)*"
+    r")"
 )
 
 
