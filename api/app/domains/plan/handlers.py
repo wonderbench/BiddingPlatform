@@ -23,7 +23,6 @@ from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.integrations.llm.credentials import resolve_llm_for_user
-from app.integrations.llm import openai_compat
 from app.integrations.llm.prompts import get_prompt, render_plan_generate, resolve_job_prompt_snapshot
 from app.domains.chapters.validators import collect_fact_allowlist
 from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
@@ -88,12 +87,24 @@ def _mark_generation_failed(
         meta.pop("draft_md", None)
     raw = (draft_raw or "").strip()
     if raw:
-        meta["draft_raw"] = raw[:200_000]
-        meta["draft_md"] = raw[:200_000]
-        meta["draft_content_hash"] = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        preview = raw[:200_000]
+        meta["draft_raw"] = preview
+        meta["draft_md"] = preview
+        # hash 与实际 preview 一致，避免截断前后不一致绕过
+        meta["draft_content_hash"] = hashlib.sha256(preview.encode("utf-8")).hexdigest()
+        meta["draft_revision"] = int(meta.get("draft_revision") or 0) + 1
         meta["unpublished_draft"] = True
     else:
-        meta["unpublished_draft"] = bool(meta.get("draft_md"))
+        # draft_md-only：仍写入 hash，防止无 draft_raw 时原样正式化
+        draft_only = meta.get("draft_md")
+        if isinstance(draft_only, str) and draft_only.strip():
+            preview = draft_only.strip()[:200_000]
+            meta["draft_md"] = preview
+            meta["draft_content_hash"] = hashlib.sha256(preview.encode("utf-8")).hexdigest()
+            meta["draft_revision"] = int(meta.get("draft_revision") or 0) + 1
+            meta["unpublished_draft"] = True
+        else:
+            meta["unpublished_draft"] = False
     meta["generating"] = False
     meta["failed"] = True
     meta["fail_reason"] = fail_reason
@@ -263,20 +274,20 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
                 disable_thinking=True,
             )
         else:
-            from app.integrations.llm.structured_chat import supports_thinking_control
+            from app.integrations.llm.structured_chat import chat_structured_stream
 
-            stream_kwargs: dict = {
-                "messages": messages,
-                "model": resolved.model_id,
-                "base_url": resolved.base_url,
-                "api_key": resolved.api_key,
-                "temperature": rendered.temperature,
-                "max_tokens": rendered.max_tokens,
-                "on_delta": _commit_partial,
-            }
-            if supports_thinking_control(resolved.model_id):
-                stream_kwargs["thinking"] = openai_compat.THINKING_DISABLED
-            llm_out = openai_compat.chat_stream(**stream_kwargs)
+            # 自由 Markdown：关 thinking，不开 JSON Output
+            llm_out = chat_structured_stream(
+                messages=messages,
+                model=resolved.model_id,
+                base_url=resolved.base_url,
+                api_key=resolved.api_key,
+                temperature=rendered.temperature,
+                max_tokens=rendered.max_tokens,
+                on_delta=_commit_partial,
+                want_json=False,
+                disable_thinking=True,
+            )
         content = llm_out.content or ""
     except LlmError as exc:
         actor = db.get(User, user_id)

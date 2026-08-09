@@ -720,7 +720,10 @@ class ChapterService:
             content_excerpt=excerpt,
         )
         try:
-            llm_out = openai_compat.chat(
+            from app.integrations.llm.structured_chat import chat_structured
+
+            # 插图关键词为 JSON 对象；正文撰写等自由文本仍走 openai_compat
+            llm_out = chat_structured(
                 messages=list(rendered.messages),
                 model=resolved.model_id,
                 base_url=resolved.base_url,
@@ -728,6 +731,8 @@ class ChapterService:
                 max_tokens=rendered.max_tokens,
                 temperature=rendered.temperature,
                 timeout_sec=30.0,
+                want_json=True,
+                disable_thinking=True,
             )
         except LlmError as exc:
             record_usage(
@@ -760,6 +765,7 @@ class ChapterService:
             prompt_tokens=llm_out.usage.prompt_tokens,
             completion_tokens=llm_out.usage.completion_tokens,
             total_tokens=llm_out.usage.total_tokens,
+            reasoning_tokens=llm_out.usage.reasoning_tokens,
             status="succeeded",
             prompt_key=rendered.key,
             prompt_version=rendered.version,

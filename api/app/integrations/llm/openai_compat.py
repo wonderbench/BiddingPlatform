@@ -112,10 +112,28 @@ def chat(
     duration_ms = (time.monotonic() - t0) * 1000
 
     if response.status_code == 401 or response.status_code == 403:
-        raise LlmError("模型鉴权失败，请到「AI 设置」检查 API Key")
+        raise LlmError(
+            "模型鉴权失败，请到「AI 设置」检查 API Key",
+            status=response.status_code,
+        )
     if response.status_code >= 400:
         snippet = response.text[:200].replace("\n", " ")
-        raise LlmError(f"模型返回 HTTP {response.status_code}：{snippet}")
+        param = None
+        code = None
+        try:
+            err_body = response.json()
+            err = err_body.get("error") if isinstance(err_body, dict) else None
+            if isinstance(err, dict):
+                param = err.get("param") if isinstance(err.get("param"), str) else None
+                code = err.get("code") if isinstance(err.get("code"), str) else None
+        except Exception:  # noqa: BLE001 — 诊断可选
+            pass
+        raise LlmError(
+            f"模型返回 HTTP {response.status_code}：{snippet}",
+            status=response.status_code,
+            code=code,
+            param=param,
+        )
 
     try:
         data = response.json()
@@ -188,12 +206,18 @@ def chat_stream(
         client = get_http_client()
         with client.stream("POST", url, headers=headers, json=body, timeout=timeout_sec) as response:
             if response.status_code == 401 or response.status_code == 403:
-                raise LlmError("模型鉴权失败，请到「AI 设置」检查 API Key")
+                raise LlmError(
+                    "模型鉴权失败，请到「AI 设置」检查 API Key",
+                    status=response.status_code,
+                )
             if response.status_code >= 400:
                 snippet = response.read().decode("utf-8", errors="replace")[:200].replace(
                     "\n", " "
                 )
-                raise LlmError(f"模型返回 HTTP {response.status_code}：{snippet}")
+                raise LlmError(
+                    f"模型返回 HTTP {response.status_code}：{snippet}",
+                    status=response.status_code,
+                )
 
             for line in response.iter_lines():
                 if not line:

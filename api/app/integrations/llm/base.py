@@ -30,8 +30,22 @@ class LlmResult:
 
 
 class LlmError(Exception):
-    """LLM 调用失败，可转为 Job 终端错误文案。"""
+    """LLM 调用失败，可转为 Job 终端错误文案。
 
-    def __init__(self, message: str) -> None:
+    status/code/param：可选结构化诊断（如 HTTP 400、unsupported_parameter、thinking），
+    供能力降级精确判断；既有 LlmError(message) 调用不受影响。
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status: int | None = None,
+        code: str | None = None,
+        param: str | None = None,
+    ) -> None:
         self.message = message
+        self.status = status
+        self.code = code
+        self.param = param
         super().__init__(message)

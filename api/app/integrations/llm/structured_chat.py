@@ -2,10 +2,12 @@
 
 DeepSeek V4 默认 thinking；结构化任务必须显式关闭。
 泛化 HTTP 400 不得 fail-open 同时剥掉 thinking 与 JSON Output。
+降级仅依据 LlmError.param / 明确 unsupported 语义，不靠「字段名+任意400」。
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from app.integrations.llm import openai_compat
@@ -16,7 +18,6 @@ from app.integrations.llm.openai_compat import THINKING_DISABLED
 def supports_thinking_control(model_id: str | None) -> bool:
     """是否应发送 thinking 控制字段（关闭默认推理）。"""
     mid = (model_id or "").strip().lower()
-    # DeepSeek V3.2+/V4 文档支持 thinking；未知模型不发送以免 400
     return "deepseek" in mid and ("v4" in mid or "reasoner" in mid or "v3.2" in mid)
 
 
@@ -25,27 +26,95 @@ def supports_json_object(model_id: str | None) -> bool:
     mid = (model_id or "").strip().lower()
     if not mid:
         return True
-    # 绝大多数 OpenAI 兼容网关支持；明确不支持的可在此排除
     return True
 
 
-def _error_mentions_unsupported_field(message: str, field: str) -> bool:
-    msg = (message or "").lower()
+def _field_unsupported(exc: LlmError, field: str) -> bool:
+    """仅当错误明确指向该请求字段不支持时才降级。"""
+    if getattr(exc, "param", None) == field:
+        return True
+    code = (getattr(exc, "code", None) or "").lower()
+    if code in ("unsupported_parameter", "invalid_request_error") and field in (
+        (exc.message or "").lower()
+    ):
+        # 需同时有 unsupported/unknown 语义，禁止裸「字段名 + 400」
+        msg = (exc.message or "").lower()
+        return any(
+            tip in msg
+            for tip in (
+                "unknown",
+                "unsupported",
+                "not support",
+                "not supported",
+                "unexpected",
+            )
+        )
+    msg = (exc.message or "").lower()
     if field not in msg:
         return False
-    # 需同时像参数/字段不支持，避免误伤业务 400
     return any(
         tip in msg
         for tip in (
-            "unknown",
-            "unsupported",
-            "invalid",
+            "unknown parameter",
+            "unsupported parameter",
             "not support",
             "not supported",
-            "unexpected",
-            "extra",
+            f"unexpected `{field}`",
+            f"unexpected '{field}'",
         )
-    ) or "400" in msg
+    )
+
+
+def _build_kwargs(
+    *,
+    messages: list[ChatMessage],
+    model: str,
+    base_url: str,
+    api_key: str,
+    temperature: float,
+    max_tokens: int | None,
+    timeout_sec: float,
+    want_json: bool,
+    disable_thinking: bool,
+    on_delta: Callable[[str], None] | None = None,
+    stream: bool = False,
+) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {
+        "messages": messages,
+        "model": model,
+        "base_url": base_url,
+        "api_key": api_key,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "timeout_sec": timeout_sec,
+    }
+    if want_json and supports_json_object(model):
+        kwargs["response_format"] = {"type": "json_object"}
+    if disable_thinking and supports_thinking_control(model):
+        kwargs["thinking"] = THINKING_DISABLED
+    if stream:
+        if on_delta is not None:
+            kwargs["on_delta"] = on_delta
+    return kwargs
+
+
+def _retry_without_unsupported(
+    *,
+    call: Callable[..., LlmResult],
+    kwargs: dict[str, Any],
+    exc: LlmError,
+) -> LlmResult:
+    stripped = dict(kwargs)
+    changed = False
+    if "thinking" in stripped and _field_unsupported(exc, "thinking"):
+        stripped.pop("thinking", None)
+        changed = True
+    if "response_format" in stripped and _field_unsupported(exc, "response_format"):
+        stripped.pop("response_format", None)
+        changed = True
+    if not changed:
+        raise exc
+    return call(**stripped)
 
 
 def chat_structured(
@@ -60,36 +129,55 @@ def chat_structured(
     want_json: bool = True,
     disable_thinking: bool = True,
 ) -> LlmResult:
-    """结构化任务统一入口：按能力装配参数；仅对明确不支持字段降级一次。"""
-    kwargs: dict[str, Any] = {
-        "messages": messages,
-        "model": model,
-        "base_url": base_url,
-        "api_key": api_key,
-        "temperature": temperature,
-        "max_tokens": max_tokens,
-        "timeout_sec": timeout_sec,
-    }
-    if want_json and supports_json_object(model):
-        kwargs["response_format"] = {"type": "json_object"}
-    if disable_thinking and supports_thinking_control(model):
-        kwargs["thinking"] = THINKING_DISABLED
-
+    """结构化非流式入口。"""
+    kwargs = _build_kwargs(
+        messages=messages,
+        model=model,
+        base_url=base_url,
+        api_key=api_key,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        timeout_sec=timeout_sec,
+        want_json=want_json,
+        disable_thinking=disable_thinking,
+        stream=False,
+    )
     try:
         return openai_compat.chat(**kwargs)
     except LlmError as exc:
-        msg = exc.message or ""
-        stripped = dict(kwargs)
-        changed = False
-        # 仅当错误明确指向该字段时剥掉；禁止「任意 400 → 双剥」
-        if "thinking" in stripped and _error_mentions_unsupported_field(msg, "thinking"):
-            stripped.pop("thinking", None)
-            changed = True
-        if "response_format" in stripped and _error_mentions_unsupported_field(
-            msg, "response_format"
-        ):
-            stripped.pop("response_format", None)
-            changed = True
-        if not changed:
-            raise
-        return openai_compat.chat(**stripped)
+        return _retry_without_unsupported(call=openai_compat.chat, kwargs=kwargs, exc=exc)
+
+
+def chat_structured_stream(
+    *,
+    messages: list[ChatMessage],
+    model: str,
+    base_url: str,
+    api_key: str,
+    temperature: float = 0.4,
+    max_tokens: int | None = None,
+    timeout_sec: float = 120.0,
+    want_json: bool = True,
+    disable_thinking: bool = True,
+    on_delta: Callable[[str], None] | None = None,
+) -> LlmResult:
+    """结构化流式入口（目录 JSON 等）；能力与降级规则同 chat_structured。"""
+    kwargs = _build_kwargs(
+        messages=messages,
+        model=model,
+        base_url=base_url,
+        api_key=api_key,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        timeout_sec=timeout_sec,
+        want_json=want_json,
+        disable_thinking=disable_thinking,
+        on_delta=on_delta,
+        stream=True,
+    )
+    try:
+        return openai_compat.chat_stream(**kwargs)
+    except LlmError as exc:
+        return _retry_without_unsupported(
+            call=openai_compat.chat_stream, kwargs=kwargs, exc=exc
+        )
