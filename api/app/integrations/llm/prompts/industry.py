@@ -198,3 +198,26 @@ def industry_profile_label(
     if profile is None:
         return None
     return f"{profile.biz_type.value}.{profile.version}"
+
+
+def format_industry_role_summary(
+    biz_type: str | EngineeringIndustry | None,
+    *,
+    subtype: str | SupervisionTestingSubtype | None = None,
+    biz_detail: str | None = None,
+    max_chars: int = 180,
+) -> str | None:
+    """紧凑行业角色与禁区摘要（text_transform expand/rewrite 用）。"""
+    text = format_industry_profile_text(
+        biz_type, subtype=subtype, biz_detail=biz_detail
+    )
+    if not text:
+        return None
+    # 去掉页脚长约束，只留角色与禁区主句
+    body = text.split("行业 Profile 只规定", 1)[0].strip()
+    if not body:
+        body = text.strip()
+    limit = max(40, int(max_chars or 180))
+    if len(body) <= limit:
+        return body
+    return body[: limit - 1].rstrip() + "…"

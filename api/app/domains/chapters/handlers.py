@@ -31,18 +31,29 @@ from app.integrations.llm.credentials import resolve_llm_for_user, ResolvedLlm
 from app.integrations.llm import openai_compat
 from app.integrations.llm.cost_estimate import estimate_cost_cny, tokens_per_sec
 from app.integrations.llm.prompts.chapter import (
-    chapter_max_tokens_for_target,
+    assert_single_request_target,
+    chapter_max_tokens_for_chars,
+    format_contract_from_write_meta,
     render_chapter_rewrite,
     render_chapter_write,
+    rewrite_char_bounds_from_prior,
+    target_char_bounds,
 )
 from app.integrations.llm.prompts.fence import fence_untrusted
 from app.domains.outline.score_coverage import compute_score_coverage
+from app.domains.chapters.validators import (
+    count_content_chars,
+    validate_chapter_markdown,
+    validate_chapter_rewrite,
+)
 
 logger = logging.getLogger(__name__)
 
 PLAN_EXCERPT_LIMIT = 1600
 PLAN_SLICE_LIMIT = 1200
-PARSE_SNIPPET_LIMIT = 1600
+PARSE_SNIPPET_LIMIT = 3000
+SCORE_SECTION_LIMIT = 2500
+KNOWLEDGE_CONTEXT_LIMIT = 2400
 REWRITE_PRIOR_LIMIT = 6000
 # 流式撰写：正文增量落库阈值（字数或时间）— 优先可见进度
 STREAM_COMMIT_MIN_CHARS = 120
@@ -122,37 +133,41 @@ def _slice_plan_for_chapter(plan_md: str, title: str, path: str) -> str:
     return text
 
 
-def _chapter_quality_flags(content: str, title: str, target_words: int) -> list[str]:
-    """软质量标记：仅写入 Job result，不拦截、不改写正文。"""
-    flags: list[str] = []
-    text = content or ""
-    actual = len("".join(text.split()))
-    # 软告警：仅计量超标，不截断正文、不阻断导出
-    if target_words > 0 and actual > int(target_words * 1.2):
-        flags.append("overshoot_gt_120")
-
-    title_norm = (title or "").strip()
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped:
-            continue
-        match = _ATX_HEADING_LINE.match(stripped)
-        if match:
-            heading = match.group(2).strip()
-            heading_norm = _LEADING_NUM_RE.sub("", heading).strip()
-            if title_norm and (
-                heading == title_norm
-                or heading_norm == title_norm
-                or heading_norm == _LEADING_NUM_RE.sub("", title_norm).strip()
-            ):
-                flags.append("leading_heading_eq_title")
-        break
-
-    if "若干" in text:
-        flags.append("placeholder_若干")
-    if "相关规定" in text:
-        flags.append("placeholder_相关规定")
-    return flags
+def _chapter_quality_flags(
+    content: str,
+    title: str,
+    target_words: int,
+    *,
+    write_meta: dict | None = None,
+    finish_reason: str | None = None,
+    prior_content: str | None = None,
+    rewrite: bool = False,
+) -> dict:
+    """结构化质量结果（§7）；failed 时由调用方拒绝发布。"""
+    meta = write_meta if isinstance(write_meta, dict) else {}
+    min_c, max_c, hard_c = target_char_bounds(target_words)
+    if rewrite and target_words <= 0 and prior_content:
+        min_c, max_c, hard_c = rewrite_char_bounds_from_prior(
+            count_content_chars(prior_content)
+        )
+    kwargs = dict(
+        title=title,
+        target_words=target_words,
+        min_chars=min_c,
+        max_chars=max_c,
+        hard_max_chars=hard_c,
+        allow_table=bool(meta.get("table")),
+        allow_chart=bool(meta.get("chart")),
+        allow_image=bool(meta.get("image")),
+        finish_reason=finish_reason,
+    )
+    if rewrite:
+        result = validate_chapter_rewrite(
+            content, prior_content=prior_content or "", **kwargs
+        )
+    else:
+        result = validate_chapter_markdown(content, **kwargs)
+    return result.to_dict()
 
 
 def _node_title(nodes: dict[str, OutlineNode], node_id: str) -> str:
@@ -307,9 +322,14 @@ def _generate_chapter_content(
         if shared_parse_ctx is not None
         else build_parse_context(db, project_id, md_limit=PARSE_SNIPPET_LIMIT)
     )
+    if len(parse_ctx) > PARSE_SNIPPET_LIMIT:
+        parse_ctx = parse_ctx[:PARSE_SNIPPET_LIMIT] + "\n…（招文已截断）"
     plan_src = shared_plan_ctx if shared_plan_ctx is not None else _load_plan_md(db, project_id)
     path_for_slice = node_path or node_title
     plan_ctx = _slice_plan_for_chapter(plan_src, node_title, path_for_slice)
+    if len(plan_ctx) > PLAN_SLICE_LIMIT:
+        plan_ctx = plan_ctx[:PLAN_SLICE_LIMIT] + "\n…（规划已截断）"
+
     score_refs: list[str] | None = None
     target_words = 0
     write_meta: dict | None = None
@@ -319,9 +339,18 @@ def _generate_chapter_content(
             score_refs = OutlineRepository.loads_score_refs(outline_node.score_refs_json)
             target_words = int(outline_node.target_words or 0)
             write_meta = _load_write_meta(outline_node.write_meta_json)
+
+    # 单次目标超过 3600：拒绝一次超长请求
+    try:
+        assert_single_request_target(target_words)
+    except ValueError as exc:
+        raise ChapterJobError(str(exc)) from exc
+
     score_section = _chapter_score_prompt_section(db, project_id, score_refs)
-    meta_section = _write_meta_prompt_section(write_meta)
-    score_query_text = score_section.replace("## 本章须响应的评分点\n", "").strip() or None
+    score_body = score_section.replace("## 本章须响应的评分点\n", "").strip()
+    if len(score_body) > SCORE_SECTION_LIMIT:
+        score_body = score_body[:SCORE_SECTION_LIMIT] + "\n…（评分已截断）"
+    score_query_text = score_body or None
     project = db.get(Project, project_id)
     explicit_ids = _explicit_knowledge_ids(write_meta, project)
     knowledge_match = match_knowledge_excerpts(
@@ -332,58 +361,84 @@ def _generate_chapter_content(
         explicit_ids=explicit_ids or None,
     )
     knowledge_ctx = knowledge_match.text
+    if len(knowledge_ctx) > KNOWLEDGE_CONTEXT_LIMIT:
+        knowledge_ctx = knowledge_ctx[:KNOWLEDGE_CONTEXT_LIMIT] + "\n…（知识已截断）"
     knowledge_hits = knowledge_match.hits
-    length_hint = (
-        f"本章目标篇幅约 {target_words} 字，请控制在约 90%–110%，最高不超过 120%；禁止无谓注水。"
-        if target_words > 0
-        else ""
-    )
+
+    format_contract = format_contract_from_write_meta(write_meta)
+    write_settings = _write_meta_prompt_section(write_meta).replace(
+        "## 本章写作设置\n", ""
+    ).strip() or "（无）"
+
     prior_content = (chapter.content_md or "") if rewrite else ""
-    prior_section = ""
+    prior_text = ""
     if rewrite and prior_content.strip():
         prior_text = prior_content.strip()
         if len(prior_text) > REWRITE_PRIOR_LIMIT:
             prior_text = prior_text[:REWRITE_PRIOR_LIMIT] + "\n…（原文已截断）"
-        prior_section = (
-            "## 原章节正文（请在此基础上重写，保留有效内容并改进不足）\n"
-            f"{prior_text}\n\n"
-        )
-    system_tail = ""
-    if score_section:
-        system_tail += "必须逐项回应用户消息中「本章须响应的评分点」所列条目，勿遗漏关键要求。"
-    if meta_section:
-        system_tail += "同时遵守「本章写作设置」中的方向、要求与文风约束。"
-    if rewrite and prior_section:
-        system_tail += "重写须对照「原章节正文」改进，勿无视原文另起炉灶。"
-    if target_words > 0:
-        system_tail += length_hint
 
-    path_section = f"## 章节路径\n{node_path}\n\n" if node_path else ""
-    user_content = (
-        path_section
-        + f"## 章节标题\n{node_title}\n\n"
-        f"## 写作规划摘录\n{fence_untrusted(plan_ctx, name='plan')}\n\n"
-        f"## 招文与解析摘录\n{fence_untrusted(parse_ctx, name='parse')}\n\n"
-        + (f"{score_section}\n\n" if score_section else "")
-        + (f"{meta_section}\n\n" if meta_section else "")
-        + "## 知识库摘录（FTS5 匹配）\n"
-        + f"{fence_untrusted(knowledge_ctx, name='knowledge')}\n\n"
-        + prior_section
-        + (f"## 目标字数\n约 {target_words} 字\n\n" if target_words > 0 else "")
-        + ("请重写本章正文。" if rewrite else "请撰写本章正文。")
+    min_c, max_c, hard_c = target_char_bounds(target_words)
+    if rewrite and target_words <= 0:
+        min_c, max_c, hard_c = rewrite_char_bounds_from_prior(
+            count_content_chars(prior_text or prior_content)
+        )
+    # 原文或目标超过上限时：要求按小节拆分，不发超长一次请求
+    if rewrite and count_content_chars(prior_text or prior_content) > 4500:
+        raise ChapterJobError(
+            "原文章节超过 4500 字，请按已有小节拆分后重写，勿一次整章超长请求"
+        )
+
+    biz_type = getattr(project, "biz_type", None) if project else None
+    biz_subtype = getattr(project, "biz_subtype", None) if project else None
+    biz_detail = getattr(project, "biz_detail", None) if project else None
+    context_truncated = (
+        "已截断" in plan_ctx
+        or "已截断" in parse_ctx
+        or "已截断" in score_body
+        or "已截断" in knowledge_ctx
     )
-    max_tokens = chapter_max_tokens_for_target(target_words)
+    max_tokens = chapter_max_tokens_for_chars(max_c or 2400)
+
     if rewrite:
+        tender_and_scores = (
+            f"{parse_ctx}\n\n{score_body}" if score_body else parse_ctx
+        )
+        supporting = f"规划：\n{plan_ctx}\n\n知识：\n{knowledge_ctx}"
         rendered = render_chapter_rewrite(
-            user_content=user_content,
-            system_tail=system_tail,
+            chapter_path=node_path or node_title,
+            chapter_title=node_title,
+            write_settings=write_settings,
+            tender_and_scores=tender_and_scores,
+            supporting_context=supporting,
+            prior_content=prior_text or "（无原文）",
+            format_contract=format_contract,
+            target_chars_min=min_c,
+            target_chars_max=max_c,
+            target_chars_hard_max=hard_c,
+            biz_type=biz_type,
+            biz_subtype=biz_subtype,
+            biz_detail=biz_detail,
             max_tokens=max_tokens,
+            context_truncated=context_truncated,
         )
     else:
         rendered = render_chapter_write(
-            user_content=user_content,
-            system_tail=system_tail,
+            chapter_path=node_path or node_title,
+            chapter_title=node_title,
+            write_settings=write_settings,
+            plan_excerpt=plan_ctx,
+            tender_context=parse_ctx,
+            score_items=score_body or "（无）",
+            knowledge_context=knowledge_ctx,
+            format_contract=format_contract,
+            target_chars_min=min_c,
+            target_chars_max=max_c,
+            target_chars_hard_max=hard_c,
+            biz_type=biz_type,
+            biz_subtype=biz_subtype,
+            biz_detail=biz_detail,
             max_tokens=max_tokens,
+            context_truncated=context_truncated,
         )
     messages = list(rendered.messages)
     operation = "rewrite_chapter" if rewrite else "write_chapter"
@@ -444,6 +499,7 @@ def _generate_chapter_content(
             input_chars=rendered.input_chars,
             requested_max_tokens=rendered.max_tokens,
             context_truncated=rendered.context_truncated,
+            industry_profile=rendered.industry_profile_version,
         )
         raise
 
@@ -477,8 +533,27 @@ def _generate_chapter_content(
         requested_max_tokens=rendered.max_tokens,
         finish_reason=llm_out.finish_reason,
         context_truncated=rendered.context_truncated,
+        industry_profile=rendered.industry_profile_version,
     )
-    # 审计字段写入 metrics，由调用方在 db.refresh 之后落到章节行（避免被版本校验 refresh 冲掉）
+
+    # finish_reason=length 不得发布正式正文
+    if (llm_out.finish_reason or "").strip().lower() == "length":
+        raise LlmError("模型输出被截断（finish_reason=length），正文未发布")
+
+    quality = _chapter_quality_flags(
+        llm_out.content or "",
+        node_title,
+        target_words,
+        write_meta=write_meta,
+        finish_reason=llm_out.finish_reason,
+        prior_content=prior_text if rewrite else None,
+        rewrite=rewrite,
+    )
+    if quality.get("status") == "failed":
+        raise LlmError(
+            "正文校验未通过：" + "；".join(quality.get("flags") or ["unknown"])
+        )
+
     metrics = {
         "model_ref": resolved.model_ref,
         "prompt_key": rendered.key,
@@ -497,8 +572,11 @@ def _generate_chapter_content(
         "prompt_tokens": llm_out.usage.prompt_tokens,
         "completion_tokens": llm_out.usage.completion_tokens,
         "total_tokens": llm_out.usage.total_tokens,
+        "quality": quality,
+        "industry_profile_version": rendered.industry_profile_version,
     }
     return llm_out.content, knowledge_hits, metrics
+
 
 
 def _chapter_length_stats(
@@ -709,13 +787,17 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
                 knowledge_hits_by_chapter[chapter.id] = [
                     {"id": h.id, "title": h.title} for h in kb_hits
                 ]
-                q_flags = _chapter_quality_flags(
-                    content, node.title, int(node.target_words or 0)
-                )
+                q_result = metrics.get("quality") or {}
+                q_flags = list(q_result.get("flags") or [])
                 for flag in q_flags:
                     quality_flag_counts[flag] = quality_flag_counts.get(flag, 0) + 1
                 chapter_metrics.append(
-                    {"chapter_id": chapter.id, **metrics, "quality_flags": q_flags}
+                    {
+                        "chapter_id": chapter.id,
+                        **metrics,
+                        "quality_flags": q_flags,
+                        "quality": q_result,
+                    }
                 )
             except ChapterJobError:
                 raise
@@ -854,15 +936,12 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
         logger.exception("rewrite chapter failed id=%s", chapter_id)
         raise ChapterJobError("章节重写失败") from exc
 
-    q_flags = _chapter_quality_flags(
-        content,
-        node_title,
-        int(outline_node.target_words or 0) if outline_node else 0,
-    )
+    q_result = metrics.get("quality") or {}
     return {
         "chapter_id": chapter_id,
         "chars": len(chapter.content_md),
         "knowledge_hits": [{"id": h.id, "title": h.title} for h in kb_hits],
-        "quality_flags": q_flags,
+        "quality_flags": list(q_result.get("flags") or []),
+        "quality": q_result,
         **metrics,
     }

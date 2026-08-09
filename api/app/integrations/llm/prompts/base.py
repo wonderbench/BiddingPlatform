@@ -50,6 +50,13 @@ MAX_TOKENS_BY_POLICY: dict[str, int] = {
     "outline_preview_2000": 2000,
     "outline_word_length_1200": 1200,
     "chapter_default_4800": 4800,
+    "chapter_write_assist_950": 950,
+    "chapter_text_transform_2048": 2048,
+    "chapter_image_keywords_400": 400,
+    "knowledge_enrich_500": 500,
+    "outline_ai_edit_expand": 1800,
+    "outline_ai_edit_optimize": 2200,
+    "outline_ai_edit_diff": 3000,
     # 解析域 §5.5
     "parse_overview_extract_2200": 2200,
     "parse_overview_chunk_1200": 1200,
