@@ -157,6 +157,8 @@ def handle_audit_extract_framework(db: Session, job: Job) -> dict:
                 model=resolved.model_id,
                 base_url=resolved.base_url,
                 api_key=resolved.api_key,
+                max_tokens=4000,
+                timeout_sec=90.0,
             )
             parsed = extract_json_object(llm_out.content, kind="质检检查框架")
             actor = db.get(User, user_id)
@@ -267,6 +269,8 @@ def handle_audit_content_qc(db: Session, job: Job) -> dict:
                 model=resolved.model_id,
                 base_url=resolved.base_url,
                 api_key=resolved.api_key,
+                max_tokens=6000,
+                timeout_sec=120.0,
             )
             parsed = extract_json_array(llm_out.content, kind="质检问题列表")
             actor = db.get(User, user_id)

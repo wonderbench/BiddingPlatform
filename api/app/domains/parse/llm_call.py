@@ -1,6 +1,6 @@
 """解析域 LLM 调用薄封装：RenderedPrompt → chat → finish_reason 门禁 → DTO 校验。
 
-可选一次 JSON 语法/形状修复；语义缺项不交给修复器。
+可选一次 JSON 语法/结构修复；语义缺项不交给修复器。
 """
 
 from __future__ import annotations
@@ -67,11 +67,16 @@ def parse_llm_json(
     kind: str,
     timeout_sec: float = 90.0,
     allow_repair: bool = True,
+    db: Session | None = None,
+    user_id: str | None = None,
+    job_id: str | None = None,
+    project_id: str | None = None,
 ) -> tuple[T, LlmResult, RenderedPrompt, str]:
     """返回 (dto, 主调用结果, 主 rendered, validation_status)。
 
     validation_status: pass | repaired
     finish_reason=length 直接失败；校验失败时至多一次 syntax_repair。
+    修复调用单独记 UsageLog（operation=json_syntax_repair），不并入主行。
     """
     llm_out = chat_rendered(
         resolved=resolved, rendered=rendered, timeout_sec=timeout_sec
@@ -94,25 +99,29 @@ def parse_llm_json(
             rendered=repair_rendered,
             timeout_sec=min(timeout_sec, 60.0),
         )
+        # JSON 修复独立记账，不与主调用 token 合并
+        if db is not None:
+            try:
+                record_parse_usage(
+                    db,
+                    user_id=user_id,
+                    resolved=resolved,
+                    rendered=repair_rendered,
+                    llm_out=repair_out,
+                    operation="json_syntax_repair",
+                    status="succeeded",
+                    job_id=job_id,
+                    project_id=project_id,
+                    validation_status="repaired",
+                )
+            except Exception:  # noqa: BLE001
+                pass
         reject_if_finish_length(repair_out, kind=f"{kind}修复")
         dto = extract_and_validate_object(
             repair_out.content or "", model=model, kind=kind
         )
-        merged = LlmResult(
-            content=repair_out.content,
-            usage=LlmUsage(
-                prompt_tokens=llm_out.usage.prompt_tokens
-                + repair_out.usage.prompt_tokens,
-                completion_tokens=llm_out.usage.completion_tokens
-                + repair_out.usage.completion_tokens,
-                total_tokens=llm_out.usage.total_tokens + repair_out.usage.total_tokens,
-            ),
-            ttft_ms=llm_out.ttft_ms,
-            duration_ms=(llm_out.duration_ms or 0) + (repair_out.duration_ms or 0),
-            finish_reason=repair_out.finish_reason,
-            retries=llm_out.retries + repair_out.retries + 1,
-        )
-        return dto, merged, rendered, "repaired"
+        # 主结果仍返回原始主调用用量；业务侧另有 repair 行
+        return dto, llm_out, rendered, "repaired"
 
 
 def record_parse_usage(

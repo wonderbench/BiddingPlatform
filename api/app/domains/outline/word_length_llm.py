@@ -16,7 +16,10 @@ from app.domains.jobs.progress import publish_job_progress
 from app.domains.outline.llm_schemas import WordLengthLlmOutput
 from app.domains.outline.models import OutlineNode
 from app.domains.outline.repository import OutlineRepository
-from app.domains.outline.word_length import SEGMENT_WORD_GEARS, snap_gear
+from app.domains.outline.word_length import (
+    SMART_SEGMENT_WORD_GEARS,
+    clamp_smart_gear,
+)
 from app.domains.parse.models import ParseResult
 from app.domains.parse.score_items import normalize_score_items
 from app.domains.plan.context_budget import format_score_short_index
@@ -31,8 +34,9 @@ from app.integrations.llm.prompts.outline import render_outline_word_length
 logger = logging.getLogger(__name__)
 
 _BATCH_SIZE = 10
-_GEARS_CSV = ", ".join(str(g) for g in SEGMENT_WORD_GEARS)
-_ALLOWED = set(SEGMENT_WORD_GEARS)
+# LLM allowlist 仅开放 ≤3600 档，避免智能路径分配超长单叶
+_GEARS_CSV = ", ".join(str(g) for g in SMART_SEGMENT_WORD_GEARS)
+_ALLOWED = set(SMART_SEGMENT_WORD_GEARS)
 
 
 def _leaf_path(node: OutlineNode, by_id: dict[str, OutlineNode]) -> str:
@@ -150,7 +154,7 @@ def assign_gears_via_llm(
                     continue
                 if item.gear not in _ALLOWED:
                     continue
-                gear = snap_gear(int(item.gear))
+                gear, _clamped = clamp_smart_gear(int(item.gear))
                 basis = (item.basis or "").strip()
                 assignments[nid] = (gear, basis)
             record_usage(

@@ -5,6 +5,7 @@ from __future__ import annotations
 from app.integrations.llm.prompts.base import (
     COMMON_EXTRACT_GUARD,
     PromptSpec,
+    PromptVersionUnavailableError,
     RenderedPrompt,
     build_rendered_prompt,
     fill_common_system_guard,
@@ -341,6 +342,14 @@ def build_outline_system(basis_mode: str, *, max_level: int = 5) -> str:
     )
 
 
+def _outline_spec(key: str, version: str | None = None) -> PromptSpec:
+    ver = version or CURRENT[key]
+    spec = SPECS.get((key, ver))
+    if spec is None:
+        raise PromptVersionUnavailableError(key, ver)
+    return spec
+
+
 def render_outline_generate(
     *,
     catalog_basis: str = "",
@@ -364,8 +373,10 @@ def render_outline_generate(
     max_level: int = 5,
     temperature: float | None = None,
     max_tokens: int | None = None,
+    version: str | None = None,
 ) -> RenderedPrompt:
-    """装配 outline.generate v2；旧 user_content 路径仍注入 Profile。"""
+    """装配 outline.generate；version=None 用 CURRENT。"""
+    spec = _outline_spec("outline.generate", version)
     lo, hi = node_count_budget(chapter_count)
     if node_count_min is not None:
         lo = int(node_count_min)
@@ -373,7 +384,7 @@ def render_outline_generate(
         hi = int(node_count_max)
     depth = max(3, min(6, int(target_depth or max_level or 4)))
     system, profile_ver, profile_lbl = _industry_system(
-        OUTLINE_GENERATE_V2,
+        spec,
         biz_type=biz_type,
         biz_subtype=biz_subtype,
         biz_detail=biz_detail,
@@ -386,7 +397,7 @@ def render_outline_generate(
     tokens = max_tokens or outline_max_tokens(hi)
     if user_content is not None:
         return build_rendered_prompt(
-            OUTLINE_GENERATE_V2,
+            spec,
             system_content=system,
             user_content=user_content,
             temperature=temperature,
@@ -398,7 +409,7 @@ def render_outline_generate(
         "<USER_REQUIREMENTS>\n（无）\n</USER_REQUIREMENTS>"
     )
     user = _fill(
-        OUTLINE_GENERATE_V2.user_template,
+        spec.user_template,
         scope_mode=scope_mode,
         basis_mode=basis_mode or "score",
         catalog_style=catalog_style or "通用",
@@ -413,7 +424,7 @@ def render_outline_generate(
         user_requirements_block=req_block,
     )
     return build_rendered_prompt(
-        OUTLINE_GENERATE_V2,
+        spec,
         system_content=system,
         user_content=user,
         temperature=temperature,
@@ -497,9 +508,11 @@ def render_outline_directions(
     biz_detail: str | None = None,
     temperature: float | None = None,
     max_tokens: int | None = None,
+    version: str | None = None,
 ) -> RenderedPrompt:
+    spec = _outline_spec("outline.directions", version)
     system, profile_ver, profile_lbl = _industry_system(
-        OUTLINE_DIRECTIONS_V2,
+        spec,
         biz_type=biz_type,
         biz_subtype=biz_subtype,
         biz_detail=biz_detail,
@@ -512,7 +525,7 @@ def render_outline_directions(
         "<USER_REQUIREMENTS>\n（无）\n</USER_REQUIREMENTS>"
     )
     user = _fill(
-        OUTLINE_DIRECTIONS_V2.user_template,
+        spec.user_template,
         chapters_payload_fenced=fence_untrusted(chapters_payload, name="chapters_payload"),
         plan_excerpt_fenced=fence_untrusted(plan_excerpt or "（无）", name="plan_excerpt"),
         relevant_context_fenced=fence_untrusted(
@@ -522,7 +535,7 @@ def render_outline_directions(
     )
     tokens = max_tokens or directions_max_tokens(chapter_count)
     return build_rendered_prompt(
-        OUTLINE_DIRECTIONS_V2,
+        spec,
         system_content=system,
         user_content=user,
         temperature=temperature,
@@ -608,8 +621,10 @@ def render_outline_ai_edit(
     all_l1: bool = False,
     temperature: float | None = None,
     max_tokens: int | None = None,
+    version: str | None = None,
 ) -> RenderedPrompt:
-    """装配 outline.ai_edit v2。"""
+    """装配 outline.ai_edit；version=None 用 CURRENT。"""
+    spec = _outline_spec("outline.ai_edit", version)
     constraint_tpl = _AI_EDIT_ACTION_CONSTRAINTS.get(
         action, _AI_EDIT_ACTION_CONSTRAINTS["differentiate"]
     )
@@ -619,7 +634,7 @@ def render_outline_ai_edit(
         max_depth=str(max(1, int(max_depth))),
     )
     system, profile_ver, profile_lbl = _industry_system(
-        OUTLINE_AI_EDIT_V2,
+        spec,
         biz_type=biz_type,
         biz_subtype=biz_subtype,
         biz_detail=biz_detail,
@@ -629,7 +644,7 @@ def render_outline_ai_edit(
         "<USER_REQUIREMENTS>\n（无）\n</USER_REQUIREMENTS>"
     )
     user = _fill(
-        OUTLINE_AI_EDIT_V2.user_template,
+        spec.user_template,
         outline_scope_fenced=fence_untrusted(outline_scope or "（空）", name="outline_scope"),
         outline_basis_fenced=fence_untrusted(outline_basis or "（无）", name="outline_basis"),
         hard_facts_fenced=fence_untrusted(hard_facts or "（无）", name="hard_facts"),
@@ -637,7 +652,7 @@ def render_outline_ai_edit(
     )
     tokens = max_tokens or ai_edit_max_tokens(action, count=count, all_l1=all_l1)
     return build_rendered_prompt(
-        OUTLINE_AI_EDIT_V2,
+        spec,
         system_content=system,
         user_content=user,
         temperature=temperature,

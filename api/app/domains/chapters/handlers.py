@@ -26,10 +26,12 @@ from app.domains.projects.models import Project
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
-from app.integrations.llm.base import LlmError
+from app.integrations.llm.base import ChatMessage, LlmError
 from app.integrations.llm.credentials import resolve_llm_for_user, ResolvedLlm
 from app.integrations.llm import openai_compat
 from app.integrations.llm.cost_estimate import estimate_cost_cny, tokens_per_sec
+from app.integrations.llm.prompts import resolve_job_prompt_snapshot
+from app.integrations.llm.prompts.base import PromptVersionUnavailableError
 from app.integrations.llm.prompts.chapter import (
     assert_single_request_target,
     chapter_max_tokens_for_chars,
@@ -42,7 +44,9 @@ from app.integrations.llm.prompts.chapter import (
 from app.integrations.llm.prompts.fence import fence_untrusted
 from app.domains.outline.score_coverage import compute_score_coverage
 from app.domains.chapters.validators import (
+    collect_fact_allowlist,
     count_content_chars,
+    is_repairable_only,
     validate_chapter_markdown,
     validate_chapter_rewrite,
 )
@@ -142,6 +146,8 @@ def _chapter_quality_flags(
     finish_reason: str | None = None,
     prior_content: str | None = None,
     rewrite: bool = False,
+    fact_allowlist: set[str] | None = None,
+    repair_count: int = 0,
 ) -> dict:
     """结构化质量结果（§7）；failed 时由调用方拒绝发布。"""
     meta = write_meta if isinstance(write_meta, dict) else {}
@@ -160,6 +166,8 @@ def _chapter_quality_flags(
         allow_chart=bool(meta.get("chart")),
         allow_image=bool(meta.get("image")),
         finish_reason=finish_reason,
+        fact_allowlist=fact_allowlist,
+        repair_count=repair_count,
     )
     if rewrite:
         result = validate_chapter_rewrite(
@@ -168,6 +176,48 @@ def _chapter_quality_flags(
     else:
         result = validate_chapter_markdown(content, **kwargs)
     return result.to_dict()
+
+
+def _attempt_markdown_repair(
+    *,
+    resolved: ResolvedLlm,
+    content: str,
+    flags: list[str],
+    node_title: str,
+    max_tokens: int,
+) -> str:
+    """对可修复标志做一次定向 Markdown 修复（不走完整 rewrite 注册表）。"""
+    flag_text = "、".join(flags) if flags else "格式问题"
+    messages = [
+        ChatMessage(
+            role="system",
+            content=(
+                "你是投标正文 Markdown 校对助手。仅修复用户指出的问题，"
+                "不得新增招文未给出的标准号、金额、日期或百分比；"
+                "不得改写无关段落；输出完整修订后的本章 Markdown 正文。"
+            ),
+        ),
+        ChatMessage(
+            role="user",
+            content=(
+                f"章节标题：{node_title}\n"
+                f"待修复标志：{flag_text}\n\n"
+                f"原文：\n{content}"
+            ),
+        ),
+    ]
+    llm_out = openai_compat.chat(
+        messages=messages,
+        model=resolved.model_id,
+        base_url=resolved.base_url,
+        api_key=resolved.api_key,
+        temperature=0.1,
+        max_tokens=min(max_tokens, 4800),
+        timeout_sec=90.0,
+    )
+    if (llm_out.finish_reason or "").strip().lower() == "length":
+        raise LlmError("定向修复输出被截断，正文未发布")
+    return (llm_out.content or "").strip()
 
 
 def _node_title(nodes: dict[str, OutlineNode], node_id: str) -> str:
@@ -297,6 +347,11 @@ def _generate_chapter_content(
     shared_resolved: ResolvedLlm | None = None,
     shared_parse_ctx: str | None = None,
     shared_plan_ctx: str | None = None,
+    prompt_version: str | None = None,
+    snapshot_biz_type: str | None = None,
+    snapshot_biz_subtype: str | None = None,
+    snapshot_biz_detail: str | None = None,
+    use_snapshot_biz: bool = False,
 ) -> tuple[str, list, dict]:
     if shared_resolved is not None:
         resolved = shared_resolved
@@ -391,6 +446,13 @@ def _generate_chapter_content(
     biz_type = getattr(project, "biz_type", None) if project else None
     biz_subtype = getattr(project, "biz_subtype", None) if project else None
     biz_detail = getattr(project, "biz_detail", None) if project else None
+    if use_snapshot_biz:
+        if snapshot_biz_type is not None:
+            biz_type = snapshot_biz_type
+        if snapshot_biz_subtype is not None:
+            biz_subtype = snapshot_biz_subtype
+        if snapshot_biz_detail is not None:
+            biz_detail = snapshot_biz_detail
     context_truncated = (
         "已截断" in plan_ctx
         or "已截断" in parse_ctx
@@ -398,6 +460,15 @@ def _generate_chapter_content(
         or "已截断" in knowledge_ctx
     )
     max_tokens = chapter_max_tokens_for_chars(max_c or 2400)
+
+    # 事实 allowlist：规划+招文+评分+知识（+重写原文）
+    fact_allowlist = collect_fact_allowlist(
+        plan_ctx,
+        parse_ctx,
+        score_body,
+        knowledge_ctx,
+        prior_text if rewrite else "",
+    )
 
     if rewrite:
         tender_and_scores = (
@@ -420,6 +491,7 @@ def _generate_chapter_content(
             biz_detail=biz_detail,
             max_tokens=max_tokens,
             context_truncated=context_truncated,
+            version=prompt_version,
         )
     else:
         rendered = render_chapter_write(
@@ -439,6 +511,7 @@ def _generate_chapter_content(
             biz_detail=biz_detail,
             max_tokens=max_tokens,
             context_truncated=context_truncated,
+            version=prompt_version,
         )
     messages = list(rendered.messages)
     operation = "rewrite_chapter" if rewrite else "write_chapter"
@@ -540,15 +613,54 @@ def _generate_chapter_content(
     if (llm_out.finish_reason or "").strip().lower() == "length":
         raise LlmError("模型输出被截断（finish_reason=length），正文未发布")
 
+    content = llm_out.content or ""
+    repair_count = 0
     quality = _chapter_quality_flags(
-        llm_out.content or "",
+        content,
         node_title,
         target_words,
         write_meta=write_meta,
         finish_reason=llm_out.finish_reason,
         prior_content=prior_text if rewrite else None,
         rewrite=rewrite,
+        fact_allowlist=fact_allowlist,
+        repair_count=repair_count,
     )
+    # 仅可修复问题时尝试一次定向修复
+    if quality.get("status") == "failed":
+        from app.domains.chapters.validators import ChapterMarkdownValidation
+
+        probe = ChapterMarkdownValidation(
+            status=quality.get("status") or "failed",
+            flags=list(quality.get("flags") or []),
+            repair_count=repair_count,
+        )
+        if is_repairable_only(probe):
+            try:
+                content = _attempt_markdown_repair(
+                    resolved=resolved,
+                    content=content,
+                    flags=list(quality.get("flags") or []),
+                    node_title=node_title,
+                    max_tokens=rendered.max_tokens,
+                )
+                repair_count = 1
+                quality = _chapter_quality_flags(
+                    content,
+                    node_title,
+                    target_words,
+                    write_meta=write_meta,
+                    finish_reason=None,
+                    prior_content=prior_text if rewrite else None,
+                    rewrite=rewrite,
+                    fact_allowlist=fact_allowlist,
+                    repair_count=repair_count,
+                )
+            except LlmError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                raise LlmError(f"定向修复失败：{exc}") from exc
+
     if quality.get("status") == "failed":
         raise LlmError(
             "正文校验未通过：" + "；".join(quality.get("flags") or ["unknown"])
@@ -574,8 +686,9 @@ def _generate_chapter_content(
         "total_tokens": llm_out.usage.total_tokens,
         "quality": quality,
         "industry_profile_version": rendered.industry_profile_version,
+        "repair_count": repair_count,
     }
-    return llm_out.content, knowledge_hits, metrics
+    return content, knowledge_hits, metrics
 
 
 
@@ -654,6 +767,10 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
         raise ChapterJobError("Job 缺少 user_id")
 
     payload = json.loads(job.payload_json or "{}")
+    try:
+        snapshot = resolve_job_prompt_snapshot(payload, "chapter.write")
+    except PromptVersionUnavailableError as exc:
+        raise ChapterJobError(exc.message) from exc
     node_ids: list[str] | None = payload.get("node_ids")
     force = bool(payload.get("force"))
     model_ref_override = payload.get("model_ref")
@@ -761,6 +878,11 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
                     shared_resolved=shared_resolved,
                     shared_parse_ctx=shared_parse_ctx,
                     shared_plan_ctx=shared_plan_ctx,
+                    prompt_version=snapshot.version,
+                    snapshot_biz_type=snapshot.biz_type,
+                    snapshot_biz_subtype=snapshot.biz_subtype,
+                    snapshot_biz_detail=snapshot.biz_detail,
+                    use_snapshot_biz=not snapshot.resolved_at_execution,
                 )
                 try:
                     assert_can_publish(
@@ -847,6 +969,10 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
         result["knowledge_hits_by_chapter"] = knowledge_hits_by_chapter
     if errors:
         result["errors"] = errors
+    if snapshot.resolved_at_execution:
+        result["resolved_at_execution"] = True
+    result["prompt_key"] = snapshot.key
+    result["prompt_version"] = snapshot.version
     return result
 
 
@@ -859,6 +985,10 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
         raise ChapterJobError("Job 缺少 user_id")
 
     payload = json.loads(job.payload_json or "{}")
+    try:
+        snapshot = resolve_job_prompt_snapshot(payload, "chapter.rewrite")
+    except PromptVersionUnavailableError as exc:
+        raise ChapterJobError(exc.message) from exc
     chapter_id = payload.get("chapter_id")
     if not chapter_id:
         raise ChapterJobError("Job 缺少 chapter_id")
@@ -903,6 +1033,11 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
             job_id=job.id,
             outline_node_id=chapter.outline_node_id,
             node_path=node_path,
+            prompt_version=snapshot.version,
+            snapshot_biz_type=snapshot.biz_type,
+            snapshot_biz_subtype=snapshot.biz_subtype,
+            snapshot_biz_detail=snapshot.biz_detail,
+            use_snapshot_biz=not snapshot.resolved_at_execution,
         )
         if _job_cancel_requested(db, job.id):
             _revert_rewrite_generating()
@@ -937,7 +1072,7 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
         raise ChapterJobError("章节重写失败") from exc
 
     q_result = metrics.get("quality") or {}
-    return {
+    out = {
         "chapter_id": chapter_id,
         "chars": len(chapter.content_md),
         "knowledge_hits": [{"id": h.id, "title": h.title} for h in kb_hits],
@@ -945,3 +1080,6 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
         "quality": q_result,
         **metrics,
     }
+    if snapshot.resolved_at_execution:
+        out["resolved_at_execution"] = True
+    return out

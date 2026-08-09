@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import Any
+
 from app.integrations.llm.prompts.base import (
     COMMON_EXTRACT_GUARD,
     COMMON_SYSTEM_GUARD,
@@ -111,6 +114,56 @@ def build_prompt_snapshot(
     }
 
 
+def _opt_str(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+@dataclass(frozen=True)
+class ResolvedPromptSnapshot:
+    """Worker 消费 Job prompt_snapshot 的解析结果（§9.3）。"""
+
+    key: str
+    version: str
+    biz_type: str | None = None
+    biz_subtype: str | None = None
+    biz_detail: str | None = None
+    industry_profile_version: str | None = None
+    resolved_at_execution: bool = False
+
+
+def resolve_job_prompt_snapshot(
+    payload: dict | None,
+    default_key: str,
+) -> ResolvedPromptSnapshot:
+    """从 Job payload 解析 Prompt 版本；有快照则精确命中，禁止静默换 CURRENT。"""
+    raw = (payload or {}).get("prompt_snapshot") if isinstance(payload, dict) else None
+    if isinstance(raw, dict):
+        key = _opt_str(raw.get("key")) or default_key
+        version = _opt_str(raw.get("version"))
+        if version:
+            # 显式版本必须精确存在；缺失则抛 PromptVersionUnavailableError
+            spec = get_prompt(key, version)
+            return ResolvedPromptSnapshot(
+                key=spec.key,
+                version=spec.version,
+                biz_type=_opt_str(raw.get("effective_biz_type")),
+                biz_subtype=_opt_str(raw.get("effective_biz_subtype")),
+                biz_detail=_opt_str(raw.get("effective_biz_detail")),
+                industry_profile_version=_opt_str(raw.get("industry_profile_version")),
+                resolved_at_execution=False,
+            )
+    # 历史 Job 无快照：执行时解析 CURRENT，并标记 resolved_at_execution
+    spec = get_prompt(default_key)
+    return ResolvedPromptSnapshot(
+        key=spec.key,
+        version=spec.version,
+        resolved_at_execution=True,
+    )
+
+
 __all__ = [
     "COMMON_EXTRACT_GUARD",
     "COMMON_SYSTEM_GUARD",
@@ -119,6 +172,7 @@ __all__ = [
     "PromptSpec",
     "PromptVersionUnavailableError",
     "RenderedPrompt",
+    "ResolvedPromptSnapshot",
     "SPECS",
     "assemble_context_blocks",
     "build_outline_system",
@@ -152,6 +206,7 @@ __all__ = [
     "render_score_extract",
     "render_tech_dir_extract",
     "render_toc_format",
+    "resolve_job_prompt_snapshot",
     "resolve_max_tokens",
     "wrap_user_requirements",
 ]

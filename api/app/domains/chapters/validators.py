@@ -28,6 +28,29 @@ _PROTECTED_FACT = re.compile(
     r"[A-Z]{1,6}[-_]?\d{2,}(?:[-_/]\d+)*"
     r")"
 )
+_WS = re.compile(r"\s+")
+
+# 可一次定向修复的标志（§7 repairable）；不含 finish_reason/编造/空文等 fatal
+REPAIRABLE_FLAGS = frozenset(
+    {
+        "overshoot_gt_110",
+        "undershoot_lt_90",
+        "gfm_table_missing_separator",
+        "leading_heading_eq_title",
+    }
+)
+NON_REPAIRABLE_FATAL_FLAGS = frozenset(
+    {
+        "finish_reason_length",
+        "empty_content",
+        "unsupported_number",
+        "protected_facts_lost",
+        "unsupported_mermaid",
+        "overshoot_gt_120",
+        "external_image_url",
+        "forbidden_h1_or_h2",
+    }
+)
 
 
 @dataclass
@@ -59,6 +82,10 @@ def count_content_chars(text: str) -> int:
 
 def _title_norm(title: str) -> str:
     return _LEADING_NUM.sub("", (title or "").strip()).strip()
+
+
+def _normalize_fact(text: str) -> str:
+    return _WS.sub("", (text or "").strip())
 
 
 def _check_gfm_tables(text: str) -> list[str]:
@@ -94,6 +121,64 @@ def extract_protected_facts(text: str) -> set[str]:
     return {m.group(0).strip() for m in _PROTECTED_FACT.finditer(text or "") if m.group(0).strip()}
 
 
+def collect_fact_allowlist(*contexts: str) -> set[str]:
+    """合并多段上下文中的硬事实为 allowlist。"""
+    out: set[str] = set()
+    for ctx in contexts:
+        out |= extract_protected_facts(ctx or "")
+    return out
+
+
+def find_unsupported_facts(output: str, allowlist: set[str]) -> list[str]:
+    """输出中出现、但 allowlist 未覆盖的硬事实（轻量子串/集合匹配）。"""
+    facts = extract_protected_facts(output)
+    if not facts:
+        return []
+    allow_norm = {_normalize_fact(x) for x in allowlist if _normalize_fact(x)}
+    joined_norm = "".join(sorted(allow_norm))
+    allow_text = " ".join(allowlist)
+    unsupported: list[str] = []
+    for fact in sorted(facts):
+        nf = _normalize_fact(fact)
+        if not nf:
+            continue
+        if nf in allow_norm:
+            continue
+        if nf in joined_norm:
+            continue
+        if fact in allow_text:
+            continue
+        unsupported.append(fact)
+    return unsupported
+
+
+def is_repairable_only(result: ChapterMarkdownValidation) -> bool:
+    """仅含可修复标志时允许一次定向修复；含非修复 fatal 则否。"""
+    flags = set(result.flags)
+    if not flags:
+        return False
+    if flags & NON_REPAIRABLE_FATAL_FLAGS:
+        return False
+    soft_ok = REPAIRABLE_FLAGS | {
+        "score_coverage_low",
+        "placeholder_若干",
+        "placeholder_相关规定",
+        "unexpected_table",
+        "unexpected_chart_placeholder",
+        "unexpected_image_placeholder",
+        "too_many_chart_placeholders",
+        "too_many_image_placeholders",
+        "external_url",
+        "gfm_table_too_many_cols",
+        "gfm_table_too_many_rows",
+    }
+    if result.status == "failed":
+        return bool(flags) and flags <= soft_ok
+    if result.status == "warning":
+        return bool(flags & REPAIRABLE_FLAGS)
+    return False
+
+
 def validate_chapter_markdown(
     content: str,
     *,
@@ -108,6 +193,7 @@ def validate_chapter_markdown(
     finish_reason: str | None = None,
     score_coverage: float | None = None,
     repair_count: int = 0,
+    fact_allowlist: set[str] | None = None,
 ) -> ChapterMarkdownValidation:
     """正文 Markdown 门禁：截断/空文/标题/# ## 为 failed；篇幅与格式多为 warning。"""
     flags: list[str] = []
@@ -205,6 +291,14 @@ def validate_chapter_markdown(
     if score_coverage is not None and score_coverage < 0.95:
         flags.append("score_coverage_low")
 
+    # 输出硬事实须落在 allowlist（新标准号/金额等）
+    if fact_allowlist is not None:
+        unsupported = find_unsupported_facts(body, fact_allowlist)
+        if unsupported:
+            flags.append("unsupported_number")
+            sample = "、".join(unsupported[:5])
+            errors.append(f"出现未在依据中的硬事实：{sample}")
+
     # fatal vs warning
     fatal_flags = {
         "finish_reason_length",
@@ -214,6 +308,7 @@ def validate_chapter_markdown(
         "unsupported_mermaid",
         "external_image_url",
         "overshoot_gt_120",
+        "unsupported_number",
     }
     if errors or (fatal_flags & set(flags)):
         status: Status = "failed"
@@ -247,6 +342,7 @@ def validate_chapter_rewrite(
     finish_reason: str | None = None,
     score_coverage: float | None = None,
     repair_count: int = 0,
+    fact_allowlist: set[str] | None = None,
 ) -> ChapterMarkdownValidation:
     """重写校验：通用 Markdown + 受保护硬事实不得无依据丢失。"""
     result = validate_chapter_markdown(
@@ -262,6 +358,7 @@ def validate_chapter_rewrite(
         finish_reason=finish_reason,
         score_coverage=score_coverage,
         repair_count=repair_count,
+        fact_allowlist=fact_allowlist,
     )
     prior_facts = extract_protected_facts(prior_content)
     if not prior_facts:

@@ -8,6 +8,7 @@ from typing import Any, Literal
 from app.integrations.llm.prompts.base import (
     COMMON_EXTRACT_GUARD,
     PromptSpec,
+    PromptVersionUnavailableError,
     RenderedPrompt,
     build_rendered_prompt,
     fill_common_system_guard,
@@ -441,6 +442,14 @@ def _industry_pack(
     return guard, (profile.version if profile else None), industry_profile_label(biz_type)
 
 
+def _chapter_spec(key: str, version: str | None = None) -> PromptSpec:
+    ver = version or CURRENT[key]
+    spec = SPECS.get((key, ver))
+    if spec is None:
+        raise PromptVersionUnavailableError(key, ver)
+    return spec
+
+
 def render_chapter_write(
     *,
     chapter_path: str = "",
@@ -466,13 +475,15 @@ def render_chapter_write(
     industry_profile_version: str | None = None,
     industry_profile_label: str | None = None,
     context_truncated: bool = False,
+    version: str | None = None,
 ) -> RenderedPrompt:
-    """装配 chapter.write CURRENT（v5）。"""
+    """装配 chapter.write；version=None 用 CURRENT。"""
+    spec = _chapter_spec("chapter.write", version)
     guard, profile_ver, profile_lbl = _industry_pack(biz_type, biz_subtype, biz_detail)
     profile_ver = industry_profile_version or profile_ver
     profile_lbl = industry_profile_label or profile_lbl
     system = _fill(
-        CHAPTER_WRITE_V5.system_template,
+        spec.system_template,
         common_system_guard=guard,
         format_contract=format_contract or "（无额外媒体约束）",
         target_chars_min=str(target_chars_min or "（按内容完整为准）"),
@@ -484,7 +495,7 @@ def render_chapter_write(
     if user_content is not None:
         # 旧路径：整段 user + 可选 system_tail
         return build_rendered_prompt(
-            CHAPTER_WRITE_V5,
+            spec,
             system_content=system + (system_tail or ""),
             user_content=user_content,
             temperature=temperature,
@@ -498,7 +509,7 @@ def render_chapter_write(
         "<USER_REQUIREMENTS>\n（无）\n</USER_REQUIREMENTS>"
     )
     user = _fill(
-        CHAPTER_WRITE_V5.user_template,
+        spec.user_template,
         chapter_path_fenced=fence_untrusted(chapter_path or "（无）", name="chapter_path"),
         chapter_title_fenced=fence_untrusted(chapter_title or "（无）", name="chapter_title"),
         write_settings_fenced=fence_untrusted(write_settings or "（无）", name="write_settings"),
@@ -511,7 +522,7 @@ def render_chapter_write(
         user_requirements_block=req_block,
     )
     return build_rendered_prompt(
-        CHAPTER_WRITE_V5,
+        spec,
         system_content=system,
         user_content=user,
         temperature=temperature,
@@ -545,13 +556,15 @@ def render_chapter_rewrite(
     industry_profile_version: str | None = None,
     industry_profile_label: str | None = None,
     context_truncated: bool = False,
+    version: str | None = None,
 ) -> RenderedPrompt:
-    """装配 chapter.rewrite CURRENT（v4）。"""
+    """装配 chapter.rewrite；version=None 用 CURRENT。"""
+    spec = _chapter_spec("chapter.rewrite", version)
     guard, profile_ver, profile_lbl = _industry_pack(biz_type, biz_subtype, biz_detail)
     profile_ver = industry_profile_version or profile_ver
     profile_lbl = industry_profile_label or profile_lbl
     system = _fill(
-        CHAPTER_REWRITE_V4.system_template,
+        spec.system_template,
         common_system_guard=guard,
         format_contract=format_contract or "（无额外媒体约束）",
         target_chars_min=str(target_chars_min or "（按原文相近）"),
@@ -562,7 +575,7 @@ def render_chapter_rewrite(
 
     if user_content is not None:
         return build_rendered_prompt(
-            CHAPTER_REWRITE_V4,
+            spec,
             system_content=system + (system_tail or ""),
             user_content=user_content,
             temperature=temperature,
@@ -576,7 +589,7 @@ def render_chapter_rewrite(
         "<USER_REQUIREMENTS>\n（按通用重写要求改进）\n</USER_REQUIREMENTS>"
     )
     user = _fill(
-        CHAPTER_REWRITE_V4.user_template,
+        spec.user_template,
         chapter_path_fenced=fence_untrusted(chapter_path or "（无）", name="chapter_path"),
         chapter_title_fenced=fence_untrusted(chapter_title or "（无）", name="chapter_title"),
         user_requirements_block=req_block,
@@ -590,7 +603,7 @@ def render_chapter_rewrite(
         prior_content_fenced=fence_untrusted(prior_content or "（无）", name="prior"),
     )
     return build_rendered_prompt(
-        CHAPTER_REWRITE_V4,
+        spec,
         system_content=system,
         user_content=user,
         temperature=temperature,
