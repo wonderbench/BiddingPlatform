@@ -21,7 +21,6 @@ from app.domains.parse.service import upsert_parse_result
 from app.domains.parse.structure import extract_structure_from_markdown
 from app.domains.parse.score_extract import enrich_structure_with_llm_scores
 from app.domains.parse.overview_extract import enrich_structure_with_llm_overview
-from app.domains.parse.tech_dir_extract import enrich_structure_with_llm_tech_dir
 from app.domains.parse.score_items import normalize_score_items
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
@@ -72,7 +71,7 @@ def _checkpoint(
 
 
 def _fill_tech_dir_from_scores(structure: dict) -> dict:
-    """无目录模板时，用评分项名称作为技术标目录依据（写标默认路径）。"""
+    """无目录模板时，用「技术类」评分项名称作为技术标目录依据。"""
     overview = dict(structure.get("overview") or {})
     existing = overview.get("tech_dir")
     if isinstance(existing, list) and any(str(x).strip() for x in existing):
@@ -80,9 +79,15 @@ def _fill_tech_dir_from_scores(structure: dict) -> dict:
     scores = structure.get("scores") if isinstance(structure.get("scores"), list) else []
     names: list[str] = []
     seen: set[str] = set()
+    categorized = False
     for item in scores:
         if not isinstance(item, dict):
             continue
+        cat = str(item.get("category") or "").strip().lower()
+        if cat:
+            categorized = True
+            if cat != "tech":
+                continue
         name = str(item.get("name") or "").strip()
         if not name or name in seen:
             continue
@@ -90,6 +95,9 @@ def _fill_tech_dir_from_scores(structure: dict) -> dict:
         names.append(name)
         if len(names) >= 40:
             break
+    # 已有 category 却无 tech 项 → 不回退灌入报价/商务
+    if categorized and not names:
+        return structure
     if not names:
         return structure
     overview["tech_dir"] = names
@@ -99,6 +107,39 @@ def _fill_tech_dir_from_scores(structure: dict) -> dict:
     quality["tech_dir_count"] = len(names)
     structure = dict(structure)
     structure["overview"] = overview
+    structure["quality"] = quality
+    return structure
+
+
+def _preserve_prior_scores_on_failure(
+    db: Session,
+    project_id: str,
+    structure: dict,
+) -> dict:
+    """P5：本次评分失败/空结果时，不覆盖库内已成功评分。"""
+    scores = structure.get("scores") if isinstance(structure.get("scores"), list) else []
+    if scores:
+        return structure
+    quality = dict(structure.get("quality") or {})
+    extract = quality.get("score_extract")
+    if extract in ("skipped_light", "preserved", "table", "llm"):
+        return structure
+    row = db.get(ParseResult, project_id) if project_id else None
+    if row is None:
+        return structure
+    try:
+        old_scores = json.loads(row.scores_json or "[]")
+        old_veto = json.loads(row.veto_json or "[]")
+    except json.JSONDecodeError:
+        return structure
+    if not isinstance(old_scores, list) or not old_scores:
+        return structure
+    structure = dict(structure)
+    structure["scores"] = normalize_score_items(old_scores)
+    if isinstance(old_veto, list) and old_veto:
+        structure["veto"] = normalize_score_items(old_veto)
+    quality["score_extract"] = "preserved_on_fail"
+    quality["scores_preserved_on_fail"] = True
     structure["quality"] = quality
     return structure
 
@@ -113,6 +154,7 @@ def _publish_parse_result(
 ) -> str:
     """评分兜底目录 → 完成度 → 落库；返回 parse_status。"""
     structure = _annotate_absent_modules(structure)
+    structure = _preserve_prior_scores_on_failure(db, project_id, structure)
     structure = _fill_tech_dir_from_scores(structure)
     parse_status = apply_parse_completeness(structure)
     if job is not None:
@@ -260,25 +302,7 @@ def _enrich_after_heuristic(
             markdown_path=markdown_path,
             stage="overview",
         )
-        publish_parse_preview(db, job, structure, stage="tech_dir", running="tech_dir")
-        structure = enrich_structure_with_llm_tech_dir(
-            db,
-            user_id=job.user_id,
-            markdown_text=text,
-            structure=structure,
-            job_id=job.id,
-            project_id=job.project_id,
-            quality_tier=quality_tier,
-            model_ref=model_ref,
-        )
-        _checkpoint(
-            db,
-            job,
-            project_id,
-            structure,
-            markdown_path=markdown_path,
-            stage="tech_dir",
-        )
+        # P6：不再盲抽 tech_dir LLM；目录由评分 tech 分类项派生（见 _fill_tech_dir_from_scores）
 
     if preserve_scores and existing is not None:
         try:
@@ -291,8 +315,21 @@ def _enrich_after_heuristic(
             veto = []
         structure["scores"] = normalize_score_items(scores)
         structure["veto"] = normalize_score_items(veto)
+        # 库内无评分时仍尝试 HTML 表规则（零成本，不抹掉后续 preserve 语义）
+        if not structure["scores"]:
+            structure = enrich_structure_with_llm_scores(
+                db,
+                user_id=job.user_id,
+                markdown_text=text,
+                structure=structure,
+                job_id=job.id,
+                project_id=job.project_id,
+                quality_tier=quality_tier,
+                model_ref=model_ref,
+            )
         quality = dict(structure.get("quality") or {})
-        quality["score_extract"] = "preserved"
+        if quality.get("score_extract") not in ("table", "llm", "llm_empty", "failed"):
+            quality["score_extract"] = "preserved"
         quality["re_extract"] = True
         quality["quality_tier"] = quality_tier
         # light 回填只改标题/目录/清单，不抹掉已 LLM 整理的概况

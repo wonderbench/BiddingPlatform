@@ -20,8 +20,8 @@ def apply_parse_completeness(structure: dict[str, Any]) -> str:
 
     reasons: list[str] = []
     score_extract = quality.get("score_extract")
-    # 已跑评分 LLM（或明确失败）但仍无评分项
-    if score_extract in ("llm", "failed", "llm_empty") and len(scores) == 0:
+    # 已跑评分（表规则/LLM/明确失败）但仍无评分项
+    if score_extract in ("llm", "failed", "llm_empty", "table") and len(scores) == 0:
         reasons.append("empty_scores")
 
     region_chars = quality.get("overview_region_chars")
@@ -29,6 +29,9 @@ def apply_parse_completeness(structure: dict[str, Any]) -> str:
     overview_extract = quality.get("overview_extract")
     if overview_extract == "failed":
         reasons.append("overview_failed")
+    elif overview_extract == "facts_only":
+        # 事实已保留但正文未成：标 partial，便于人工确认
+        reasons.append("overview_summary_failed")
     elif (
         isinstance(region_chars, int)
         and region_chars < 800

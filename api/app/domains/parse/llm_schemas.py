@@ -101,6 +101,29 @@ class OverviewLlmOutput(_StrictModel):
         return out
 
 
+class OverviewFactsLlmOutput(_StrictModel):
+    """parse.overview.facts：仅原子事实，不含长文概况。"""
+
+    facts: OverviewFacts
+    missing_fields: list[str] = Field(default_factory=list, max_length=40)
+
+    @field_validator("missing_fields", mode="before")
+    @classmethod
+    def _missing_fields_list(cls, v: Any) -> list[str]:
+        return OverviewLlmOutput._missing_fields_list(v)
+
+
+class OverviewSummaryLlmOutput(_StrictModel):
+    """parse.overview.summary：基于已确认事实生成概况正文。"""
+
+    summary_md: str = Field(min_length=1, max_length=1800)
+
+    @field_validator("summary_md")
+    @classmethod
+    def _summary_has_unique_h1(cls, v: str) -> str:
+        return OverviewLlmOutput._summary_has_unique_h1(v)
+
+
 class OverviewChunkFact(_StrictModel):
     field: str = Field(min_length=1, max_length=64)
     value: str = Field(min_length=1, max_length=500)

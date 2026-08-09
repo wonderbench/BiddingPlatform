@@ -68,6 +68,45 @@ TOC_FORMAT_V1_SYSTEM = (
 
 # ─── v2 / chunk v1：方案 §6.1–6.5 ───
 
+_OVERVIEW_FACTS_V1_BODY = """你是招标文件事实抽取助手。只从多区域招文摘录中抽取原子事实，不写项目概况长文，不得用行业常识补全原文未出现的内容。
+
+当前工程类别只用于提醒应查找的字段，不作为事实：
+{{overview_focus}}
+
+只输出一个 JSON 对象：
+
+{
+  "facts": {
+    "project_name": null,
+    "project_no": null,
+    "purchaser": null,
+    "location": null,
+    "lot": null,
+    "scope": null,
+    "scale": null,
+    "duration": null,
+    "budget": null,
+    "standards": ["字符串"],
+    "acceptance": ["字符串"],
+    "mandatory_constraints": ["字符串"]
+  },
+  "missing_fields": ["未在摘录中找到的字段名"]
+}
+
+要求：金额、编号、期限保留原文单位与写法；同一事实只保留一次；摘录未出现的字段填 null 或列入 missing_fields。"""
+
+_OVERVIEW_SUMMARY_FROM_FACTS_V1_BODY = """你是项目概况撰写助手。仅根据已抽取的结构化事实生成概况正文，不得增加事实中没有的数字、标准、范围或承诺。
+
+只输出 JSON：
+{"summary_md": "# 项目概况\\n..."}
+
+summary_md 要求：
+1. 唯一一级标题「# 项目概况」；
+2. 可用「## 一、基本信息」等二级标题，无事实的空节省略；
+3. 全文约 800–1500 个中文字符，不超过 1800 字符；
+4. 不写写作建议或投标提示。"""
+
+
 _OVERVIEW_EXTRACT_V2_BODY = """你是招标文件事实整理助手。任务是从招文摘录中整理可供后续规划和写作使用的项目概况，不负责提出写作建议，也不得使用行业常识补全原文。
 
 当前工程类别只用于提醒应查找的字段，不作为事实：
@@ -232,6 +271,39 @@ OVERVIEW_EXTRACT_V2 = PromptSpec(
     industry_mode="overview_focus",
 )
 
+OVERVIEW_FACTS_V1 = PromptSpec(
+    key="parse.overview.facts",
+    version="v1",
+    description="多区域招文原子事实抽取",
+    system_template=_with_extract_guard(_OVERVIEW_FACTS_V1_BODY),
+    user_template=(
+        "请从以下多区域招文摘录抽取事实。\n\n"
+        "来源信息：\n{{source_metadata_fenced}}\n\n"
+        "招文证据包：\n{{tender_excerpt_fenced}}"
+    ),
+    output_kind="json",
+    temperature=0.0,
+    max_tokens_policy="parse_overview_chunk_1200",
+    validator_name="OverviewFactsLlmOutput",
+    industry_mode="overview_focus",
+)
+
+OVERVIEW_SUMMARY_FROM_FACTS_V1 = PromptSpec(
+    key="parse.overview.summary",
+    version="v1",
+    description="基于已确认事实生成概况正文",
+    system_template=_with_extract_guard(_OVERVIEW_SUMMARY_FROM_FACTS_V1_BODY),
+    user_template=(
+        "来源信息：\n{{source_metadata_fenced}}\n\n"
+        "已确认事实 JSON：\n{{facts_json_fenced}}"
+    ),
+    output_kind="json",
+    temperature=0.2,
+    max_tokens_policy="parse_overview_extract_2200",
+    validator_name="OverviewSummaryLlmOutput",
+    industry_mode="none",
+)
+
 OVERVIEW_CHUNK_V1 = PromptSpec(
     key="parse.overview.chunk",
     version="v1",
@@ -379,6 +451,8 @@ JSON_SYNTAX_REPAIR_V1 = PromptSpec(
 SPECS: dict[tuple[str, str], PromptSpec] = {
     ("parse.overview.extract", "v1"): OVERVIEW_EXTRACT_V1,
     ("parse.overview.extract", "v2"): OVERVIEW_EXTRACT_V2,
+    ("parse.overview.facts", "v1"): OVERVIEW_FACTS_V1,
+    ("parse.overview.summary", "v1"): OVERVIEW_SUMMARY_FROM_FACTS_V1,
     ("parse.overview.chunk", "v1"): OVERVIEW_CHUNK_V1,
     ("parse.overview.merge", "v1"): OVERVIEW_MERGE_V1,
     ("parse.overview.merge", "v2"): OVERVIEW_MERGE_V2,
@@ -393,6 +467,8 @@ SPECS: dict[tuple[str, str], PromptSpec] = {
 
 CURRENT: dict[str, str] = {
     "parse.overview.extract": "v2",
+    "parse.overview.facts": "v1",
+    "parse.overview.summary": "v1",
     "parse.overview.chunk": "v1",
     "parse.overview.merge": "v2",
     "parse.score.extract": "v2",
@@ -433,6 +509,50 @@ def render_overview_extract(
         max_tokens=max_tokens,
         industry_profile_version=profile_version,
         industry_profile_label=profile_label,
+    )
+
+
+def render_overview_facts(
+    *,
+    tender_excerpt: str,
+    source_metadata: str = "",
+    biz_type: str | None = None,
+    max_tokens: int | None = None,
+) -> RenderedPrompt:
+    spec = OVERVIEW_FACTS_V1
+    system, profile_version, profile_label = _render_overview_system(spec, biz_type=biz_type)
+    user = _fill(
+        spec.user_template,
+        source_metadata_fenced=fence_untrusted(source_metadata or "（无）", name="source_metadata"),
+        tender_excerpt_fenced=fence_untrusted(tender_excerpt, name="tender_excerpt"),
+    )
+    return build_rendered_prompt(
+        spec,
+        system_content=system,
+        user_content=user,
+        max_tokens=max_tokens,
+        industry_profile_version=profile_version,
+        industry_profile_label=profile_label,
+    )
+
+
+def render_overview_summary_from_facts(
+    *,
+    facts_json: str,
+    source_metadata: str = "",
+    max_tokens: int | None = None,
+) -> RenderedPrompt:
+    spec = OVERVIEW_SUMMARY_FROM_FACTS_V1
+    user = _fill(
+        spec.user_template,
+        source_metadata_fenced=fence_untrusted(source_metadata or "（无）", name="source_metadata"),
+        facts_json_fenced=fence_untrusted(facts_json, name="facts_json"),
+    )
+    return build_rendered_prompt(
+        spec,
+        system_content=spec.system_template,
+        user_content=user,
+        max_tokens=max_tokens,
     )
 
 

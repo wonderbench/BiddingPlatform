@@ -51,6 +51,10 @@ _ROAD_HINT_RE = re.compile(r"公路|道路|路面|路基")
 _SUPERVISION_HINT_RE = re.compile(r"工程监理|监理服务|监理项目|招标代理监理")
 _TESTING_HINT_RE = re.compile(r"检测|试验检测")
 _MONITORING_HINT_RE = re.compile(r"监测")
+# 子型判定用「服务形态」短语，避免采购人名「监测中心」或排斥条款「检测等服务」误触发
+_TESTING_SERVICE_RE = re.compile(r"试验检测|检测服务|检测项目|检测工程")
+_MONITORING_SERVICE_RE = re.compile(r"监测服务|监测项目|监测工程")
+_SUPERVISION_SERVICE_RE = re.compile(r"监理服务|工程监理|监理项目")
 
 
 def extract_structure_from_markdown(text: str, source_name: str | None = None) -> dict[str, Any]:
@@ -155,10 +159,24 @@ def _project_title(text: str, lines: list[str], source_name: str | None) -> str:
 
 
 def _guess_supervision_subtype(sample: str, title: str) -> str:
-    """监理检测子型轻量推断；组合优先于单子型。"""
-    hit_sup = "监理" in title or "监理" in sample[:2000]
-    hit_test = bool(_TESTING_HINT_RE.search(title) or _TESTING_HINT_RE.search(sample[:2000]))
-    hit_mon = bool(_MONITORING_HINT_RE.search(title) or _MONITORING_HINT_RE.search(sample[:2000]))
+    """监理检测子型轻量推断。
+
+    标题已是监理服务时默认「监理」；仅当正文出现明确的检测/监测「服务形态」
+    短语才升为组合或单子型，避免采购人「监测中心」等误伤。
+    """
+    title_s = title or ""
+    body = sample or ""
+    hit_sup = bool(
+        "监理" in title_s
+        or _SUPERVISION_SERVICE_RE.search(title_s)
+        or _SUPERVISION_SERVICE_RE.search(body[:8000])
+    )
+    hit_test = bool(
+        _TESTING_SERVICE_RE.search(title_s) or _TESTING_SERVICE_RE.search(body[:8000])
+    )
+    hit_mon = bool(
+        _MONITORING_SERVICE_RE.search(title_s) or _MONITORING_SERVICE_RE.search(body[:8000])
+    )
     hits = sum(1 for x in (hit_sup, hit_test, hit_mon) if x)
     if hits >= 2:
         return "组合"

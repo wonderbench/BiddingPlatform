@@ -10,7 +10,16 @@ from typing import Any
 from uuid import uuid4
 
 # 对外稳定字段；未知键忽略
-SCORE_KEYS = ("id", "name", "points", "detail", "source", "confidence", "section")
+SCORE_KEYS = (
+    "id",
+    "name",
+    "points",
+    "detail",
+    "source",
+    "confidence",
+    "section",
+    "category",  # quote|business|tech|other；目录派生用 tech
+)
 
 
 def _short_id() -> str:
@@ -59,6 +68,7 @@ def normalize_score_item(raw: Any, *, default_source: str = "manual") -> dict[st
             "source": default_source,
             "confidence": None,
             "section": None,
+            "category": None,
         }
 
     if not isinstance(raw, dict):
@@ -87,6 +97,10 @@ def normalize_score_item(raw: Any, *, default_source: str = "manual") -> dict[st
         except (TypeError, ValueError):
             confidence = None
 
+    category = str(raw.get("category") or "").strip().lower() or None
+    if category and category not in ("quote", "business", "tech", "other"):
+        category = "other"
+
     return {
         "id": item_id[:36],
         "name": (name or "未命名评分项")[:200],
@@ -95,6 +109,7 @@ def normalize_score_item(raw: Any, *, default_source: str = "manual") -> dict[st
         "source": source[:32],
         "confidence": confidence,
         "section": (str(raw.get("section") or "").strip() or None),
+        "category": category,
     }
 
 

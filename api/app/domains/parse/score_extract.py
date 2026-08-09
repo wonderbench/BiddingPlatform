@@ -18,6 +18,7 @@ from app.domains.parse.llm_call import parse_llm_json, record_parse_usage
 from app.domains.parse.llm_schemas import ScoreExtractLlmOutput
 from app.domains.parse.region_locate import pick_atx_start, pick_plain_anchor_start
 from app.domains.parse.score_items import normalize_score_items
+from app.domains.parse.score_table import classify_score_row, parse_score_tables
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.integrations.llm import openai_compat  # noqa: F401 — 测试 monkeypatch 入口
 from app.integrations.llm.base import LlmError, LlmResult, LlmUsage
@@ -225,12 +226,32 @@ def enrich_structure_with_llm_scores(
     quality_tier: str = "quality",
     model_ref: str | None = None,
 ) -> dict[str, Any]:
-    """在启发式结果上叠加 LLM 评分/否决抽取。
+    """评分抽取：HTML 表规则优先；无表时 quality 档走 LLM。
 
-    - light 档跳过（仅启发式）
     - 已有可用 scores 时跳过
-    - 无 user / 无模型配置 / LLM 失败：原样返回
+    - light 档仍可走表规则（零成本）；无表则 skipped_light
+    - LLM 全窗失败写 score_extract=failed（供 partial 门禁）
     """
+    existing = normalize_score_items(structure.get("scores") or [])
+    if existing:
+        return structure
+    if not (markdown_text or "").strip():
+        return structure
+
+    # 规则优先：MinerU HTML 评分表拆行 + 四分类（不消耗 token）
+    table = parse_score_tables(markdown_text)
+    if table["row_count"] >= 3:
+        scores = normalize_score_items(table["rows"], default_source="table")
+        structure = dict(structure)
+        structure["scores"] = scores
+        quality = dict(structure.get("quality") or {})
+        quality["score_extract"] = "table"
+        quality["score_count"] = len(scores)
+        quality["score_sum_check"] = table["sum_check"]
+        quality["score_table_count"] = table["table_count"]
+        structure["quality"] = quality
+        return structure
+
     if quality_tier == "light":
         quality = dict(structure.get("quality") or {})
         quality["score_extract"] = "skipped_light"
@@ -238,12 +259,7 @@ def enrich_structure_with_llm_scores(
         structure["quality"] = quality
         return structure
 
-    existing = normalize_score_items(structure.get("scores") or [])
-    if existing:
-        return structure
     if not user_id:
-        return structure
-    if not (markdown_text or "").strip():
         return structure
 
     defaults = SettingsAiRepository(db).get_defaults(user_id)
@@ -260,11 +276,20 @@ def enrich_structure_with_llm_scores(
         )
     except LlmError:
         logger.info("跳过 LLM 评分抽取：未配置可用模型 user=%s", user_id)
+        quality = dict(structure.get("quality") or {})
+        quality["score_extract"] = "skipped_no_model"
+        structure = dict(structure)
+        structure["quality"] = quality
         return structure
 
     region = _score_region_text(markdown_text)
     chunks = _iter_score_chunks(region)
     if not chunks:
+        quality = dict(structure.get("quality") or {})
+        quality["score_extract"] = "failed"
+        quality["score_region_chars"] = len(region)
+        structure = dict(structure)
+        structure["quality"] = quality
         return structure
 
     all_scores_raw: list[Any] = []
@@ -275,7 +300,6 @@ def enrich_structure_with_llm_scores(
     succeeded_chunks = 0
     last_rendered = None
     last_llm: LlmResult | None = None
-    validation_status = "pass"
 
     try:
         for idx, chunk in enumerate(chunks, start=1):
@@ -292,7 +316,6 @@ def enrich_structure_with_llm_scores(
                 )
             except LlmError as exc:
                 logger.warning("评分段 %s/%s 失败：%s", idx, len(chunks), exc.message)
-                # 失败窗也记一行，便于对账
                 try:
                     fail_rendered = render_score_extract(
                         score_excerpt=chunk,
@@ -318,8 +341,6 @@ def enrich_structure_with_llm_scores(
                 continue
             last_rendered = rendered
             last_llm = llm_out
-            if vstat == "repaired":
-                validation_status = "repaired"
             all_scores_raw.extend(scores_raw)
             all_veto_raw.extend(veto_raw)
             prompt_tokens += llm_out.usage.prompt_tokens
@@ -357,6 +378,11 @@ def enrich_structure_with_llm_scores(
                 completion_tokens=completion_tokens,
                 total_tokens=total_tokens,
             )
+        quality = dict(structure.get("quality") or {})
+        quality["score_extract"] = "failed"
+        quality["score_region_chars"] = len(region)
+        structure = dict(structure)
+        structure["quality"] = quality
         return structure
 
     if succeeded_chunks == 0:
@@ -373,6 +399,13 @@ def enrich_structure_with_llm_scores(
             status="failed",
             error_code="llm_error",
         )
+        quality = dict(structure.get("quality") or {})
+        quality["score_extract"] = "failed"
+        quality["score_region_chars"] = len(region)
+        quality["score_chunks"] = len(chunks)
+        quality["score_chunks_ok"] = 0
+        structure = dict(structure)
+        structure["quality"] = quality
         return structure
 
     assert last_rendered is not None and last_llm is not None
@@ -388,6 +421,12 @@ def enrich_structure_with_llm_scores(
     for item in scores:
         if item.get("confidence") is None:
             item["confidence"] = 0.7
+        if not item.get("category"):
+            item["category"] = classify_score_row(
+                str(item.get("name") or ""),
+                str(item.get("detail") or ""),
+                str(item.get("section") or ""),
+            )
     for item in veto:
         if item.get("confidence") is None:
             item["confidence"] = 0.7
@@ -396,7 +435,7 @@ def enrich_structure_with_llm_scores(
     structure["scores"] = scores
     structure["veto"] = veto
     quality = dict(structure.get("quality") or {})
-    quality["score_extract"] = "llm"
+    quality["score_extract"] = "llm" if scores else "llm_empty"
     quality["score_count"] = len(scores)
     quality["veto_count"] = len(veto)
     quality["score_chunks"] = len(chunks)
