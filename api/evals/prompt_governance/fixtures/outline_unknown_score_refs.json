@@ -1,0 +1,12 @@
+{
+  "nodes": [
+    {
+      "node_key": "n1",
+      "parent_key": null,
+      "title": "第一章 合法根节点标题",
+      "level": 1,
+      "score_refs": ["unknown_score_id"]
+    }
+  ],
+  "allowlist": ["s1", "s2"]
+}

@@ -1,0 +1,20 @@
+{
+  "scores": [
+    {
+      "section": "技术方案",
+      "name": "质量保障",
+      "points": 10,
+      "detail": "应提出可核验的质量保证措施与记录。",
+      "confidence": 0.9,
+      "evidence": "评分办法第3条"
+    }
+  ],
+  "veto": [
+    {
+      "name": "弄虚作假",
+      "detail": "提供虚假材料废标。",
+      "confidence": 0.95,
+      "evidence": "否决条款"
+    }
+  ]
+}

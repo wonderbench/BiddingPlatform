@@ -1,0 +1,8 @@
+{
+  "summary_md": "缺少一级标题的概况正文",
+  "facts": {
+    "project_name": 123,
+    "standards": "不是数组"
+  },
+  "missing_fields": []
+}

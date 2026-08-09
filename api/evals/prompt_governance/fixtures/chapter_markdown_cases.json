@@ -1,0 +1,27 @@
+{
+  "length_fail": {
+    "content": "拟按计划组织实施并形成记录闭环。",
+    "title": "质量保障",
+    "hard_max_chars": 5,
+    "expect_status": "failed",
+    "expect_flags": ["overshoot_gt_120"]
+  },
+  "illegal_table": {
+    "content": "| 项 | 值 |\n| a | b |\n\n拟按计划执行质量闭环。",
+    "title": "质量保障",
+    "allow_table": true,
+    "expect_flag": "gfm_table_missing_separator"
+  },
+  "mermaid_reject": {
+    "content": "```mermaid\ngraph TD\nA-->B\n```",
+    "title": "质量保障",
+    "expect_status": "failed",
+    "expect_flags": ["unsupported_mermaid"]
+  },
+  "placeholder_ok": {
+    "content": "拟按相关规定完善若干记录并闭环。",
+    "title": "质量保障",
+    "expect_ok": true,
+    "expect_flags": ["placeholder_若干", "placeholder_相关规定"]
+  }
+}
