@@ -14,7 +14,7 @@ from sqlalchemy.pool import StaticPool
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.domains.auth.enums import UserRole
-from app.domains.knowledge import fts
+from app.domains.knowledge import chunking, fts
 from app.domains.knowledge.matching import match_knowledge_excerpts, resolve_item_body
 from app.domains.knowledge.models import KnowledgeItem
 from app.main import app as fastapi_app
@@ -39,6 +39,7 @@ def _make_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Session:
     Base.metadata.create_all(bind=engine)
     db = sessionmaker(bind=engine, autoflush=False, autocommit=False)()
     fts.ensure_schema(db)
+    fts.ensure_chunk_schema(db)
     db.commit()
     return db
 
@@ -47,7 +48,7 @@ def _upsert_item(db: Session, item: KnowledgeItem, files_root: Path) -> None:
     db.add(item)
     db.flush()
     body = resolve_item_body(files_root, item)
-    fts.upsert_item(db, item.id, item.title, item.keywords, body)
+    chunking.index_item_text(db, item, body=body)
     db.commit()
 
 
@@ -177,6 +178,7 @@ def policy_client(
     Base.metadata.create_all(bind=engine)
     with engine.connect() as conn:
         fts.ensure_schema(conn)
+        fts.ensure_chunk_schema(conn)
         conn.commit()
     TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 

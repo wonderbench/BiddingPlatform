@@ -20,7 +20,7 @@ from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
 from app.domains.jobs.models import Job
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
-from app.domains.knowledge import fts
+from app.domains.knowledge import chunking
 from app.domains.knowledge.enums import KnowledgeStatus
 from app.domains.knowledge.matching import resolve_item_body
 from app.domains.knowledge.models import KnowledgeItem
@@ -210,8 +210,7 @@ def handle_enrich_knowledge(db: Session, job: Job) -> dict:
         item.summary = summary
 
     _assert_publish(db, job)
-    fts.ensure_schema(db)
-    fts.upsert_item(db, item.id, item.title, item.keywords, body)
+    chunking.index_item_text(db, item, body=body)
     db.commit()
 
     return {
@@ -319,8 +318,7 @@ def handle_parse_knowledge(db: Session, job: Job) -> dict:
     _assert_publish(db, job)
     item.parsed_md_path = md_rel
     item.status = KnowledgeStatus.READY.value
-    fts.ensure_schema(db)
-    fts.upsert_item(db, item.id, item.title, item.keywords, md_text)
+    chunking.index_item_text(db, item, body=md_text)
     db.flush()
 
     # create_job 会 commit；解析成功后再排队关键词摘要

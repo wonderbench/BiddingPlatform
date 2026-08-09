@@ -148,3 +148,96 @@ def rebuild_all(
         )
         count += 1
     return count
+
+
+# --- chunk 级 FTS（写作召回）；item 级 FTS 仍用于列表检索过渡期 ---
+
+_CHUNK_FTS_CREATE = """
+CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_chunk_fts USING fts5(
+    chunk_id UNINDEXED,
+    item_id UNINDEXED,
+    heading,
+    body,
+    tokenize='trigram'
+)
+"""
+
+
+def ensure_chunk_schema(db: Session | Connection) -> None:
+    """确保 chunk FTS 虚表存在。"""
+    _execute(db, _CHUNK_FTS_CREATE)
+
+
+def upsert_chunk(
+    db: Session | Connection,
+    *,
+    chunk_id: str,
+    item_id: str,
+    heading: str | None,
+    body: str | None,
+) -> None:
+    _execute(db, "DELETE FROM knowledge_chunk_fts WHERE chunk_id = :id", {"id": chunk_id})
+    _execute(
+        db,
+        """
+        INSERT INTO knowledge_chunk_fts(chunk_id, item_id, heading, body)
+        VALUES (:chunk_id, :item_id, :heading, :body)
+        """,
+        {
+            "chunk_id": chunk_id,
+            "item_id": item_id,
+            "heading": heading or "",
+            "body": body or "",
+        },
+    )
+
+
+def delete_chunks_for_item(db: Session | Connection, item_id: str) -> None:
+    _execute(db, "DELETE FROM knowledge_chunk_fts WHERE item_id = :id", {"id": item_id})
+
+
+def search_chunks(
+    db: Session | Connection,
+    query: str,
+    *,
+    item_ids: list[str] | None = None,
+    limit: int = 24,
+) -> list[tuple[str, str, float]]:
+    """chunk FTS 召回，返回 (chunk_id, item_id, bm25)；可限定 item_id 集合。"""
+    fts_q = build_fts_query(query) if query else ""
+    if not fts_q:
+        return []
+    if item_ids is not None and not item_ids:
+        return []
+
+    if item_ids is None:
+        rows = _execute(
+            db,
+            """
+            SELECT chunk_id, item_id, bm25(knowledge_chunk_fts) AS rank
+            FROM knowledge_chunk_fts
+            WHERE knowledge_chunk_fts MATCH :q
+            ORDER BY rank
+            LIMIT :limit
+            """,
+            {"q": fts_q, "limit": limit},
+        ).fetchall()
+    else:
+        # SQLite 绑定 IN 列表：逐项占位
+        placeholders = ", ".join(f":i{n}" for n in range(len(item_ids)))
+        params: dict[str, Any] = {"q": fts_q, "limit": limit}
+        for n, iid in enumerate(item_ids):
+            params[f"i{n}"] = iid
+        rows = _execute(
+            db,
+            f"""
+            SELECT chunk_id, item_id, bm25(knowledge_chunk_fts) AS rank
+            FROM knowledge_chunk_fts
+            WHERE knowledge_chunk_fts MATCH :q
+              AND item_id IN ({placeholders})
+            ORDER BY rank
+            LIMIT :limit
+            """,
+            params,
+        ).fetchall()
+    return [(str(r[0]), str(r[1]), float(r[2])) for r in rows]

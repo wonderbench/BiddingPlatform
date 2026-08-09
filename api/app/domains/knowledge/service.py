@@ -12,7 +12,7 @@ from app.core.config import get_settings
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
-from app.domains.knowledge import fts
+from app.domains.knowledge import chunking, fts
 from app.domains.knowledge.enums import CATEGORY_DIR_NAMES, KnowledgeScope, KnowledgeStatus
 from app.domains.knowledge.errors import (
     KnowledgeNotFoundError,
@@ -153,9 +153,8 @@ class KnowledgeService:
         try:
             self._repo.add(row)
             if not needs_parse:
-                fts.ensure_schema(self._db)
                 body = resolve_item_body(self._files_root, row)
-                fts.upsert_item(self._db, row.id, row.title, row.keywords, body)
+                chunking.index_item_text(self._db, row, body=body)
                 self._jobs.create_job(
                     JobCreateInput(
                         type=JobType.ENRICH_KNOWLEDGE.value,
@@ -215,9 +214,8 @@ class KnowledgeService:
 
         if ext in _TEXT_EXT:
             row.status = KnowledgeStatus.READY.value
-            fts.ensure_schema(self._db)
             body = resolve_item_body(self._files_root, row)
-            fts.upsert_item(self._db, row.id, row.title, row.keywords, body)
+            chunking.index_item_text(self._db, row, body=body)
             self._jobs.create_job(
                 JobCreateInput(
                     type=JobType.ENRICH_KNOWLEDGE.value,
@@ -241,6 +239,7 @@ class KnowledgeService:
         abs_path = self._files_root / row.path
         fts.ensure_schema(self._db)
         fts.delete_item(self._db, row.id)
+        chunking.delete_item_chunks(self._db, row.id)
         self._repo.delete(row)
         self._db.commit()
         if abs_path.is_file():
