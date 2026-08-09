@@ -181,7 +181,7 @@ def _fake_llm(monkeypatch: pytest.MonkeyPatch, *, capture: list | None = None) -
         ),
     )
     monkeypatch.setattr(
-        "app.domains.chapters.handlers.assert_can_publish",
+        "app.domains.chapters.handlers.require_publish",
         lambda *args, **kwargs: None,
     )
 
@@ -286,7 +286,7 @@ def test_failed_write_leaves_no_evidence(
         ),
     )
     monkeypatch.setattr(
-        "app.domains.chapters.handlers.assert_can_publish",
+        "app.domains.chapters.handlers.require_publish",
         lambda *args, **kwargs: None,
     )
 

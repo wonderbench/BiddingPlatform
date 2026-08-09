@@ -345,7 +345,7 @@ def test_outline_stream_does_not_mutate_formal_tree(
             ),
         )
         monkeypatch.setattr(
-            "app.domains.outline.handlers.assert_can_publish",
+            "app.domains.outline.handlers.require_publish",
             lambda *a, **k: None,
         )
         monkeypatch.setattr(

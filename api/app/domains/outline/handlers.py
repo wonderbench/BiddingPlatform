@@ -11,7 +11,7 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from app.domains.jobs.models import Job
-from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, assert_can_publish, require_publish
+from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, require_publish
 from app.domains.parse.models import ParseResult
 from app.domains.parse.score_items import normalize_score_items
 from app.domains.plan.context import (
@@ -42,7 +42,6 @@ from app.domains.outline.models import OutlineDirection, OutlineNode
 from app.domains.outline.repository import OutlineRepository
 from app.domains.outline.service import OutlineService
 from app.domains.outline.stream_peek import (
-    finalize_direction_content,
     peek_direction_content,
     peek_preview_items,
 )
@@ -546,9 +545,11 @@ def _llm_direction_content(
     try:
         reject_if_finish_length(llm_out, kind="编写方向")
         dto = extract_and_validate_object(raw or "", model=DirectionsLlmOutput, kind="编写方向")
+        dto.assert_matches_chapters([(cid, chapter_title)])
         content = dto.items[0].content.strip()
-    except (LlmError, ValueError, IndexError):
-        content = finalize_direction_content(raw or "")
+    except (LlmError, ValueError, IndexError) as exc:
+        # 有服务端 key 时禁止非结构化/下标回退，避免错章写入
+        raise OutlineJobError(str(exc) if not isinstance(exc, LlmError) else exc.message) from exc
     record_usage(
         db,
         user_id=user_id,
@@ -880,6 +881,8 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job, claim: ExecutionCl
     try:
         reject_if_finish_length(llm_out, kind="目录预览")
         dto = extract_and_validate_object(raw or "", model=OutlineLlmOutput, kind="目录预览")
+        if dir_key:
+            dto.assert_l1_chapter_keys([(dir_key, direction.title or "")])
         raw_items = [
             {
                 "title": n.title,
@@ -887,10 +890,13 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job, claim: ExecutionCl
                 "score_refs": list(n.score_refs),
                 "node_key": n.node_key,
                 "parent_key": n.parent_key,
+                "chapter_key": n.chapter_key,
             }
             for n in dto.nodes
         ]
-    except (LlmError, ValueError):
+    except (LlmError, ValueError) as exc:
+        if dir_key:
+            raise OutlineJobError(str(exc) if not isinstance(exc, LlmError) else exc.message) from exc
         try:
             raw_items = extract_json_array(raw or "", kind="目录")
         except LlmError:
@@ -1276,7 +1282,7 @@ def handle_gen_outline_directions(
 
     _raise_if_cancelled(db, job)
     try:
-        assert_can_publish(db, job, claim_generation=claim.claim_generation)
+        require_publish(db, job, claim)
         with db.begin_nested():
             repo.replace_directions(project_id, _directions_from_drafts(project_id, drafts))
         db.commit()
@@ -1857,10 +1863,10 @@ def handle_gen_outline(
     if not publish:
         return result
 
-    # 正式发布前：取消与租约 fencing
+    # 正式发布前：取消与租约 CAS
     _raise_if_cancelled(db, job)
     try:
-        assert_can_publish(db, job, claim_generation=claim.claim_generation)
+        require_publish(db, job, claim)
         with db.begin_nested():
             repo.replace_all(project_id, nodes)
         db.commit()
@@ -1887,7 +1893,7 @@ def handle_alloc_word_length(db: Session, job: Job, claim: ExecutionClaim) -> di
         raise OutlineJobError("Job 缺少 project_id")
     _raise_if_cancelled(db, job)
     try:
-        assert_can_publish(db, job, claim_generation=claim.claim_generation)
+        require_publish(db, job, claim)
     except LeaseLostError as exc:
         raise OutlineJobError(exc.message) from exc
     try:

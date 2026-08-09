@@ -16,7 +16,7 @@ from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.domains.audit.text_extract import _docx_plain
 from app.domains.jobs.enums import JobType
-from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, assert_can_publish
+from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, require_publish
 from app.domains.jobs.models import Job
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
@@ -44,7 +44,7 @@ class KnowledgeJobError(Exception):
 
 def _assert_publish(db: Session, job: Job, claim: ExecutionClaim) -> None:
     try:
-        assert_can_publish(db, job, claim_generation=claim.claim_generation)
+        require_publish(db, job, claim)
     except LeaseLostError as exc:
         raise KnowledgeJobError(exc.message) from exc
 
