@@ -1,0 +1,11 @@
+{
+  "nodes": [
+    {
+      "node_key": "n2",
+      "parent_key": "missing_parent",
+      "title": "坏节点标题需要足够长度",
+      "level": 2,
+      "score_refs": []
+    }
+  ]
+}

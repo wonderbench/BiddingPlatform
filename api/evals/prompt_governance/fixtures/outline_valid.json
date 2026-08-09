@@ -1,0 +1,18 @@
+{
+  "nodes": [
+    {
+      "node_key": "n1",
+      "parent_key": null,
+      "title": "第一章 项目概况与响应",
+      "level": 1,
+      "score_refs": ["s1"]
+    },
+    {
+      "node_key": "n2",
+      "parent_key": "n1",
+      "title": "第一节 范围与边界",
+      "level": 2,
+      "score_refs": ["s2"]
+    }
+  ]
+}

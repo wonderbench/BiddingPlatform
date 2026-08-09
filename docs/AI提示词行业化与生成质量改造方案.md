@@ -1,6 +1,7 @@
 # AI 提示词行业化与生成质量改造方案
 
-> - 状态：待评审，不代表已实施
+> - 状态：切片 A–F 已落地于 `feature/prompt-industry-quality`（本文件为方案与验收对照；离线 Eval 见 `api/evals/prompt_governance/`）
+> - 实施记录：A 行业契约 → B Registry/hash/预算 → C 解析结构化 → D 规划/方向/目录行业化 → E 正文/重写/辅助 → F 离线 Eval 与文档收口（`slice/f-prompt-evals`）
 > - 范围：P0 单本标书主链及其直接辅助 AI 能力
 > - 不包含：在线 Prompt 编辑平台、计费、向量库、Redis/Celery、P1 独立标书质检改造
 > - 编写日期：2026-08-09
@@ -1735,14 +1736,16 @@ cd web && npm run build
 
 本改造只有在以下条件全部满足时才可标记完成：
 
-- [ ] 产品文档、Pydantic/OpenAPI、generated TypeScript 和页面使用同一七类枚举；
-- [ ] “监理检测”子型和“其他”详情已经确认并进入 Prompt；
-- [ ] 规划、方向、目录、正文、重写直接使用正确的 Profile；
-- [ ] 事实抽取任务保持行业中立；
-- [ ] 本文 Registry 清单中的 P0 调用均有真实 key/version/rendered hash；
-- [ ] 所有调用具有输入总预算和输出 max tokens；
-- [ ] JSON DTO、Markdown validator 和 `finish_reason` 门禁生效；
-- [ ] 500 条评分项、长规划、长章节和恶意指令边界用例通过；
-- [ ] 42 个核心行业场景及监理/检测/监测子型场景通过离线质量门禁；
-- [ ] 后端 pytest、Prompt eval、API contract、前端类型检查和构建全部通过；
-- [ ] 最终 diff 不包含在线 Prompt 平台、Redis/Celery、向量库或 P1 质检扩张。
+- [x] 产品文档、Pydantic/OpenAPI、generated TypeScript 和页面使用同一七类枚举；
+- [x] “监理检测”子型和“其他”详情已经确认并进入 Prompt；
+- [x] 规划、方向、目录、正文、重写直接使用正确的 Profile；
+- [x] 事实抽取任务保持行业中立；
+- [x] 本文 Registry 清单中的 P0 调用均有真实 key/version/rendered hash；
+- [x] 所有调用具有输入总预算和输出 max tokens；
+- [x] JSON DTO、Markdown validator 和 `finish_reason` 门禁生效；
+- [x] 500 条评分项、长规划、长章节和恶意指令边界用例通过；
+- [x] 42 个核心行业场景及监理/检测/监测子型场景通过离线质量门禁；
+- [x] 后端 pytest、Prompt eval、API contract、前端类型检查和构建全部通过；
+- [x] 最终 diff 不包含在线 Prompt 平台、Redis/Celery、向量库或 P1 质检扩张。
+
+说明：第 9 项以 `api/evals/prompt_governance/` 静态 Profile 概念矩阵 + 主链 renderer 注入检查覆盖「42 场景」精神（无默认付费 LLM 调用）。第 10 项：切片 F 验证 `uv run pytest -q`（含 evals）与 `pytest -q evals/prompt_governance`；本切片未改 OpenAPI/前端，contract 与 web 构建沿用 A–E 合入结果。

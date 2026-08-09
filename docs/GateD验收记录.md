@@ -14,14 +14,15 @@
 | 有界并发 | 部分 | `WRITE_PARALLELISM=2` 批处理；SQLite 同 Session 下 LLM 仍串行（避免写冲突） |
 | 指标 | 有 | TTFT/duration/tokens_per_sec/est_cost_cny/prompt_key 写入 Job result |
 | 评分覆盖率 | 有 | `compute_score_coverage` → outline/write Job result |
-| eval set | 有 | `api/evals/test_gate_d_quality.py`（registry/fence/coverage/cost） |
+| eval set | 有 | `api/evals/test_gate_d_quality.py`（registry/fence/coverage/cost）；切片 F 扩展 `api/evals/prompt_governance/`（renderer / DTO 回放 / 行业概念矩阵；真模型脚本需 `RUN_LIVE=1`） |
 
 ## 命令
 
 ```bash
 cd api && uv run pytest -q
-# 合入后回归修复验证：209 passed（含 stream mock 指向 openai_compat.get_http_client、
-# score_coverage 先 json.loads 再 normalize）
+cd api && uv run pytest -q evals/prompt_governance
+# 可选真模型基线（不进 CI）：
+# RUN_LIVE=1 uv run python -m evals.prompt_governance.run_live_baseline
 ```
 
 ## 合入后回归（已修）
