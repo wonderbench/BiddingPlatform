@@ -32,7 +32,10 @@ from app.integrations.llm.prompts.industry import (
 )
 from app.integrations.llm.prompts.outline import (
     build_outline_system,
+    render_outline_directions,
     render_outline_generate,
+    render_outline_preview,
+    render_outline_word_length,
 )
 from app.integrations.llm.prompts.plan import render_plan_generate
 from app.integrations.llm.prompts.parse import (
@@ -85,6 +88,7 @@ def build_prompt_snapshot(
     version: str | None = None,
     biz_type: str | None = None,
     biz_subtype: str | None = None,
+    biz_detail: str | None = None,
 ) -> dict[str, str | None]:
     """Job payload 用版本快照（§9.3）；不含明文招文。"""
     spec = get_prompt(key, version)
@@ -94,6 +98,7 @@ def build_prompt_snapshot(
         "version": spec.version,
         "effective_biz_type": biz_type,
         "effective_biz_subtype": biz_subtype,
+        "effective_biz_detail": biz_detail,
         "industry_profile_version": profile.version if profile else None,
     }
 
@@ -123,7 +128,10 @@ __all__ = [
     "render_chapter_rewrite",
     "render_chapter_write",
     "render_json_syntax_repair",
+    "render_outline_directions",
     "render_outline_generate",
+    "render_outline_preview",
+    "render_outline_word_length",
     "render_overview_chunk",
     "render_overview_extract",
     "render_overview_merge",

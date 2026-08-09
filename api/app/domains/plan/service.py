@@ -113,6 +113,7 @@ class PlanService:
             "plan.generate",
             biz_type=getattr(project, "biz_type", None),
             biz_subtype=getattr(project, "biz_subtype", None),
+            biz_detail=getattr(project, "biz_detail", None),
         )
         job = self._jobs.create_job(
             JobCreateInput(

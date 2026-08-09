@@ -48,26 +48,29 @@ def test_resolve_score_has_empty_catalog() -> None:
 
 
 def test_outline_prompts_branch_by_mode() -> None:
+    # v1 helper 仍保留模式分支；CURRENT v2 由 renderer 注入行业
     score_sys = outline_system_prompt("score", max_level=5)
     tech_sys = outline_system_prompt("tech_dir", max_level=4)
     assert "以评分项为骨架" in score_sys
     assert "目录模板要求" in tech_sys
     assert "不要抛开目录依据" in tech_sys
-    assert "level（1-5" in score_sys
-    assert "禁止把多个评分章合并" in score_sys
 
-    user = outline_user_prompt(
-        plan_text="规划",
-        parse_ctx="目录依据模式：按已有目录生成",
+    from app.integrations.llm.prompts.outline import render_outline_generate
+
+    rendered = render_outline_generate(
+        catalog_basis="目录依据模式：按已有目录生成\n- 章A\n- 章B",
+        directions="（无）",
+        plan_excerpt="规划",
+        score_catalog="评分",
+        hard_facts="事实",
         basis_mode="existing",
-        catalog_level=4,
-        catalog_chapters=["章A", "章B"],
+        chapter_count=2,
+        biz_type="道路工程",
     )
-    assert "目录依据" in user
-    assert "写作规划" in user
-    assert "8-25" not in user
-    assert "不少于" in user
-    assert "一级节点" in user
+    assert rendered.version == "v2"
+    assert "node_key" in rendered.messages[0].content
+    assert "道路新建" in rendered.messages[0].content
+    assert "目录依据" in rendered.messages[1].content
 
 
 def test_outline_user_prompt_includes_catalog_prefs() -> None:
@@ -137,16 +140,35 @@ def test_plan_prompts_are_scheme_not_score_table() -> None:
     sys = plan_system_prompt()
     assert "项目规划方案" in sys
     assert "总体认知与响应" in sys
-    assert "禁止" in sys and "宽表" in sys
+    assert "宽表" in sys
     assert "本章建议" in sys  # 明确禁止口吻
     assert "写作思路" in sys
-    assert "不设字数硬上限" in sys
-    assert "7800" not in sys
-    # 通用性：不得把单一行业模板写进 system
-    for banned in ("道路养护", "片区/路段", "井盖", "皮卡", "应急中转站", "施工段划分"):
+    # §12.2：公共基础 Prompt 不含任何单行业专属正文
+    for banned in (
+        "道路养护",
+        "片区/路段",
+        "井盖",
+        "皮卡",
+        "应急中转站",
+        "日常巡查、病害识别",
+        "监理规划与细则",
+    ):
         assert banned not in sys, banned
-    assert "自适应" in sys or "项目类型" in sys
+    # renderer 按 biz_type 注入且只注入一次
+    from app.integrations.llm.prompts.plan import render_plan_generate
+
+    road = render_plan_generate(
+        user_content="硬指标摘录：\n- 项目编号：X-1",
+        biz_type="道路养护",
+    )
+    bridge = render_plan_generate(
+        user_content="硬指标摘录：\n- 项目编号：X-1",
+        biz_type="桥梁隧道",
+    )
+    assert "道路设施运营养护" in road.messages[0].content
+    assert road.messages[0].content.count("道路设施运营养护") == 1
+    assert "道路设施运营养护" not in bridge.messages[0].content
+    assert "桥梁隧道工程技术标专家" in bridge.messages[0].content
     user = plan_user_prompt("硬指标摘录：\n- 项目编号：X-1")
     assert "项目规划方案" in user
     assert "硬指标摘录" in user
-    assert "行业模板" in user

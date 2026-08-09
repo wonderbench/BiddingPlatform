@@ -45,6 +45,10 @@ _TRUNCATE_MARKER = "\n…（已按上下文预算截断）"
 MAX_TOKENS_BY_POLICY: dict[str, int] = {
     "plan_default_6000": 6000,
     "outline_default_8000": 8000,
+    "outline_directions_3600": 3600,
+    "outline_generate_dynamic": 6000,
+    "outline_preview_2000": 2000,
+    "outline_word_length_1200": 1200,
     "chapter_default_4800": 4800,
     # 解析域 §5.5
     "parse_overview_extract_2200": 2200,

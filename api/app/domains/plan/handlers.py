@@ -9,13 +9,11 @@ import time
 from sqlalchemy.orm import Session
 
 from app.domains.jobs.models import Job
-from app.domains.plan.context import (
-    build_parse_context,
-    plan_user_prompt,
-)
+from app.domains.plan.prompt_inputs import build_plan_prompt_inputs
 from app.domains.plan.models import WritingPlan
 from app.domains.plan.repository import PlanRepository
 from app.domains.plan.truncate import PLAN_SAFETY_LIMIT, truncate_plan_markdown
+from app.domains.plan.validators import validate_plan_markdown
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
@@ -111,8 +109,23 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         existing.confirmed = False
         db.commit()
 
-    context = build_parse_context(db, project_id, purpose="plan")
-    rendered = render_plan_generate(user_content=plan_user_prompt(context))
+    inputs = build_plan_prompt_inputs(db, project_id)
+    rendered = render_plan_generate(
+        project_meta=inputs.project_meta,
+        hard_facts=inputs.hard_facts,
+        catalog_basis=inputs.catalog_basis,
+        score_index=inputs.score_index,
+        priority_score_details=inputs.priority_score_details,
+        overview=inputs.overview,
+        tender_excerpt=inputs.tender_excerpt,
+        biz_type=inputs.biz.biz_type,
+        biz_subtype=inputs.biz.biz_subtype,
+        biz_detail=inputs.biz.biz_detail,
+    )
+    if inputs.context_truncated:
+        from dataclasses import replace
+
+        rendered = replace(rendered, context_truncated=True)
     messages = list(rendered.messages)
 
     last_commit_len = 0
@@ -225,7 +238,54 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
     if final_pre is not None and int(getattr(final_pre, "revision", 1) or 1) != expected_revision:
         raise PlanJobError("规划稿版本已变更，已取消发布")
 
+    # finish_reason=length 不得发布
+    if (llm_out.finish_reason or "").strip().lower() == "length":
+        failed = db.get(WritingPlan, project_id)
+        if failed is not None:
+            meta = {}
+            try:
+                parsed = json.loads(failed.meta_json or "{}")
+                if isinstance(parsed, dict):
+                    meta = parsed
+            except json.JSONDecodeError:
+                meta = {}
+            prior = meta.get("prior_content_md")
+            if isinstance(prior, str):
+                failed.content_md = prior
+            meta.pop("draft_md", None)
+            meta.pop("prior_content_md", None)
+            meta["generating"] = False
+            meta["failed"] = True
+            meta["fail_reason"] = "finish_reason=length"
+            failed.meta_json = json.dumps(meta, ensure_ascii=False)
+            db.commit()
+        actor = db.get(User, user_id)
+        record_usage(
+            db,
+            user_id=user_id,
+            username=actor.username if actor else None,
+            project_id=project_id,
+            job_id=job.id,
+            provider=resolved.model_ref,
+            model=resolved.model_id,
+            operation="gen_plan",
+            status="failed",
+            error_code="finish_length",
+            prompt_key=rendered.key,
+            prompt_version=rendered.version,
+            rendered_prompt_hash=rendered.prompt_hash,
+            input_chars=rendered.input_chars,
+            requested_max_tokens=rendered.max_tokens,
+            finish_reason=llm_out.finish_reason,
+            context_truncated=rendered.context_truncated,
+            validation_status="failed",
+        )
+        raise PlanJobError("规划因输出长度截断不完整，不予发布")
+
     content, truncated = truncate_plan_markdown(content)
+    validation = validate_plan_markdown(
+        content, finish_reason=llm_out.finish_reason, require_length=False
+    )
     actor = db.get(User, user_id)
     record_usage(
         db,
@@ -269,6 +329,8 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         prompt_key=rendered.key,
         prompt_version=rendered.version,
         prompt_hash=rendered.prompt_hash,
+        plan_chars=validation.char_count,
+        plan_validation_ok=validation.ok,
     )
     # _merge_meta 会写入 null 键；显式去掉恢复字段
     try:

@@ -225,22 +225,18 @@ def test_directions_user_prompt_contains_direction_keyword() -> None:
     )
     assert "编写方向" in text
     assert "第一章" in text
-    assert "280-650" in text
-    assert "(1)" in text
-    assert "工程量清单关键工序" in text
-    assert "禁止同行堆编号" in text
-    assert "至少 2 条" in text
+    assert "id=ch1" in text
+    assert "USER_REQUIREMENTS" in text
 
 
 def test_directions_system_prompt_asks_structured_agenda() -> None:
     from app.domains.plan.context import directions_system_prompt
 
     text = directions_system_prompt()
-    assert "280-650" in text
+    assert "280" in text and "500" in text
     assert "(1)" in text
-    assert "禁止把多个编号挤在同一行" in text
-    assert "80-200" not in text
-    assert "400-1200" not in text
+    assert "不得将多个编号挤在同一行" in text
+    assert '"items"' in text or "items" in text
 
 
 def test_format_directions_block_truncates_long_body() -> None:

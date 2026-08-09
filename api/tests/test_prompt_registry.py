@@ -42,8 +42,11 @@ def db_session() -> Generator[Session, None, None]:
 
 
 def test_current_keys_resolve() -> None:
-    assert CURRENT["plan.generate"] == "v4"
-    assert CURRENT["outline.generate"] == "v1"
+    assert CURRENT["plan.generate"] == "v5"
+    assert CURRENT["outline.generate"] == "v2"
+    assert CURRENT["outline.directions"] == "v2"
+    assert CURRENT["outline.preview"] == "v2"
+    assert CURRENT["outline.word_length"] == "v2"
     assert CURRENT["chapter.write"] == "v4"
     assert CURRENT["chapter.rewrite"] == "v3"
     assert CURRENT["parse.overview.extract"] == "v2"
@@ -64,12 +67,13 @@ def test_get_prompt_unknown_version_raises() -> None:
 
 
 def test_rendered_hash_changes_when_message_changes() -> None:
-    a = render_plan_generate(user_content="上下文 A")
-    b = render_plan_generate(user_content="上下文 B")
+    a = render_plan_generate(user_content="上下文 A", biz_type="道路工程")
+    b = render_plan_generate(user_content="上下文 B", biz_type="道路工程")
     assert a.prompt_hash != b.prompt_hash
     assert len(a.prompt_hash) == 64
     assert a.max_tokens == 6000
-    assert a.temperature == 0.4
+    assert a.temperature == 0.3
+    assert a.version == "v5"
     # 任一字符变化即改变 hash
     messages_mut = list(a.messages)
     tweaked = (
@@ -86,20 +90,26 @@ def test_rendered_hash_changes_when_message_changes() -> None:
     assert h2 != a.prompt_hash
 
 
-def test_outline_registry_matches_context_helper() -> None:
+def test_outline_registry_v2_and_v1_helper() -> None:
+    # v1 helper 仍可供回放；CURRENT 实发为 v2
     for mode in ("score", "tech_dir", "existing", "part", "other"):
         assert build_outline_system(mode, max_level=5) == outline_system_prompt(
             mode, max_level=5
         )
     rendered = render_outline_generate(
-        user_content="请生成目录",
+        catalog_basis="依据",
+        directions="方向",
+        plan_excerpt="规划",
+        score_catalog="评分",
+        hard_facts="事实",
         basis_mode="score",
-        max_level=5,
+        chapter_count=4,
+        biz_type="市政工程",
     )
     assert rendered.key == "outline.generate"
-    assert rendered.version == "v1"
-    assert rendered.messages[0].content == build_outline_system("score", max_level=5)
-    assert rendered.max_tokens == 8000
+    assert rendered.version == "v2"
+    assert "node_key" in rendered.messages[0].content
+    assert "市政基础设施" in rendered.messages[0].content
 
 
 def test_record_usage_accepts_new_fields(db_session: Session) -> None:
