@@ -174,7 +174,7 @@ def bootstrap_facts_from_text(markdown_text: str) -> dict[str, Any]:
     m = _BUDGET_RE.search(pack)
     if m:
         num, unit = m.group(1), m.group(2) or ""
-        facts["budget"] = f"{num}{unit}".strip()
+        facts["budget"] = f"{num}{unit or '元'}".strip()
     m = _SCALE_RE.search(pack)
     if m:
         num, unit = m.group(1), m.group(2) or ""
@@ -183,7 +183,7 @@ def bootstrap_facts_from_text(markdown_text: str) -> dict[str, Any]:
 
 
 def merge_facts(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
-    """overlay 非空标量覆盖 base；列表追加去重。"""
+    """合并事实：overlay 非空标量覆盖 base（允许 AI 纠正规则误值）；列表追加去重。"""
     out = dict(base or {})
     for key, val in (overlay or {}).items():
         if isinstance(val, list):
@@ -194,10 +194,14 @@ def merge_facts(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]
                     cur.append(s)
             out[key] = cur[:20]
         elif isinstance(val, str) and val.strip():
-            if not (isinstance(out.get(key), str) and out[key].strip()):
-                out[key] = val.strip()
-            elif key in ("budget", "project_no", "purchaser") and not out.get(key):
-                out[key] = val.strip()
+            # 非空 overlay 始终覆盖（含纠正缺单位的预算等）
+            out[key] = val.strip()
         elif val is not None and out.get(key) in (None, "", []):
             out[key] = val
+    # 预算规范化：纯数字补「元」
+    budget = out.get("budget")
+    if isinstance(budget, str) and budget.strip():
+        b = budget.strip()
+        if re.fullmatch(r"[\d,]+(?:\.\d+)?", b):
+            out["budget"] = f"{b}元"
     return out

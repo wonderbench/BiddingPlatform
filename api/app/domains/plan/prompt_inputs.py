@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.domains.parse.models import ParseResult
 from app.domains.parse.score_items import normalize_score_items
+from app.domains.parse.procurement_scope import format_procurement_scope_for_prompt
 from app.domains.plan.context import (
     extract_hard_facts,
     format_catalog_block,
@@ -161,6 +162,39 @@ def build_plan_prompt_inputs(db: Session, project_id: str) -> PlanPromptInputs:
 
     md_excerpt, md_full = _read_md_excerpt(row, md_limit=2000)
     boq_excerpt = str(row.boq_text)[:6000] if getattr(row, "boq_text", None) else None
+
+    # 优先消费结构化 facts / procurement_scope，文首 MD 仅作兜底
+    structured_bits: list[str] = []
+    if isinstance(overview, dict):
+        ov_facts = overview.get("facts") if isinstance(overview.get("facts"), dict) else {}
+        if ov_facts:
+            for key in (
+                "project_name",
+                "project_no",
+                "purchaser",
+                "location",
+                "duration",
+                "budget",
+                "scale",
+                "scope",
+            ):
+                val = ov_facts.get(key)
+                if isinstance(val, str) and val.strip():
+                    structured_bits.append(f"{key}: {val.strip()}")
+            for key in ("standards", "acceptance", "mandatory_constraints"):
+                arr = ov_facts.get(key)
+                if isinstance(arr, list) and arr:
+                    structured_bits.append(
+                        f"{key}: " + "；".join(str(x) for x in arr[:8] if str(x).strip())
+                    )
+        scope_block = format_procurement_scope_for_prompt(
+            overview.get("procurement_scope")
+            if isinstance(overview.get("procurement_scope"), dict)
+            else None
+        )
+        if scope_block:
+            structured_bits.append("采购需求：\n" + scope_block)
+
     facts = extract_hard_facts(
         title=title,
         summary=summary,
@@ -179,8 +213,17 @@ def build_plan_prompt_inputs(db: Session, project_id: str) -> PlanPromptInputs:
     if summary and len(summary) > 1600:
         overview_text += "\n…（概况已截断）"
 
+    hard_block = format_hard_facts_block(facts)
+    if structured_bits:
+        hard_block = (
+            "【解析结构化事实】\n"
+            + "\n".join(structured_bits[:40])
+            + "\n\n"
+            + hard_block
+        )
+
     parts, truncated = assemble_plan_context_parts(
-        hard_facts=format_hard_facts_block(facts),
+        hard_facts=hard_block,
         overview=overview_text or "（无）",
         catalog_basis=catalog_block,
         score_index=score_index or "（无）",

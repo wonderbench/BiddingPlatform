@@ -7,6 +7,8 @@ export type ScoreItem = {
   detail?: string;
   source?: string;
   confidence?: number | null;
+  section?: string | null;
+  category?: 'quote' | 'business' | 'tech' | 'other' | string | null;
 };
 
 function shortId(): string {
@@ -65,6 +67,8 @@ export function coerceScoreItems(raw: unknown): ScoreItem[] {
       detail,
       source: String(obj.source ?? 'manual'),
       confidence: typeof obj.confidence === 'number' ? obj.confidence : null,
+      section: obj.section != null ? String(obj.section) : null,
+      category: obj.category != null ? String(obj.category) : null,
     });
   }
   return out;

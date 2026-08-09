@@ -128,6 +128,11 @@ export function WritingEntryPage() {
   const [projectParseStatus, setProjectParseStatus] = useState<string | null>(null);
   const [lastParseTier, setLastParseTier] = useState<'light' | 'quality' | null>(null);
   const [overviewFacts, setOverviewFacts] = useState<OverviewFacts | null>(null);
+  const [overviewExtras, setOverviewExtras] = useState<{
+    missing_fields?: string[];
+    summary_source?: string;
+    procurement_scope?: unknown;
+  }>({});
   const [parsePreview, setParsePreview] = useState<ParsePreview | null>(null);
   const [darkAbsentNote, setDarkAbsentNote] = useState<string | null>(null);
   const boqAttachInputRef = useRef<HTMLInputElement>(null);
@@ -460,10 +465,14 @@ export function WritingEntryPage() {
     if (partBasisText) {
       setPartBasisText(partBasisText);
     }
-    if (basisMode === 'tech_dir') setBasis('按技术标目录要求');
-    else if (basisMode === 'existing') setBasis('按已有目录生成');
+    // 有技术目录派生结果时默认走「按技术标目录要求」，避免默认展示含报价/商务的全部评分项
+    if (basisMode === 'tech_dir' || (!basisMode && techDirTitles.length > 0)) {
+      setBasis('按技术标目录要求');
+    } else if (basisMode === 'existing') setBasis('按已有目录生成');
     else if (basisMode === 'part') setBasis('按分部分项');
     else if (basisMode === 'score') setBasis('按技术评分项');
+    else if (techDirTitles.length > 0) setBasis('按技术标目录要求');
+    else setBasis('按技术评分项');
 
     if (resetLots) {
       setLots([]);
@@ -502,6 +511,19 @@ export function WritingEntryPage() {
     // 只展示 API 实抽结果；空则留空，由用户补录（不再灌 seed）
     setOverview(summary);
     setOverviewFacts(parseOverviewFacts(result.overview));
+    {
+      const ov =
+        result.overview && typeof result.overview === 'object'
+          ? (result.overview as Record<string, unknown>)
+          : {};
+      setOverviewExtras({
+        missing_fields: Array.isArray(ov.missing_fields)
+          ? (ov.missing_fields as string[])
+          : undefined,
+        summary_source: typeof ov.summary_source === 'string' ? ov.summary_source : undefined,
+        procurement_scope: ov.procurement_scope,
+      });
+    }
     const qualitySnap = readParseQuality(result);
     setParseQuality(qualitySnap);
     if (qualitySnap.completeness === 'partial') {
@@ -931,6 +953,14 @@ export function WritingEntryPage() {
       lots,
       lot_rules: lotRules || null,
       selected_lot_id: selectedLotId,
+      ...(overviewFacts ? { facts: overviewFacts } : {}),
+      ...(overviewExtras.missing_fields ? { missing_fields: overviewExtras.missing_fields } : {}),
+      ...(overviewExtras.summary_source
+        ? { summary_source: overviewExtras.summary_source }
+        : {}),
+      ...(overviewExtras.procurement_scope
+        ? { procurement_scope: overviewExtras.procurement_scope }
+        : {}),
     };
   };
 
@@ -1043,6 +1073,9 @@ export function WritingEntryPage() {
           points: s.points ?? null,
           detail: (s.detail || '').trim(),
           source: s.source || 'manual',
+          ...(s.category ? { category: s.category } : {}),
+          ...(s.section ? { section: s.section } : {}),
+          ...(s.confidence != null ? { confidence: s.confidence } : {}),
         }));
       await patchParseResult(id, {
         overview: buildOverviewPayload(),
@@ -1104,6 +1137,9 @@ export function WritingEntryPage() {
         points: s.points ?? null,
         detail: (s.detail || '').trim(),
         source: s.source || 'manual',
+        ...(s.category ? { category: s.category } : {}),
+        ...(s.section ? { section: s.section } : {}),
+        ...(s.confidence != null ? { confidence: s.confidence } : {}),
       }));
     try {
       await updateProject(id, {

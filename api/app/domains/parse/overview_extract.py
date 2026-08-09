@@ -35,6 +35,7 @@ from app.domains.parse.evidence_pack import (
     build_evidence_pack,
     merge_facts,
 )
+from app.domains.parse.procurement_scope import extract_procurement_scope
 import json as _json
 
 logger = logging.getLogger(__name__)
@@ -189,6 +190,22 @@ def enrich_structure_with_llm_overview(
         overview["facts"] = merge_facts(overview.get("facts") or {}, rule_facts)
         quality["overview_rule_facts"] = True
 
+    # 采购需求范围（非计价 BOQ）：与概况事实并行落库
+    try:
+        scope = extract_procurement_scope(markdown_text or "")
+        if scope.get("summary") or scope.get("items"):
+            overview["procurement_scope"] = scope
+            quality["procurement_scope_extract"] = "rule"
+            quality["procurement_scope_item_count"] = scope.get("item_count") or 0
+            # 回填 facts.scope，避免空 scope
+            if scope.get("summary"):
+                overview["facts"] = merge_facts(
+                    overview.get("facts") or {},
+                    {"scope": str(scope["summary"])[:500]},
+                )
+    except Exception:  # noqa: BLE001
+        logger.exception("采购需求范围规则抽取失败")
+
     pack = build_evidence_pack(markdown_text or "")
     quality["overview_pack_chars"] = len(pack)
     # 兼容旧字段：仍记录单章区域长度
@@ -283,6 +300,8 @@ def enrich_structure_with_llm_overview(
         )
     except LlmError as exc:
         logger.warning("概况事实 LLM 失败，保留规则事实：%s", exc.message)
+        quality["overview_facts_error"] = (exc.message or "llm_error")[:240]
+        quality["overview_facts_error_code"] = getattr(exc, "code", None) or "llm_error"
         actor = db.get(User, user_id)
         record_usage(
             db,
@@ -358,6 +377,7 @@ def enrich_structure_with_llm_overview(
             )
         except LlmError as exc:
             logger.warning("概况正文 LLM 失败，保留事实：%s", exc.message)
+            quality["overview_summary_error"] = (exc.message or "llm_error")[:240]
             actor = db.get(User, user_id)
             record_usage(
                 db,
