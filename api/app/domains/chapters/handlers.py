@@ -28,6 +28,11 @@ from app.domains.outline.models import OutlineNode
 from app.domains.outline.repository import OutlineRepository
 from app.domains.parse.models import ParseResult
 from app.domains.parse.score_items import resolve_scores_by_refs
+from app.domains.plan.chapter_context import (
+    build_chapter_context_pack,
+    format_chapter_context_compact,
+    role_from_project_biz,
+)
 from app.domains.plan.context import build_parse_context
 from app.domains.plan.models import WritingPlan
 from app.domains.projects.models import Project
@@ -127,6 +132,70 @@ def _node_path_titles(node: OutlineNode, nodes_map: dict[str, OutlineNode]) -> s
         guard += 1
     parts.reverse()
     return " / ".join(parts)
+
+
+def _effective_score_refs(
+    node: OutlineNode,
+    nodes_map: dict[str, OutlineNode],
+) -> list[str]:
+    """叶子自身 score_refs 优先，再并入祖先 refs（去重保序）。"""
+    seen: set[str] = set()
+    out: list[str] = []
+    cur: OutlineNode | None = node
+    guard = 0
+    while cur is not None and guard < 16:
+        refs = OutlineRepository.loads_score_refs(cur.score_refs_json) or []
+        for ref in refs:
+            key = str(ref).strip()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            out.append(key)
+        cur = nodes_map.get(cur.parent_id) if cur.parent_id else None
+        guard += 1
+    return out
+
+
+def _l1_outline_node(
+    node: OutlineNode,
+    nodes_map: dict[str, OutlineNode],
+) -> OutlineNode | None:
+    """沿 parent_id 找到一级章（无父或 level<=1）。"""
+    cur: OutlineNode | None = node
+    guard = 0
+    while cur is not None and guard < 16:
+        parent_id = cur.parent_id
+        if not parent_id:
+            return cur
+        if int(getattr(cur, "level", 0) or 0) <= 1:
+            return cur
+        parent = nodes_map.get(parent_id)
+        if parent is None:
+            return cur
+        cur = parent
+        guard += 1
+    return cur
+
+
+def _load_l1_direction_content(
+    db: Session,
+    project_id: str,
+    l1_title: str,
+) -> str:
+    """按一级章标题匹配 OutlineDirection.content_md。"""
+    title = (l1_title or "").strip()
+    if not title:
+        return ""
+    rows = OutlineRepository(db).list_directions(project_id)
+    # 精确匹配优先，再宽松包含
+    for row in rows:
+        if (row.title or "").strip() == title:
+            return (row.content_md or "").strip()
+    for row in rows:
+        rt = (row.title or "").strip()
+        if rt and (rt in title or title in rt):
+            return (row.content_md or "").strip()
+    return ""
 
 
 def _slice_plan_for_chapter(plan_md: str, title: str, path: str) -> str:
@@ -436,6 +505,7 @@ def _generate_chapter_content(
     job_id: str | None = None,
     outline_node_id: str | None = None,
     node_path: str | None = None,
+    nodes_map: dict[str, OutlineNode] | None = None,
     shared_resolved: ResolvedLlm | None = None,
     shared_parse_ctx: str | None = None,
     shared_plan_ctx: str | None = None,
@@ -473,17 +543,21 @@ def _generate_chapter_content(
         parse_ctx = parse_ctx[:PARSE_SNIPPET_LIMIT] + "\n…（招文已截断）"
     plan_src = shared_plan_ctx if shared_plan_ctx is not None else _load_plan_md(db, project_id)
     path_for_slice = node_path or node_title
-    plan_ctx = _slice_plan_for_chapter(plan_src, node_title, path_for_slice)
-    if len(plan_ctx) > PLAN_SLICE_LIMIT:
-        plan_ctx = plan_ctx[:PLAN_SLICE_LIMIT] + "\n…（规划已截断）"
 
     score_refs: list[str] | None = None
     target_words = 0
     write_meta: dict | None = None
+    outline_node: OutlineNode | None = None
     if outline_node_id:
-        outline_node = db.get(OutlineNode, outline_node_id)
+        if nodes_map and outline_node_id in nodes_map:
+            outline_node = nodes_map[outline_node_id]
+        else:
+            outline_node = db.get(OutlineNode, outline_node_id)
         if outline_node is not None:
-            score_refs = OutlineRepository.loads_score_refs(outline_node.score_refs_json)
+            if nodes_map:
+                score_refs = _effective_score_refs(outline_node, nodes_map)
+            else:
+                score_refs = OutlineRepository.loads_score_refs(outline_node.score_refs_json)
             target_words = int(outline_node.target_words or 0)
             write_meta = _load_write_meta(outline_node.write_meta_json)
 
@@ -493,12 +567,52 @@ def _generate_chapter_content(
     except ValueError as exc:
         raise ChapterJobError(str(exc)) from exc
 
+    project = db.get(Project, project_id)
+    biz_role = None
+    if project is not None:
+        biz_role = role_from_project_biz(
+            getattr(project, "biz_type", None),
+            getattr(project, "biz_subtype", None),
+        )
+    ctx_pack = build_chapter_context_pack(
+        db,
+        project_id,
+        chapter_title=node_title,
+        plan_text=plan_src if plan_src else "",
+        project_role=biz_role,
+        nodes_map=nodes_map,
+    )
+    pack_plan = str(ctx_pack.get("plan_section") or "").strip()
+    # pack 已匹配到规划节则用之；否则才回退标题切片 / 文首
+    if pack_plan:
+        plan_ctx = pack_plan
+    else:
+        plan_ctx = _slice_plan_for_chapter(plan_src, node_title, path_for_slice)
+    if len(plan_ctx) > PLAN_SLICE_LIMIT:
+        plan_ctx = plan_ctx[:PLAN_SLICE_LIMIT] + "\n…（规划已截断）"
+
+    # 【本章工程上下文】不含规划节（规划节已作 plan_excerpt）；另附一级章编写方向
+    eng_compact = format_chapter_context_compact(ctx_pack, include_plan_section=False)
+    l1_direction = ""
+    if outline_node is not None and nodes_map:
+        l1 = _l1_outline_node(outline_node, nodes_map)
+        if l1 is not None:
+            l1_direction = _load_l1_direction_content(db, project_id, l1.title or "")
+    eng_blocks: list[str] = []
+    if eng_compact:
+        eng_blocks.append(f"【本章工程上下文】\n{eng_compact}")
+    if l1_direction:
+        clipped = l1_direction if len(l1_direction) <= 800 else l1_direction[:800] + "…"
+        eng_blocks.append(f"【一级章编写方向】\n{clipped}")
+    if eng_blocks:
+        eng_prefix = "\n\n".join(eng_blocks)
+        plan_ctx = f"{eng_prefix}\n\n{plan_ctx}" if plan_ctx else eng_prefix
+
     score_section = _chapter_score_prompt_section(db, project_id, score_refs)
     score_body = score_section.replace("## 本章须响应的评分点\n", "").strip()
     if len(score_body) > SCORE_SECTION_LIMIT:
         score_body = score_body[:SCORE_SECTION_LIMIT] + "\n…（评分已截断）"
     score_query_text = score_body or None
-    project = db.get(Project, project_id)
     knowledge_match = _resolve_knowledge_match(
         db,
         project=project,
@@ -990,6 +1104,7 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
                     job_id=job.id,
                     outline_node_id=node.id,
                     node_path=node_path,
+                    nodes_map=nodes_map,
                     shared_resolved=shared_resolved,
                     shared_parse_ctx=shared_parse_ctx,
                     shared_plan_ctx=shared_plan_ctx,
@@ -1166,6 +1281,7 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
             job_id=job.id,
             outline_node_id=chapter.outline_node_id,
             node_path=node_path,
+            nodes_map=nodes_map,
             prompt_version=snapshot.version,
             snapshot_biz_type=snapshot.biz_type,
             snapshot_biz_subtype=snapshot.biz_subtype,

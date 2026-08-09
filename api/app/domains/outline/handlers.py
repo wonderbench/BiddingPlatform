@@ -106,7 +106,7 @@ class _DraftDirection:
 
 
 def _checkpoint(db: Session, job: Job, **fields: object) -> None:
-    """合并写入 Job.result 进度检查点（不触碰正式 outline 表）。"""
+    """合并写入 Job.result 完整累计快照；单调递增 snapshot_seq。"""
     existing: dict = {}
     try:
         parsed = json.loads(job.result_json or "{}")
@@ -114,7 +114,18 @@ def _checkpoint(db: Session, job: Job, **fields: object) -> None:
             existing = parsed
     except json.JSONDecodeError:
         existing = {}
-    merged = {**existing, **fields, "partial": True}
+    prev_seq = existing.get("snapshot_seq")
+    try:
+        seq = int(prev_seq) + 1 if prev_seq is not None else 1
+    except (TypeError, ValueError):
+        seq = 1
+    merged = {
+        **existing,
+        **fields,
+        "partial": True,
+        "run_id": job.id,
+        "snapshot_seq": seq,
+    }
     publish_job_progress(db, job, merged)
 
 
@@ -182,14 +193,18 @@ def _directions_from_drafts(project_id: str, drafts: list[_DraftDirection]) -> l
 
 
 def _node_to_draft(n: OutlineNode) -> dict:
+    refs = OutlineRepository.loads_score_refs(n.score_refs_json) or []
     return {
         "id": n.id,
+        "node_key": n.id,
         "parent_id": n.parent_id,
+        "parent_key": n.parent_id,
         "title": n.title,
         "level": n.level,
         "target_words": n.target_words,
         "word_length_basis": n.word_length_basis,
         "sort": n.sort,
+        "score_refs": list(refs),
         "score_refs_json": n.score_refs_json,
         "write_meta_json": n.write_meta_json,
         "knowledge_mode": getattr(n, "knowledge_mode", None) or "inherit",
@@ -611,10 +626,8 @@ def handle_gen_outline_direction_one(db: Session, job: Job) -> dict:
     plan = db.get(WritingPlan, project_id)
     plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划。）"
     parse_ctx = build_parse_context(db, project_id, md_limit=2800, purpose="directions")
-    # 清空旧文，流式增量写入时前端可直接轮询 content_md
-    prior = direction.content_md
-    direction.content_md = ""
-    db.commit()
+    # 正式 content_md 保留至成功发布；流式走 Job 进度，失败不擦旧文
+    prior = direction.content_md or ""
     content = _generate_direction_content_with_retry(
         db=db,
         job=job,
@@ -1181,11 +1194,15 @@ def handle_gen_outline_directions(
     claim_gen = int(job.claim_generation or 0)
     try:
         assert_can_publish(db, job, claim_generation=claim_gen)
+        with db.begin_nested():
+            repo.replace_directions(project_id, _directions_from_drafts(project_id, drafts))
+        db.commit()
     except LeaseLostError as exc:
+        db.rollback()
         raise OutlineJobError(exc.message) from exc
-
-    repo.replace_directions(project_id, _directions_from_drafts(project_id, drafts))
-    db.commit()
+    except Exception:
+        db.rollback()
+        raise
     return result
 
 
@@ -1709,11 +1726,15 @@ def handle_gen_outline(
     _raise_if_cancelled(db, job)
     try:
         assert_can_publish(db, job, claim_generation=int(job.claim_generation or 0))
+        with db.begin_nested():
+            repo.replace_all(project_id, nodes)
+        db.commit()
     except LeaseLostError as exc:
+        db.rollback()
         raise OutlineJobError(exc.message) from exc
-
-    repo.replace_all(project_id, nodes)
-    db.commit()
+    except Exception:
+        db.rollback()
+        raise
 
     from app.domains.outline.score_coverage import compute_score_coverage
 
@@ -1774,12 +1795,6 @@ def handle_gen_outline_pipeline(db: Session, job: Job) -> dict:
     )
     _raise_if_cancelled(db, job)
 
-    # 单事务原子发布：方向 + 目录树
-    try:
-        assert_can_publish(db, job, claim_generation=claim_gen)
-    except LeaseLostError as exc:
-        raise OutlineJobError(exc.message) from exc
-
     project_id = job.project_id
     if not project_id:
         raise OutlineJobError("Job 缺少 project_id")
@@ -1792,9 +1807,19 @@ def handle_gen_outline_pipeline(db: Session, job: Job) -> dict:
     if not nodes:
         raise OutlineJobError("流水线缺少目录草稿")
 
-    repo.replace_directions(project_id, _directions_from_drafts(project_id, dir_objs))
-    repo.replace_all(project_id, nodes)
-    db.commit()
+    # 单事务原子发布：方向 + 目录树；replace_all 失败须回滚方向
+    try:
+        assert_can_publish(db, job, claim_generation=claim_gen)
+        with db.begin_nested():
+            repo.replace_directions(project_id, _directions_from_drafts(project_id, dir_objs))
+            repo.replace_all(project_id, nodes)
+        db.commit()
+    except LeaseLostError as exc:
+        db.rollback()
+        raise OutlineJobError(exc.message) from exc
+    except Exception:
+        db.rollback()
+        raise
 
     from app.domains.outline.score_coverage import compute_score_coverage
 
@@ -1819,10 +1844,14 @@ def handle_gen_outline_pipeline(db: Session, job: Job) -> dict:
         "coverage_report": {
             "score_coverage": cov.get("score_coverage"),
             "scheme_coverage": cov.get("scheme_coverage"),
+            "leaf_inherited_coverage": cov.get("leaf_inherited_coverage"),
+            "leaf_direct_mapped": cov.get("leaf_direct_mapped"),
+            "leaf_inherited_mapped": cov.get("leaf_inherited_mapped"),
             "unmapped_score_ids": cov.get("unmapped_score_ids"),
+            "leaf_unmapped_ids": cov.get("leaf_unmapped_ids"),
             "hint": (
-                "技术方案评分覆盖偏低，请人工核对目录与评分映射"
-                if float(cov.get("scheme_coverage") or 1) < 0.7
+                "叶节点有效评分覆盖偏低，请人工核对目录与评分映射"
+                if float(cov.get("leaf_inherited_coverage") or 1) < 0.7
                 else None
             ),
         },

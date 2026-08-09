@@ -22,6 +22,7 @@ from app.domains.parse.procurement_scope import (
 from app.domains.parse.score_items import normalize_score_items
 from app.domains.plan.context import extract_hard_facts, format_hard_facts_block
 from app.domains.plan.context_budget import assemble_named_blocks, format_priority_score_details
+from app.domains.projects.enums import industry_needs_confirmation
 from app.domains.projects.models import Project
 
 PROJECT_ROLES: tuple[str, ...] = ("施工", "养护", "监理", "检测", "设计", "咨询", "其他")
@@ -37,17 +38,30 @@ WORK_OBJECTS: tuple[str, ...] = (
 )
 
 _CHAPTER_CONTEXT_BUDGET = 3500
+# 评分/需求模糊匹配最低分；低于此阈值视为无命中，不注入无关项
+_SCORE_MATCH_THRESHOLD = 2.0
 
 _HEADING_RE = re.compile(r"(?m)^(#{1,3})\s+(.+?)\s*$")
 _WS_RE = re.compile(r"\s+")
 
+# 轻量同义词（章名 token ↔ 评分/需求表述）
+_LIGHT_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "造价": ("成本",),
+    "成本": ("造价",),
+    "进度": ("工期",),
+    "工期": ("进度",),
+    "取样": ("采样",),
+    "采样": ("取样",),
+}
+
 # 项目级角色信号：标题权重高；「审查施工…」仅作工作项，不抬高施工角色
+# 检测/监理/设计/咨询 优先于 养护/施工（见 _title_locked_role）
 _ROLE_SIGNALS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("监理", ("监理服务", "工程监理", "施工监理", "监理单位", "监理资质", "监理")),
-    ("养护", ("养护服务", "养护工程", "公路养护", "道路养护", "养护")),
     ("检测", ("试验检测", "检测服务", "质量检测", "检测机构", "检测")),
+    ("监理", ("监理服务", "工程监理", "施工监理", "监理单位", "监理资质", "监理")),
     ("设计", ("设计服务", "勘察设计", "设计单位", "设计资质", "工程设计")),
     ("咨询", ("工程咨询", "造价咨询", "咨询服务", "咨询单位", "咨询")),
+    ("养护", ("养护服务", "公路养护", "道路养护", "养护工程", "养护")),
     ("施工", ("施工总承包", "施工单位", "建筑施工", "施工招标", "工程施工")),
 )
 
@@ -55,6 +69,11 @@ _ROLE_SIGNALS: tuple[tuple[str, tuple[str, ...]], ...] = (
 _QUAL_ROLE_RE = re.compile(
     r"(?:投标人|供应商|承包人|服务方)?\s*(?:须|应)?具备.{0,24}?"
     r"(监理|施工|养护|检测|设计|咨询).{0,12}?(?:资质|资格|能力)"
+)
+
+# 施工强信号：与「养护」并存时优先判施工（如「养护工程施工招标」）
+_CONSTRUCTION_STRONG_RE = re.compile(
+    r"施工总承包|施工单位|建筑施工|施工招标|工程施工|养护工程施工"
 )
 
 
@@ -67,6 +86,28 @@ def _loads(raw: str, default: object) -> object:
 
 def _clean(text: str) -> str:
     return _WS_RE.sub(" ", (text or "").strip())
+
+
+def role_from_project_biz(
+    biz_type: str | None,
+    biz_subtype: str | None = None,
+) -> str | None:
+    """已确认工程类别 → 章节角色；未确认/其他返回 None，交由关键词推断。"""
+    bt = (biz_type or "").strip()
+    if not bt or industry_needs_confirmation(bt):
+        return None
+    if bt == "监理检测":
+        st = (biz_subtype or "").strip()
+        if st in ("检测", "监测"):
+            return "检测"
+        if st in ("监理", "组合", ""):
+            return "监理"
+        return "监理"
+    if bt == "道路养护":
+        return "养护"
+    if bt in ("道路工程", "市政工程", "桥梁隧道", "房建工程"):
+        return "施工"
+    return None
 
 
 def _score_role_text(text: str, *, title_boost: bool = False) -> dict[str, int]:
@@ -87,6 +128,34 @@ def _score_role_text(text: str, *, title_boost: bool = False) -> dict[str, int]:
         if role in scores:
             scores[role] += weight * 2
     return scores
+
+
+def _title_locked_role(title: str) -> str | None:
+    """标题锁定角色：检测/监理/设计/咨询优先于养护/施工。
+
+    「道路养护质量检测」→ 检测；「养护工程施工招标」→ 施工（非养护）。
+    """
+    t = _clean(title)
+    if not t:
+        return None
+    # 专业服务角色优先（含短词）
+    for role in ("检测", "监理", "设计", "咨询"):
+        keys = next(keys for r, keys in _ROLE_SIGNALS if r == role)
+        if any(k in t for k in keys) or role in t:
+            return role
+
+    has_construction = bool(_CONSTRUCTION_STRONG_RE.search(t))
+    has_yanghu = any(
+        k in t for k in ("养护服务", "公路养护", "道路养护", "养护工程", "养护")
+    )
+    # 养护+施工强信号并存时判施工（养护工程作为施工对象）
+    if has_construction and has_yanghu:
+        return "施工"
+    if has_yanghu:
+        return "养护"
+    if has_construction:
+        return "施工"
+    return None
 
 
 def infer_project_role(
@@ -152,23 +221,14 @@ def infer_project_role(
         for k, v in _score_role_text(md_clean).items():
             totals[k] += v
 
-    # 标题已锁定监理/养护等时，施工分不得反超
-    locked = None
-    for role in ("监理", "养护", "检测", "设计", "咨询"):
-        if any(k in title for k in next(keys for r, keys in _ROLE_SIGNALS if r == role)):
-            locked = role
-            break
-        # 短词兜底（标题含「监理」）
-        if role in title:
-            locked = role
-            break
+    locked = _title_locked_role(title)
     if locked:
         return locked
 
     best_role = "其他"
     best_score = 0
-    # 同分时按工程角色常见优先级
-    priority = ("监理", "养护", "检测", "设计", "咨询", "施工")
+    # 同分时：检测/监理/设计/咨询 优先于 养护/施工
+    priority = ("检测", "监理", "设计", "咨询", "养护", "施工")
     for role in priority:
         score = totals.get(role, 0)
         if score > best_score:
@@ -182,11 +242,7 @@ def infer_work_object(title: str, detail: str = "") -> str:
     t = f"{title or ''} {detail or ''}"
     if any(k in t for k in ("组织设计", "施工组织", "施组")):
         return "组织设计"
-    if any(
-        k in t
-        for k in ("报告", "大纲", "档案", "资料", "文件", "台账", "记录", "方案", "总结", "证书")
-    ):
-        return "文件成果"
+    # 实体对象优先于「…方案」类文件成果（路面/桥梁/设备方案仍归实体）
     if "桥梁" in t or "桥面" in t or "伸缩缝" in t:
         return "桥梁"
     if "排水" in t or "检查井" in t or "雨水" in t or "污水" in t:
@@ -197,6 +253,11 @@ def infer_work_object(title: str, detail: str = "") -> str:
         return "设备"
     if any(k in t for k in ("材料", "钢筋", "水泥", "沥青混合料", "砂石")):
         return "材料"
+    if any(
+        k in t
+        for k in ("报告", "大纲", "档案", "资料", "文件", "台账", "记录", "方案", "总结", "证书")
+    ):
+        return "文件成果"
     return "其他"
 
 
@@ -257,13 +318,68 @@ def match_plan_section(sections: list[tuple[str, str]], chapter_title: str) -> s
     return best_body.strip()
 
 
-def _overlap_score(haystack: str, needles: list[str]) -> int:
+def _char_bigrams(text: str) -> set[str]:
+    s = _clean(text)
+    if len(s) < 2:
+        return {s} if s else set()
+    return {s[i : i + 2] for i in range(len(s) - 1)}
+
+
+def _expand_synonym_needles(tokens: list[str]) -> list[str]:
+    """章名 token + 轻量同义词，去重保序。"""
+    out: list[str] = []
+    seen: set[str] = set()
+    for tok in tokens:
+        candidates = [tok]
+        if tok in _LIGHT_SYNONYMS:
+            candidates.extend(_LIGHT_SYNONYMS[tok])
+        for key, syns in _LIGHT_SYNONYMS.items():
+            if key in tok:
+                candidates.append(key)
+                candidates.extend(syns)
+            for syn in syns:
+                if syn in tok:
+                    candidates.append(syn)
+                    candidates.append(key)
+        for c in candidates:
+            c = (c or "").strip()
+            if c and c not in seen:
+                seen.add(c)
+                out.append(c)
+    return out
+
+
+def _fuzzy_overlap_score(haystack: str, needles: list[str]) -> float:
+    """子串优先，其次字符 bigram / token 重叠；含轻量同义词扩展。"""
     text = haystack or ""
-    score = 0
-    for n in needles:
-        if n and n in text:
-            score += max(1, min(5, len(n) // 2))
+    if not text or not needles:
+        return 0.0
+    expanded = _expand_synonym_needles(needles)
+    text_bigrams = _char_bigrams(text)
+    score = 0.0
+    seen: set[str] = set()
+    for n in expanded:
+        if not n or n in seen:
+            continue
+        seen.add(n)
+        if n in text:
+            score += float(max(2, min(6, len(n))))
+            continue
+        nb = _char_bigrams(n)
+        if not nb or not text_bigrams:
+            continue
+        inter = len(nb & text_bigrams)
+        ratio = inter / len(nb)
+        if ratio >= 0.5 and inter >= 1:
+            score += ratio * min(4.0, float(len(n)))
     return score
+
+
+def _chapter_needles(chapter_title: str, work_object: str) -> list[str]:
+    tokens = _title_tokens(chapter_title)
+    if work_object and work_object != "其他":
+        tokens = list(dict.fromkeys([*tokens, work_object]))
+    return tokens
 
 
 def _filter_overlapping_scores(
@@ -276,20 +392,18 @@ def _filter_overlapping_scores(
     items = normalize_score_items(scores)
     if not items:
         return ""
-    tokens = _title_tokens(chapter_title)
-    if work_object and work_object != "其他":
-        tokens = list(dict.fromkeys([*tokens, work_object]))
-    ranked: list[tuple[int, dict[str, Any]]] = []
+    tokens = _chapter_needles(chapter_title, work_object)
+    ranked: list[tuple[float, dict[str, Any]]] = []
     for item in items:
         blob = f"{item.get('name') or ''} {item.get('detail') or ''} {item.get('section') or ''}"
-        sc = _overlap_score(blob, tokens)
-        if sc > 0:
+        sc = _fuzzy_overlap_score(blob, tokens)
+        if sc >= _SCORE_MATCH_THRESHOLD:
             ranked.append((sc, item))
     ranked.sort(key=lambda x: x[0], reverse=True)
     picked = [it for _, it in ranked[:limit]]
     if not picked:
-        # 无重叠时不硬塞全文，仅给短索引前几项作弱提示
-        return format_priority_score_details(items[:4], limit=4, detail_limit=80)
+        # 无达标重叠时返回空，禁止注入前几条无关评分
+        return ""
     return format_priority_score_details(picked, limit=limit, detail_limit=100)
 
 
@@ -303,13 +417,12 @@ def _filter_overlapping_requirements(
     if not isinstance(scope, dict):
         return ""
     items = normalize_scope_items(scope)
-    tokens = _title_tokens(chapter_title)
-    if work_object and work_object != "其他":
-        tokens = list(dict.fromkeys([*tokens, work_object]))
+    tokens = _chapter_needles(chapter_title, work_object)
     matched: list[dict[str, Any]] = []
     for item in items:
         blob = f"{item.get('title') or ''} {item.get('detail') or ''} {item.get('work_object') or ''}"
-        if _overlap_score(blob, tokens) > 0 or (
+        sc = _fuzzy_overlap_score(blob, tokens)
+        if sc >= _SCORE_MATCH_THRESHOLD or (
             work_object != "其他" and item.get("work_object") == work_object
         ):
             matched.append(item)
@@ -332,9 +445,8 @@ def _evidence_snippets(
     work_object: str,
     per_region: int = 400,
 ) -> str:
-    tokens = _title_tokens(chapter_title)
-    if work_object and work_object != "其他":
-        tokens.append(work_object)
+    """仅截取与章名/对象 token 命中的合同/标准窗口；无命中不回退各区文首。"""
+    tokens = _chapter_needles(chapter_title, work_object)
     parts: list[str] = []
     for region in regions:
         key = str(region.get("key") or "")
@@ -342,18 +454,16 @@ def _evidence_snippets(
             continue
         label = str(region.get("label") or key)
         text = str(region.get("text") or "")
-        # 优先截取含章名/对象的窗口
         hit_at = -1
         for tok in tokens:
             i = text.find(tok)
             if i >= 0 and (hit_at < 0 or i < hit_at):
                 hit_at = i
-        if hit_at >= 0:
-            start = max(0, hit_at - 40)
-            chunk = text[start : start + per_region]
-        else:
-            chunk = text[: per_region // 2]
-        chunk = chunk.strip()
+        if hit_at < 0:
+            # 无章级 token 命中：跳过，避免各章共用同一文首
+            continue
+        start = max(0, hit_at - 40)
+        chunk = text[start : start + per_region].strip()
         if chunk:
             parts.append(f"【{label}】{chunk}")
         if len(parts) >= 3:
@@ -361,20 +471,57 @@ def _evidence_snippets(
     return "\n".join(parts)
 
 
-def format_chapter_context_compact(pack: dict[str, Any]) -> str:
-    """将上下文包压成可嵌入 chapters_payload 的短文本。"""
+def _overview_facts_lines(raw: Any) -> list[str]:
+    """将 overview.facts（dict 或 list）转为硬事实行。"""
+    lines: list[str] = []
+    if isinstance(raw, dict):
+        for key, val in raw.items():
+            if val is None:
+                continue
+            if isinstance(val, (dict, list)):
+                continue
+            text = _clean(str(val))
+            if not text:
+                continue
+            label = _clean(str(key))
+            lines.append(f"{label}：{text}" if label else text)
+    elif isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, str) and item.strip():
+                lines.append(_clean(item))
+            elif isinstance(item, dict):
+                label = _clean(str(item.get("label") or item.get("name") or item.get("key") or ""))
+                value = item.get("value") or item.get("text") or item.get("content")
+                if value is None:
+                    continue
+                text = _clean(str(value))
+                if not text:
+                    continue
+                lines.append(f"{label}：{text}" if label else text)
+    return lines
+
+
+def format_chapter_context_compact(
+    pack: dict[str, Any],
+    *,
+    include_plan_section: bool = True,
+) -> str:
+    """将上下文包压成可嵌入 chapters_payload / 撰写 Prompt 的短文本。"""
     lines: list[str] = []
     role = str(pack.get("project_role") or "").strip()
     obj = str(pack.get("work_object") or "").strip()
     if role or obj:
         lines.append(f"角色={role or '其他'}｜对象={obj or '其他'}")
-    for key, label in (
+    keys: tuple[tuple[str, str], ...] = (
         ("plan_section", "规划节"),
         ("score_details", "相关评分"),
         ("requirements", "相关需求"),
         ("standards", "标准/合同"),
         ("hard_facts", "硬事实"),
-    ):
+    )
+    for key, label in keys:
+        if key == "plan_section" and not include_plan_section:
+            continue
         val = str(pack.get(key) or "").strip()
         if val:
             lines.append(f"{label}：{val}")
@@ -388,8 +535,13 @@ def build_chapter_context_pack(
     chapter_title: str,
     plan_text: str,
     project_role: str | None = None,
+    nodes_map: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """按章装配上下文块；总长经 assemble_named_blocks 压到约 3500 字内。"""
+    """按章装配上下文块；总长经 assemble_named_blocks 压到约 3500 字内。
+
+    nodes_map 预留与撰写侧对齐（祖先路径等），当前装配不依赖树结构。
+    """
+    _ = nodes_map  # 与 Step4 调用约定对齐；章级匹配仅需标题
     project = db.get(Project, project_id)
     row = db.get(ParseResult, project_id)
     overview: dict[str, Any] = {}
@@ -426,12 +578,22 @@ def build_chapter_context_pack(
 
     role = (project_role or "").strip()
     if role not in PROJECT_ROLES:
-        role = infer_project_role(
-            project_title=title,
-            overview=overview,
-            md_excerpt=md_excerpt,
-            evidence_regions=regions,
-        )
+        # 已确认工程类别优先于纯关键词推断
+        biz_role = None
+        if project is not None:
+            biz_role = role_from_project_biz(
+                getattr(project, "biz_type", None),
+                getattr(project, "biz_subtype", None),
+            )
+        if biz_role and biz_role in PROJECT_ROLES:
+            role = biz_role
+        else:
+            role = infer_project_role(
+                project_title=title,
+                overview=overview,
+                md_excerpt=md_excerpt,
+                evidence_regions=regions,
+            )
     work_object = infer_work_object(chapter_title)
 
     sections = extract_plan_sections(plan_text or "")
@@ -453,6 +615,11 @@ def build_chapter_context_pack(
         summary=summary,
         md_excerpt=md_full or md_excerpt or None,
     )
+    # overview.facts（dict/list）并入硬事实，不仅依赖 summary + md 头
+    for line in _overview_facts_lines(overview.get("facts")):
+        if line not in facts:
+            facts.append(line)
+    facts = facts[:28]
     hard = format_hard_facts_block(facts)
 
     named, _truncated = assemble_named_blocks(
@@ -485,4 +652,5 @@ __all__ = [
     "infer_project_role",
     "infer_work_object",
     "match_plan_section",
+    "role_from_project_biz",
 ]

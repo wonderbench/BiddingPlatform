@@ -18,6 +18,7 @@ from app.domains.chapters.errors import (
 )
 from app.domains.chapters.handlers import (
     _chapter_score_prompt_section,
+    _effective_score_refs,
     _load_plan_md,
     _plan_excerpt,
     _slice_plan_for_chapter,
@@ -477,7 +478,7 @@ class ChapterService:
         if node is None:
             raise ChapterWriteError("目录节点不存在")
 
-        score_refs = OutlineRepository.loads_score_refs(node.score_refs_json)
+        score_refs = _effective_score_refs(node, by_id)
         score_section = _chapter_score_prompt_section(self._db, project_id, score_refs)
         # 帮写只需轻量评分摘录，去掉章节提示标题
         score_snippet = score_section.replace("## 本章须响应的评分点\n", "").strip()
@@ -498,12 +499,38 @@ class ChapterService:
         except LlmError as exc:
             raise ChapterWriteError(exc.message) from exc
 
+        from app.domains.plan.chapter_context import (
+            build_chapter_context_pack,
+            format_chapter_context_compact,
+            role_from_project_biz,
+        )
         from app.domains.projects.models import Project
 
         project = self._db.get(Project, project_id)
         path = self._node_path_titles(node, by_id)
         plan_src = _load_plan_md(self._db, project_id)
-        plan_excerpt = _slice_plan_for_chapter(plan_src, node.title or "", path)
+        biz_role = None
+        if project is not None:
+            biz_role = role_from_project_biz(
+                getattr(project, "biz_type", None),
+                getattr(project, "biz_subtype", None),
+            )
+        ctx_pack = build_chapter_context_pack(
+            self._db,
+            project_id,
+            chapter_title=node.title or "",
+            plan_text=plan_src,
+            project_role=biz_role,
+            nodes_map=by_id,
+        )
+        pack_plan = str(ctx_pack.get("plan_section") or "").strip()
+        if pack_plan:
+            plan_excerpt = pack_plan
+        else:
+            plan_excerpt = _slice_plan_for_chapter(plan_src, node.title or "", path)
+        eng_compact = format_chapter_context_compact(ctx_pack, include_plan_section=False)
+        if eng_compact:
+            plan_excerpt = f"【本章工程上下文】\n{eng_compact}\n\n{plan_excerpt}"
         rendered = build_write_assist_rendered(
             field=payload.field,
             node_title=node.title or "未命名",

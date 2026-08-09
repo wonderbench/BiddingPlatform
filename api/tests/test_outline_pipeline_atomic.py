@@ -391,3 +391,137 @@ def test_worker_cancel_retryable_false_still_cancelled(
         assert "用户取消" in (job.error or "")
     finally:
         session.close()
+
+
+def test_pipeline_replace_all_fail_keeps_formal_directions(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """replace_directions flush 后 replace_all 抛错 → 正式方向保持先验种子。"""
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session: Session = factory()
+    try:
+        pid, uid = _seed_project(session)
+        call_n = {"n": 0}
+
+        def fake_by_order(**kwargs: object) -> LlmResult:
+            call_n["n"] += 1
+            on_delta = kwargs.get("on_delta")
+            body = _dir_items_body() if call_n["n"] == 1 else _tree_payload()
+            if callable(on_delta):
+                on_delta(body)
+            return LlmResult(
+                content=body,
+                usage=LlmUsage(prompt_tokens=1, completion_tokens=2, total_tokens=3),
+            )
+
+        _patch_llm(monkeypatch, fake_by_order)
+
+        def boom_replace_all(self: OutlineRepository, project_id: str, nodes: list) -> None:
+            raise RuntimeError("模拟 replace_all 失败")
+
+        monkeypatch.setattr(OutlineRepository, "replace_all", boom_replace_all)
+
+        job = Job(
+            id=str(uuid4()),
+            type=JobType.GEN_OUTLINE_PIPELINE.value,
+            project_id=pid,
+            user_id=uid,
+            payload_json=json.dumps(
+                {"chapter_titles": ["章A", "章B"], "include_alloc": False},
+                ensure_ascii=False,
+            ),
+            status=JobStatus.RUNNING.value,
+            attempts=1,
+            lease_owner="t",
+            claim_generation=1,
+        )
+        session.add(job)
+        session.commit()
+
+        with pytest.raises(RuntimeError, match="replace_all"):
+            handle_gen_outline_pipeline(session, job)
+
+        dirs = OutlineRepository(session).list_directions(pid)
+        assert len(dirs) == 2
+        assert {d.content_md for d in dirs} == {"既有正式方向A", "既有正式方向B"}
+        assert session.scalar(select(OutlineNode).where(OutlineNode.project_id == pid)) is None
+    finally:
+        session.close()
+
+
+def test_mark_succeeded_cas_skips_when_cancel_requested(
+    client: TestClient,
+) -> None:
+    """cancel_requested 时 mark_succeeded CAS 不生效，避免成功终态与取消竞态。"""
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session: Session = factory()
+    try:
+        pid, uid = _seed_project(session)
+        job = Job(
+            id=str(uuid4()),
+            type=JobType.GEN_OUTLINE_PIPELINE.value,
+            project_id=pid,
+            user_id=uid,
+            payload_json="{}",
+            status=JobStatus.RUNNING.value,
+            attempts=1,
+            lease_owner="w1",
+            claim_generation=2,
+            cancel_requested=True,
+        )
+        session.add(job)
+        session.commit()
+
+        JobRepository(session).mark_succeeded(
+            job,
+            json.dumps({"outcome": "succeeded"}, ensure_ascii=False),
+            claim_generation=2,
+        )
+        session.refresh(job)
+        assert job.status == JobStatus.RUNNING.value
+        assert job.lease_owner == "w1"
+
+        dirs = OutlineRepository(session).list_directions(pid)
+        assert {d.content_md for d in dirs} == {"既有正式方向A", "既有正式方向B"}
+    finally:
+        session.close()
+
+
+def test_worker_cancel_before_success_mark_is_cancelled(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Handler 成功返回后、mark_succeeded 前若已 cancel → cancelled，不 succeeded。"""
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session: Session = factory()
+    try:
+        pid, uid = _seed_project(session)
+        job = Job(
+            id=str(uuid4()),
+            type=JobType.GEN_OUTLINE_PIPELINE.value,
+            project_id=pid,
+            user_id=uid,
+            payload_json=json.dumps({"chapter_titles": ["章A", "章B"]}, ensure_ascii=False),
+            status=JobStatus.PENDING.value,
+            attempts=0,
+            cancel_requested=False,
+        )
+        session.add(job)
+        session.commit()
+
+        def ok_then_flag_cancel(db: Session, j: Job) -> dict:
+            j.cancel_requested = True
+            db.commit()
+            return {"pipeline": True, "node_count": 0}
+
+        monkeypatch.setattr(
+            "app.worker.HANDLERS",
+            {JobType.GEN_OUTLINE_PIPELINE.value: ok_then_flag_cancel},
+        )
+        ok = process_one(session, "w-cancel-race")
+        assert ok is True
+        session.refresh(job)
+        assert job.status == JobStatus.CANCELLED.value
+        dirs = OutlineRepository(session).list_directions(pid)
+        assert {d.content_md for d in dirs} == {"既有正式方向A", "既有正式方向B"}
+    finally:
+        session.close()

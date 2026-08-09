@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from threading import Lock
 
 from sqlalchemy.orm import Session
@@ -15,6 +16,23 @@ logger = logging.getLogger(__name__)
 _lock = Lock()
 # 同进程内：续租失败时标记，handler 发布前检查
 _lost_job_ids: set[str] = set()
+
+
+@dataclass(frozen=True)
+class ExecutionClaim:
+    """Worker 认领后的执行凭证：终态 CAS 与 publish fencing 共用代数。"""
+
+    job_id: str
+    claim_generation: int
+    lease_owner: str | None = None
+
+    @classmethod
+    def from_job(cls, job: Job) -> ExecutionClaim:
+        return cls(
+            job_id=job.id,
+            claim_generation=int(job.claim_generation or 0),
+            lease_owner=job.lease_owner,
+        )
 
 
 class LeaseLostError(Exception):

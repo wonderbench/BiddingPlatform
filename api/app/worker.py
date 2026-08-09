@@ -122,7 +122,12 @@ def _lease_renewal(job_id: str, worker_id: str, lease_seconds: int) -> Iterator[
 
 def process_one(db: Session, worker_id: str) -> bool:
     """认领并处理一条 Job；返回是否处理过。"""
-    from app.domains.jobs.fencing import LeaseLostError, clear_lease_lost, is_lease_lost
+    from app.domains.jobs.fencing import (
+        ExecutionClaim,
+        LeaseLostError,
+        clear_lease_lost,
+        is_lease_lost,
+    )
 
     settings = get_settings()
     lease_seconds = settings.JOB_LEASE_SECONDS
@@ -133,11 +138,14 @@ def process_one(db: Session, worker_id: str) -> bool:
         return False
 
     clear_lease_lost(job.id)
-    claim_gen = int(job.claim_generation or 0)
+    claim = ExecutionClaim.from_job(job)
+    claim_gen = claim.claim_generation
 
     handler = HANDLERS.get(job.type)
     if handler is None:
-        repo.mark_failed(job, f"未知 Job 类型: {job.type}")
+        repo.mark_failed(
+            job, f"未知 Job 类型: {job.type}", claim_generation=claim_gen
+        )
         logger.error("unsupported job type=%s id=%s", job.type, job.id)
         return True
 
@@ -158,12 +166,24 @@ def process_one(db: Session, worker_id: str) -> bool:
         if not repo.renew_lease(job.id, worker_id, lease_seconds):
             logger.error("discard job result: lease probe failed id=%s", job.id)
             return True
+        # 成功前再读取消标志：已请求取消则勿标 succeeded
+        db.refresh(job)
+        if job.cancel_requested:
+            repo.mark_cancelled(
+                job, "用户取消", claim_generation=claim_gen
+            )
+            logger.info("job cancelled before success mark id=%s", job.id)
+            return True
         # 部分失败语义：仍 succeeded，但 result 带 errors / outcome
         if isinstance(result, dict) and result.get("errors") and result.get("written", 0) > 0:
             result = {**result, "outcome": "succeeded_with_errors"}
         elif isinstance(result, dict) and "outcome" not in result:
             result = {**result, "outcome": "succeeded"}
-        repo.mark_succeeded(job, json.dumps(result, ensure_ascii=False))
+        repo.mark_succeeded(
+            job,
+            json.dumps(result, ensure_ascii=False),
+            claim_generation=claim_gen,
+        )
         logger.info("job succeeded id=%s", job.id)
     except LeaseLostError as exc:
         logger.warning("job aborted lease lost id=%s: %s", job.id, exc.message)
@@ -184,16 +204,25 @@ def process_one(db: Session, worker_id: str) -> bool:
             msg = getattr(exc, "message", str(exc))
             # 取消优先：即使 retryable=False 也置 cancelled，勿标 failed
             if bool(getattr(job, "cancel_requested", False)) or "用户取消" in (msg or ""):
-                repo.mark_cancelled(job, msg or "用户取消")
+                repo.mark_cancelled(
+                    job, msg or "用户取消", claim_generation=claim_gen
+                )
             elif retryable is False:
-                repo.mark_failed(job, msg)
+                repo.mark_failed(job, msg, claim_generation=claim_gen)
             else:
-                repo.mark_failed_or_retry(job, msg, max_attempts)
+                repo.mark_failed_or_retry(
+                    job, msg, max_attempts, claim_generation=claim_gen
+                )
             logger.warning("job failed id=%s: %s", job.id, msg)
     except Exception as exc:  # noqa: BLE001 — 终端化，避免租约悬挂
         logger.exception("job crashed id=%s", job.id)
         if not is_lease_lost(job.id):
-            repo.mark_failed_or_retry(job, f"内部错误: {type(exc).__name__}", max_attempts)
+            repo.mark_failed_or_retry(
+                job,
+                f"内部错误: {type(exc).__name__}",
+                max_attempts,
+                claim_generation=claim_gen,
+            )
     finally:
         clear_lease_lost(job.id)
     return True
