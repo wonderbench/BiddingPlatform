@@ -1,0 +1,26 @@
+.facts {
+  margin: 0 0 10px;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  border-bottom: 1px solid var(--color-border-secondary);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 0;
+}
+
+.row dt {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-weight: 400;
+}
+
+.row dd {
+  margin: 0;
+  color: var(--color-text);
+}

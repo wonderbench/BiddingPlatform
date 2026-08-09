@@ -46,5 +46,7 @@ class ParseStatus(StrEnum):
     PENDING = "pending"
     RUNNING = "running"
     SUCCEEDED = "succeeded"
+    # Job 已跑完但关键抽取（评分/概况）明显不完整，前端应警示而非纯绿灯
+    PARTIAL = "partial"
     FAILED = "failed"
     MANUAL = "manual"

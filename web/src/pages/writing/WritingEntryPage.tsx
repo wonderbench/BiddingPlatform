@@ -48,6 +48,7 @@ import {
 import {
   basisModes,
   boqEmptyHint,
+  boqEmptyHintForBiz,
   existingTocHint,
   extractModes,
   modelOptions,
@@ -56,6 +57,14 @@ import {
   type BasisMode,
 } from './extract/entryOptions';
 import { EntryKnowledgeSelect } from './extract/EntryKnowledgeSelect';
+import { OverviewFactsList } from './extract/OverviewFactsList';
+import { parseOverviewFacts, type OverviewFacts } from './extract/overviewFacts';
+import { boqAttachmentAccept, readBoqAttachmentText } from './extract/boqAttachment';
+import {
+  buildParseBanner,
+  readParseQuality,
+  type ParsedQualitySnapshot,
+} from './extract/parseQuality';
 import { parseParseOverview } from './extract/parseParseOverview';
 import { preserveWritingMainScroll } from './extract/preserveWritingMainScroll';
 import { WritingCreatePipeline } from './WritingCreatePipeline';
@@ -102,6 +111,16 @@ export function WritingEntryPage() {
   const [extracted, setExtracted] = useState(false);
   const [jobStatus, setJobStatus] = useState<string | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
+  const [parseQuality, setParseQuality] = useState<ParsedQualitySnapshot>({
+    completeness: null,
+    completenessReasons: [],
+    scoreCount: null,
+    overviewRegionChars: null,
+  });
+  const [projectParseStatus, setProjectParseStatus] = useState<string | null>(null);
+  const [lastParseTier, setLastParseTier] = useState<'light' | 'quality' | null>(null);
+  const [overviewFacts, setOverviewFacts] = useState<OverviewFacts | null>(null);
+  const boqAttachInputRef = useRef<HTMLInputElement>(null);
   const [savingManual, setSavingManual] = useState(false);
 
   // 已有项目：同步 routeId；新建页不自动 POST，避免 StrictMode/误入产生孤儿项目
@@ -172,6 +191,7 @@ export function WritingEntryPage() {
         setBizSubtype((prev) => prev || coerceSubtype(project.biz_subtype) || '');
         setBizDetail((prev) => prev || project.biz_detail || '');
         setKnowledgeIds(project.knowledge_ids ?? []);
+        setProjectParseStatus(project.parse_status ?? null);
 
         const primary =
           sources.find((s) => s.kind === 'original') ||
@@ -192,10 +212,15 @@ export function WritingEntryPage() {
             existingBiz,
             silent: true,
           });
-          if (project.parse_status === 'succeeded' || project.parse_status === 'manual') {
+          if (
+            project.parse_status === 'succeeded' ||
+            project.parse_status === 'manual' ||
+            project.parse_status === 'partial'
+          ) {
             setJobStatus(project.parse_status);
           } else if (result) {
-            setJobStatus('succeeded');
+            const q = readParseQuality(result);
+            setJobStatus(q.completeness === 'partial' ? 'partial' : 'succeeded');
           }
         } catch (err) {
           // 40430：尚无解析结果，仅保留已上传源文件
@@ -437,6 +462,12 @@ export function WritingEntryPage() {
     });
     // 只展示 API 实抽结果；空则留空，由用户补录（不再灌 seed）
     setOverview(summary);
+    setOverviewFacts(parseOverviewFacts(result.overview));
+    const qualitySnap = readParseQuality(result);
+    setParseQuality(qualitySnap);
+    if (qualitySnap.completeness === 'partial') {
+      setProjectParseStatus('partial');
+    }
     setTocText(tocTitles.length ? tocTitles.join('\n') : '');
     setTechDirText(techDirTitles.length ? techDirTitles.join('\n') : '');
     if (existingTitles.length) {
@@ -502,7 +533,20 @@ export function WritingEntryPage() {
       }
       const result = await getParseResult(id);
       applyParseResult(result, opts.displayName);
-      message.success(opts.kind === 'md' ? 'Markdown 解析完成' : '解析完成');
+      setLastParseTier(extractMode);
+      const q = readParseQuality(result);
+      if (q.completeness === 'partial') {
+        setJobStatus('partial');
+        setProjectParseStatus('partial');
+        message.warning(
+          q.completenessReasons.length
+            ? `解析部分完成：${q.completenessReasons.join('；')}`
+            : '解析部分完成，请核验概况与评分后继续',
+        );
+      } else {
+        setProjectParseStatus('succeeded');
+        message.success(opts.kind === 'md' ? 'Markdown 解析完成' : '解析完成');
+      }
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '解析失败';
       setParseError(msg);
@@ -525,14 +569,18 @@ export function WritingEntryPage() {
     });
   };
 
-  /** 复用已落盘 MD 重抽；默认 light 保留评分；refreshScores 走 LLM 重抽评分 */
-  const runReExtractStructure = async (opts?: { refreshScores?: boolean }) => {
+  /** 复用已落盘 MD 重抽；默认 light；quality 整理概况；refreshScores 重抽评分 */
+  const runReExtractStructure = async (opts?: {
+    refreshScores?: boolean;
+    qualityTier?: 'light' | 'quality';
+  }) => {
     const id = projectId || routeId;
     if (!id) {
       message.error('项目尚未创建完成，请稍后重试');
       return;
     }
     const refreshScores = Boolean(opts?.refreshScores);
+    const qualityTier = opts?.qualityTier ?? 'light';
     setRecognizing(true);
     setParseError(null);
     setJobStatus('pending');
@@ -540,12 +588,12 @@ export function WritingEntryPage() {
       const started = await reExtractParseStructure(id, {
         ...(refreshScores
           ? { refresh_scores: true, model_tier: model }
-          : { quality_tier: 'light' }),
+          : { quality_tier: qualityTier, model_tier: model }),
       });
       setJobStatus(started.parse_status || 'running');
       const job = await pollJobUntilDone(started.job_id, {
         intervalMs: 500,
-        timeoutMs: refreshScores ? 5 * 60 * 1000 : 2 * 60 * 1000,
+        timeoutMs: refreshScores || qualityTier === 'quality' ? 5 * 60 * 1000 : 2 * 60 * 1000,
       });
       setJobStatus(job.status);
       if (job.status === 'failed') {
@@ -556,11 +604,26 @@ export function WritingEntryPage() {
       }
       const result = await getParseResult(id);
       applyParseResult(result, fileName || title || '招标文件');
-      message.success(
-        refreshScores
-          ? '已重抽评分项（调用模型）'
-          : '已重抽目录与清单（未调用 MinerU/模型）',
-      );
+      setLastParseTier(refreshScores ? 'quality' : qualityTier);
+      const q = readParseQuality(result);
+      if (q.completeness === 'partial') {
+        setJobStatus('partial');
+        setProjectParseStatus('partial');
+        message.warning(
+          q.completenessReasons.length
+            ? `重抽部分完成：${q.completenessReasons.join('；')}`
+            : '重抽部分完成，请核验后继续',
+        );
+      } else {
+        setProjectParseStatus('succeeded');
+        message.success(
+          refreshScores
+            ? '已重抽评分项（调用模型）'
+            : qualityTier === 'quality'
+              ? '已重抽概况与结构'
+              : '已重抽目录与清单',
+        );
+      }
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '重抽结构失败';
       setParseError(msg);
@@ -656,8 +719,16 @@ export function WritingEntryPage() {
       message.warning('请先完成解析，或手动编辑补录');
       return;
     }
+    if (field === '工程概况') {
+      void runReExtractStructure({ qualityTier: 'quality' });
+      return;
+    }
+    if (field === '工程量清单') {
+      void runReExtractStructure({ qualityTier: 'light' });
+      return;
+    }
     if (field === '按技术评分项') {
-      message.info('评分项已从解析结果载入，可在右侧表格中增删改');
+      void runReExtractStructure({ refreshScores: true });
       return;
     }
     if (field === '按技术标目录要求') {
@@ -679,12 +750,42 @@ export function WritingEntryPage() {
       message.info(
         boq.trim() || boqItems.length
           ? partBasisHint
-          : '暂无清单，请先解析或补录工程量清单',
+          : boqEmptyHintForBiz(bizKey || ''),
       );
       return;
     }
     message.info(`${field}可在右侧编辑区手动修改`);
   };
+
+  const onBoqAttachFile = async (file: File) => {
+    const result = await readBoqAttachmentText(file);
+    if (!result.ok) {
+      if (result.reason === 'excel') {
+        message.info('请将 Excel 另存为 CSV 或 Markdown 后再上传');
+      } else if (result.reason === 'empty') {
+        message.warning('附件内容为空');
+      } else {
+        message.warning('仅支持 .md / .txt / .csv 文本清单');
+      }
+      return;
+    }
+    setBoq(result.text);
+    setBoqItems([]);
+    setEditing('boq');
+    message.success(`已载入附件「${file.name}」，可编辑后保存补录`);
+  };
+
+  const parseBanner = buildParseBanner({
+    recognizing,
+    jobStatus,
+    projectParseStatus,
+    quality: parseQuality,
+    extracted,
+    scoreItemCount: scoreItems.length,
+    lastParseTier,
+    parseError,
+  });
+  const boqRequired = bizKey !== EngineeringIndustry.监理检测;
 
   const buildOverviewPayload = () => {
     const docToc = tocText
@@ -1167,20 +1268,13 @@ export function WritingEntryPage() {
                 description="请确认提取方式后点击底部「开始解析」。离开本页再回来会保留已上传文件。"
               />
             ) : null}
-            {jobStatus && !parseError ? (
+            {parseBanner ? (
               <Alert
-                type={jobStatus === 'succeeded' || jobStatus === 'manual' ? 'success' : 'info'}
+                type={parseBanner.alertType}
                 showIcon
                 style={{ marginBottom: 12 }}
-                message={
-                  recognizing
-                    ? `解析进行中（${jobStatus}）…`
-                    : jobStatus === 'succeeded'
-                      ? '解析已完成'
-                      : jobStatus === 'manual'
-                        ? '已保存手动补录'
-                        : `状态：${jobStatus}`
-                }
+                message={parseBanner.message}
+                description={parseBanner.description}
               />
             ) : null}
             <Upload.Dragger
@@ -1358,6 +1452,7 @@ export function WritingEntryPage() {
                 </Space>
               </div>
               <div className="info-card-body pre">
+                {overviewFacts ? <OverviewFactsList facts={overviewFacts} /> : null}
                 {overview || '暂无内容，请从招标文件提取'}
               </div>
             </div>
@@ -1368,7 +1463,12 @@ export function WritingEntryPage() {
             >
               <div className="info-card-head">
                 <span>
-                  <span className="req">*</span> 工程量清单
+                  {boqRequired ? <span className="req">*</span> : null} 工程量清单
+                  {!boqRequired ? (
+                    <span style={{ marginLeft: 8, fontWeight: 400, color: 'var(--color-text-secondary)' }}>
+                      （监理类非必填）
+                    </span>
+                  ) : null}
                   {selectedLot?.attachment ? (
                     <span style={{ marginLeft: 8, fontWeight: 400, color: 'var(--color-text-secondary)' }}>
                       （{selectedLot.attachment} · {displayedBoqItems.length} 条）
@@ -1397,10 +1497,21 @@ export function WritingEntryPage() {
                     type="link"
                     size="small"
                     icon={<UploadOutlined />}
-                    onClick={() => message.info('请上传清单附件（演示）')}
+                    onClick={() => boqAttachInputRef.current?.click()}
                   >
                     从附件提取
                   </Button>
+                  <input
+                    ref={boqAttachInputRef}
+                    type="file"
+                    accept={boqAttachmentAccept}
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (f) void onBoqAttachFile(f);
+                    }}
+                  />
                 </Space>
               </div>
               <div
@@ -1427,7 +1538,7 @@ export function WritingEntryPage() {
                   />
                 ) : (
                   <pre className="info-card-body pre" style={{ margin: 0, border: 'none', padding: 0 }}>
-                    {boq || '暂无内容，请从招标文件或附件提取'}
+                    {boq || boqEmptyHintForBiz(bizKey || '')}
                   </pre>
                 )}
               </div>

@@ -154,6 +154,8 @@ def test_quality_replaces_summary_on_success(monkeypatch) -> None:
     )
     assert out["overview"]["summary_source"] == "llm"
     assert "项目概况" in out["overview"]["summary"]
+    assert out["overview"]["facts"]["project_name"] == "黄埭镇道路养护服务项目"
+    assert out["overview"]["facts"]["scope"] == "道路养护"
     assert out["quality"]["overview_extract"] == "llm"
     assert out["quality"]["overview_model"] == "deepseek-v4-flash"
     assert out["quality"]["overview_chunks"] == 1
