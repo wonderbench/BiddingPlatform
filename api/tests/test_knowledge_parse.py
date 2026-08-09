@@ -1,6 +1,7 @@
 """M13b：知识库 PDF 解析 ingest（MinerU mock，无外网）。"""
-
 from __future__ import annotations
+
+from app.domains.jobs.fencing import ExecutionClaim
 
 from collections.abc import Generator
 from pathlib import Path
@@ -109,7 +110,7 @@ def test_upload_pdf_parse_ready_and_fts(
                 Job.payload_json.contains(item_id),
             )
         ).one()
-        result = handle_parse_knowledge(db, job)
+        result = handle_parse_knowledge(db, job, ExecutionClaim.from_job(job))
         assert result["parsed_md_path"]
 
         row = db.get(KnowledgeItem, item_id)

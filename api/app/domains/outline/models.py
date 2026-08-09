@@ -29,6 +29,8 @@ class OutlineNode(Base):
     target_words: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     word_length_basis: Mapped[str | None] = mapped_column(Text, nullable=True)
     sort: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # L1 与 OutlineDirection.chapter_key 对齐；子节点可空
+    chapter_key: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     score_refs_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Step4 段落设置：图表/风格/方向等，JSON 字符串
     write_meta_json: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -79,3 +81,23 @@ class OutlineDirection(Base):
     catalog_level: Mapped[int | None] = mapped_column(Integer, nullable=True)
     extra_require: Mapped[str | None] = mapped_column(Text, nullable=True)
     preview_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 与 L1 OutlineNode.chapter_key 稳定绑定；生成时分配，禁止仅靠 sort/标题
+    chapter_key: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+
+
+class ProjectOutlineWriteLock(Base):
+    """项目级目录写资源锁：同项目同时仅一条 mutating Job。"""
+
+    __tablename__ = "project_outline_write_locks"
+
+    project_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    job_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    acquired_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )

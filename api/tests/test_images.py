@@ -1,6 +1,7 @@
 """I1：章节图片引用同步、删除保护与导出缺图阻断。"""
-
 from __future__ import annotations
+
+from app.domains.jobs.fencing import ExecutionClaim
 
 import struct
 import zipfile
@@ -197,7 +198,7 @@ def test_export_docx_embeds_gallery_image_when_file_exists(client: TestClient) -
     try:
         job = session.get(Job, job_id)
         assert job is not None
-        result = handle_export_docx(session, job)
+        result = handle_export_docx(session, job, ExecutionClaim.from_job(job))
         out_path = Path(result["path"])
         assert out_path.is_file()
         with zipfile.ZipFile(out_path) as zf:

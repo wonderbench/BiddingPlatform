@@ -1,6 +1,7 @@
 """P0-08：智能篇幅 LLM 通路与 heuristic_fallback 回归（fake adapter，无实调）。"""
-
 from __future__ import annotations
+
+from app.domains.jobs.fencing import ExecutionClaim
 
 import json
 from collections.abc import Generator
@@ -195,7 +196,7 @@ def test_smart_word_length_llm_success(
     try:
         job = session.get(Job, job_id)
         assert job is not None
-        result = handle_alloc_word_length(session, job)
+        result = handle_alloc_word_length(session, job, ExecutionClaim.from_job(job))
         assert result["result_source"] == "llm"
         assert result["used_llm"] is True
         JobRepository(session).mark_succeeded(job, json.dumps(result, ensure_ascii=False))
@@ -230,7 +231,7 @@ def test_smart_word_length_llm_fallback(
     try:
         job = session.get(Job, job_id)
         assert job is not None
-        result = handle_alloc_word_length(session, job)
+        result = handle_alloc_word_length(session, job, ExecutionClaim.from_job(job))
         assert result["result_source"] == "heuristic_fallback"
         assert result["used_llm"] is False
         JobRepository(session).mark_succeeded(job, json.dumps(result, ensure_ascii=False))

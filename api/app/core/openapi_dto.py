@@ -47,7 +47,13 @@ from app.domains.knowledge.schemas import (
     OutlineNodeKnowledgePolicy,
     ProjectKnowledgePolicy,
 )
-from app.domains.outline.schemas import OutlineConfirmResponse, OutlineNodePublic, OutlineTreePublic
+from app.domains.outline.schemas import (
+    OutlineConfirmResponse,
+    OutlineDirectionListPublic,
+    OutlineDirectionPublic,
+    OutlineNodePublic,
+    OutlineTreePublic,
+)
 from app.domains.parse.schemas import ParseResultPublic
 from app.domains.plan.schemas import PlanPublic
 from app.domains.projects.schemas import ProjectPublic
@@ -69,6 +75,8 @@ PUBLIC_DTO_MODELS: tuple[type[BaseModel], ...] = (
     OutlineNodePublic,
     OutlineTreePublic,
     OutlineConfirmResponse,
+    OutlineDirectionPublic,
+    OutlineDirectionListPublic,
     ParseResultPublic,
     PlanPublic,
     KnowledgeItemPublic,

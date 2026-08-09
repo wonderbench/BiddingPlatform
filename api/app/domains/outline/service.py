@@ -44,6 +44,7 @@ from app.domains.outline.schemas import (
     OutlineTreePublic,
 )
 from app.domains.outline.tree import build_tree, nodes_from_preview_subtree
+from app.domains.outline.write_lock import acquire_outline_write_lock
 from app.domains.outline.word_length import (
     DEFAULT_SEGMENT_WORDS,
     apply_target_words,
@@ -89,6 +90,7 @@ def _direction_public(row: OutlineDirection) -> OutlineDirectionPublic:
         catalog_level=row.catalog_level,
         extra_require=row.extra_require,
         preview_json=row.preview_json,
+        chapter_key=getattr(row, "chapter_key", None),
     )
 
 
@@ -106,6 +108,23 @@ class OutlineService:
             ProjectStep.EXPORT.value,
         )
         return OutlineTreePublic(project_id=project_id, nodes=roots, confirmed=confirmed)
+
+    def _enqueue_mutating_job(self, payload: JobCreateInput) -> object:
+        """创建 mutating Job 并同事务占目录写锁；冲突抛 OutlineBusyError。"""
+        job = self._jobs.create_job(payload, commit=False)
+        if not job.project_id:
+            self._db.commit()
+            return job
+        # 幂等复用已有 Job 时勿重复占锁
+        from app.domains.outline.models import ProjectOutlineWriteLock
+
+        existing_lock = self._db.get(ProjectOutlineWriteLock, job.project_id)
+        if existing_lock is not None and existing_lock.job_id == job.id:
+            self._db.commit()
+            return job
+        acquire_outline_write_lock(self._db, job.project_id, job.id)
+        self._db.commit()
+        return job
 
     def _ensure_outline_replace_idle(self, project_id: str) -> None:
         """整树/方向覆盖类 Job 互斥：已有进行中则拒绝再投递。"""
@@ -146,7 +165,7 @@ class OutlineService:
             biz_subtype=getattr(project, "biz_subtype", None),
             biz_detail=getattr(project, "biz_detail", None),
         )
-        job = self._jobs.create_job(
+        job = self._enqueue_mutating_job(
             JobCreateInput(
                 type=JobType.GEN_OUTLINE.value,
                 project_id=project_id,
@@ -219,7 +238,7 @@ class OutlineService:
         job_payload: dict = {"direction_id": direction_id}
         if payload.model_ref:
             job_payload["model_ref"] = payload.model_ref
-        job = self._jobs.create_job(
+        job = self._enqueue_mutating_job(
             JobCreateInput(
                 type=JobType.GEN_OUTLINE_DIRECTION_ONE.value,
                 project_id=project_id,
@@ -227,7 +246,6 @@ class OutlineService:
                 payload=job_payload,
             )
         )
-        self._db.commit()
         return OutlineGenerateResponse(job_id=job.id)
 
     def preview_direction_chapter(
@@ -250,7 +268,7 @@ class OutlineService:
             job_payload["extra_require"] = payload.extra_require
         if payload.model_ref:
             job_payload["model_ref"] = payload.model_ref
-        job = self._jobs.create_job(
+        job = self._enqueue_mutating_job(
             JobCreateInput(
                 type=JobType.GEN_OUTLINE_CHAPTER_PREVIEW.value,
                 project_id=project_id,
@@ -258,7 +276,6 @@ class OutlineService:
                 payload=job_payload,
             )
         )
-        self._db.commit()
         return OutlineGenerateResponse(job_id=job.id)
 
     def apply_direction_preview(
@@ -297,17 +314,32 @@ class OutlineService:
         flat = self._outline.list_flat(project_id)
         l1_nodes = sorted([n for n in flat if n.level == 1], key=lambda n: n.sort)
 
+        # 优先 chapter_key 定位 L1；旧数据才标题兜底并回填 key；禁止 sort 下标主路径
         root: OutlineNode | None = None
-        if row.sort < len(l1_nodes):
-            root = l1_nodes[row.sort]
+        row_key = (getattr(row, "chapter_key", None) or "").strip()
+        if row_key:
+            for n in l1_nodes:
+                if (getattr(n, "chapter_key", None) or "").strip() == row_key:
+                    root = n
+                    break
         if root is None:
             for n in l1_nodes:
                 if n.title.strip() == row.title.strip():
                     root = n
                     break
+            if root is not None and row_key:
+                root.chapter_key = row_key
+            elif root is not None and not row_key:
+                # 双方均无 key：分配并回填，后续不再靠标题
+                new_key = str(uuid4())
+                row.chapter_key = new_key
+                root.chapter_key = new_key
 
         if root is None:
             max_sort = max((n.sort for n in l1_nodes), default=-1)
+            if not row_key:
+                row_key = str(uuid4())
+                row.chapter_key = row_key
             root = OutlineNode(
                 id=str(uuid4()),
                 project_id=project_id,
@@ -316,10 +348,13 @@ class OutlineService:
                 level=1,
                 target_words=0,
                 sort=row.sort if row.sort >= 0 else max_sort + 1,
+                chapter_key=row_key,
             )
             self._outline.add_nodes([root])
         else:
             root.title = row.title.strip()
+            if row_key and not (getattr(root, "chapter_key", None) or "").strip():
+                root.chapter_key = row_key
             self._outline.delete_descendants_of(project_id, root.id)
 
         new_nodes = nodes_from_preview_subtree(
@@ -377,7 +412,7 @@ class OutlineService:
             biz_subtype=getattr(project, "biz_subtype", None),
             biz_detail=getattr(project, "biz_detail", None),
         )
-        job = self._jobs.create_job(
+        job = self._enqueue_mutating_job(
             JobCreateInput(
                 type=JobType.GEN_OUTLINE_DIRECTIONS.value,
                 project_id=project_id,
@@ -385,7 +420,6 @@ class OutlineService:
                 payload=job_payload,
             )
         )
-        self._db.commit()
         return OutlineGenerateResponse(job_id=job.id)
 
     def generate_pipeline(
@@ -429,7 +463,7 @@ class OutlineService:
         }
         if payload.model_ref:
             job_payload["model_ref"] = payload.model_ref
-        job = self._jobs.create_job(
+        job = self._enqueue_mutating_job(
             JobCreateInput(
                 type=JobType.GEN_OUTLINE_PIPELINE.value,
                 project_id=project_id,
@@ -437,7 +471,6 @@ class OutlineService:
                 payload=job_payload,
             )
         )
-        self._db.commit()
         return OutlineGenerateResponse(job_id=job.id)
 
     def ai_expand(
@@ -463,7 +496,7 @@ class OutlineService:
             biz_subtype=getattr(project, "biz_subtype", None) if project else None,
             biz_detail=getattr(project, "biz_detail", None) if project else None,
         )
-        job = self._jobs.create_job(
+        job = self._enqueue_mutating_job(
             JobCreateInput(
                 type=JobType.OUTLINE_AI_EXPAND.value,
                 project_id=project_id,
@@ -471,7 +504,6 @@ class OutlineService:
                 payload=job_payload,
             )
         )
-        self._db.commit()
         return OutlineGenerateResponse(job_id=job.id)
 
     def ai_optimize(
@@ -494,7 +526,7 @@ class OutlineService:
             biz_subtype=getattr(project, "biz_subtype", None) if project else None,
             biz_detail=getattr(project, "biz_detail", None) if project else None,
         )
-        job = self._jobs.create_job(
+        job = self._enqueue_mutating_job(
             JobCreateInput(
                 type=JobType.OUTLINE_AI_OPTIMIZE.value,
                 project_id=project_id,
@@ -502,7 +534,6 @@ class OutlineService:
                 payload=job_payload,
             )
         )
-        self._db.commit()
         return OutlineGenerateResponse(job_id=job.id)
 
     def ai_diff(
@@ -528,7 +559,7 @@ class OutlineService:
             biz_subtype=getattr(project, "biz_subtype", None) if project else None,
             biz_detail=getattr(project, "biz_detail", None) if project else None,
         )
-        job = self._jobs.create_job(
+        job = self._enqueue_mutating_job(
             JobCreateInput(
                 type=JobType.OUTLINE_AI_DIFF.value,
                 project_id=project_id,
@@ -536,7 +567,6 @@ class OutlineService:
                 payload=job_payload,
             )
         )
-        self._db.commit()
         return OutlineGenerateResponse(job_id=job.id)
 
     def get_outline(self, user: User, project_id: str) -> OutlineTreePublic:
@@ -593,6 +623,9 @@ class OutlineService:
                     target_words=item.target_words,
                     word_length_basis=item.word_length_basis,
                     sort=item.sort if item.sort else idx,
+                    chapter_key=(
+                        getattr(existing, "chapter_key", None) if existing is not None else None
+                    ),
                     score_refs_json=self._outline.dumps_score_refs(item.score_refs),
                     write_meta_json=self._outline.dumps_write_meta(meta_for_store),
                     knowledge_mode=(
@@ -637,16 +670,14 @@ class OutlineService:
         # 智能分配：仅入队 Job，不 advance / 不建章（见技术方案 §7.5.3）
         if mode == "smart":
             self._persist_word_length_meta(project_id, mode=mode, segment_word_count=segment)
-            job = self._jobs.create_job(
+            job = self._enqueue_mutating_job(
                 JobCreateInput(
                     type=JobType.ALLOC_WORD_LENGTH.value,
                     project_id=project_id,
                     user_id=user.id,
                     payload={"word_length_mode": "smart"},
-                ),
-                commit=False,
+                )
             )
-            self._db.commit()
             return OutlineConfirmResponse(
                 project_id=project_id,
                 confirmed=False,
@@ -680,8 +711,10 @@ class OutlineService:
         *,
         user_id: str | None = None,
         job_id: str | None = None,
+        claim=None,
     ) -> dict:
         """Worker：LLM 选档（失败则权重离散档）后推进 WRITE 并建章。"""
+        from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
         from app.domains.jobs.models import Job
         from app.domains.outline.word_length import apply_llm_gear_assignments, apply_smart_weight_gears
         from app.domains.outline.word_length_llm import assign_gears_via_llm
@@ -736,6 +769,15 @@ class OutlineService:
                     status="succeeded",
                     fallback="heuristic_fallback",
                 )
+
+        # 推进/建章前再 fence：迟到取消不得改项目状态
+        if claim is not None and job_row is not None:
+            try:
+                assert_can_publish(
+                    self._db, job_row, claim_generation=claim.claim_generation
+                )
+            except LeaseLostError as exc:
+                raise OutlineGenerateError(exc.message) from exc
 
         if project.current_step not in (ProjectStep.WRITE.value, ProjectStep.EXPORT.value):
             project.current_step = advance_project_step(project.current_step, ProjectStep.WRITE)

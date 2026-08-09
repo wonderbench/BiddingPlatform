@@ -16,7 +16,7 @@ from app.domains.chapters.enums import ChapterStatus
 from app.domains.chapters.models import Chapter, ChapterKnowledgeEvidence
 from app.domains.chapters.repository import ChapterRepository, leaf_outline_nodes
 from app.domains.jobs.models import Job
-from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
+from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, assert_can_publish
 from app.domains.jobs.progress import publish_job_progress
 from app.domains.knowledge.matching import (
     RETRIEVER_VERSION,
@@ -29,7 +29,8 @@ from app.domains.outline.repository import OutlineRepository
 from app.domains.parse.models import ParseResult
 from app.domains.parse.score_items import resolve_scores_by_refs
 from app.domains.plan.chapter_context import (
-    build_chapter_context_pack,
+    ChapterQuery,
+    assemble_chapter_context,
     format_chapter_context_compact,
     role_from_project_biz,
 )
@@ -181,13 +182,20 @@ def _load_l1_direction_content(
     db: Session,
     project_id: str,
     l1_title: str,
+    *,
+    chapter_key: str | None = None,
 ) -> str:
-    """按一级章标题匹配 OutlineDirection.content_md。"""
+    """按 L1 chapter_key 匹配 OutlineDirection；无 key 时才标题兜底。"""
+    rows = OutlineRepository(db).list_directions(project_id)
+    key = (chapter_key or "").strip()
+    if key:
+        for row in rows:
+            if (getattr(row, "chapter_key", None) or "").strip() == key:
+                return (row.content_md or "").strip()
     title = (l1_title or "").strip()
     if not title:
         return ""
-    rows = OutlineRepository(db).list_directions(project_id)
-    # 精确匹配优先，再宽松包含
+    # 精确匹配优先，再宽松包含（仅旧数据无 key）
     for row in rows:
         if (row.title or "").strip() == title:
             return (row.content_md or "").strip()
@@ -574,12 +582,41 @@ def _generate_chapter_content(
             getattr(project, "biz_type", None),
             getattr(project, "biz_subtype", None),
         )
-    ctx_pack = build_chapter_context_pack(
+    l1_direction = ""
+    chapter_key: str | None = None
+    ancestor_titles: tuple[str, ...] = ()
+    if outline_node is not None and nodes_map:
+        l1 = _l1_outline_node(outline_node, nodes_map)
+        if l1 is not None:
+            chapter_key = (getattr(l1, "chapter_key", None) or "").strip() or None
+            l1_direction = _load_l1_direction_content(
+                db,
+                project_id,
+                l1.title or "",
+                chapter_key=chapter_key,
+            )
+        # 路径标题（不含本章）作祖先
+        path_parts = [p.strip() for p in path_for_slice.split(" / ") if p.strip()]
+        if path_parts and path_parts[-1] == (node_title or "").strip():
+            ancestor_titles = tuple(path_parts[:-1])
+        else:
+            ancestor_titles = tuple(path_parts)
+    ctx_pack = assemble_chapter_context(
         db,
-        project_id,
-        chapter_title=node_title,
+        ChapterQuery(
+            project_id=project_id,
+            chapter_key=chapter_key,
+            outline_node_id=outline_node_id,
+            title=node_title,
+            ancestor_titles=ancestor_titles,
+            l1_direction_md=l1_direction,
+            effective_score_refs=tuple(score_refs or ()),
+            project_role=biz_role,
+            biz_type=getattr(project, "biz_type", None) if project else None,
+            biz_subtype=getattr(project, "biz_subtype", None) if project else None,
+            biz_detail=getattr(project, "biz_detail", None) if project else None,
+        ),
         plan_text=plan_src if plan_src else "",
-        project_role=biz_role,
         nodes_map=nodes_map,
     )
     pack_plan = str(ctx_pack.get("plan_section") or "").strip()
@@ -593,11 +630,8 @@ def _generate_chapter_content(
 
     # 【本章工程上下文】不含规划节（规划节已作 plan_excerpt）；另附一级章编写方向
     eng_compact = format_chapter_context_compact(ctx_pack, include_plan_section=False)
-    l1_direction = ""
-    if outline_node is not None and nodes_map:
-        l1 = _l1_outline_node(outline_node, nodes_map)
-        if l1 is not None:
-            l1_direction = _load_l1_direction_content(db, project_id, l1.title or "")
+    if not l1_direction:
+        l1_direction = str(ctx_pack.get("l1_direction_md") or "").strip()
     eng_blocks: list[str] = []
     if eng_compact:
         eng_blocks.append(f"【本章工程上下文】\n{eng_compact}")
@@ -985,7 +1019,7 @@ def _chapter_length_stats(
     }
 
 
-def handle_write_chapters(db: Session, job: Job) -> dict:
+def handle_write_chapters(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     project_id = job.project_id
     user_id = job.user_id
     if not project_id:
@@ -1119,7 +1153,7 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
                 metrics = gen.metrics
                 try:
                     assert_can_publish(
-                        db, job, claim_generation=int(job.claim_generation or 0)
+                        db, job, claim_generation=claim.claim_generation
                     )
                 except LeaseLostError as lease_exc:
                     _revert_generating_chapters()
@@ -1221,10 +1255,12 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
         result["resolved_at_execution"] = True
     result["prompt_key"] = snapshot.key
     result["prompt_version"] = snapshot.version
+    if written > 0:
+        result["formal_published"] = True
     return result
 
 
-def handle_rewrite_chapter(db: Session, job: Job) -> dict:
+def handle_rewrite_chapter(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     project_id = job.project_id
     user_id = job.user_id
     if not project_id:
@@ -1295,7 +1331,7 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
             _revert_rewrite_generating()
             raise ChapterJobError(USER_CANCEL_MESSAGE)
         try:
-            assert_can_publish(db, job, claim_generation=int(job.claim_generation or 0))
+            assert_can_publish(db, job, claim_generation=claim.claim_generation)
         except LeaseLostError as exc:
             _revert_rewrite_generating()
             raise ChapterJobError(exc.message) from exc
@@ -1350,4 +1386,5 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
     }
     if snapshot.resolved_at_execution:
         out["resolved_at_execution"] = True
+    out["formal_published"] = True
     return out

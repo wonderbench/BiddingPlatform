@@ -62,6 +62,11 @@ class JobRepository:
         job.updated_at = now
         # 业务域 busy 须与 cancelled 同事务清理（Worker 不会再认领）
         finalize_cancelled_job(self._db, job)
+        from app.domains.outline.write_lock import release_outline_write_lock_for_job
+
+        release_outline_write_lock_for_job(
+            self._db, job.type, job.id, job.project_id
+        )
 
     def request_cancel(self, job_id: str, user_id: str) -> Job | None:
         """标记协作取消；pending 立即置 cancelled。返回 None 表示不可见。"""
@@ -174,13 +179,21 @@ class JobRepository:
         self._db.refresh(job)
         return job
 
-    def set_running_progress(self, job: Job, result_json: str) -> None:
+    def set_running_progress(
+        self,
+        job: Job,
+        result_json: str,
+        *,
+        claim_generation: int | None = None,
+    ) -> None:
         """流式过程写入中间 result，供 SSE/轮询读取；不改变 RUNNING。"""
         now = _utc_now()
         owner = job.lease_owner
         filters = [Job.id == job.id, Job.status == JobStatus.RUNNING.value]
         if owner:
             filters.append(Job.lease_owner == owner)
+        if claim_generation is not None:
+            filters.append(Job.claim_generation == claim_generation)
         result = self._db.execute(
             update(Job)
             .where(*filters)
@@ -218,13 +231,17 @@ class JobRepository:
         result_json: str,
         *,
         claim_generation: int | None = None,
-    ) -> None:
+        allow_cancel_requested: bool = False,
+    ) -> bool:
         """仅当前租约持有者可将 RUNNING 置为成功；无租约时保留测试直写路径。
 
-        提供 claim_generation 时 CAS 代数；成功路径要求 cancel_requested=false。
+        提供 claim_generation 时 CAS 代数；默认要求 cancel_requested=false。
+        formal 发布后可用 allow_cancel_requested=True 忽略迟到取消。
+        返回是否成功落终态。
         """
         now = _utc_now()
         owner = job.lease_owner
+
         if owner or claim_generation is not None:
             result = self._db.execute(
                 update(Job)
@@ -232,7 +249,7 @@ class JobRepository:
                     *self._terminal_cas_filters(
                         job,
                         claim_generation=claim_generation,
-                        require_not_cancelled=True,
+                        require_not_cancelled=not allow_cancel_requested,
                     )
                 )
                 .values(
@@ -247,19 +264,22 @@ class JobRepository:
             )
             if result.rowcount != 1:
                 self._db.rollback()
-                return
+                return False
+            self._release_outline_lock(job)
             self._db.commit()
             self._db.refresh(job)
-            return
-        if bool(getattr(job, "cancel_requested", False)):
-            return
+            return True
+        if bool(getattr(job, "cancel_requested", False)) and not allow_cancel_requested:
+            return False
         job.status = JobStatus.SUCCEEDED.value
         job.result_json = result_json
         job.error = None
         job.lease_owner = None
         job.lease_until = None
         job.updated_at = now
+        self._release_outline_lock(job)
         self._db.commit()
+        return True
 
     def renew_lease(self, job_id: str, worker_id: str, lease_seconds: int) -> bool:
         """续租：仅当当前租约持有者与 status=running 时延长 lease_until。"""
@@ -280,6 +300,13 @@ class JobRepository:
             return False
         self._db.commit()
         return True
+
+    def _release_outline_lock(self, job: Job) -> None:
+        from app.domains.outline.write_lock import release_outline_write_lock_for_job
+
+        release_outline_write_lock_for_job(
+            self._db, job.type, job.id, job.project_id
+        )
 
     def mark_cancelled(
         self,
@@ -311,6 +338,7 @@ class JobRepository:
             if result.rowcount != 1:
                 self._db.rollback()
                 return
+            self._release_outline_lock(job)
             self._db.commit()
             self._db.refresh(job)
             return
@@ -320,6 +348,7 @@ class JobRepository:
         job.lease_owner = None
         job.lease_until = None
         job.updated_at = now
+        self._release_outline_lock(job)
         self._db.commit()
 
     def mark_failed(
@@ -349,6 +378,7 @@ class JobRepository:
             if result.rowcount != 1:
                 self._db.rollback()
                 return
+            self._release_outline_lock(job)
             self._db.commit()
             self._db.refresh(job)
             return
@@ -357,6 +387,7 @@ class JobRepository:
         job.lease_owner = None
         job.lease_until = None
         job.updated_at = now
+        self._release_outline_lock(job)
         self._db.commit()
 
     def mark_failed_or_retry(
@@ -399,6 +430,8 @@ class JobRepository:
             if result.rowcount != 1:
                 self._db.rollback()
                 return
+            if next_status == JobStatus.FAILED.value:
+                self._release_outline_lock(job)
             self._db.commit()
             self._db.refresh(job)
             return
@@ -407,4 +440,6 @@ class JobRepository:
         job.lease_until = None
         job.updated_at = now
         job.status = next_status
+        if next_status == JobStatus.FAILED.value:
+            self._release_outline_lock(job)
         self._db.commit()

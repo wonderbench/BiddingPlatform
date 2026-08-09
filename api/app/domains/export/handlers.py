@@ -19,7 +19,7 @@ from app.domains.export.service import ExportService
 from app.domains.images.access import assert_gallery_image_access
 from app.domains.images.errors import GalleryImageNotFoundError, GalleryNotFoundError
 from app.domains.images.refs import GALLERY_FILE_RE
-from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
+from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, assert_can_publish
 from app.domains.jobs.models import Job
 from app.domains.outline.repository import OutlineRepository
 from app.domains.parse.models import ParseResult
@@ -110,7 +110,7 @@ def _to_docx_options(payload: dict) -> DocxExportOptions:
     )
 
 
-def handle_export_docx(db: Session, job: Job) -> dict:
+def handle_export_docx(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     project_id = job.project_id
     user_id = job.user_id
     if not project_id:
@@ -181,7 +181,7 @@ def handle_export_docx(db: Session, job: Job) -> dict:
             raise ExportJobError("导出用户不存在")
 
         try:
-            assert_can_publish(db, job, claim_generation=int(job.claim_generation or 0))
+            assert_can_publish(db, job, claim_generation=claim.claim_generation)
         except LeaseLostError as exc:
             _fail_export(export_row, exc.message)
             db.commit()

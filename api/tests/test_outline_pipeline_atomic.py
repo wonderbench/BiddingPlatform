@@ -17,6 +17,7 @@ from app.core.config import get_settings
 from app.core.db import get_db
 from app.domains.auth.enums import UserRole
 from app.domains.jobs.enums import JobStatus, JobType
+from app.domains.jobs.fencing import ExecutionClaim
 from app.domains.jobs.models import Job
 from app.domains.jobs.repository import JobRepository
 from app.domains.outline import handlers as outline_handlers
@@ -224,7 +225,7 @@ def test_pipeline_fail_after_directions_keeps_formal(
         original_payload = job.payload_json
 
         with pytest.raises(OutlineJobError, match="目录树"):
-            handle_gen_outline_pipeline(session, job)
+            handle_gen_outline_pipeline(session, job, ExecutionClaim.from_job(job))
 
         session.refresh(job)
         assert job.payload_json == original_payload
@@ -286,7 +287,7 @@ def test_pipeline_cancel_marks_cancelled(
         monkeypatch.setattr(outline_handlers, "_raise_if_cancelled", _raise_spy)
 
         with pytest.raises(OutlineJobError, match="用户取消"):
-            handle_gen_outline_pipeline(session, job)
+            handle_gen_outline_pipeline(session, job, ExecutionClaim.from_job(job))
 
         JobRepository(session).mark_failed_or_retry(job, "用户取消", max_attempts=5)
         session.refresh(job)
@@ -338,7 +339,7 @@ def test_pipeline_success_publishes_directions_and_nodes(
         session.commit()
         original_payload = job.payload_json
 
-        result = handle_gen_outline_pipeline(session, job)
+        result = handle_gen_outline_pipeline(session, job, ExecutionClaim.from_job(job))
         assert result.get("pipeline") is True
         assert result.get("node_count", 0) >= 12
         assert job.payload_json == original_payload
@@ -377,7 +378,7 @@ def test_worker_cancel_retryable_false_still_cancelled(
         session.add(job)
         session.commit()
 
-        def boom(_db: Session, _j: Job) -> dict:
+        def boom(_db: Session, _j: Job, _claim: ExecutionClaim) -> dict:
             raise OutlineJobError("用户取消", retryable=False)
 
         monkeypatch.setattr(
@@ -439,7 +440,7 @@ def test_pipeline_replace_all_fail_keeps_formal_directions(
         session.commit()
 
         with pytest.raises(RuntimeError, match="replace_all"):
-            handle_gen_outline_pipeline(session, job)
+            handle_gen_outline_pipeline(session, job, ExecutionClaim.from_job(job))
 
         dirs = OutlineRepository(session).list_directions(pid)
         assert len(dirs) == 2
@@ -508,7 +509,7 @@ def test_worker_cancel_before_success_mark_is_cancelled(
         session.add(job)
         session.commit()
 
-        def ok_then_flag_cancel(db: Session, j: Job) -> dict:
+        def ok_then_flag_cancel(db: Session, j: Job, _claim: ExecutionClaim) -> dict:
             j.cancel_requested = True
             db.commit()
             return {"pipeline": True, "node_count": 0}

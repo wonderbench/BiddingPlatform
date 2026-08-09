@@ -2749,6 +2749,26 @@
         "title": "OutlineDirectionApplyPreviewRequest",
         "type": "object"
       },
+      "OutlineDirectionListPublic": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OutlineDirectionPublic"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "title": "OutlineDirectionListPublic",
+        "type": "object"
+      },
       "OutlineDirectionPreviewRequest": {
         "properties": {
           "catalog_level": {
@@ -2802,6 +2822,94 @@
           }
         },
         "title": "OutlineDirectionPreviewRequest",
+        "type": "object"
+      },
+      "OutlineDirectionPublic": {
+        "properties": {
+          "catalog_level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Catalog Level"
+          },
+          "catalog_style": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Catalog Style"
+          },
+          "chapter_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Chapter Key"
+          },
+          "content_md": {
+            "title": "Content Md",
+            "type": "string"
+          },
+          "extra_require": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Extra Require"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "preview_json": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Preview Json"
+          },
+          "sort": {
+            "title": "Sort",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sort",
+          "title",
+          "content_md"
+        ],
+        "title": "OutlineDirectionPublic",
         "type": "object"
       },
       "OutlineDirectionRegenerateRequest": {
@@ -3046,6 +3154,18 @@
       },
       "OutlineNodePublic": {
         "properties": {
+          "chapter_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Chapter Key"
+          },
           "children": {
             "items": {
               "$ref": "#/components/schemas/OutlineNodePublic"

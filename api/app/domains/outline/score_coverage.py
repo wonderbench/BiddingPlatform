@@ -1,7 +1,8 @@
-"""评分覆盖率：目录映射 / 叶节点继承有效覆盖；正文响应由调用方另计。"""
+"""评分覆盖率观测：技术映射 / 有依据叶占比 / 正文响应证据率（均非阻断）。"""
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 
 from sqlalchemy import select
@@ -22,11 +23,15 @@ class ScoreCoverage:
     scheme_total: int = 0
     scheme_mapped: int = 0
     material_unmapped: list[dict[str, str]] = field(default_factory=list)
-    # 叶节点自身引用覆盖（不含祖先）
+    # 叶节点自身引用覆盖（不含祖先）——保留兼容字段
     leaf_direct_mapped: int = 0
-    # 叶节点继承祖先后的有效覆盖
     leaf_inherited_mapped: int = 0
     leaf_unmapped_ids: list[str] = field(default_factory=list)
+    # 新观测：有有效评分依据的叶章节占比
+    leaf_count: int = 0
+    leaf_with_refs_count: int = 0
+    # 正文响应证据率；无正文时为 None
+    body_response_ratio: float | None = None
 
     @property
     def coverage_ratio(self) -> float:
@@ -42,9 +47,14 @@ class ScoreCoverage:
 
     @property
     def leaf_inherited_ratio(self) -> float:
-        if self.total <= 0:
+        """兼容旧字段：改为「有有效评分依据的叶占比」。"""
+        if self.leaf_count <= 0:
             return 1.0
-        return self.leaf_inherited_mapped / self.total
+        return self.leaf_with_refs_count / self.leaf_count
+
+    @property
+    def leaf_with_refs_ratio(self) -> float:
+        return self.leaf_inherited_ratio
 
     def to_dict(self) -> dict:
         return {
@@ -54,12 +64,22 @@ class ScoreCoverage:
             "unmapped_score_ids": list(self.unmapped_ids),
             "scheme_total": self.scheme_total,
             "scheme_mapped": self.scheme_mapped,
+            # 技术评分项目录映射率（主黄灯信号）
             "scheme_coverage": round(self.scheme_coverage_ratio, 4),
             "material_unmapped": list(self.material_unmapped),
             "leaf_direct_mapped": self.leaf_direct_mapped,
             "leaf_inherited_mapped": self.leaf_inherited_mapped,
-            "leaf_inherited_coverage": round(self.leaf_inherited_ratio, 4),
+            "leaf_count": self.leaf_count,
+            "leaf_with_refs_count": self.leaf_with_refs_count,
+            "leaf_with_refs_ratio": round(self.leaf_with_refs_ratio, 4),
+            # 兼容旧前端字段：语义改为叶有依据占比
+            "leaf_inherited_coverage": round(self.leaf_with_refs_ratio, 4),
             "leaf_unmapped_ids": list(self.leaf_unmapped_ids),
+            "body_response_ratio": (
+                None
+                if self.body_response_ratio is None
+                else round(self.body_response_ratio, 4)
+            ),
         }
 
 
@@ -98,13 +118,45 @@ def _mapped_score_ids(nodes: list[OutlineNode]) -> set[str]:
     return mapped
 
 
+def _body_response_ratio(db: Session, project_id: str, leaves: list[OutlineNode]) -> float | None:
+    """叶章节正文/证据中响应了评分项的占比；无任何正文时返回 None。"""
+    if not leaves:
+        return None
+    try:
+        from app.domains.chapters.models import Chapter
+    except Exception:  # noqa: BLE001
+        return None
+
+    chapters = list(
+        db.scalars(select(Chapter).where(Chapter.project_id == project_id)).all()
+    )
+    if not chapters:
+        return None
+    by_node = {c.outline_node_id: c for c in chapters}
+    has_any_body = False
+    responded = 0
+    for leaf in leaves:
+        ch = by_node.get(leaf.id)
+        if ch is None:
+            continue
+        body = (ch.content_md or "").strip()
+        hits_raw = getattr(ch, "knowledge_hits_json", None) or ""
+        if not body and not hits_raw:
+            continue
+        has_any_body = True
+        # 有正式正文计为已响应（证据命中为加分信号，不单独阻断）
+        if body:
+            responded += 1
+    if not has_any_body:
+        return None
+    return responded / max(1, len(leaves))
+
+
 def compute_score_coverage(db: Session, project_id: str) -> ScoreCoverage:
     row = db.get(ParseResult, project_id)
     raw: object = []
     if row and row.scores_json:
         try:
-            import json
-
             raw = json.loads(row.scores_json)
         except json.JSONDecodeError:
             raw = []
@@ -131,10 +183,13 @@ def compute_score_coverage(db: Session, project_id: str) -> ScoreCoverage:
 
     leaf_direct: set[str] = set()
     leaf_effective: set[str] = set()
+    leaf_with_refs = 0
     for leaf in leaves:
         own, effective = _effective_leaf_refs(leaf, nodes_map)
         leaf_direct |= own
         leaf_effective |= effective
+        if effective & id_set:
+            leaf_with_refs += 1
     leaf_direct &= id_set
     leaf_effective &= id_set
     leaf_unmapped = sorted(id_set - leaf_effective)
@@ -154,6 +209,7 @@ def compute_score_coverage(db: Session, project_id: str) -> ScoreCoverage:
             material_unmapped.append({"id": sid, "name": name or sid})
 
     scheme_mapped = len(scheme_ids & mapped)
+    body_ratio = _body_response_ratio(db, project_id, leaves)
     return ScoreCoverage(
         total=len(id_set),
         mapped=len(mapped),
@@ -164,4 +220,7 @@ def compute_score_coverage(db: Session, project_id: str) -> ScoreCoverage:
         leaf_direct_mapped=len(leaf_direct),
         leaf_inherited_mapped=len(leaf_effective),
         leaf_unmapped_ids=leaf_unmapped,
+        leaf_count=len(leaves),
+        leaf_with_refs_count=leaf_with_refs,
+        body_response_ratio=body_ratio,
     )

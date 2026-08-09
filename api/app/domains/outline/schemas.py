@@ -64,6 +64,8 @@ class OutlineNodePublic(BaseModel):
     level: int
     target_words: int
     sort: int
+    # L1 与 OutlineDirection.chapter_key 对齐；子节点可空
+    chapter_key: str | None = None
     score_refs: list[str] | None = None
     word_length_basis: str | None = None
     write_meta: dict[str, Any] | None = None
@@ -107,6 +109,8 @@ class OutlineDirectionPublic(BaseModel):
     catalog_level: int | None = None
     extra_require: str | None = None
     preview_json: str | None = None
+    # 与 L1 OutlineNode 稳定绑定；生成时分配
+    chapter_key: str | None = None
 
 
 class OutlineDirectionListPublic(BaseModel):

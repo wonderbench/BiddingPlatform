@@ -1,6 +1,7 @@
 """M3：上传 MD → parse_markdown → parse_result。"""
-
 from __future__ import annotations
+
+from app.domains.jobs.fencing import ExecutionClaim
 
 import json
 from collections.abc import Generator
@@ -119,7 +120,7 @@ def test_upload_md_parse_markdown_creates_result(client: TestClient) -> None:
     try:
         job = session.get(Job, job_id)
         assert job is not None
-        result = handle_parse_markdown(session, job)
+        result = handle_parse_markdown(session, job, ExecutionClaim.from_job(job))
         JobRepository(session).mark_succeeded(job, json.dumps(result, ensure_ascii=False))
     finally:
         session.close()

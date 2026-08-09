@@ -1,6 +1,7 @@
 """M13b：知识库关键词摘要 Job（mock LLM，无外网）。"""
-
 from __future__ import annotations
+
+from app.domains.jobs.fencing import ExecutionClaim
 
 from collections.abc import Generator
 from pathlib import Path
@@ -114,7 +115,7 @@ def test_enrich_knowledge_writes_keywords_and_usage(
 
         monkeypatch.setattr(openai_compat, "chat", fake_chat)
 
-        result = handle_enrich_knowledge(db, job)
+        result = handle_enrich_knowledge(db, job, ExecutionClaim.from_job(job))
         assert result.get("keywords")
         assert "质量保证" in (result.get("keywords") or "")
 

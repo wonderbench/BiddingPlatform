@@ -19,6 +19,8 @@ from app.domains.chapters.errors import (
 from app.domains.chapters.handlers import (
     _chapter_score_prompt_section,
     _effective_score_refs,
+    _l1_outline_node,
+    _load_l1_direction_content,
     _load_plan_md,
     _plan_excerpt,
     _slice_plan_for_chapter,
@@ -500,7 +502,8 @@ class ChapterService:
             raise ChapterWriteError(exc.message) from exc
 
         from app.domains.plan.chapter_context import (
-            build_chapter_context_pack,
+            ChapterQuery,
+            assemble_chapter_context,
             format_chapter_context_compact,
             role_from_project_biz,
         )
@@ -515,12 +518,39 @@ class ChapterService:
                 getattr(project, "biz_type", None),
                 getattr(project, "biz_subtype", None),
             )
-        ctx_pack = build_chapter_context_pack(
+        l1 = _l1_outline_node(node, by_id)
+        chapter_key = None
+        l1_direction = ""
+        if l1 is not None:
+            chapter_key = (getattr(l1, "chapter_key", None) or "").strip() or None
+            l1_direction = _load_l1_direction_content(
+                self._db,
+                project_id,
+                l1.title or "",
+                chapter_key=chapter_key,
+            )
+        path_parts = [p.strip() for p in path.split(" / ") if p.strip()]
+        ancestor_titles = (
+            tuple(path_parts[:-1])
+            if path_parts and path_parts[-1] == (node.title or "").strip()
+            else tuple(path_parts)
+        )
+        ctx_pack = assemble_chapter_context(
             self._db,
-            project_id,
-            chapter_title=node.title or "",
+            ChapterQuery(
+                project_id=project_id,
+                chapter_key=chapter_key,
+                outline_node_id=node.id,
+                title=node.title or "",
+                ancestor_titles=ancestor_titles,
+                l1_direction_md=l1_direction,
+                effective_score_refs=tuple(score_refs or ()),
+                project_role=biz_role,
+                biz_type=getattr(project, "biz_type", None) if project else None,
+                biz_subtype=getattr(project, "biz_subtype", None) if project else None,
+                biz_detail=getattr(project, "biz_detail", None) if project else None,
+            ),
             plan_text=plan_src,
-            project_role=biz_role,
             nodes_map=by_id,
         )
         pack_plan = str(ctx_pack.get("plan_section") or "").strip()

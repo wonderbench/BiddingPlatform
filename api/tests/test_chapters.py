@@ -1,6 +1,7 @@
 """M5：目录叶子章节与手动保存（不依赖真实 LLM）。"""
-
 from __future__ import annotations
+
+from app.domains.jobs.fencing import ExecutionClaim
 
 from collections.abc import Generator
 from pathlib import Path
@@ -577,7 +578,7 @@ def test_handle_write_chapters_persists_model_used_after_refresh(
         session.add(job)
         session.commit()
 
-        result = handle_write_chapters(session, job)
+        result = handle_write_chapters(session, job, ExecutionClaim.from_job(job))
         session.commit()
 
         assert result["written"] == 1

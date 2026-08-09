@@ -18,7 +18,7 @@ from app.domains.audit.repository import AuditRepository
 from app.domains.audit.service import AuditService
 from app.domains.audit.text_extract import read_stored_text, truncate_for_llm
 from app.domains.auth.models import User
-from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
+from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, assert_can_publish
 from app.domains.jobs.models import Job
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.integrations.llm import openai_compat
@@ -35,9 +35,9 @@ class AuditJobError(Exception):
         super().__init__(message)
 
 
-def _assert_publish(db: Session, job: Job) -> None:
+def _assert_publish(db: Session, job: Job, claim: ExecutionClaim) -> None:
     try:
-        assert_can_publish(db, job, claim_generation=int(job.claim_generation or 0))
+        assert_can_publish(db, job, claim_generation=claim.claim_generation)
     except LeaseLostError as exc:
         raise AuditJobError(exc.message) from exc
 
@@ -110,7 +110,7 @@ def _normalize_framework(data: dict, *, source: str, tender_hint: str) -> dict:
     }
 
 
-def handle_audit_extract_framework(db: Session, job: Job) -> dict:
+def handle_audit_extract_framework(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     payload = json.loads(job.payload_json or "{}")
     project_id = payload.get("project_id")
     user_id = job.user_id
@@ -203,7 +203,7 @@ def handle_audit_extract_framework(db: Session, job: Job) -> dict:
         framework = AuditService.build_heuristic_framework(tender_name)
         framework_source = "heuristic"
 
-    _assert_publish(db, job)
+    _assert_publish(db, job, claim)
     row.framework_json = json.dumps(framework, ensure_ascii=False)
     row.framework_source = framework_source
     row.framework_confirmed_at = None
@@ -217,7 +217,7 @@ def handle_audit_extract_framework(db: Session, job: Job) -> dict:
     }
 
 
-def handle_audit_content_qc(db: Session, job: Job) -> dict:
+def handle_audit_content_qc(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     payload = json.loads(job.payload_json or "{}")
     project_id = payload.get("project_id")
     user_id = job.user_id
@@ -350,7 +350,7 @@ def handle_audit_content_qc(db: Session, job: Job) -> dict:
             )
             )
 
-    _assert_publish(db, job)
+    _assert_publish(db, job, claim)
     repo = AuditRepository(db)
     repo.replace_findings(project_id, findings)
 

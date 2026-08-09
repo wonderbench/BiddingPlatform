@@ -1,6 +1,7 @@
 """M4：规划/目录保存确认（不依赖真实 LLM）。"""
-
 from __future__ import annotations
+
+from app.domains.jobs.fencing import ExecutionClaim
 
 import json
 from collections.abc import Generator
@@ -230,7 +231,7 @@ def test_outline_smart_confirm_job_then_advance(client: TestClient) -> None:
         job = session.get(Job, data["job_id"])
         assert job is not None
         assert job.type == "alloc_word_length"
-        result = handle_alloc_word_length(session, job)
+        result = handle_alloc_word_length(session, job, ExecutionClaim.from_job(job))
         assert result["leaf_count"] >= 1
         JobRepository(session).mark_succeeded(job, json.dumps(result, ensure_ascii=False))
     finally:
@@ -350,7 +351,7 @@ def test_gen_plan_job_with_fake_llm(client: TestClient, monkeypatch: pytest.Monk
     try:
         job = session.get(Job, job_id)
         assert job is not None
-        result = handle_gen_plan(session, job)
+        result = handle_gen_plan(session, job, ExecutionClaim.from_job(job))
         JobRepository(session).mark_succeeded(job, json.dumps(result, ensure_ascii=False))
     finally:
         session.close()
@@ -484,7 +485,7 @@ def test_gen_outline_job_persists_score_refs(
     try:
         job = session.get(Job, job_id)
         assert job is not None
-        result = handle_gen_outline(session, job)
+        result = handle_gen_outline(session, job, ExecutionClaim.from_job(job))
         assert "unmapped_score_ids" in result
         assert "score-outline-b" in result["unmapped_score_ids"]
 
