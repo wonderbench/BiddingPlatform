@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.domains.jobs.models import Job
+from app.domains.jobs.fencing import ExecutionClaim
 from app.domains.jobs.progress import publish_job_progress
 from app.domains.outline.ai_edit_prompts import build_ai_edit_rendered, serialize_subtree_text
 from app.domains.outline.handlers import OutlineJobError, _resolve_llm
@@ -112,14 +113,16 @@ def _chat_json_array(
             return
         last_item_n = len(items)
         last_commit_at = now
-        payload = {
-            **meta,
-            "partial": True,
-            "stream": operation,
-            "nodes": nodes,
-            "item_count": last_item_n,
-        }
-        publish_job_progress(db, job, payload)
+        from app.domains.jobs.progress import merge_job_snapshot
+
+        merge_job_snapshot(
+            db,
+            job,
+            stream=operation,
+            nodes=nodes,
+            item_count=last_item_n,
+            **{k: v for k, v in meta.items() if k not in ("partial",)},
+        )
 
     try:
         llm_out = chat_structured_stream(
@@ -201,7 +204,7 @@ def _require_job_ids(job: Job) -> tuple[str, str]:
     return project_id, user_id
 
 
-def handle_outline_ai_expand(db: Session, job: Job) -> dict:
+def handle_outline_ai_expand(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     project_id, user_id = _require_job_ids(job)
     payload = json.loads(job.payload_json or "{}")
     snapshot = _ai_edit_snapshot(payload)
@@ -295,7 +298,7 @@ def handle_outline_ai_expand(db: Session, job: Job) -> dict:
     }
 
 
-def handle_outline_ai_optimize(db: Session, job: Job) -> dict:
+def handle_outline_ai_optimize(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     project_id, user_id = _require_job_ids(job)
     payload = json.loads(job.payload_json or "{}")
     snapshot = _ai_edit_snapshot(payload)
@@ -376,7 +379,7 @@ def handle_outline_ai_optimize(db: Session, job: Job) -> dict:
     }
 
 
-def handle_outline_ai_diff(db: Session, job: Job) -> dict:
+def handle_outline_ai_diff(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     project_id, user_id = _require_job_ids(job)
     payload = json.loads(job.payload_json or "{}")
     snapshot = _ai_edit_snapshot(payload)

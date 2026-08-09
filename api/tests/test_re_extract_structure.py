@@ -1,6 +1,7 @@
 """仅重抽结构：复用 markdown_path，保留评分，回填 toc/boq。"""
-
 from __future__ import annotations
+
+from app.domains.jobs.fencing import ExecutionClaim
 
 import json
 from collections.abc import Generator
@@ -107,7 +108,7 @@ def test_re_extract_structure_preserves_scores_and_fills_boq(client: TestClient)
     try:
         job = session.get(Job, job_id)
         assert job is not None
-        result = handle_parse_markdown(session, job)
+        result = handle_parse_markdown(session, job, ExecutionClaim.from_job(job))
         JobRepository(session).mark_succeeded(job, json.dumps(result, ensure_ascii=False))
     finally:
         session.close()
@@ -138,7 +139,7 @@ def test_re_extract_structure_preserves_scores_and_fills_boq(client: TestClient)
         payload = json.loads(job.payload_json)
         assert payload["quality_tier"] == "light"
         assert payload["preserve_scores"] is True
-        result = handle_extract_structure(session, job)
+        result = handle_extract_structure(session, job, ExecutionClaim.from_job(job))
         JobRepository(session).mark_succeeded(job, json.dumps(result, ensure_ascii=False))
         assert result["section_count"] >= 2
         assert result["boq_chars"] > 0
@@ -195,7 +196,7 @@ def test_light_re_extract_preserves_llm_overview(client: TestClient) -> None:
     try:
         job = session.get(Job, job_id)
         assert job is not None
-        handle_parse_markdown(session, job)
+        handle_parse_markdown(session, job, ExecutionClaim.from_job(job))
         JobRepository(session).mark_succeeded(job, "{}")
     finally:
         session.close()
@@ -227,7 +228,7 @@ def test_light_re_extract_preserves_llm_overview(client: TestClient) -> None:
     try:
         job = session.get(Job, re_job_id)
         assert job is not None
-        handle_extract_structure(session, job)
+        handle_extract_structure(session, job, ExecutionClaim.from_job(job))
         JobRepository(session).mark_succeeded(job, "{}")
     finally:
         session.close()

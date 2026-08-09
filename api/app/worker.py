@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.db import get_session_factory, init_db_engine
 from app.domains.jobs.enums import JobType
+from app.domains.jobs.fencing import ExecutionClaim
 from app.domains.jobs.models import Job
 from app.domains.jobs.repository import JobRepository
 from app.domains.chapters.handlers import ChapterJobError, handle_rewrite_chapter, handle_write_chapters
@@ -67,7 +68,7 @@ HEARTBEAT_INTERVAL_SEC = 5
 
 logger = logging.getLogger(__name__)
 
-Handler = Callable[[Session, Job], dict]
+Handler = Callable[[Session, Job, ExecutionClaim], dict]
 
 HANDLERS: dict[str, Handler] = {
     JobType.PARSE_MARKDOWN.value: handle_parse_markdown,
@@ -158,7 +159,7 @@ def process_one(db: Session, worker_id: str) -> bool:
     )
     try:
         with _lease_renewal(job.id, worker_id, lease_seconds):
-            result = handler(db, job)
+            result = handler(db, job, claim)
         if is_lease_lost(job.id):
             logger.error("discard job result after lease loss id=%s", job.id)
             return True
@@ -166,9 +167,10 @@ def process_one(db: Session, worker_id: str) -> bool:
         if not repo.renew_lease(job.id, worker_id, lease_seconds):
             logger.error("discard job result: lease probe failed id=%s", job.id)
             return True
-        # 成功前再读取消标志：已请求取消则勿标 succeeded
+        formal = bool(isinstance(result, dict) and result.get("formal_published"))
+        # 成功前再读取消标志：未 formal 则取消；已 formal 则仍标 succeeded
         db.refresh(job)
-        if job.cancel_requested:
+        if job.cancel_requested and not formal:
             repo.mark_cancelled(
                 job, "用户取消", claim_generation=claim_gen
             )
@@ -179,11 +181,25 @@ def process_one(db: Session, worker_id: str) -> bool:
             result = {**result, "outcome": "succeeded_with_errors"}
         elif isinstance(result, dict) and "outcome" not in result:
             result = {**result, "outcome": "succeeded"}
-        repo.mark_succeeded(
+        if formal and job.cancel_requested and isinstance(result, dict):
+            result = {**result, "cancel_requested_after_publish": True}
+        ok = repo.mark_succeeded(
             job,
             json.dumps(result, ensure_ascii=False),
             claim_generation=claim_gen,
+            allow_cancel_requested=formal,
         )
+        if not ok:
+            db.refresh(job)
+            # CAS 失败且非 formal：避免悬挂 running+cancel_requested
+            if job.cancel_requested:
+                repo.mark_cancelled(
+                    job, "用户取消", claim_generation=claim_gen
+                )
+                logger.info("job cancelled after succeed CAS miss id=%s", job.id)
+            else:
+                logger.error("mark_succeeded CAS miss id=%s", job.id)
+            return True
         logger.info("job succeeded id=%s", job.id)
     except LeaseLostError as exc:
         logger.warning("job aborted lease lost id=%s: %s", job.id, exc.message)

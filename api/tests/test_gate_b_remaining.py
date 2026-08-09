@@ -1,6 +1,7 @@
 """Gate B 剩余：目录临时稿、回退事务、cancelled。"""
-
 from __future__ import annotations
+
+from app.domains.jobs.fencing import ExecutionClaim
 
 import json
 from collections.abc import Generator
@@ -356,7 +357,7 @@ def test_outline_stream_does_not_mutate_formal_tree(
             lambda *a, **k: "",
         )
 
-        handle_gen_outline(session, job)
+        handle_gen_outline(session, job, ExecutionClaim.from_job(job))
         session.commit()
 
         nodes = list(session.scalars(select(OutlineNode).where(OutlineNode.project_id == pid)))

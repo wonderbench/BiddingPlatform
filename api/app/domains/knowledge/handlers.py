@@ -16,7 +16,7 @@ from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.domains.audit.text_extract import _docx_plain
 from app.domains.jobs.enums import JobType
-from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
+from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, assert_can_publish
 from app.domains.jobs.models import Job
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
@@ -42,9 +42,9 @@ class KnowledgeJobError(Exception):
         super().__init__(message)
 
 
-def _assert_publish(db: Session, job: Job) -> None:
+def _assert_publish(db: Session, job: Job, claim: ExecutionClaim) -> None:
     try:
-        assert_can_publish(db, job, claim_generation=int(job.claim_generation or 0))
+        assert_can_publish(db, job, claim_generation=claim.claim_generation)
     except LeaseLostError as exc:
         raise KnowledgeJobError(exc.message) from exc
 
@@ -95,7 +95,7 @@ def _enqueue_enrich(db: Session, *, user_id: str | None, item_id: str) -> None:
     )
 
 
-def handle_enrich_knowledge(db: Session, job: Job) -> dict:
+def handle_enrich_knowledge(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     payload = json.loads(job.payload_json or "{}")
     item_id = payload.get("knowledge_item_id")
     if not item_id:
@@ -242,7 +242,7 @@ def handle_enrich_knowledge(db: Session, job: Job) -> dict:
         item.summary = summary
     item.enrich_status = KnowledgeEnrichStatus.READY.value
 
-    _assert_publish(db, job)
+    _assert_publish(db, job, claim)
     chunking.index_item_text(db, item, body=body)
     db.commit()
 
@@ -254,7 +254,7 @@ def handle_enrich_knowledge(db: Session, job: Job) -> dict:
     }
 
 
-def handle_parse_knowledge(db: Session, job: Job) -> dict:
+def handle_parse_knowledge(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     payload = json.loads(job.payload_json or "{}")
     item_id = payload.get("knowledge_item_id")
     if not item_id:
@@ -348,7 +348,7 @@ def handle_parse_knowledge(db: Session, job: Job) -> dict:
     md_abs.parent.mkdir(parents=True, exist_ok=True)
     md_abs.write_text(md_text, encoding="utf-8")
 
-    _assert_publish(db, job)
+    _assert_publish(db, job, claim)
     item.parsed_md_path = md_rel
     item.status = KnowledgeStatus.READY.value
     chunking.index_item_text(db, item, body=md_text)

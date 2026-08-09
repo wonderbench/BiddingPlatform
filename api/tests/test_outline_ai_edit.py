@@ -145,9 +145,11 @@ def _ensure_llm_defaults(client: TestClient, headers: dict[str, str]) -> None:
 
 
 def _run_and_succeed(session: Session, job_id: str, handler) -> dict:
+    from app.domains.jobs.fencing import ExecutionClaim
+
     job = session.get(Job, job_id)
     assert job is not None
-    result = handler(session, job)
+    result = handler(session, job, ExecutionClaim.from_job(job))
     JobRepository(session).mark_succeeded(job, json.dumps(result, ensure_ascii=False))
     return result
 

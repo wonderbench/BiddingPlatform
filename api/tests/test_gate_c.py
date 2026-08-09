@@ -1,6 +1,7 @@
 """Gate C：存储完整性扫描 + MD→DOCX 最短链路（假 LLM）。"""
-
 from __future__ import annotations
+
+from app.domains.jobs.fencing import ExecutionClaim
 
 import io
 from collections.abc import Generator
@@ -201,7 +202,7 @@ def test_md_to_docx_smoke_chain(client: TestClient) -> None:
     try:
         job = session.get(Job, job_id)
         assert job is not None
-        result = handle_export_docx(session, job)
+        result = handle_export_docx(session, job, ExecutionClaim.from_job(job))
         assert result.get("path")
         out = Path(result["path"])
         assert out.is_file()

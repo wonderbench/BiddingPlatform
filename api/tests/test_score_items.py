@@ -1,6 +1,7 @@
 """评分项归一化与上下文拼装（不依赖真实 LLM）。"""
-
 from __future__ import annotations
+
+from app.domains.jobs.fencing import ExecutionClaim
 
 import json
 from collections.abc import Generator
@@ -206,7 +207,7 @@ def test_parse_markdown_llm_score_extract(client: TestClient, monkeypatch: pytes
     try:
         job = db.get(Job, job_id)
         assert job is not None
-        result = handle_parse_markdown(db, job)
+        result = handle_parse_markdown(db, job, ExecutionClaim.from_job(job))
         JobRepository(db).mark_succeeded(job, json.dumps(result, ensure_ascii=False))
     finally:
         db.close()

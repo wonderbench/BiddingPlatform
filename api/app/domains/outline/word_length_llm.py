@@ -188,27 +188,27 @@ def assign_gears_via_llm(
                 bi,
                 exc,
             )
-            publish_job_progress(
+            from app.domains.jobs.progress import merge_job_snapshot
+
+            merge_job_snapshot(
                 db,
                 job,
-                {
-                    "stream": "alloc_word_length",
-                    "batch": bi + 1,
-                    "total_batches": total_batches,
-                    "error": str(exc)[:200],
-                },
+                stream="alloc_word_length",
+                batch=bi + 1,
+                total_batches=total_batches,
+                error=str(exc)[:200],
             )
             continue
 
-        publish_job_progress(
+        from app.domains.jobs.progress import merge_job_snapshot
+
+        merge_job_snapshot(
             db,
             job,
-            {
-                "stream": "alloc_word_length",
-                "batch": bi + 1,
-                "total_batches": total_batches,
-                "assigned": len(assignments),
-            },
+            stream="alloc_word_length",
+            batch=bi + 1,
+            total_batches=total_batches,
+            assigned=len(assignments),
         )
         db.commit()
 

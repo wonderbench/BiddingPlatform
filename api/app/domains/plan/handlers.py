@@ -25,7 +25,7 @@ from app.domains.auth.models import User
 from app.integrations.llm.credentials import resolve_llm_for_user
 from app.integrations.llm.prompts import get_prompt, render_plan_generate, resolve_job_prompt_snapshot
 from app.domains.chapters.validators import collect_fact_allowlist
-from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
+from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, assert_can_publish
 from app.integrations.llm.base import LlmError
 from app.integrations.llm.prompts.base import PromptVersionUnavailableError
 
@@ -121,7 +121,7 @@ class PlanJobError(Exception):
         super().__init__(message)
 
 
-def handle_gen_plan(db: Session, job: Job) -> dict:
+def handle_gen_plan(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     project_id = job.project_id
     user_id = job.user_id
     if not project_id:
@@ -318,7 +318,7 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         _mark_generation_failed(db, project_id, fail_reason="cancelled")
         raise PlanJobError("用户取消")
     try:
-        assert_can_publish(db, job, claim_generation=int(job.claim_generation or 0))
+        assert_can_publish(db, job, claim_generation=claim.claim_generation)
     except LeaseLostError as exc:
         raise PlanJobError(exc.message) from exc
 

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.crypto import decrypt_secret
-from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
+from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, assert_can_publish
 from app.domains.jobs.models import Job
 from app.domains.parse.enums import ParseStatus
 from app.domains.parse.models import ParseResult
@@ -427,14 +427,14 @@ class ParseJobError(Exception):
         super().__init__(message)
 
 
-def _assert_publish(db: Session, job: Job) -> None:
+def _assert_publish(db: Session, job: Job, claim: ExecutionClaim) -> None:
     try:
-        assert_can_publish(db, job, claim_generation=int(job.claim_generation or 0))
+        assert_can_publish(db, job, claim_generation=claim.claim_generation)
     except LeaseLostError as exc:
         raise ParseJobError(exc.message) from exc
 
 
-def handle_parse_markdown(db: Session, job: Job) -> dict:
+def handle_parse_markdown(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     project_id = job.project_id
     if not project_id:
         raise ParseJobError("Job 缺少 project_id")
@@ -473,7 +473,7 @@ def handle_parse_markdown(db: Session, job: Job) -> dict:
         structure["quality"] = quality
 
     # MD 路径直接复用已上传文件作为 markdown_path
-    _assert_publish(db, job)
+    _assert_publish(db, job, claim)
     parse_status = _publish_parse_result(
         db, project_id, structure, markdown_path=source.path, job=job
     )
@@ -485,7 +485,7 @@ def handle_parse_markdown(db: Session, job: Job) -> dict:
     }
 
 
-def handle_extract_structure(db: Session, job: Job) -> dict:
+def handle_extract_structure(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     """对已落盘 Markdown 仅重抽结构（toc/clauses/boq）。
 
     默认 light + 保留已有 scores/veto；quality 档额外整理概况。
@@ -527,7 +527,7 @@ def handle_extract_structure(db: Session, job: Job) -> dict:
         quality.update({k: v for k, v in resolve_meta.items() if v})
         structure["quality"] = quality
 
-    _assert_publish(db, job)
+    _assert_publish(db, job, claim)
     parse_status = _publish_parse_result(
         db, project_id, structure, markdown_path=markdown_path, job=job
     )
@@ -542,7 +542,7 @@ def handle_extract_structure(db: Session, job: Job) -> dict:
     }
 
 
-def handle_parse_mineru(db: Session, job: Job) -> dict:
+def handle_parse_mineru(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     project_id = job.project_id
     user_id = job.user_id
     if not project_id:
@@ -642,7 +642,7 @@ def handle_parse_mineru(db: Session, job: Job) -> dict:
         quality = dict(structure.get("quality") or {})
         quality.update({k: v for k, v in resolve_meta.items() if v})
         structure["quality"] = quality
-    _assert_publish(db, job)
+    _assert_publish(db, job, claim)
     parse_status = _publish_parse_result(
         db, project_id, structure, markdown_path=md_rel, job=job
     )

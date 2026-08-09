@@ -1,6 +1,7 @@
 """M6：DOCX 导出 Job。"""
-
 from __future__ import annotations
+
+from app.domains.jobs.fencing import ExecutionClaim
 
 import zipfile
 from collections.abc import Generator
@@ -79,7 +80,7 @@ def test_export_docx_handler_writes_nonempty_docx(client: TestClient) -> None:
     try:
         job = session.get(Job, job_id)
         assert job is not None
-        result = handle_export_docx(session, job)
+        result = handle_export_docx(session, job, ExecutionClaim.from_job(job))
         assert result["export_id"] == export_id
         out_path = Path(result["path"])
         assert out_path.is_file()
@@ -160,7 +161,7 @@ def test_export_options_prefs_list_and_preflight(client: TestClient) -> None:
     try:
         job = session.get(Job, job_id)
         assert job is not None
-        handle_export_docx(session, job)
+        handle_export_docx(session, job, ExecutionClaim.from_job(job))
     finally:
         session.close()
 

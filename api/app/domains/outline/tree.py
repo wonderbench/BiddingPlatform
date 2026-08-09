@@ -23,6 +23,7 @@ def build_tree(flat: list[OutlineNode], load_refs) -> list[OutlineNodePublic]:
             level=row.level,
             target_words=row.target_words,
             sort=row.sort,
+            chapter_key=getattr(row, "chapter_key", None),
             score_refs=load_refs(row.score_refs_json),
             word_length_basis=row.word_length_basis,
             write_meta=OutlineRepository.loads_write_meta(row.write_meta_json),

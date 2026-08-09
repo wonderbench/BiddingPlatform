@@ -7,6 +7,7 @@
 import type { OutlineNodePublicWriteMeta } from './outlineNodePublicWriteMeta';
 
 export interface OutlineNodePublic {
+  chapter_key?: string | null;
   children?: OutlineNodePublic[];
   id: string;
   level: number;

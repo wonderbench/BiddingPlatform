@@ -1,6 +1,7 @@
 """K3：章节知识注入证据闭环（Fake LLM，无外网）。"""
-
 from __future__ import annotations
+
+from app.domains.jobs.fencing import ExecutionClaim
 
 from collections.abc import Generator
 from pathlib import Path
@@ -223,7 +224,7 @@ def test_write_persists_evidence_matching_prompt_fragments(
         session.add(job)
         session.commit()
 
-        result = handle_write_chapters(session, job)
+        result = handle_write_chapters(session, job, ExecutionClaim.from_job(job))
         session.commit()
         assert result["written"] == 1
 
@@ -319,7 +320,7 @@ def test_failed_write_leaves_no_evidence(
         session.commit()
 
         with pytest.raises(Exception):
-            handle_write_chapters(session, job)
+            handle_write_chapters(session, job, ExecutionClaim.from_job(job))
 
         rows = list(
             session.scalars(
@@ -403,7 +404,7 @@ def test_empty_knowledge_omits_fence_section(
         )
         session.add(job)
         session.commit()
-        handle_write_chapters(session, job)
+        handle_write_chapters(session, job, ExecutionClaim.from_job(job))
         session.commit()
 
         user_content = next(m.content for m in captured[0] if m.role == "user")

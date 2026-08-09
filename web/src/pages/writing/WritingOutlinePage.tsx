@@ -1059,43 +1059,42 @@ export function WritingOutlinePage() {
             </Dropdown>
           }
           center={
-            watching ? (
-              <Space direction="vertical" size={4} style={{ width: '100%' }}>
+            <Space direction="vertical" size={4} style={{ width: '100%' }}>
+              {/* 黄灯仅观测提示，不得替换操作区 */}
+              {coverageHint ? <div className="meta">{coverageHint}</div> : null}
+              {watching ? (
                 <JobProgressHint
                   text={statusHint || '目录生成中…'}
                   onCancel={onCancelGenerate}
                 />
-                {coverageHint ? <div className="meta">{coverageHint}</div> : null}
-              </Space>
-            ) : coverageHint ? (
-              <div className="meta">{coverageHint}</div>
-            ) : (
-              <Space>
-                <ModelSelect
-                  providers={providers}
-                  value={modelRef}
-                  onChange={(v) => setModelRef(v || undefined)}
-                  size="small"
-                  placeholder="默认模型"
-                  style={{ width: 200 }}
-                />
-                <Button icon={<ReloadOutlined />} onClick={() => void onGenerate()}>
-                  {empty && !dirsFilled ? '生成目录' : '重新生成'}
-                </Button>
-                <Button
-                  disabled={empty || generating}
-                  onClick={() => openAiEdit('diff', null)}
-                >
-                  一键差异化
-                </Button>
-                <Button type="primary" loading={saving} onClick={() => void onConfirmNext()}>
-                  下一步：生成方案正文
-                </Button>
-                <Button onClick={() => void onSave()} loading={saving} disabled={generating}>
-                  保存
-                </Button>
-              </Space>
-            )
+              ) : (
+                <Space>
+                  <ModelSelect
+                    providers={providers}
+                    value={modelRef}
+                    onChange={(v) => setModelRef(v || undefined)}
+                    size="small"
+                    placeholder="默认模型"
+                    style={{ width: 200 }}
+                  />
+                  <Button icon={<ReloadOutlined />} onClick={() => void onGenerate()}>
+                    {empty && !dirsFilled ? '生成目录' : '重新生成'}
+                  </Button>
+                  <Button
+                    disabled={empty || generating}
+                    onClick={() => openAiEdit('diff', null)}
+                  >
+                    一键差异化
+                  </Button>
+                  <Button type="primary" loading={saving} onClick={() => void onConfirmNext()}>
+                    下一步：生成方案正文
+                  </Button>
+                  <Button onClick={() => void onSave()} loading={saving} disabled={generating}>
+                    保存
+                  </Button>
+                </Space>
+              )}
+            </Space>
           }
         />
       }

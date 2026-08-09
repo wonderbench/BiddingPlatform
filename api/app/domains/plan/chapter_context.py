@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -253,9 +254,10 @@ def infer_work_object(title: str, detail: str = "") -> str:
         return "设备"
     if any(k in t for k in ("材料", "钢筋", "水泥", "沥青混合料", "砂石")):
         return "材料"
+    # 「*方案」 alone 不再默认文件成果；需有明确文书类关键词
     if any(
         k in t
-        for k in ("报告", "大纲", "档案", "资料", "文件", "台账", "记录", "方案", "总结", "证书")
+        for k in ("报告", "大纲", "档案", "资料", "文件", "台账", "记录", "总结", "证书")
     ):
         return "文件成果"
     return "其他"
@@ -528,28 +530,53 @@ def format_chapter_context_compact(
     return "\n".join(lines).strip()
 
 
-def build_chapter_context_pack(
+@dataclass(frozen=True)
+class ChapterQuery:
+    """章级工程上下文唯一查询键；禁止入口内按 sort/标题猜绑方向。"""
+
+    project_id: str
+    chapter_key: str | None = None
+    outline_node_id: str | None = None
+    title: str = ""
+    ancestor_titles: tuple[str, ...] = ()
+    l1_direction_md: str = ""
+    effective_score_refs: tuple[str, ...] = ()
+    # 仅用户确认的工程细分；装配器在已有 confirmed role/biz 时不得重猜角色
+    project_role: str | None = None
+    work_object: str | None = None
+    biz_type: str | None = None
+    biz_subtype: str | None = None
+    biz_detail: str | None = None
+
+
+def assemble_chapter_context(
     db: Session,
-    project_id: str,
+    query: ChapterQuery,
     *,
-    chapter_title: str,
-    plan_text: str,
-    project_role: str | None = None,
+    plan_text: str | None = None,
     nodes_map: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """按章装配上下文块；总长经 assemble_named_blocks 压到约 3500 字内。
-
-    nodes_map 预留与撰写侧对齐（祖先路径等），当前装配不依赖树结构。
-    """
-    _ = nodes_map  # 与 Step4 调用约定对齐；章级匹配仅需标题
-    project = db.get(Project, project_id)
-    row = db.get(ParseResult, project_id)
+    """唯一装配入口：按 ChapterQuery 产出 ChapterContextPack 字典。"""
+    _ = nodes_map
+    project = db.get(Project, query.project_id)
+    row = db.get(ParseResult, query.project_id)
     overview: dict[str, Any] = {}
     scores: Any = []
     md_excerpt = ""
     md_full = ""
     regions: list[dict[str, Any]] = []
     scope: dict[str, Any] | None = None
+
+    biz_type = query.biz_type
+    biz_subtype = query.biz_subtype
+    biz_detail = query.biz_detail
+    if project is not None:
+        if biz_type is None:
+            biz_type = getattr(project, "biz_type", None)
+        if biz_subtype is None:
+            biz_subtype = getattr(project, "biz_subtype", None)
+        if biz_detail is None:
+            biz_detail = getattr(project, "biz_detail", None)
 
     if row is not None:
         ov = _loads(row.overview_json, {})
@@ -576,37 +603,51 @@ def build_chapter_context_pack(
         raw = overview.get("title") or overview.get("name")
         title = str(raw).strip() if raw else ""
 
-    role = (project_role or "").strip()
+    # 已确认 role / biz → 不得再猜；仅缺省时关键词推断
+    role = (query.project_role or "").strip()
     if role not in PROJECT_ROLES:
-        # 已确认工程类别优先于纯关键词推断
-        biz_role = None
-        if project is not None:
-            biz_role = role_from_project_biz(
-                getattr(project, "biz_type", None),
-                getattr(project, "biz_subtype", None),
-            )
-        if biz_role and biz_role in PROJECT_ROLES:
-            role = biz_role
-        else:
-            role = infer_project_role(
-                project_title=title,
-                overview=overview,
-                md_excerpt=md_excerpt,
-                evidence_regions=regions,
-            )
-    work_object = infer_work_object(chapter_title)
+        role = ""
+    confirmed_biz_role = role_from_project_biz(biz_type, biz_subtype)
+    if not role and confirmed_biz_role and confirmed_biz_role in PROJECT_ROLES:
+        role = confirmed_biz_role
+    if not role and not confirmed_biz_role:
+        role = infer_project_role(
+            project_title=title,
+            overview=overview,
+            md_excerpt=md_excerpt,
+            evidence_regions=regions,
+        )
+    if not role:
+        role = "其他"
 
-    sections = extract_plan_sections(plan_text or "")
-    plan_section = match_plan_section(sections, chapter_title)
+    work_object = (query.work_object or "").strip()
+    if work_object not in WORK_OBJECTS:
+        work_object = infer_work_object(query.title)
+
+    plan_src = plan_text
+    if plan_src is None:
+        from app.domains.plan.models import WritingPlan
+
+        plan_row = db.get(WritingPlan, query.project_id)
+        plan_src = plan_row.content_md if plan_row and plan_row.content_md else ""
+
+    sections = extract_plan_sections(plan_src or "")
+    # 章标题优先，祖先路径作轻量相似度补充
+    plan_section = match_plan_section(sections, query.title)
+    if not plan_section:
+        for anc in reversed(query.ancestor_titles):
+            plan_section = match_plan_section(sections, anc)
+            if plan_section:
+                break
 
     score_details = _filter_overlapping_scores(
-        scores, chapter_title=chapter_title, work_object=work_object
+        scores, chapter_title=query.title, work_object=work_object
     )
     requirements = _filter_overlapping_requirements(
-        scope, chapter_title=chapter_title, work_object=work_object
+        scope, chapter_title=query.title, work_object=work_object
     )
     standards = _evidence_snippets(
-        regions, chapter_title=chapter_title, work_object=work_object
+        regions, chapter_title=query.title, work_object=work_object
     )
 
     summary = str(overview.get("summary") or "") or None
@@ -615,7 +656,6 @@ def build_chapter_context_pack(
         summary=summary,
         md_excerpt=md_full or md_excerpt or None,
     )
-    # overview.facts（dict/list）并入硬事实，不仅依赖 summary + md 头
     for line in _overview_facts_lines(overview.get("facts")):
         if line not in facts:
             facts.append(line)
@@ -640,12 +680,72 @@ def build_chapter_context_pack(
         "requirements": named.get("requirements") or "",
         "standards": named.get("standards") or "",
         "hard_facts": named.get("hard_facts") or "",
+        "l1_direction_md": (query.l1_direction_md or "").strip(),
+        "chapter_key": query.chapter_key,
+        "effective_score_refs": list(query.effective_score_refs),
+        "biz_type": biz_type,
+        "biz_subtype": biz_subtype,
+        "biz_detail": biz_detail,
     }
+
+
+def build_chapter_context_pack(
+    db: Session,
+    project_id: str,
+    *,
+    chapter_title: str,
+    plan_text: str,
+    project_role: str | None = None,
+    nodes_map: dict[str, Any] | None = None,
+    chapter_key: str | None = None,
+    outline_node_id: str | None = None,
+    ancestor_titles: tuple[str, ...] | list[str] | None = None,
+    l1_direction_md: str = "",
+    effective_score_refs: tuple[str, ...] | list[str] | None = None,
+    work_object: str | None = None,
+    biz_type: str | None = None,
+    biz_subtype: str | None = None,
+    biz_detail: str | None = None,
+) -> dict[str, Any]:
+    """兼容入口：构造 ChapterQuery 后委托 assemble_chapter_context。"""
+    project = db.get(Project, project_id)
+    role = (project_role or "").strip() or None
+    bt = biz_type
+    bs = biz_subtype
+    bd = biz_detail
+    if project is not None:
+        if bt is None:
+            bt = getattr(project, "biz_type", None)
+        if bs is None:
+            bs = getattr(project, "biz_subtype", None)
+        if bd is None:
+            bd = getattr(project, "biz_detail", None)
+        if not role:
+            role = role_from_project_biz(bt, bs)
+    query = ChapterQuery(
+        project_id=project_id,
+        chapter_key=chapter_key,
+        outline_node_id=outline_node_id,
+        title=chapter_title or "",
+        ancestor_titles=tuple(ancestor_titles or ()),
+        l1_direction_md=l1_direction_md or "",
+        effective_score_refs=tuple(effective_score_refs or ()),
+        project_role=role,
+        work_object=work_object,
+        biz_type=bt,
+        biz_subtype=bs,
+        biz_detail=bd,
+    )
+    return assemble_chapter_context(
+        db, query, plan_text=plan_text, nodes_map=nodes_map
+    )
 
 
 __all__ = [
     "PROJECT_ROLES",
     "WORK_OBJECTS",
+    "ChapterQuery",
+    "assemble_chapter_context",
     "build_chapter_context_pack",
     "extract_plan_sections",
     "format_chapter_context_compact",

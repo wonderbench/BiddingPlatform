@@ -1,6 +1,7 @@
 """M9：标书审核 LLM 流程（Mock LLM，无实网）。"""
-
 from __future__ import annotations
+
+from app.domains.jobs.fencing import ExecutionClaim
 
 import json
 from collections.abc import Generator
@@ -135,9 +136,9 @@ def _run_job(session: Session, job_id: str) -> None:
     job = session.get(Job, job_id)
     assert job is not None
     if job.type == "audit_extract_framework":
-        result = handle_audit_extract_framework(session, job)
+        result = handle_audit_extract_framework(session, job, ExecutionClaim.from_job(job))
     elif job.type == "audit_content_qc":
-        result = handle_audit_content_qc(session, job)
+        result = handle_audit_content_qc(session, job, ExecutionClaim.from_job(job))
     else:
         raise AssertionError(f"unexpected job type {job.type}")
     JobRepository(session).mark_succeeded(job, json.dumps(result, ensure_ascii=False))
