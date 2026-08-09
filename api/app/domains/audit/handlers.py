@@ -18,7 +18,7 @@ from app.domains.audit.repository import AuditRepository
 from app.domains.audit.service import AuditService
 from app.domains.audit.text_extract import read_stored_text, truncate_for_llm
 from app.domains.auth.models import User
-from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, assert_can_publish
+from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, require_publish
 from app.domains.jobs.models import Job
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.integrations.llm import openai_compat
@@ -37,7 +37,7 @@ class AuditJobError(Exception):
 
 def _assert_publish(db: Session, job: Job, claim: ExecutionClaim) -> None:
     try:
-        assert_can_publish(db, job, claim_generation=claim.claim_generation)
+        require_publish(db, job, claim)
     except LeaseLostError as exc:
         raise AuditJobError(exc.message) from exc
 

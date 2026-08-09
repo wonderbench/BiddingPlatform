@@ -6,7 +6,9 @@ import logging
 from dataclasses import dataclass
 from threading import Lock
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
+from sqlalchemy.sql import func
 
 from app.domains.jobs.enums import JobStatus
 from app.domains.jobs.models import Job
@@ -60,10 +62,7 @@ def is_lease_lost(job_id: str) -> bool:
 
 
 def assert_can_publish(db: Session, job: Job, *, claim_generation: int | None = None) -> None:
-    """正式发布前核验：未标记丢失；已认领任务须仍为 running、未取消且代数一致。
-
-    测试直调 handler（未 claim、claim_generation=0 且无 lease_owner）跳过租约检查。
-    """
+    """遗留 SELECT 门禁（仅兼容旧测试）；正式写回请用 require_publish / cas_claim_for_publish。"""
     if is_lease_lost(job.id):
         raise LeaseLostError()
     row = db.get(Job, job.id)
@@ -81,6 +80,34 @@ def assert_can_publish(db: Session, job: Job, *, claim_generation: int | None = 
         raise LeaseLostError("任务已被其他 Worker 重新认领，放弃写回")
 
 
+def cas_claim_for_publish(db: Session, claim: ExecutionClaim) -> None:
+    """事务内 CAS：正式领域写入前必须成功；失败则放弃写回。
+
+    条件：status=running AND cancel_requested=false AND claim_generation AND lease_owner。
+    测试直调（无 lease_owner 且 claim_generation=0）跳过。
+    """
+    if is_lease_lost(claim.job_id):
+        raise LeaseLostError()
+    claimed = bool(claim.lease_owner) or int(claim.claim_generation or 0) > 0
+    if not claimed:
+        return
+    stmt = (
+        update(Job)
+        .where(
+            Job.id == claim.job_id,
+            Job.status == JobStatus.RUNNING.value,
+            Job.cancel_requested.is_(False),
+            Job.claim_generation == int(claim.claim_generation),
+            Job.lease_owner == claim.lease_owner,
+        )
+        .values(updated_at=func.now())
+    )
+    result = db.execute(stmt)
+    if int(result.rowcount or 0) != 1:
+        raise LeaseLostError("任务租约 CAS 失败，放弃写回")
+
+
 def require_publish(db: Session, job: Job, claim: ExecutionClaim) -> None:
-    """正式写回前：仅用不可变 claim 代数做 fencing，禁止再读 ORM claim_generation。"""
-    assert_can_publish(db, job, claim_generation=claim.claim_generation)
+    """正式写回前：事务内 claim CAS（禁止仅靠 SELECT 门禁）。"""
+    del job  # 以不可变 claim 为准，避免 ORM 脏读
+    cas_claim_for_publish(db, claim)

@@ -551,7 +551,7 @@ def test_handle_write_chapters_persists_model_used_after_refresh(
         ),
     )
     monkeypatch.setattr(
-        "app.domains.chapters.handlers.assert_can_publish",
+        "app.domains.chapters.handlers.require_publish",
         lambda *args, **kwargs: None,
     )
 

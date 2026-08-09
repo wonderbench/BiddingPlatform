@@ -1,4 +1,4 @@
-"""m40：脏重复 chapter_key 经 Alembic upgrade 后可建唯一索引。"""
+"""m38 脏重复 chapter_key → upgrade head 可达，且方向/L1 一一对应。"""
 
 from __future__ import annotations
 
@@ -19,11 +19,11 @@ def _alembic_config(db_path: Path) -> Config:
     return cfg
 
 
-def test_m40_dedupes_duplicate_chapter_keys(
+def test_m38_dirty_duplicate_keys_upgrade_head_pairs(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    db_path = tmp_path / "m40.db"
+    db_path = tmp_path / "m38_dirty.db"
     monkeypatch.setenv("SQLITE_PATH", str(db_path))
     monkeypatch.setenv("FILES_ROOT", str(tmp_path / "files"))
     from app.core.config import get_settings
@@ -31,8 +31,7 @@ def test_m40_dedupes_duplicate_chapter_keys(
     get_settings.cache_clear()
 
     cfg = _alembic_config(db_path)
-    # 升到 m39（索引已存在）后人工插入重复 key，再升 head 走 m40
-    command.upgrade(cfg, "m39_chapter_key_unique_backfill")
+    command.upgrade(cfg, "m38_outline_write_lock_chapter_key")
 
     engine = create_engine(f"sqlite:///{db_path}")
     project_id = str(uuid4())
@@ -45,20 +44,17 @@ def test_m40_dedupes_duplicate_chapter_keys(
                 "must_change_password, token_version, created_at) "
                 "VALUES (:id, :u, 'x', 'worker', 1, 0, 0, CURRENT_TIMESTAMP)"
             ),
-            {"id": user_id, "u": f"m40_{user_id[:8]}"},
+            {"id": user_id, "u": f"m38_{user_id[:8]}"},
         )
         conn.execute(
             text(
                 "INSERT INTO projects (id, title, user_id, current_step, biz_type, "
                 "knowledge_mode, created_at, updated_at) "
-                "VALUES (:id, 'm40', :uid, 'outline', '道路养护', 'inherit', "
+                "VALUES (:id, 'm38', :uid, 'outline', '道路养护', 'inherit', "
                 "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
             ),
             {"id": project_id, "uid": user_id},
         )
-        # 临时去掉唯一索引以便植入脏数据
-        conn.execute(text("DROP INDEX IF EXISTS uq_outline_directions_project_chapter_key"))
-        conn.execute(text("DROP INDEX IF EXISTS uq_outline_nodes_l1_project_chapter_key"))
         for i, title in enumerate(("章一", "章二")):
             conn.execute(
                 text(
@@ -72,7 +68,7 @@ def test_m40_dedupes_duplicate_chapter_keys(
                     "sort": i,
                     "title": title,
                     "md": f"{title}方向",
-                    "ck": dup_key,
+                    "ck": dup_key,  # 故意重复
                 },
             )
             conn.execute(
@@ -87,37 +83,34 @@ def test_m40_dedupes_duplicate_chapter_keys(
                     "pid": project_id,
                     "sort": i,
                     "title": title,
-                    "ck": dup_key,
+                    "ck": dup_key,  # 故意重复
                 },
             )
 
     command.upgrade(cfg, "head")
 
     with engine.connect() as conn:
-        dir_keys = [
-            r[0]
-            for r in conn.execute(
-                text(
-                    "SELECT chapter_key FROM outline_directions "
-                    "WHERE project_id = :pid ORDER BY sort"
-                ),
-                {"pid": project_id},
-            ).fetchall()
-        ]
-        l1_keys = [
-            r[0]
-            for r in conn.execute(
-                text(
-                    "SELECT chapter_key FROM outline_nodes "
-                    "WHERE project_id = :pid AND level = 1 ORDER BY sort"
-                ),
-                {"pid": project_id},
-            ).fetchall()
-        ]
-        assert len(dir_keys) == 2
-        assert len(set(dir_keys)) == 2
-        assert len(l1_keys) == 2
-        assert len(set(l1_keys)) == 2
+        dirs = conn.execute(
+            text(
+                "SELECT sort, title, chapter_key FROM outline_directions "
+                "WHERE project_id = :pid ORDER BY sort"
+            ),
+            {"pid": project_id},
+        ).fetchall()
+        l1 = conn.execute(
+            text(
+                "SELECT sort, title, chapter_key FROM outline_nodes "
+                "WHERE project_id = :pid AND level = 1 ORDER BY sort"
+            ),
+            {"pid": project_id},
+        ).fetchall()
+        assert len(dirs) == 2 and len(l1) == 2
+        assert len({d.chapter_key for d in dirs}) == 2
+        assert len({n.chapter_key for n in l1}) == 2
+        # 同 sort/title 两端 key 一致
+        for d, n in zip(dirs, l1):
+            assert d.title == n.title
+            assert d.chapter_key == n.chapter_key
         idx = {
             r[1]
             for r in conn.execute(text("PRAGMA index_list('outline_directions')")).fetchall()

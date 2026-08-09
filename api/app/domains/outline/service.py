@@ -45,11 +45,8 @@ from app.domains.outline.schemas import (
 )
 from app.domains.outline.tree import build_tree, nodes_from_preview_subtree
 from app.domains.outline.write_lock import (
-    acquire_human_outline_write_lock,
     acquire_outline_write_lock,
-    assert_no_outline_write_lock,
     human_outline_write,
-    release_outline_write_lock,
 )
 from app.domains.outline.word_length import (
     DEFAULT_SEGMENT_WORDS,
@@ -213,7 +210,7 @@ class OutlineService:
                 row.catalog_level = payload.catalog_level
             if payload.extra_require is not None:
                 row.extra_require = payload.extra_require.strip() or None
-            self._db.commit()
+            self._db.flush()
             return _direction_public(row)
 
     def delete_direction(
@@ -226,7 +223,7 @@ class OutlineService:
         with human_outline_write(self._db, project_id, user.id):
             if not self._outline.delete_direction(project_id, direction_id):
                 raise OutlineDirectionNotFoundError()
-            self._db.commit()
+            self._db.flush()
             rows = self._outline.list_directions(project_id)
             return OutlineDirectionListPublic(
                 project_id=project_id,
@@ -294,13 +291,10 @@ class OutlineService:
         payload: OutlineDirectionApplyPreviewRequest,
     ) -> OutlineDirectionApplyPreviewResponse:
         project = assert_project_access(self._db, user, project_id, write=True)
-        holder = acquire_human_outline_write_lock(self._db, project_id, user.id)
-        try:
+        with human_outline_write(self._db, project_id, user.id):
             return self._apply_direction_preview_body(
                 project, project_id, direction_id, payload
             )
-        finally:
-            release_outline_write_lock(self._db, project_id=project_id, job_id=holder)
 
     def _apply_direction_preview_body(
         self,
@@ -397,7 +391,7 @@ class OutlineService:
         ):
             project.current_step = ProjectStep.OUTLINE.value
 
-        self._db.commit()
+        self._db.flush()
         return OutlineDirectionApplyPreviewResponse(
             direction=_direction_public(row),
             outline=self._tree_public(project_id, project),
@@ -611,11 +605,8 @@ class OutlineService:
         payload: OutlineReplaceRequest,
     ) -> OutlineTreePublic:
         project = assert_project_access(self._db, user, project_id, write=True)
-        holder = acquire_human_outline_write_lock(self._db, project_id, user.id)
-        try:
+        with human_outline_write(self._db, project_id, user.id):
             return self._replace_outline_body(project, project_id, payload)
-        finally:
-            release_outline_write_lock(self._db, project_id=project_id, job_id=holder)
 
     def _replace_outline_body(
         self,
@@ -674,7 +665,7 @@ class OutlineService:
         if project.current_step in (ProjectStep.DRAFT.value, ProjectStep.EXTRACT.value, ProjectStep.PLAN.value):
             project.current_step = ProjectStep.OUTLINE.value
 
-        self._db.commit()
+        self._db.flush()
         flat = self._outline.list_flat(project_id)
         if not flat:
             return OutlineTreePublic(project_id=project_id, nodes=[], confirmed=False)
@@ -720,8 +711,7 @@ class OutlineService:
             )
 
         leaves = leaf_nodes(flat)
-        holder = acquire_human_outline_write_lock(self._db, project_id, user.id)
-        try:
+        with human_outline_write(self._db, project_id, user.id):
             apply_target_words(
                 leaves,
                 mode=mode,
@@ -732,7 +722,7 @@ class OutlineService:
 
             project.current_step = advance_project_step(project.current_step, ProjectStep.WRITE)
             ChapterService(self._db).ensure_chapters_for_project(project_id)
-            self._db.commit()
+            self._db.flush()
             roots = build_tree(flat, self._outline.loads_score_refs)
             return OutlineConfirmResponse(
                 project_id=project_id,
@@ -740,8 +730,6 @@ class OutlineService:
                 job_id=None,
                 nodes=roots,
             )
-        finally:
-            release_outline_write_lock(self._db, project_id=project_id, job_id=holder)
 
     def apply_smart_word_length_and_advance(
         self,
@@ -752,7 +740,7 @@ class OutlineService:
         claim=None,
     ) -> dict:
         """Worker：LLM 选档（失败则权重离散档）后推进 WRITE 并建章。"""
-        from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
+        from app.domains.jobs.fencing import LeaseLostError, require_publish
         from app.domains.jobs.models import Job
         from app.domains.outline.word_length import apply_llm_gear_assignments, apply_smart_weight_gears
         from app.domains.outline.word_length_llm import assign_gears_via_llm
@@ -815,9 +803,7 @@ class OutlineService:
         # 推进/建章前再 fence：迟到取消不得改项目状态
         if claim is not None and job_row is not None:
             try:
-                assert_can_publish(
-                    self._db, job_row, claim_generation=claim.claim_generation
-                )
+                require_publish(self._db, job_row, claim)
             except LeaseLostError as exc:
                 raise OutlineGenerateError(exc.message) from exc
 

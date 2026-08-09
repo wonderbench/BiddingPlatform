@@ -119,14 +119,34 @@ def _seed_project(session: Session) -> tuple[str, str]:
     return pid, user.id
 
 
-def _tree_payload(*, titles: tuple[str, str] = ("新章A", "新章B")) -> str:
-    """凑足 2 章预算（12–16 节点）。"""
-    nodes: list[dict] = [
-        {"node_key": "a", "parent_key": None, "title": titles[0], "level": 1, "score_refs": []},
-        {"node_key": "b", "parent_key": None, "title": titles[1], "level": 1, "score_refs": []},
-    ]
+def _dir_items_for_keys(pairs: list[tuple[str, str]]) -> str:
+    return json.dumps(
+        {
+            "items": [
+                {"chapter_key": ck, "title": title, "content": STRUCTURED_DIR}
+                for ck, title in pairs
+            ]
+        },
+        ensure_ascii=False,
+    )
+
+
+def _tree_payload_for_keys(pairs: list[tuple[str, str]]) -> str:
+    """L1 标题/key 与方向一致，满足有序映射与节点预算。"""
+    nodes: list[dict] = []
+    for idx, (ck, title) in enumerate(pairs):
+        nodes.append(
+            {
+                "node_key": f"l1-{idx}",
+                "parent_key": None,
+                "title": title,
+                "level": 1,
+                "score_refs": [],
+                "chapter_key": ck,
+            }
+        )
     for i in range(3, 14):
-        parent = "a" if i % 2 else "b"
+        parent = f"l1-{0 if i % 2 else 1}"
         nodes.append(
             {
                 "node_key": f"n{i}",
@@ -137,6 +157,92 @@ def _tree_payload(*, titles: tuple[str, str] = ("新章A", "新章B")) -> str:
             }
         )
     return json.dumps({"nodes": nodes}, ensure_ascii=False)
+
+
+def _tree_payload(*, titles: tuple[str, str] = ("章A", "章B")) -> str:
+    return _tree_payload_for_keys([(str(uuid4()), titles[0]), (str(uuid4()), titles[1])])
+
+
+def _dir_items_body() -> str:
+    return _dir_items_for_keys([(str(uuid4()), "章A"), (str(uuid4()), "章B")])
+
+
+def _adaptive_fake(session: Session, job_id: str):
+    """按 Job 草稿 chapter_key 生成方向/目录假响应（遵守 key 协议）。"""
+
+    def fake(**kwargs: object) -> LlmResult:
+        import re
+
+        drafts: list[tuple[str, str]] = []
+        job = session.get(Job, job_id)
+        if job and job.result_json:
+            try:
+                data = json.loads(job.result_json)
+                raw = data.get("draft_directions") or []
+                if isinstance(raw, list):
+                    for d in raw:
+                        if not isinstance(d, dict):
+                            continue
+                        ck = str(d.get("chapter_key") or "").strip()
+                        title = str(d.get("title") or "").strip()
+                        if ck and title:
+                            drafts.append((ck, title))
+            except json.JSONDecodeError:
+                drafts = []
+        msgs = kwargs.get("messages") or []
+        parts: list[str] = []
+        for m in msgs:
+            if hasattr(m, "content"):
+                parts.append(str(getattr(m, "content", "") or ""))
+            elif isinstance(m, dict):
+                parts.append(str(m.get("content") or ""))
+            else:
+                parts.append(str(m))
+        blob = "\n".join(parts)
+        if not drafts:
+            keys = re.findall(r"chapter_key=([0-9a-fA-F-]{36})", blob)
+            if len(keys) >= 2:
+                drafts = [(keys[0], "章A"), (keys[1], "章B")]
+            elif len(keys) == 1:
+                # 单章串行兜底：标题从「章X」或 payload 难取，用章A
+                drafts = [(keys[0], "章A")]
+            else:
+                drafts = [(str(uuid4()), "章A"), (str(uuid4()), "章B")]
+
+        on_delta = kwargs.get("on_delta")
+        is_dir = (
+            "请为以下章节生成编写方向" in blob
+            or "不是最终正文，也不是目录树" in blob
+        )
+        if is_dir:
+            # 按 prompt 中出现顺序的 key 对齐标题
+            keys_in_prompt = re.findall(r"chapter_key=([0-9a-fA-F-]{36})", blob)
+            if keys_in_prompt:
+                by_key = {ck: title for ck, title in drafts}
+                ordered = [
+                    (k, by_key.get(k) or next((t for ck, t in drafts if ck == k), "章"))
+                    for k in keys_in_prompt
+                ]
+                # 去重保序
+                seen: set[str] = set()
+                pairs: list[tuple[str, str]] = []
+                for k, t in ordered:
+                    if k in seen:
+                        continue
+                    seen.add(k)
+                    pairs.append((k, t if t != "章" else (by_key.get(k) or "章A")))
+                drafts = pairs or drafts
+            body = _dir_items_for_keys(drafts[:3])
+        else:
+            body = _tree_payload_for_keys(drafts if len(drafts) >= 2 else drafts + drafts)
+        if callable(on_delta):
+            on_delta(body)
+        return LlmResult(
+            content=body,
+            usage=LlmUsage(prompt_tokens=1, completion_tokens=2, total_tokens=3),
+        )
+
+    return fake
 
 
 def _patch_llm(monkeypatch: pytest.MonkeyPatch, fake_stream) -> None:
@@ -152,7 +258,11 @@ def _patch_llm(monkeypatch: pytest.MonkeyPatch, fake_stream) -> None:
         ),
     )
     monkeypatch.setattr(
-        "app.domains.outline.handlers.assert_can_publish",
+        "app.domains.outline.handlers.require_publish",
+        lambda *a, **k: None,
+    )
+    monkeypatch.setattr(
+        "app.domains.jobs.fencing.cas_claim_for_publish",
         lambda *a, **k: None,
     )
     monkeypatch.setattr(
@@ -163,42 +273,6 @@ def _patch_llm(monkeypatch: pytest.MonkeyPatch, fake_stream) -> None:
         "app.domains.outline.handlers.build_parse_context",
         lambda *a, **k: "",
     )
-    # 测试用假 chapter_id；正式匹配靠 title 回退
-    monkeypatch.setattr(
-        "app.domains.outline.llm_schemas.DirectionsLlmOutput.assert_matches_chapters",
-        lambda self, expected: None,
-    )
-    monkeypatch.setattr(
-        "app.domains.outline.llm_schemas.OutlineLlmOutput.assert_l1_chapter_keys",
-        lambda self, allowlist: None,
-    )
-
-    def _stamp_l1(nodes, allowlist_keys, dto_nodes=None):
-        keys = [str(x).strip() for x in allowlist_keys if str(x).strip()]
-        l1 = sorted(
-            [n for n in nodes if int(getattr(n, "level", 0) or 0) == 1],
-            key=lambda n: n.sort,
-        )
-        for node, ck in zip(l1, keys):
-            node.chapter_key = ck
-
-    monkeypatch.setattr(
-        outline_handlers,
-        "_apply_l1_chapter_keys_from_allowlist",
-        _stamp_l1,
-    )
-
-
-def _dir_items_body() -> str:
-    return json.dumps(
-        {
-            "items": [
-                {"chapter_id": "a", "title": "章A", "content": STRUCTURED_DIR},
-                {"chapter_id": "b", "title": "章B", "content": STRUCTURED_DIR},
-            ]
-        },
-        ensure_ascii=False,
-    )
 
 
 def test_pipeline_fail_after_directions_keeps_formal(
@@ -208,23 +282,6 @@ def test_pipeline_fail_after_directions_keeps_formal(
     session: Session = factory()
     try:
         pid, uid = _seed_project(session)
-        call_n = {"n": 0}
-
-        def fake_stream(**kwargs: object) -> LlmResult:
-            call_n["n"] += 1
-            on_delta = kwargs.get("on_delta")
-            if call_n["n"] == 1:
-                body = _dir_items_body()
-                if callable(on_delta):
-                    on_delta(body)
-                return LlmResult(
-                    content=body,
-                    usage=LlmUsage(prompt_tokens=1, completion_tokens=2, total_tokens=3),
-                )
-            raise LlmError("模拟目录树阶段失败")
-
-        _patch_llm(monkeypatch, fake_stream)
-
         job = Job(
             id=str(uuid4()),
             type=JobType.GEN_OUTLINE_PIPELINE.value,
@@ -241,6 +298,16 @@ def test_pipeline_fail_after_directions_keeps_formal(
         )
         session.add(job)
         session.commit()
+        call_n = {"n": 0}
+        base = _adaptive_fake(session, job.id)
+
+        def fake_stream(**kwargs: object) -> LlmResult:
+            call_n["n"] += 1
+            if call_n["n"] == 1:
+                return base(**kwargs)
+            raise LlmError("模拟目录树阶段失败")
+
+        _patch_llm(monkeypatch, fake_stream)
         original_payload = job.payload_json
 
         with pytest.raises(OutlineJobError, match="目录树"):
@@ -265,15 +332,6 @@ def test_pipeline_cancel_marks_cancelled(
     try:
         pid, uid = _seed_project(session)
 
-        def fake_stream(**kwargs: object) -> LlmResult:
-            body = _dir_items_body()
-            return LlmResult(
-                content=body,
-                usage=LlmUsage(prompt_tokens=1, completion_tokens=2, total_tokens=3),
-            )
-
-        _patch_llm(monkeypatch, fake_stream)
-
         job = Job(
             id=str(uuid4()),
             type=JobType.GEN_OUTLINE_PIPELINE.value,
@@ -291,6 +349,7 @@ def test_pipeline_cancel_marks_cancelled(
         )
         session.add(job)
         session.commit()
+        _patch_llm(monkeypatch, _adaptive_fake(session, job.id))
 
         # 第一次（批内）放行；第二次（方向结束后）置取消
         calls = {"n": 0}
@@ -325,21 +384,6 @@ def test_pipeline_success_publishes_directions_and_nodes(
     session: Session = factory()
     try:
         pid, uid = _seed_project(session)
-        call_n = {"n": 0}
-
-        def fake_by_order(**kwargs: object) -> LlmResult:
-            call_n["n"] += 1
-            on_delta = kwargs.get("on_delta")
-            body = _dir_items_body() if call_n["n"] == 1 else _tree_payload()
-            if callable(on_delta):
-                on_delta(body)
-            return LlmResult(
-                content=body,
-                usage=LlmUsage(prompt_tokens=1, completion_tokens=2, total_tokens=3),
-            )
-
-        _patch_llm(monkeypatch, fake_by_order)
-
         job = Job(
             id=str(uuid4()),
             type=JobType.GEN_OUTLINE_PIPELINE.value,
@@ -357,6 +401,7 @@ def test_pipeline_success_publishes_directions_and_nodes(
         session.add(job)
         session.commit()
         original_payload = job.payload_json
+        _patch_llm(monkeypatch, _adaptive_fake(session, job.id))
 
         result = handle_gen_outline_pipeline(session, job, ExecutionClaim.from_job(job))
         assert result.get("pipeline") is True
@@ -371,7 +416,10 @@ def test_pipeline_success_publishes_directions_and_nodes(
         nodes = OutlineRepository(session).list_flat(pid)
         assert len(nodes) >= 12
         titles = {n.title for n in nodes}
-        assert "新章A" in titles and "新章B" in titles
+        assert "章A" in titles and "章B" in titles
+        l1 = sorted([n for n in nodes if n.level == 1], key=lambda n: n.sort)
+        assert len(l1) == 2
+        assert {d.chapter_key for d in dirs} == {n.chapter_key for n in l1}
     finally:
         session.close()
 
@@ -421,26 +469,6 @@ def test_pipeline_replace_all_fail_keeps_formal_directions(
     session: Session = factory()
     try:
         pid, uid = _seed_project(session)
-        call_n = {"n": 0}
-
-        def fake_by_order(**kwargs: object) -> LlmResult:
-            call_n["n"] += 1
-            on_delta = kwargs.get("on_delta")
-            body = _dir_items_body() if call_n["n"] == 1 else _tree_payload()
-            if callable(on_delta):
-                on_delta(body)
-            return LlmResult(
-                content=body,
-                usage=LlmUsage(prompt_tokens=1, completion_tokens=2, total_tokens=3),
-            )
-
-        _patch_llm(monkeypatch, fake_by_order)
-
-        def boom_replace_all(self: OutlineRepository, project_id: str, nodes: list) -> None:
-            raise RuntimeError("模拟 replace_all 失败")
-
-        monkeypatch.setattr(OutlineRepository, "replace_all", boom_replace_all)
-
         job = Job(
             id=str(uuid4()),
             type=JobType.GEN_OUTLINE_PIPELINE.value,
@@ -457,6 +485,12 @@ def test_pipeline_replace_all_fail_keeps_formal_directions(
         )
         session.add(job)
         session.commit()
+        _patch_llm(monkeypatch, _adaptive_fake(session, job.id))
+
+        def boom_replace_all(self: OutlineRepository, project_id: str, nodes: list) -> None:
+            raise RuntimeError("模拟 replace_all 失败")
+
+        monkeypatch.setattr(OutlineRepository, "replace_all", boom_replace_all)
 
         with pytest.raises(RuntimeError, match="replace_all"):
             handle_gen_outline_pipeline(session, job, ExecutionClaim.from_job(job))

@@ -372,6 +372,7 @@ def test_human_write_lock_blocks_job_and_releases(client: TestClient) -> None:
         acquire_human_outline_write_lock,
         human_outline_write,
         reconcile_stale_outline_write_locks,
+        release_outline_write_lock,
     )
 
     SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
@@ -380,10 +381,11 @@ def test_human_write_lock_blocks_job_and_releases(client: TestClient) -> None:
         with human_outline_write(session, project_id, user_id):
             with pytest.raises(OutlineBusyError):
                 acquire_outline_write_lock(session, project_id, "job-other")
-        # 退出上下文后锁已释放
+        # 退出上下文后锁已提交释放
+        assert session.get(ProjectOutlineWriteLock, project_id) is None
         acquire_outline_write_lock(session, project_id, "job-ok")
         session.commit()
-        release_outline_write_lock(session, project_id=project_id, job_id="job-ok")
+        release_outline_write_lock(session, job_id="job-ok")
         session.commit()
 
         # 残留 human 锁可被对账清理
@@ -394,6 +396,92 @@ def test_human_write_lock_blocks_job_and_releases(client: TestClient) -> None:
         assert n >= 1
         assert session.get(ProjectOutlineWriteLock, project_id) is None
         assert holder.startswith("human:")
+
+
+def test_release_with_wrong_holder_does_not_delete_current_lock(client: TestClient) -> None:
+    SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
+    with SessionLocal() as session:
+        _, project_id = _seed(session)
+        acquire_outline_write_lock(session, project_id, "job-new")
+        session.commit()
+        release_outline_write_lock(session, project_id=project_id, job_id="job-old")
+        session.commit()
+        row = session.get(ProjectOutlineWriteLock, project_id)
+        assert row is not None
+        assert row.job_id == "job-new"
+        release_outline_write_lock(session, job_id="job-new")
+        session.commit()
+
+
+def test_human_lock_released_across_sessions(client: TestClient) -> None:
+    """模拟请求 Session：业务 commit 后 finally 删锁必须持久化。"""
+    from app.domains.auth.models import User
+    from app.domains.outline.models import OutlineDirection
+    from app.domains.outline.schemas import OutlineDirectionUpdateRequest
+    from app.domains.outline.service import OutlineService
+
+    SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
+    user_id, project_id = None, None
+    direction_id = str(uuid4())
+    with SessionLocal() as session:
+        user_id, project_id = _seed(session)
+        session.add(
+            OutlineDirection(
+                id=direction_id,
+                project_id=project_id,
+                sort=0,
+                title="第一章",
+                content_md="旧",
+                chapter_key=str(uuid4()),
+            )
+        )
+        session.commit()
+        user = session.get(User, user_id)
+        assert user is not None
+        OutlineService(session).update_direction(
+            user,
+            project_id,
+            direction_id,
+            OutlineDirectionUpdateRequest(content_md="新"),
+        )
+    with SessionLocal() as session:
+        assert session.get(ProjectOutlineWriteLock, project_id) is None
+        user = session.get(User, user_id)
+        assert user is not None
+        OutlineService(session).update_direction(
+            user,
+            project_id,
+            direction_id,
+            OutlineDirectionUpdateRequest(content_md="再改"),
+        )
+        assert session.get(ProjectOutlineWriteLock, project_id) is None
+
+
+def test_cas_claim_rejects_cancel_before_commit(client: TestClient) -> None:
+    from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, cas_claim_for_publish
+
+    SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
+    with SessionLocal() as session:
+        user_id, project_id = _seed(session)
+        job = Job(
+            id=str(uuid4()),
+            type=JobType.GEN_OUTLINE_PIPELINE.value,
+            project_id=project_id,
+            user_id=user_id,
+            payload_json="{}",
+            status=JobStatus.RUNNING.value,
+            attempts=1,
+            cancel_requested=False,
+            claim_generation=2,
+            lease_owner="worker-a",
+        )
+        session.add(job)
+        session.commit()
+        claim = ExecutionClaim.from_job(job)
+        job.cancel_requested = True
+        session.flush()
+        with pytest.raises(LeaseLostError):
+            cas_claim_for_publish(session, claim)
 
 
 def test_cancel_finalizer_releases_outline_write_lock(client: TestClient) -> None:

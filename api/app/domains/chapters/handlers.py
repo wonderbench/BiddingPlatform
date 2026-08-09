@@ -16,7 +16,7 @@ from app.domains.chapters.enums import ChapterStatus
 from app.domains.chapters.models import Chapter, ChapterKnowledgeEvidence
 from app.domains.chapters.repository import ChapterRepository, leaf_outline_nodes
 from app.domains.jobs.models import Job
-from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, assert_can_publish
+from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, require_publish
 from app.domains.jobs.progress import publish_job_progress
 from app.domains.knowledge.matching import (
     RETRIEVER_VERSION,
@@ -1155,9 +1155,7 @@ def handle_write_chapters(db: Session, job: Job, claim: ExecutionClaim) -> dict:
                 kb_hits = gen.knowledge_hits
                 metrics = gen.metrics
                 try:
-                    assert_can_publish(
-                        db, job, claim_generation=claim.claim_generation
-                    )
+                    require_publish(db, job, claim)
                 except LeaseLostError as lease_exc:
                     _revert_generating_chapters()
                     raise ChapterJobError(lease_exc.message) from lease_exc
@@ -1335,7 +1333,7 @@ def handle_rewrite_chapter(db: Session, job: Job, claim: ExecutionClaim) -> dict
             _revert_rewrite_generating()
             raise ChapterJobError(USER_CANCEL_MESSAGE)
         try:
-            assert_can_publish(db, job, claim_generation=claim.claim_generation)
+            require_publish(db, job, claim)
         except LeaseLostError as exc:
             _revert_rewrite_generating()
             raise ChapterJobError(exc.message) from exc

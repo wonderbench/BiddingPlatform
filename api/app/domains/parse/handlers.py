@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.crypto import decrypt_secret
-from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, assert_can_publish
+from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, require_publish
 from app.domains.jobs.models import Job
 from app.domains.parse.enums import ParseStatus
 from app.domains.parse.models import ParseResult
@@ -436,7 +436,7 @@ class ParseJobError(Exception):
 
 def _assert_publish(db: Session, job: Job, claim: ExecutionClaim) -> None:
     try:
-        assert_can_publish(db, job, claim_generation=claim.claim_generation)
+        require_publish(db, job, claim)
     except LeaseLostError as exc:
         raise ParseJobError(exc.message) from exc
 
