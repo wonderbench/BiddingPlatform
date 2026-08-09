@@ -506,7 +506,9 @@ export function WriteChapterDrawer({
 
           {activePanel === 'knowledge' ? (
             <WriteKnowledgeHitsPanel
-              hits={chapter.knowledge_hits ?? []}
+              projectId={projectId}
+              chapterId={chapter.id}
+              chapterVersion={chapter.version}
               knowledgeOptions={knowledgeOptions}
               onClose={() => setActivePanel(null)}
             />

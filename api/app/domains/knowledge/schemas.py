@@ -5,6 +5,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field, model_validator
 
 from app.domains.knowledge.enums import (
+    KnowledgeRetrievalMode,
     OutlineNodeKnowledgeMode,
     ProjectKnowledgeMode,
     KnowledgeScope,
@@ -37,6 +38,35 @@ class KnowledgeHitRef(BaseModel):
 
     id: str
     title: str
+
+
+class KnowledgeEvidencePublic(BaseModel):
+    """章节本次生成实际注入的知识片段证据。"""
+
+    id: str
+    chapter_id: str
+    job_id: str | None = None
+    chapter_version: int
+    knowledge_item_id: str | None = None
+    knowledge_title_snapshot: str
+    chunk_id: str | None = None
+    heading_path: str = ""
+    retrieval_mode: KnowledgeRetrievalMode
+    item_content_hash: str | None = None
+    excerpt_text: str
+    excerpt_hash: str
+    prompt_order: int
+    retriever_version: str
+    knowledge_revision: str | None = None
+    created_at: datetime
+    # 资料内容 hash 与当前条目不一致时为 True（条目已重解析/修订）
+    stale: bool = False
+
+
+class KnowledgeEvidenceListPublic(BaseModel):
+    items: list[KnowledgeEvidencePublic] = Field(default_factory=list)
+    unused_reason: str | None = None
+    chapter_version: int | None = None
 
 
 class KnowledgeFacetCount(BaseModel):

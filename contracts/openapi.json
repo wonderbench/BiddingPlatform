@@ -1869,6 +1869,172 @@
         "title": "JobStatus",
         "type": "string"
       },
+      "KnowledgeEvidenceListPublic": {
+        "properties": {
+          "chapter_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Chapter Version"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeEvidencePublic"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "unused_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Unused Reason"
+          }
+        },
+        "title": "KnowledgeEvidenceListPublic",
+        "type": "object"
+      },
+      "KnowledgeEvidencePublic": {
+        "description": "章节本次生成实际注入的知识片段证据。",
+        "properties": {
+          "chapter_id": {
+            "title": "Chapter Id",
+            "type": "string"
+          },
+          "chapter_version": {
+            "title": "Chapter Version",
+            "type": "integer"
+          },
+          "chunk_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Chunk Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "excerpt_hash": {
+            "title": "Excerpt Hash",
+            "type": "string"
+          },
+          "excerpt_text": {
+            "title": "Excerpt Text",
+            "type": "string"
+          },
+          "heading_path": {
+            "default": "",
+            "title": "Heading Path",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "item_content_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Item Content Hash"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Job Id"
+          },
+          "knowledge_item_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Knowledge Item Id"
+          },
+          "knowledge_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Knowledge Revision"
+          },
+          "knowledge_title_snapshot": {
+            "title": "Knowledge Title Snapshot",
+            "type": "string"
+          },
+          "prompt_order": {
+            "title": "Prompt Order",
+            "type": "integer"
+          },
+          "retrieval_mode": {
+            "$ref": "#/components/schemas/KnowledgeRetrievalMode"
+          },
+          "retriever_version": {
+            "title": "Retriever Version",
+            "type": "string"
+          },
+          "stale": {
+            "default": false,
+            "title": "Stale",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "chapter_id",
+          "chapter_version",
+          "knowledge_title_snapshot",
+          "retrieval_mode",
+          "excerpt_text",
+          "excerpt_hash",
+          "prompt_order",
+          "retriever_version",
+          "created_at"
+        ],
+        "title": "KnowledgeEvidencePublic",
+        "type": "object"
+      },
       "KnowledgeHitRef": {
         "description": "撰写命中的知识条目（仅 ID + 标题，不落全文）。",
         "properties": {
@@ -1980,6 +2146,18 @@
         ],
         "title": "KnowledgeItemPublic",
         "type": "object"
+      },
+      "KnowledgeRetrievalMode": {
+        "description": "写作注入证据上的有效召回模式（区分节点/项目白名单）。",
+        "enum": [
+          "project_selected",
+          "node_selected",
+          "auto",
+          "none",
+          "legacy_unverifiable"
+        ],
+        "title": "KnowledgeRetrievalMode",
+        "type": "string"
       },
       "KnowledgeScope": {
         "enum": [
@@ -7995,6 +8173,64 @@
           }
         ],
         "summary": "Patch Chapter",
+        "tags": [
+          "chapters"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/chapters/{chapter_id}/knowledge-evidence": {
+      "get": {
+        "operationId": "list_chapter_knowledge_evidence_api_v1_projects__project_id__chapters__chapter_id__knowledge_evidence_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "chapter_id",
+            "required": true,
+            "schema": {
+              "title": "Chapter Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Chapter Knowledge Evidence Api V1 Projects  Project Id  Chapters  Chapter Id  Knowledge Evidence Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Chapter Knowledge Evidence",
         "tags": [
           "chapters"
         ]

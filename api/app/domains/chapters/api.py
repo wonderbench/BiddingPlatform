@@ -43,6 +43,17 @@ def patch_chapter(
     return success(data=data.model_dump(mode="json"))
 
 
+@router.get("/{project_id}/chapters/{chapter_id}/knowledge-evidence")
+def list_chapter_knowledge_evidence(
+    project_id: str,
+    chapter_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ChapterService(db).list_knowledge_evidence(user, project_id, chapter_id)
+    return success(data=data.model_dump(mode="json"))
+
+
 @router.post("/{project_id}/chapters/write")
 def write_chapters(
     project_id: str,

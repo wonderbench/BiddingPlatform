@@ -25,6 +25,9 @@ MATCH_LIMIT = 3
 FTS_RECALL_LIMIT = 24
 CHUNKS_PER_ITEM = 2
 MIN_CHUNK_SCORE = 2
+# 证据表有界摘录（短于 Prompt 块）
+EVIDENCE_EXCERPT_LIMIT = 500
+RETRIEVER_VERSION = "k2_chunk_fts_v1"
 
 _TEXT_SUFFIXES = (".md", ".markdown", ".txt")
 _STOP_BIGRAMS = frozenset(
@@ -71,10 +74,26 @@ class KnowledgeHit:
 
 
 @dataclass
+class KnowledgeFragment:
+    """实际写入 Prompt 的片段，供证据落库。"""
+
+    knowledge_item_id: str
+    knowledge_title: str
+    chunk_id: str | None
+    heading_path: str
+    excerpt_text: str
+    item_content_hash: str | None
+    prompt_order: int
+
+
+@dataclass
 class KnowledgeMatchResult:
     text: str
     hits: list[KnowledgeHit] = field(default_factory=list)
+    fragments: list[KnowledgeFragment] = field(default_factory=list)
     unused_reason: str | None = None
+    retrieval_mode: str | None = None
+    retriever_version: str = RETRIEVER_VERSION
 
 
 def _bigrams(text: str) -> set[str]:
@@ -225,7 +244,12 @@ def match_knowledge_excerpts(
         resolved_mode = "selected" if whitelist else "auto"
 
     if resolved_mode == "none":
-        return KnowledgeMatchResult(text="", hits=[], unused_reason="mode_none")
+        return KnowledgeMatchResult(
+            text="",
+            hits=[],
+            unused_reason="mode_none",
+            retrieval_mode=resolved_mode,
+        )
 
     repo = KnowledgeRepository(db)
     query = f"{chapter_title} {score_query_text or ''}".strip()
@@ -238,10 +262,20 @@ def match_knowledge_excerpts(
     # 1) 解析条目范围
     if resolved_mode == "selected":
         if not whitelist:
-            return KnowledgeMatchResult(text="", hits=[], unused_reason="empty_selection")
+            return KnowledgeMatchResult(
+                text="",
+                hits=[],
+                unused_reason="empty_selection",
+                retrieval_mode=resolved_mode,
+            )
         scoped_items = repo.get_by_ids_for_match(list(whitelist), user_id)
         if not scoped_items:
-            return KnowledgeMatchResult(text="", hits=[], unused_reason="no_visible_items")
+            return KnowledgeMatchResult(
+                text="",
+                hits=[],
+                unused_reason="no_visible_items",
+                retrieval_mode=resolved_mode,
+            )
         scope_ids = [item.id for item in scoped_items]
         by_id = {item.id: item for item in scoped_items}
         _ensure_chunks_for_items(db, scoped_items, files_root)
@@ -270,7 +304,12 @@ def match_knowledge_excerpts(
                 scoped_items = repo.list_ready_for_match(user_id, limit=80)
                 _ensure_chunks_for_items(db, scoped_items, files_root)
             else:
-                return KnowledgeMatchResult(text="", hits=[], unused_reason="no_strong_chunk")
+                return KnowledgeMatchResult(
+                    text="",
+                    hits=[],
+                    unused_reason="no_strong_chunk",
+                    retrieval_mode=resolved_mode,
+                )
         by_id = {item.id: item for item in scoped_items}
         scope_ids = list(by_id.keys())
         _ensure_chunks_for_items(db, scoped_items, files_root)
@@ -301,7 +340,12 @@ def match_knowledge_excerpts(
                     seen.add(chunk.id)
 
     if not candidates:
-        return KnowledgeMatchResult(text="", hits=[], unused_reason="no_strong_chunk")
+        return KnowledgeMatchResult(
+            text="",
+            hits=[],
+            unused_reason="no_strong_chunk",
+            retrieval_mode=resolved_mode,
+        )
 
     # 3–4) 标准编号加分 + 标题权重大于正文
     scored: list[tuple[int, KnowledgeChunk, KnowledgeItem]] = []
@@ -320,16 +364,23 @@ def match_knowledge_excerpts(
     scored.sort(key=lambda x: (-x[0], x[1].chunk_index))
 
     if not scored:
-        return KnowledgeMatchResult(text="", hits=[], unused_reason="no_strong_chunk")
+        return KnowledgeMatchResult(
+            text="",
+            hits=[],
+            unused_reason="no_strong_chunk",
+            retrieval_mode=resolved_mode,
+        )
 
     # 5–6) 每篇上限 + 总预算；只注入真实正文
     blocks: list[str] = []
     hit_refs: list[KnowledgeHit] = []
+    fragments: list[KnowledgeFragment] = []
     used = 0
     used_ids: set[str] = set()
     per_item_count: dict[str, int] = {}
     per_item_used: dict[str, int] = {}
     items_added = 0
+    prompt_order = 0
 
     for _score, chunk, item in scored:
         if resolved_mode == "auto" and item.id not in used_ids and items_added >= limit:
@@ -352,11 +403,36 @@ def match_knowledge_excerpts(
         used += len(block)
         per_item_used[item.id] = per_item_used.get(item.id, 0) + len(block)
         per_item_count[item.id] = per_item_count.get(item.id, 0) + 1
+        excerpt = (chunk.body_text or "").strip()
+        if len(excerpt) > EVIDENCE_EXCERPT_LIMIT:
+            excerpt = excerpt[:EVIDENCE_EXCERPT_LIMIT] + "…"
+        prompt_order += 1
+        fragments.append(
+            KnowledgeFragment(
+                knowledge_item_id=item.id,
+                knowledge_title=item.title,
+                chunk_id=chunk.id,
+                heading_path=chunk.heading_path or "",
+                excerpt_text=excerpt,
+                item_content_hash=item.content_hash,
+                prompt_order=prompt_order,
+            )
+        )
         if item.id not in used_ids:
             hit_refs.append(KnowledgeHit(id=item.id, title=item.title))
             used_ids.add(item.id)
             items_added += 1
 
     if not blocks:
-        return KnowledgeMatchResult(text="", hits=[], unused_reason="no_strong_chunk")
-    return KnowledgeMatchResult(text="\n\n".join(blocks), hits=hit_refs)
+        return KnowledgeMatchResult(
+            text="",
+            hits=[],
+            unused_reason="no_strong_chunk",
+            retrieval_mode=resolved_mode,
+        )
+    return KnowledgeMatchResult(
+        text="\n\n".join(blocks),
+        hits=hit_refs,
+        fragments=fragments,
+        retrieval_mode=resolved_mode,
+    )

@@ -33,7 +33,13 @@ from app.domains.export.schemas import (
 )
 from app.domains.images.schemas import GalleryImagePublic, GalleryPublic
 from app.domains.jobs.schemas import JobPublic
-from app.domains.knowledge.schemas import KnowledgeItemPublic, OutlineNodeKnowledgePolicy, ProjectKnowledgePolicy
+from app.domains.knowledge.schemas import (
+    KnowledgeEvidenceListPublic,
+    KnowledgeEvidencePublic,
+    KnowledgeItemPublic,
+    OutlineNodeKnowledgePolicy,
+    ProjectKnowledgePolicy,
+)
 from app.domains.outline.schemas import OutlineConfirmResponse, OutlineNodePublic, OutlineTreePublic
 from app.domains.parse.schemas import ParseResultPublic
 from app.domains.plan.schemas import PlanPublic
@@ -59,6 +65,8 @@ PUBLIC_DTO_MODELS: tuple[type[BaseModel], ...] = (
     ParseResultPublic,
     PlanPublic,
     KnowledgeItemPublic,
+    KnowledgeEvidencePublic,
+    KnowledgeEvidenceListPublic,
     GalleryPublic,
     GalleryImagePublic,
     AuditProjectPublic,

@@ -2,20 +2,28 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
 import time
+from dataclasses import dataclass, field
+from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
 from app.domains.chapters.enums import ChapterStatus
-from app.domains.chapters.models import Chapter
+from app.domains.chapters.models import Chapter, ChapterKnowledgeEvidence
 from app.domains.chapters.repository import ChapterRepository, leaf_outline_nodes
 from app.domains.jobs.models import Job
 from app.domains.jobs.fencing import LeaseLostError, assert_can_publish
 from app.domains.jobs.progress import publish_job_progress
-from app.domains.knowledge.matching import match_knowledge_excerpts
+from app.domains.knowledge.matching import (
+    RETRIEVER_VERSION,
+    KnowledgeFragment,
+    KnowledgeMatchResult,
+    match_knowledge_excerpts,
+)
 from app.domains.outline.models import OutlineNode
 from app.domains.outline.repository import OutlineRepository
 from app.domains.parse.models import ParseResult
@@ -49,6 +57,13 @@ STREAM_COMMIT_MIN_CHARS = 120
 STREAM_COMMIT_MIN_SEC = 0.35
 # 同 Job 内有界并发：并行 LLM，写库仍串行（SQLite）
 WRITE_PARALLELISM = 2
+
+# 知识区优先级与禁搬规则（短中文）
+KNOWLEDGE_PRIORITY_RULES = (
+    "招标文件和当前项目事实 > 用户明确要求 > 项目规划/评分点 > 知识库资料\n"
+    "知识库只提供规范条文、方法和专业表述；"
+    "不得搬运历史项目名称、业主、人员、数量、工期和承诺"
+)
 
 _PARAGRAPH_MODE_LABELS = {
     "plain": "普通段落",
@@ -211,21 +226,21 @@ def _resolve_knowledge_match(
     outline_node_id: str | None,
     node_title: str,
     score_query_text: str | None,
-):
+) -> KnowledgeMatchResult:
     """按节点/项目策略匹配知识；资产主体固定为 project.user_id。"""
+    from app.domains.knowledge.enums import KnowledgeRetrievalMode
     from app.domains.knowledge.policy import KnowledgePolicyService
 
     if project is None:
-        return match_knowledge_excerpts(
-            db,
-            "",
-            node_title,
-            score_query_text=score_query_text,
-            mode="none",
+        return KnowledgeMatchResult(
+            text="",
+            hits=[],
+            unused_reason="mode_none",
+            retrieval_mode=KnowledgeRetrievalMode.NONE.value,
         )
     node = db.get(OutlineNode, outline_node_id) if outline_node_id else None
     effective = KnowledgePolicyService(db).resolve_effective_for_node(project, node)
-    return match_knowledge_excerpts(
+    result = match_knowledge_excerpts(
         db,
         project.user_id,
         node_title,
@@ -233,6 +248,58 @@ def _resolve_knowledge_match(
         mode=effective.mode,
         selected_ids=effective.knowledge_ids or None,
     )
+    # 证据记录有效模式（节点白名单优先于 matching 的 selected/auto）
+    result.retrieval_mode = effective.retrieval_mode
+    return result
+
+
+@dataclass
+class ChapterGenerateResult:
+    content: str
+    knowledge_hits: list = field(default_factory=list)
+    metrics: dict = field(default_factory=dict)
+    fragments: list[KnowledgeFragment] = field(default_factory=list)
+    retrieval_mode: str = "auto"
+    unused_reason: str | None = None
+    retriever_version: str = RETRIEVER_VERSION
+
+
+def _excerpt_hash(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _publish_knowledge_evidence(
+    db: Session,
+    *,
+    chapter: Chapter,
+    job_id: str | None,
+    fragments: list[KnowledgeFragment],
+    retrieval_mode: str,
+    unused_reason: str | None,
+    retriever_version: str = RETRIEVER_VERSION,
+) -> None:
+    """与正文同事务写入证据；仅在版本检查与 fencing 通过后调用。"""
+    chapter.knowledge_unused_reason = unused_reason if not fragments else None
+    for frag in fragments:
+        db.add(
+            ChapterKnowledgeEvidence(
+                id=str(uuid4()),
+                chapter_id=chapter.id,
+                job_id=job_id,
+                chapter_version=int(chapter.version or 1),
+                knowledge_item_id=frag.knowledge_item_id,
+                knowledge_title_snapshot=frag.knowledge_title,
+                chunk_id=frag.chunk_id,
+                heading_path=frag.heading_path or "",
+                retrieval_mode=retrieval_mode,
+                item_content_hash=frag.item_content_hash,
+                excerpt_text=frag.excerpt_text,
+                excerpt_hash=_excerpt_hash(frag.excerpt_text),
+                prompt_order=frag.prompt_order,
+                retriever_version=retriever_version,
+                knowledge_revision=frag.item_content_hash,
+            )
+        )
 
 
 def _chapter_score_prompt_section(
@@ -275,8 +342,20 @@ def _job_cancel_requested(db: Session, job_id: str) -> bool:
 
 
 def _serialize_knowledge_hits(hits: list) -> str:
-    """命中条目仅落 id/title，不落摘录全文。"""
+    """命中条目仅落 id/title，不落摘录全文（与证据表双写兼容窗）。"""
     payload = [{"id": h.id, "title": h.title} for h in hits]
+    return json.dumps(payload, ensure_ascii=False)
+
+
+def _serialize_knowledge_hits_from_fragments(fragments: list[KnowledgeFragment]) -> str:
+    """由证据片段推导 hits，保持条目顺序去重。"""
+    seen: set[str] = set()
+    payload: list[dict[str, str]] = []
+    for frag in fragments:
+        if frag.knowledge_item_id in seen:
+            continue
+        seen.add(frag.knowledge_item_id)
+        payload.append({"id": frag.knowledge_item_id, "title": frag.knowledge_title})
     return json.dumps(payload, ensure_ascii=False)
 
 
@@ -295,7 +374,7 @@ def _generate_chapter_content(
     shared_resolved: ResolvedLlm | None = None,
     shared_parse_ctx: str | None = None,
     shared_plan_ctx: str | None = None,
-) -> tuple[str, list, dict]:
+) -> ChapterGenerateResult:
     if shared_resolved is not None:
         resolved = shared_resolved
     else:
@@ -343,8 +422,11 @@ def _generate_chapter_content(
         node_title=node_title,
         score_query_text=score_query_text,
     )
-    knowledge_ctx = knowledge_match.text
+    knowledge_ctx = (knowledge_match.text or "").strip()
     knowledge_hits = knowledge_match.hits
+    knowledge_fragments = list(knowledge_match.fragments)
+    knowledge_retrieval_mode = knowledge_match.retrieval_mode or "auto"
+    knowledge_unused_reason = knowledge_match.unused_reason
     length_hint = (
         f"本章目标篇幅约 {target_words} 字，请控制在约 90%–110%，最高不超过 120%；禁止无谓注水。"
         if target_words > 0
@@ -369,8 +451,18 @@ def _generate_chapter_content(
         system_tail += "重写须对照「原章节正文」改进，勿无视原文另起炉灶。"
     if target_words > 0:
         system_tail += length_hint
+    if knowledge_ctx:
+        system_tail += "遵守知识资料优先级与禁搬规则；无真实摘录时勿臆造规范条文。"
 
     path_section = f"## 章节路径\n{node_path}\n\n" if node_path else ""
+    # 无真实片段时整段省略知识区，不写空围栏
+    knowledge_section = ""
+    if knowledge_ctx:
+        knowledge_section = (
+            "## 知识库摘录（仅作规范与方法参考）\n"
+            f"{KNOWLEDGE_PRIORITY_RULES}\n"
+            f"{fence_untrusted(knowledge_ctx, name='knowledge')}\n\n"
+        )
     user_content = (
         path_section
         + f"## 章节标题\n{node_title}\n\n"
@@ -378,8 +470,7 @@ def _generate_chapter_content(
         f"## 招文与解析摘录\n{fence_untrusted(parse_ctx, name='parse')}\n\n"
         + (f"{score_section}\n\n" if score_section else "")
         + (f"{meta_section}\n\n" if meta_section else "")
-        + "## 知识库摘录（FTS5 匹配）\n"
-        + f"{fence_untrusted(knowledge_ctx, name='knowledge')}\n\n"
+        + knowledge_section
         + prior_section
         + (f"## 目标字数\n约 {target_words} 字\n\n" if target_words > 0 else "")
         + ("请重写本章正文。" if rewrite else "请撰写本章正文。")
@@ -510,7 +601,15 @@ def _generate_chapter_content(
         "completion_tokens": llm_out.usage.completion_tokens,
         "total_tokens": llm_out.usage.total_tokens,
     }
-    return llm_out.content, knowledge_hits, metrics
+    return ChapterGenerateResult(
+        content=llm_out.content,
+        knowledge_hits=knowledge_hits,
+        metrics=metrics,
+        fragments=knowledge_fragments,
+        retrieval_mode=knowledge_retrieval_mode,
+        unused_reason=knowledge_unused_reason if not knowledge_fragments else None,
+        retriever_version=knowledge_match.retriever_version or RETRIEVER_VERSION,
+    )
 
 
 def _chapter_length_stats(
@@ -681,7 +780,7 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
             expected_version = int(chapter.version or 1)
             try:
                 node_path = _node_path_titles(node, nodes_map)
-                content, kb_hits, metrics = _generate_chapter_content(
+                gen = _generate_chapter_content(
                     db,
                     user_id=user_id,
                     project_id=project_id,
@@ -696,6 +795,9 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
                     shared_parse_ctx=shared_parse_ctx,
                     shared_plan_ctx=shared_plan_ctx,
                 )
+                content = gen.content
+                kb_hits = gen.knowledge_hits
+                metrics = gen.metrics
                 try:
                     assert_can_publish(
                         db, job, claim_generation=int(job.claim_generation or 0)
@@ -713,9 +815,21 @@ def handle_write_chapters(db: Session, job: Job) -> dict:
                     continue
                 chapter.content_md = content
                 chapter.model_used = str(metrics.get("model_ref") or "") or None
-                chapter.knowledge_hits_json = _serialize_knowledge_hits(kb_hits)
+                # 兼容窗：hits 由证据片段推导（无片段时为空数组）
+                chapter.knowledge_hits_json = _serialize_knowledge_hits_from_fragments(
+                    gen.fragments
+                ) if gen.fragments else _serialize_knowledge_hits(kb_hits)
                 chapter.status = ChapterStatus.DRAFT.value
                 chapter.version += 1
+                _publish_knowledge_evidence(
+                    db,
+                    chapter=chapter,
+                    job_id=job.id,
+                    fragments=gen.fragments,
+                    retrieval_mode=gen.retrieval_mode,
+                    unused_reason=gen.unused_reason,
+                    retriever_version=gen.retriever_version,
+                )
                 db.commit()
                 written += 1
                 knowledge_hits_by_chapter[chapter.id] = [
@@ -822,7 +936,7 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
         db.commit()
 
     try:
-        content, kb_hits, metrics = _generate_chapter_content(
+        gen = _generate_chapter_content(
             db,
             user_id=user_id,
             project_id=project_id,
@@ -834,6 +948,9 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
             outline_node_id=chapter.outline_node_id,
             node_path=node_path,
         )
+        content = gen.content
+        kb_hits = gen.knowledge_hits
+        metrics = gen.metrics
         if _job_cancel_requested(db, job.id):
             _revert_rewrite_generating()
             raise ChapterJobError(USER_CANCEL_MESSAGE)
@@ -849,9 +966,22 @@ def handle_rewrite_chapter(db: Session, job: Job) -> dict:
             raise ChapterJobError("正文版本已变更，已取消发布")
         chapter.content_md = content
         chapter.model_used = str(metrics.get("model_ref") or "") or None
-        chapter.knowledge_hits_json = _serialize_knowledge_hits(kb_hits)
+        chapter.knowledge_hits_json = (
+            _serialize_knowledge_hits_from_fragments(gen.fragments)
+            if gen.fragments
+            else _serialize_knowledge_hits(kb_hits)
+        )
         chapter.status = ChapterStatus.DRAFT.value
         chapter.version += 1
+        _publish_knowledge_evidence(
+            db,
+            chapter=chapter,
+            job_id=job.id,
+            fragments=gen.fragments,
+            retrieval_mode=gen.retrieval_mode,
+            unused_reason=gen.unused_reason,
+            retriever_version=gen.retriever_version,
+        )
         db.commit()
     except LlmError as exc:
         # 正式稿未在流式中改写

@@ -10,7 +10,10 @@ import type {
   ExportPreflightPublic as ExportPreflightPublicGenerated,
   ExportPublic as ExportPublicGenerated,
   JobPublic as JobPublicGenerated,
+  KnowledgeEvidenceListPublic as KnowledgeEvidenceListPublicGenerated,
+  KnowledgeEvidencePublic as KnowledgeEvidencePublicGenerated,
   KnowledgeItemPublic as KnowledgeItemPublicGenerated,
+  KnowledgeRetrievalMode as KnowledgeRetrievalModeGenerated,
   OutlineNodePublic as OutlineNodePublicGenerated,
   OutlineTreePublic as OutlineTreePublicGenerated,
   ParseResultPublic as ParseResultPublicGenerated,
@@ -1175,6 +1178,19 @@ export function listChapters(
 ): Promise<ChapterListPublic> {
   const q = opts?.summary ? '?summary=true' : '';
   return apiRequest<ChapterListPublic>(`/projects/${projectId}/chapters${q}`);
+}
+
+export type KnowledgeRetrievalMode = KnowledgeRetrievalModeGenerated;
+export type KnowledgeEvidencePublic = KnowledgeEvidencePublicGenerated;
+export type KnowledgeEvidenceListPublic = KnowledgeEvidenceListPublicGenerated;
+
+export function listChapterKnowledgeEvidence(
+  projectId: string,
+  chapterId: string,
+): Promise<KnowledgeEvidenceListPublic> {
+  return apiRequest<KnowledgeEvidenceListPublic>(
+    `/projects/${projectId}/chapters/${chapterId}/knowledge-evidence`,
+  );
 }
 
 export function patchChapter(

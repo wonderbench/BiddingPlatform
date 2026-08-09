@@ -33,6 +33,8 @@ class EffectiveKnowledgePolicy:
 
     mode: str  # auto | selected | none
     knowledge_ids: list[str]
+    # 证据用：project_selected / node_selected / auto / none
+    retrieval_mode: str = "auto"
 
 
 def _dumps_knowledge_ids(ids: list[str]) -> str | None:
@@ -176,39 +178,79 @@ class KnowledgePolicyService:
         node: OutlineNode | None,
     ) -> EffectiveKnowledgePolicy:
         """节点 inherit → 项目；资产主体固定为 project.user_id（由调用方传入 matching）。"""
+        from app.domains.knowledge.enums import KnowledgeRetrievalMode
+
         if node is not None:
             node_mode = (node.knowledge_mode or OutlineNodeKnowledgeMode.INHERIT.value).strip()
             if node_mode == OutlineNodeKnowledgeMode.NONE.value:
-                return EffectiveKnowledgePolicy(mode="none", knowledge_ids=[])
+                return EffectiveKnowledgePolicy(
+                    mode="none",
+                    knowledge_ids=[],
+                    retrieval_mode=KnowledgeRetrievalMode.NONE.value,
+                )
             if node_mode == OutlineNodeKnowledgeMode.SELECTED.value:
                 ids = self._list_node_ref_ids(node.id)
                 # 迁移后空 selected 降级为 inherit，避免写作卡死
                 if ids:
-                    return EffectiveKnowledgePolicy(mode="selected", knowledge_ids=ids)
+                    return EffectiveKnowledgePolicy(
+                        mode="selected",
+                        knowledge_ids=ids,
+                        retrieval_mode=KnowledgeRetrievalMode.NODE_SELECTED.value,
+                    )
             # inherit 或空 selected 回退项目
         return self._effective_from_project(project)
 
     def _effective_from_project(self, project: Project) -> EffectiveKnowledgePolicy:
+        from app.domains.knowledge.enums import KnowledgeRetrievalMode
+
         mode = (project.knowledge_mode or ProjectKnowledgeMode.AUTO.value).strip()
         if mode == ProjectKnowledgeMode.NONE.value:
-            return EffectiveKnowledgePolicy(mode="none", knowledge_ids=[])
+            return EffectiveKnowledgePolicy(
+                mode="none",
+                knowledge_ids=[],
+                retrieval_mode=KnowledgeRetrievalMode.NONE.value,
+            )
         if mode == ProjectKnowledgeMode.SELECTED.value:
             ids = self._list_project_ref_ids(project.id)
             if ids:
-                return EffectiveKnowledgePolicy(mode="selected", knowledge_ids=ids)
+                return EffectiveKnowledgePolicy(
+                    mode="selected",
+                    knowledge_ids=ids,
+                    retrieval_mode=KnowledgeRetrievalMode.PROJECT_SELECTED.value,
+                )
             # 兼容：策略表空但旧 JSON 仍有值
             legacy = _loads_knowledge_ids(project.knowledge_ids_json)
             if legacy:
-                return EffectiveKnowledgePolicy(mode="selected", knowledge_ids=legacy)
-            return EffectiveKnowledgePolicy(mode="auto", knowledge_ids=[])
+                return EffectiveKnowledgePolicy(
+                    mode="selected",
+                    knowledge_ids=legacy,
+                    retrieval_mode=KnowledgeRetrievalMode.PROJECT_SELECTED.value,
+                )
+            return EffectiveKnowledgePolicy(
+                mode="auto",
+                knowledge_ids=[],
+                retrieval_mode=KnowledgeRetrievalMode.AUTO.value,
+            )
         # auto：新表优先；无表时旧 JSON 非空仍按 selected 兼容读
         ids = self._list_project_ref_ids(project.id)
         if ids:
-            return EffectiveKnowledgePolicy(mode="selected", knowledge_ids=ids)
+            return EffectiveKnowledgePolicy(
+                mode="selected",
+                knowledge_ids=ids,
+                retrieval_mode=KnowledgeRetrievalMode.PROJECT_SELECTED.value,
+            )
         legacy = _loads_knowledge_ids(project.knowledge_ids_json)
         if legacy and not (project.knowledge_mode or "").strip():
-            return EffectiveKnowledgePolicy(mode="selected", knowledge_ids=legacy)
-        return EffectiveKnowledgePolicy(mode="auto", knowledge_ids=[])
+            return EffectiveKnowledgePolicy(
+                mode="selected",
+                knowledge_ids=legacy,
+                retrieval_mode=KnowledgeRetrievalMode.PROJECT_SELECTED.value,
+            )
+        return EffectiveKnowledgePolicy(
+            mode="auto",
+            knowledge_ids=[],
+            retrieval_mode=KnowledgeRetrievalMode.AUTO.value,
+        )
 
     def _read_project_policy(self, project: Project) -> ProjectKnowledgePolicy:
         mode_raw = (project.knowledge_mode or ProjectKnowledgeMode.AUTO.value).strip()

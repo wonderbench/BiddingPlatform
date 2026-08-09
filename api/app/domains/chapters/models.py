@@ -27,12 +27,55 @@ class Chapter(Base):
     content_md: Mapped[str] = mapped_column(Text, nullable=False, default="")
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="empty")
     model_used: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    # 最近一次生成命中的知识库 [{id,title},…]，不落摘录全文
+    # 最近一次生成命中的知识库 [{id,title},…]，不落摘录全文（与证据表双写）
     knowledge_hits_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 最近一次生成无强相关片段时的原因（selected/auto）；有注入时清空
+    knowledge_unused_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
         onupdate=func.now(),
+        nullable=False,
+    )
+
+
+class ChapterKnowledgeEvidence(Base):
+    """章节生成实际注入的知识片段证据（与正文同事务发布）。"""
+
+    __tablename__ = "chapter_knowledge_evidence"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    chapter_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("chapters.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    job_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("jobs.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    chapter_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    # 资料删除后仍可解释历史稿：SET NULL + 标题/摘录快照
+    knowledge_item_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("knowledge_items.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    knowledge_title_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
+    chunk_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    heading_path: Mapped[str] = mapped_column(String(512), nullable=False, default="")
+    retrieval_mode: Mapped[str] = mapped_column(String(32), nullable=False)
+    item_content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    excerpt_text: Mapped[str] = mapped_column(Text, nullable=False)
+    excerpt_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    prompt_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    retriever_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    knowledge_revision: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
         nullable=False,
     )

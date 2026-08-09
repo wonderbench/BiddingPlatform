@@ -135,7 +135,8 @@ def test_m34_migration_upgrade_smoke(
     cfg.set_main_option("script_location", str(api_root / "alembic"))
     cfg.set_main_option("sqlalchemy.url", f"sqlite:///{db_path}")
 
-    command.upgrade(cfg, "head")
+    # 钉到 m34：验证 K2 切片边界（证据表属 m35 / K3）
+    command.upgrade(cfg, "m34_knowledge_chunks")
     engine = sa_create_engine(f"sqlite:///{db_path}")
     with engine.connect() as conn:
         assert (
@@ -154,7 +155,7 @@ def test_m34_migration_upgrade_smoke(
             ).fetchone()
             is not None
         )
-        # 证据表属 K3，K2 不得创建
+        # 证据表属 K3，m34 不得创建
         assert (
             conn.execute(
                 text(

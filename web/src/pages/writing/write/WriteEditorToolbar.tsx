@@ -88,11 +88,11 @@ export function WriteEditorToolbar({
               onClick={onClearMedia}
             />
           </Tooltip>
-          <Tooltip title="查看知识库引用">
+          <Tooltip title="本次生成知识依据">
             <Button
               type="text"
               size="small"
-              aria-label="查看知识库引用"
+              aria-label="本次生成知识依据"
               icon={<BookOutlined />}
               className={activePanel === 'knowledge' ? styles.toolIconActive : undefined}
               onClick={() => onTogglePanel('knowledge')}

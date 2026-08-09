@@ -569,6 +569,7 @@
 }
 
 .knowledgeSide {
+  position: relative;
   flex: 0 0 280px;
   width: 280px;
   min-height: 0;
@@ -635,6 +636,37 @@
   color: var(--color-brand-primary);
 }
 
+.knowledgeHitLinkBtn {
+  all: unset;
+  cursor: pointer;
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-medium);
+  text-align: left;
+}
+
+.knowledgeHitLinkBtn:hover {
+  color: var(--color-brand-primary);
+}
+
+.knowledgeHitMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: center;
+}
+
+.knowledgeHitCat {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.knowledgeHitHeading {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+  line-height: 1.4;
+}
+
 .knowledgeHitSummary {
   font-size: var(--font-size-xs);
   color: var(--color-text-secondary);
@@ -648,6 +680,17 @@
 .knowledgeHitSummaryMuted {
   font-size: var(--font-size-xs);
   color: var(--color-text-quaternary);
+}
+
+.knowledgeHitFooter {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-quaternary);
+}
+
+.knowledgePanelLoading {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-24) 0;
 }
 
 .knowledgeSideHint {

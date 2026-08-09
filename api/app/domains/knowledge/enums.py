@@ -41,6 +41,16 @@ class OutlineNodeKnowledgeMode(StrEnum):
     NONE = "none"
 
 
+class KnowledgeRetrievalMode(StrEnum):
+    """写作注入证据上的有效召回模式（区分节点/项目白名单）。"""
+
+    PROJECT_SELECTED = "project_selected"
+    NODE_SELECTED = "node_selected"
+    AUTO = "auto"
+    NONE = "none"
+    LEGACY_UNVERIFIABLE = "legacy_unverifiable"
+
+
 # 列表过滤「未分类」（用户上传未填）
 UNCATEGORIZED = "uncategorized"
 
