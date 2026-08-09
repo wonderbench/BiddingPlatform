@@ -365,3 +365,83 @@ def test_merge_terminal_result_preserves_phase() -> None:
     assert merged["draft_nodes"] == [1]
     assert merged["outcome"] == "succeeded"
     assert merged.get("partial") is False
+
+
+def test_human_write_lock_blocks_job_and_releases(client: TestClient) -> None:
+    from app.domains.outline.write_lock import (
+        acquire_human_outline_write_lock,
+        human_outline_write,
+        reconcile_stale_outline_write_locks,
+    )
+
+    SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
+    with SessionLocal() as session:
+        user_id, project_id = _seed(session)
+        with human_outline_write(session, project_id, user_id):
+            with pytest.raises(OutlineBusyError):
+                acquire_outline_write_lock(session, project_id, "job-other")
+        # 退出上下文后锁已释放
+        acquire_outline_write_lock(session, project_id, "job-ok")
+        session.commit()
+        release_outline_write_lock(session, project_id=project_id, job_id="job-ok")
+        session.commit()
+
+        # 残留 human 锁可被对账清理
+        holder = acquire_human_outline_write_lock(session, project_id, user_id)
+        session.commit()
+        assert session.get(ProjectOutlineWriteLock, project_id) is not None
+        n = reconcile_stale_outline_write_locks(session)
+        assert n >= 1
+        assert session.get(ProjectOutlineWriteLock, project_id) is None
+        assert holder.startswith("human:")
+
+
+def test_cancel_finalizer_releases_outline_write_lock(client: TestClient) -> None:
+    from app.domains.jobs.cancel_finalize import finalize_cancelled_job
+
+    SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
+    with SessionLocal() as session:
+        user_id, project_id = _seed(session)
+        job = Job(
+            id=str(uuid4()),
+            type=JobType.GEN_OUTLINE_PIPELINE.value,
+            project_id=project_id,
+            user_id=user_id,
+            payload_json="{}",
+            status=JobStatus.CANCELLED.value,
+            attempts=1,
+            cancel_requested=True,
+            claim_generation=1,
+        )
+        session.add(job)
+        acquire_outline_write_lock(session, project_id, job.id)
+        session.commit()
+        assert session.get(ProjectOutlineWriteLock, project_id) is not None
+        finalize_cancelled_job(session, job)
+        session.commit()
+        assert session.get(ProjectOutlineWriteLock, project_id) is None
+
+
+def test_tree_committed_phase_payload_shape() -> None:
+    """正式发布标记字段必须可被 resume 识别（与流水线同事务写入契约）。"""
+    from app.domains.jobs.progress import merge_terminal_result
+
+    job = Job(
+        id="j-phase",
+        type=JobType.GEN_OUTLINE_PIPELINE.value,
+        payload_json="{}",
+        status=JobStatus.RUNNING.value,
+        result_json='{"run_id":"r","snapshot_seq":1}',
+    )
+    merged = merge_terminal_result(
+        job,
+        {
+            "formal_published": True,
+            "publish_phase": "tree_committed",
+            "pipeline": True,
+            "partial": False,
+        },
+    )
+    assert merged["publish_phase"] == "tree_committed"
+    assert merged["formal_published"] is True
+    assert merged["run_id"] == "r"

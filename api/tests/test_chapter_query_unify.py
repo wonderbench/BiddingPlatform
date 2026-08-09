@@ -123,3 +123,9 @@ def test_outline_node_id_resolves_ancestors_and_l1_direction(db: Session) -> Non
     assert "方向正文" in (pack.get("l1_direction_md") or "")
     assert pack.get("effective_score_refs") == ["s1"]
     assert pack["project_role"] == "养护"
+
+    from app.domains.plan.chapter_context import format_chapter_context_compact
+
+    compact = format_chapter_context_compact(pack)
+    assert "编写方向" in compact
+    assert "方向正文" in compact

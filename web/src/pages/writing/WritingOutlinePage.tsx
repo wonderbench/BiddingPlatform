@@ -939,6 +939,13 @@ export function WritingOutlinePage() {
         message.success('目录已生成');
       }
     } catch (err) {
+      if (err instanceof ApiError && err.code === 40952) {
+        keepWatch = false;
+        setGenPhase('idle');
+        activeJobIdRef.current = null;
+        message.warning(err.message || '目录写入任务进行中，请稍后再试');
+        return;
+      }
       keepWatch = true;
       setGenPhase('reconnecting');
       setPreviewUnpublished(true);

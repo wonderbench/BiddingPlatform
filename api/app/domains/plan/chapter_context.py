@@ -449,6 +449,32 @@ def _filter_overlapping_requirements(
 
 
 
+def _window_around_hits(text: str, tokens: list[str], width: int) -> str:
+    """在截断预算内优先取命中块扩窗；无命中则文首。"""
+    body = text or ""
+    if len(body) <= width:
+        return body.strip()
+    hit_at: int | None = None
+    for tok in tokens:
+        if not tok:
+            continue
+        i = body.find(tok)
+        if i >= 0:
+            hit_at = i if hit_at is None else min(hit_at, i)
+    if hit_at is None:
+        return body[:width].strip()
+    half = max(width // 2, 1)
+    start = max(0, hit_at - half)
+    end = min(len(body), start + width)
+    start = max(0, end - width)
+    snippet = body[start:end].strip()
+    if start > 0:
+        snippet = "…" + snippet
+    if end < len(body):
+        snippet = snippet + "…"
+    return snippet
+
+
 def _evidence_snippets(
     regions: list[dict[str, Any]],
     *,
@@ -456,7 +482,10 @@ def _evidence_snippets(
     work_object: str,
     per_region: int = 400,
 ) -> str:
-    """按标题切块 + 轻量相似度取合同/标准窗口；无命中不回退各区文首。"""
+    """按标题切块 + 轻量相似度取合同/标准窗口；无命中不回退各区文首。
+
+    合同区在 5000 截断之上对命中块扩窗（不做全文入库）。
+    """
     tokens = _chapter_needles(chapter_title, work_object)
     ranked: list[tuple[float, str]] = []
     for region in regions:
@@ -467,6 +496,14 @@ def _evidence_snippets(
         body = str(region.get("text") or "")
         if not body.strip():
             continue
+        # 合同区：整区命中扩窗优先（仍受区域已有 5000 截断约束）
+        if key == "contract" and tokens:
+            sc = _fuzzy_overlap_score(body[:1200], tokens)
+            if sc >= _SCORE_MATCH_THRESHOLD or any(tok in body for tok in tokens):
+                snip = _window_around_hits(body, tokens, max(per_region, 600))
+                if snip:
+                    ranked.append((max(sc, _SCORE_MATCH_THRESHOLD), f"【{label}】{snip}"))
+                continue
         chunks: list[str] = []
         buf: list[str] = []
         for line in body.splitlines():
@@ -490,7 +527,7 @@ def _evidence_snippets(
                 if not any(tok in chunk for tok in tokens):
                     continue
                 sc = max(sc, _SCORE_MATCH_THRESHOLD)
-            snippet = chunk[:per_region].strip()
+            snippet = _window_around_hits(chunk, tokens, per_region)
             if snippet:
                 ranked.append((sc, f"【{label}】{snippet}"))
     ranked.sort(key=lambda x: x[0], reverse=True)
@@ -532,6 +569,7 @@ def format_chapter_context_compact(
     pack: dict[str, Any],
     *,
     include_plan_section: bool = True,
+    include_l1_direction: bool = True,
 ) -> str:
     """将上下文包压成可嵌入 chapters_payload / 撰写 Prompt 的短文本。"""
     lines: list[str] = []
@@ -541,6 +579,7 @@ def format_chapter_context_compact(
         lines.append(f"角色={role or '其他'}｜对象={obj or '其他'}")
     keys: tuple[tuple[str, str], ...] = (
         ("plan_section", "规划节"),
+        ("l1_direction_md", "编写方向"),
         ("score_details", "相关评分"),
         ("requirements", "相关需求"),
         ("standards", "标准/合同"),
@@ -549,7 +588,11 @@ def format_chapter_context_compact(
     for key, label in keys:
         if key == "plan_section" and not include_plan_section:
             continue
+        if key == "l1_direction_md" and not include_l1_direction:
+            continue
         val = str(pack.get(key) or "").strip()
+        if key == "l1_direction_md" and len(val) > 600:
+            val = val[:600] + "…"
         if val:
             lines.append(f"{label}：{val}")
     return "\n".join(lines).strip()
@@ -590,6 +633,19 @@ def _resolve_outline_query_fields(
                 node = n
                 outline_node_id = n.id
                 break
+
+    # 无目录节点时仍可按 chapter_key 取方向正文
+    if not l1_direction_md and chapter_key:
+        drow = db.scalars(
+            select(OutlineDirection).where(
+                OutlineDirection.project_id == query.project_id,
+                OutlineDirection.chapter_key == chapter_key,
+            )
+        ).first()
+        if drow is not None:
+            l1_direction_md = (drow.content_md or "").strip()
+            if not title:
+                title = (drow.title or "").strip()
 
     if node is not None:
         if not title:
