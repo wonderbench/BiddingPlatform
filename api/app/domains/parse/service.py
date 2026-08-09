@@ -459,13 +459,26 @@ class ParseService:
             project_id=project_id,
         )
 
-        # 确认后推进到规划；用户已确认则可从 partial 升为 succeeded
+        # 确认后推进到规划；partial 保持 partial，仅记用户已确认
         project.current_step = advance_project_step(project.current_step, ProjectStep.PLAN)
-        if project.parse_status in (
+        quality = self._loads(row.quality_json, {})
+        if not isinstance(quality, dict):
+            quality = {}
+        completeness = str(quality.get("completeness") or "").strip().lower()
+        if completeness == "partial" or project.parse_status == ParseStatus.PARTIAL.value:
+            # 不升格为 succeeded，标记用户已知晓并确认 partial
+            project.parse_status = ParseStatus.PARTIAL.value
+            quality["user_confirmed"] = True
+            quality["user_confirmed_partial"] = True
+            row.quality_json = json.dumps(quality, ensure_ascii=False)
+            overview = self._loads(row.overview_json, {})
+            if isinstance(overview, dict):
+                overview["user_confirmed"] = True
+                row.overview_json = json.dumps(overview, ensure_ascii=False)
+        elif project.parse_status in (
             None,
             ParseStatus.PENDING.value,
             ParseStatus.RUNNING.value,
-            ParseStatus.PARTIAL.value,
         ):
             project.parse_status = ParseStatus.SUCCEEDED.value
         self._db.commit()

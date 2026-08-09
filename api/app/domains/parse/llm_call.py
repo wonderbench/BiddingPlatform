@@ -34,8 +34,14 @@ def chat_rendered(
     rendered: RenderedPrompt,
     timeout_sec: float = 90.0,
     use_json_object_format: bool = True,
+    disable_thinking: bool = True,
 ) -> LlmResult:
-    """按 RenderedPrompt 发起 chat；默认请求 json_object（不走复杂 json_schema）。"""
+    """按 RenderedPrompt 发起 chat；默认 json_object + 关闭 thinking。
+
+    结构化抽取/规划等任务必须关 thinking，否则 V4 默认推理会耗尽正文预算。
+    """
+    from app.integrations.llm.openai_compat import THINKING_DISABLED
+
     kwargs: dict[str, Any] = {
         "messages": list(rendered.messages),
         "model": resolved.model_id,
@@ -47,17 +53,38 @@ def chat_rendered(
     }
     if use_json_object_format:
         kwargs["response_format"] = {"type": "json_object"}
-    try:
-        return openai_compat.chat(**kwargs)
-    except LlmError as exc:
-        # 部分兼容网关不支持 response_format：去掉后重试一次
-        if use_json_object_format and "response_format" in kwargs:
-            msg = (exc.message or "").lower()
-            if "response_format" in msg or "400" in msg or "json" in msg:
-                kwargs.pop("response_format", None)
-                return openai_compat.chat(**kwargs)
-        raise
+    if disable_thinking:
+        kwargs["thinking"] = THINKING_DISABLED
 
+    def _call(payload: dict[str, Any]) -> LlmResult:
+        return openai_compat.chat(**payload)
+
+    try:
+        return _call(kwargs)
+    except LlmError as exc:
+        msg = (exc.message or "").lower()
+        # 网关不支持 thinking / response_format：逐项剥掉后重试
+        stripped = dict(kwargs)
+        changed = False
+        if "thinking" in stripped and ("thinking" in msg or "400" in msg):
+            stripped.pop("thinking", None)
+            changed = True
+        if use_json_object_format and "response_format" in stripped and (
+            "response_format" in msg or "400" in msg or "json" in msg
+        ):
+            stripped.pop("response_format", None)
+            changed = True
+        if changed:
+            try:
+                return _call(stripped)
+            except LlmError:
+                # 再试：两者都去掉
+                stripped.pop("thinking", None)
+                stripped.pop("response_format", None)
+                if stripped != kwargs:
+                    return _call(stripped)
+                raise
+        raise
 
 def parse_llm_json(
     *,

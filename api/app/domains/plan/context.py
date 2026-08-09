@@ -30,6 +30,47 @@ def _loads(raw: str, default: object) -> object:
         return default
 
 
+def format_structured_parse_blocks(
+    overview: dict[str, Any] | None,
+    scores: Any = None,
+    veto: Any = None,
+    *,
+    purpose: str = "plan",
+) -> dict[str, str]:
+    """从概况/评分/否决抽出短文本块：requirements / scores / veto。"""
+    from app.domains.parse.procurement_scope import format_requirements_for_prompt
+    from app.domains.plan.context_budget import format_score_short_index
+
+    out: dict[str, str] = {}
+    scope = None
+    if isinstance(overview, dict) and isinstance(overview.get("procurement_scope"), dict):
+        scope = overview["procurement_scope"]
+    req_purpose = purpose if purpose in ("plan", "outline", "directions", "chapter") else "default"
+    req = format_requirements_for_prompt(
+        scope,
+        purpose=req_purpose,  # type: ignore[arg-type]
+        limit=36 if purpose != "chapter" else 24,
+        max_chars=2800 if purpose == "plan" else 2200,
+    )
+    if req:
+        out["requirements"] = req
+
+    score_block = format_score_short_index(scores, limit=500)
+    if score_block:
+        out["scores"] = score_block
+
+    veto_items = normalize_score_items(veto)
+    if veto_items:
+        lines: list[str] = []
+        for i, v in enumerate(veto_items[:12], start=1):
+            name = str(v.get("name") or "").strip()
+            if name:
+                lines.append(f"{i}. {name[:120]}")
+        if lines:
+            out["veto"] = "\n".join(lines)
+    return out
+
+
 def _as_str_list(raw: Any) -> list[str]:
     if isinstance(raw, list):
         return [str(x).strip() for x in raw if str(x).strip()]

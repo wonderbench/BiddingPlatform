@@ -1089,15 +1089,19 @@ export function WritingEntryPage() {
         overview: buildOverviewPayload(),
         scores: scoresPayload,
         boq: boq.trim() || null,
-        // 已成功解析的非手工 MD 不随补录覆盖；后端亦会拒绝
-        ...(jobStatus !== 'succeeded' ? { markdown_text: overview.trim() } : {}),
+        // 仅手工/失败/未解析路径可写 markdown_text；partial 与 MinerU 成功不得覆盖正式 MD
+        ...((jobStatus === 'manual' || jobStatus === 'failed' || jobStatus == null)
+          ? { markdown_text: overview.trim() }
+          : {}),
       });
       setExtracted(true);
       setParseError(null);
-      if (jobStatus !== 'succeeded') {
+      if (jobStatus === 'manual' || jobStatus === 'failed' || jobStatus == null) {
         setJobStatus('manual');
       }
-      message.success(jobStatus === 'succeeded' ? '已保存结构补录' : '已保存手动补录');
+      message.success(
+        jobStatus === 'succeeded' || jobStatus === 'partial' ? '已保存结构补录' : '已保存手动补录',
+      );
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '保存失败';
       message.error(msg);

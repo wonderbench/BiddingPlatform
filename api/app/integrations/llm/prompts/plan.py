@@ -118,18 +118,21 @@ PLAN_GENERATE_V5 = PromptSpec(
     industry_mode="full",
 )
 
-# v6：结构化章节 JSON，由服务端确定性渲染 Markdown，避免 finish_length 长文截断
+# v6：结构化章节 JSON（对象外壳 + sections），由服务端确定性渲染 Markdown
 _PLAN_GENERATE_V6_BODY = """你是投标技术方案规划顾问。任务是生成供评审阅读、并能直接驱动后续目录和正文的“项目规划方案”骨架。它不是完整标书正文、内部写作备忘，也不是评分项对照大表。
 
-只输出 JSON 数组，不要 Markdown 围栏，不要解释。每项字段：
+只输出一个 JSON 对象，不要 Markdown 围栏，不要解释。形状：
+{"sections":[ /* 章节数组 */ ]}
+
+sections 每项字段：
 - key（字符串）：稳定标识；前三项必须为 overall / path / org，其后可用 catalog_* 或 score_* 等短 key
 - title（字符串）：二级标题正文（不含 ##）；前三项标题必须分别为「一、项目总体认知与响应」「二、总体实施或服务路径」「三、组织与职责」
-- body（字符串）：该节紧凑段落（可含短列表），方案口吻
-- target_chars（整数）：本节正文目标中文字符数
+- body（字符串）：该节紧凑段落（可含短列表），方案口吻；不得为空
+- target_chars（整数，≥0）：本节正文目标中文字符数
 
 结构与篇幅：
 1. 必须先输出 overall、path、org 三节；其后优先按目录依据增补独立节，无目录依据时按评分主题组织，勿把每条细则机械复制成标题。
-2. 各节 target_chars 之和控制在 {{target_chars_min}}–{{target_chars_max}}；建议 overall≈700、path≈600、org≈500，其余节均分剩余额度。
+2. 各节 target_chars 之和控制在 {{target_chars_min}}–{{target_chars_max}}；建议 overall≈500、path≈450、org≈350，其余节均分剩余额度。宁短勿注水。
 3. overall 自然写入已提供的项目编号、标段、范围、规模、期限、预算和标准等硬事实；没有的事实直接省略。
 4. 规划重点说明总体策略、阶段安排、职责边界、关键控制点和验收闭环；具体工序细节留给正文。
 5. 评分响应融入段落或短列表，不输出“章节×评分项×分值×目标字数”宽表。
@@ -210,6 +213,10 @@ def render_plan_generate(
 ) -> RenderedPrompt:
     """装配 plan.generate；version=None 用 CURRENT，显式版本走 SPECS。"""
     spec = _plan_spec(version)
+    # v6 JSON 骨架：压低目标篇幅，配合关 thinking，避免一次超长
+    if spec.version == "v6" and target_chars_min == 2500 and target_chars_max == 4000:
+        target_chars_min = 1800
+        target_chars_max = 2800
     profile = get_industry_profile(biz_type)
     profile_ver = industry_profile_version or (profile.version if profile else None)
     profile_lbl = profile_label or industry_profile_label(biz_type)

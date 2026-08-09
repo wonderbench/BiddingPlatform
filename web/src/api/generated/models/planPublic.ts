@@ -14,6 +14,7 @@ export interface PlanPublic {
   confirmed: boolean;
   content_md: string;
   fail_reason?: string | null;
+  failed?: boolean;
   generating?: boolean;
   model_ref: string | null;
   project_id: string;

@@ -50,6 +50,55 @@ def _merge_meta(raw: str | None, **patch: object) -> str:
     return json.dumps(data, ensure_ascii=False)
 
 
+def _mark_generation_failed(
+    db: Session,
+    project_id: str,
+    *,
+    fail_reason: str,
+    draft_raw: str | None = None,
+    clear_progress: bool = True,
+) -> None:
+    """失败落库：恢复正式稿，保留 draft_raw，清除进度占位符。"""
+    row = db.get(WritingPlan, project_id)
+    if row is None:
+        return
+    meta: dict = {}
+    try:
+        parsed = json.loads(row.meta_json or "{}")
+        if isinstance(parsed, dict):
+            meta = parsed
+    except json.JSONDecodeError:
+        meta = {}
+    prior = meta.get("prior_content_md")
+    if isinstance(prior, str):
+        row.content_md = prior
+    meta.pop("prior_content_md", None)
+    if clear_progress:
+        meta.pop("progress_message", None)
+    # 进度文案不得冒充草稿
+    progress = str(meta.get("progress_message") or "")
+    cur_draft = meta.get("draft_md")
+    if isinstance(cur_draft, str) and cur_draft.strip() in (
+        progress.strip(),
+        "正在生成规划结构…",
+        "（正在生成结构化规划章节…）",
+    ):
+        meta.pop("draft_md", None)
+    raw = (draft_raw or "").strip()
+    if raw:
+        meta["draft_raw"] = raw[:200_000]
+        # 可恢复预览：仅当原文非空且不像进度占位符
+        meta["draft_md"] = raw[:200_000]
+        meta["unpublished_draft"] = True
+    else:
+        meta["unpublished_draft"] = bool(meta.get("draft_md"))
+    meta["generating"] = False
+    meta["failed"] = True
+    meta["fail_reason"] = fail_reason
+    row.meta_json = json.dumps(meta, ensure_ascii=False)
+    db.commit()
+
+
 class PlanJobError(Exception):
     """规划 Job 业务失败。retryable=False 表示确定性错误（如 finish_length），勿原样重试。"""
 
@@ -189,23 +238,37 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
 
     try:
         if use_json:
-            # 非流式 JSON：仍保持 generating，写一次短进度到 draft
+            # 进度与草稿分离：进度不进 draft_md
             progress = db.get(WritingPlan, project_id)
             if progress is not None:
                 progress.meta_json = _merge_meta(
                     progress.meta_json,
                     generating=True,
-                    draft_md="正在生成规划结构…",
+                    progress_message="正在生成规划结构…",
+                    draft_md=None,
                 )
                 db.commit()
-            llm_out = openai_compat.chat(
-                messages=messages,
-                model=resolved.model_id,
-                base_url=resolved.base_url,
-                api_key=resolved.api_key,
-                temperature=rendered.temperature,
-                max_tokens=rendered.max_tokens,
-            )
+            from app.integrations.llm.openai_compat import THINKING_DISABLED
+
+            chat_kwargs: dict = {
+                "messages": messages,
+                "model": resolved.model_id,
+                "base_url": resolved.base_url,
+                "api_key": resolved.api_key,
+                "temperature": rendered.temperature,
+                "max_tokens": rendered.max_tokens,
+                "response_format": {"type": "json_object"},
+                "thinking": THINKING_DISABLED,
+            }
+            try:
+                llm_out = openai_compat.chat(**chat_kwargs)
+            except LlmError as exc:
+                msg = (exc.message or "").lower()
+                # 网关不支持时剥掉 thinking / response_format 再试
+                for key in ("thinking", "response_format"):
+                    if key in chat_kwargs and (key in msg or "400" in msg):
+                        chat_kwargs.pop(key, None)
+                llm_out = openai_compat.chat(**chat_kwargs)
         else:
             llm_out = openai_compat.chat_stream(
                 messages=messages,
@@ -214,9 +277,10 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
                 api_key=resolved.api_key,
                 temperature=rendered.temperature,
                 max_tokens=rendered.max_tokens,
+                thinking=openai_compat.THINKING_DISABLED,
                 on_delta=_commit_partial,
             )
-        content = llm_out.content
+        content = llm_out.content or ""
     except LlmError as exc:
         actor = db.get(User, user_id)
         record_usage(
@@ -237,48 +301,13 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
             requested_max_tokens=rendered.max_tokens,
             context_truncated=rendered.context_truncated,
         )
-        # 失败：恢复正式稿，清除 draft
-        failed = db.get(WritingPlan, project_id)
-        if failed is not None:
-            meta = {}
-            try:
-                parsed = json.loads(failed.meta_json or "{}")
-                if isinstance(parsed, dict):
-                    meta = parsed
-            except json.JSONDecodeError:
-                meta = {}
-            prior = meta.get("prior_content_md")
-            if isinstance(prior, str):
-                failed.content_md = prior
-            meta.pop("draft_md", None)
-            meta.pop("prior_content_md", None)
-            meta["generating"] = False
-            meta["failed"] = True
-            failed.meta_json = json.dumps(meta, ensure_ascii=False)
-            db.commit()
+        _mark_generation_failed(db, project_id, fail_reason="llm_error")
         raise PlanJobError(exc.message) from exc
 
     # 正式发布前：取消与租约 fencing
     db.refresh(job)
     if job.cancel_requested:
-        failed = db.get(WritingPlan, project_id)
-        if failed is not None:
-            meta = {}
-            try:
-                parsed = json.loads(failed.meta_json or "{}")
-                if isinstance(parsed, dict):
-                    meta = parsed
-            except json.JSONDecodeError:
-                meta = {}
-            prior = meta.get("prior_content_md")
-            if isinstance(prior, str):
-                failed.content_md = prior
-            meta.pop("draft_md", None)
-            meta.pop("prior_content_md", None)
-            meta["generating"] = False
-            meta["failed"] = True
-            failed.meta_json = json.dumps(meta, ensure_ascii=False)
-            db.commit()
+        _mark_generation_failed(db, project_id, fail_reason="cancelled")
         raise PlanJobError("用户取消")
     try:
         assert_can_publish(db, job, claim_generation=int(job.claim_generation or 0))
@@ -289,30 +318,7 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
     if final_pre is not None and int(getattr(final_pre, "revision", 1) or 1) != expected_revision:
         raise PlanJobError("规划稿版本已变更，已取消发布")
 
-    # finish_reason=length 不得发布；保留未发布草稿供检查，且不可原样重试
-    if (llm_out.finish_reason or "").strip().lower() == "length":
-        failed = db.get(WritingPlan, project_id)
-        if failed is not None:
-            meta = {}
-            try:
-                parsed = json.loads(failed.meta_json or "{}")
-                if isinstance(parsed, dict):
-                    meta = parsed
-            except json.JSONDecodeError:
-                meta = {}
-            prior = meta.get("prior_content_md")
-            if isinstance(prior, str):
-                failed.content_md = prior
-            # 保留 draft_md 作为未发布草稿；清除 generating / prior
-            if content.strip():
-                meta["draft_md"] = content
-            meta.pop("prior_content_md", None)
-            meta["generating"] = False
-            meta["failed"] = True
-            meta["fail_reason"] = "finish_reason=length"
-            meta["unpublished_draft"] = True
-            failed.meta_json = json.dumps(meta, ensure_ascii=False)
-            db.commit()
+    def _usage_failed(*, error_code: str, validation_status: str = "failed") -> None:
         actor = db.get(User, user_id)
         record_usage(
             db,
@@ -324,16 +330,33 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
             model=resolved.model_id,
             operation="gen_plan",
             status="failed",
-            error_code="finish_length",
+            error_code=error_code,
+            prompt_tokens=llm_out.usage.prompt_tokens,
+            completion_tokens=llm_out.usage.completion_tokens,
+            total_tokens=llm_out.usage.total_tokens,
             prompt_key=rendered.key,
             prompt_version=rendered.version,
             rendered_prompt_hash=rendered.prompt_hash,
             input_chars=rendered.input_chars,
+            output_chars=len(content or ""),
             requested_max_tokens=rendered.max_tokens,
             finish_reason=llm_out.finish_reason,
             context_truncated=rendered.context_truncated,
-            validation_status="failed",
+            validation_status=validation_status,
+            duration_ms=llm_out.duration_ms,
+            ttft_ms=llm_out.ttft_ms,
+            retries=llm_out.retries,
         )
+
+    # finish_reason=length 不得发布；保留原始输出到 draft_raw
+    if (llm_out.finish_reason or "").strip().lower() == "length":
+        _mark_generation_failed(
+            db,
+            project_id,
+            fail_reason="finish_reason=length",
+            draft_raw=content,
+        )
+        _usage_failed(error_code="finish_length")
         raise PlanJobError(
             "规划因输出长度截断不完整，不予发布",
             retryable=False,
@@ -348,26 +371,13 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
             )
             plan_sections_meta = [s.to_dict() for s in sections]
         except LlmError as exc:
-            failed = db.get(WritingPlan, project_id)
-            if failed is not None:
-                meta = {}
-                try:
-                    parsed = json.loads(failed.meta_json or "{}")
-                    if isinstance(parsed, dict):
-                        meta = parsed
-                except json.JSONDecodeError:
-                    meta = {}
-                prior = meta.get("prior_content_md")
-                if isinstance(prior, str):
-                    failed.content_md = prior
-                if (llm_out.content or "").strip():
-                    meta["draft_md"] = llm_out.content
-                meta.pop("prior_content_md", None)
-                meta["generating"] = False
-                meta["failed"] = True
-                meta["fail_reason"] = "sections_parse_failed"
-                failed.meta_json = json.dumps(meta, ensure_ascii=False)
-                db.commit()
+            _mark_generation_failed(
+                db,
+                project_id,
+                fail_reason="sections_parse_failed",
+                draft_raw=llm_out.content,
+            )
+            _usage_failed(error_code="sections_parse_failed")
             raise PlanJobError(exc.message, retryable=False) from exc
 
     content, truncated = truncate_plan_markdown(content)
@@ -385,6 +395,20 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         require_length=False,
         fact_allowlist=fact_allowlist,
     )
+    # 校验失败不得发布正式稿
+    if not validation.ok:
+        _mark_generation_failed(
+            db,
+            project_id,
+            fail_reason="plan_validation_failed",
+            draft_raw=content,
+        )
+        _usage_failed(error_code="plan_validation_failed")
+        raise PlanJobError(
+            "规划结构校验未通过，不予发布：" + "；".join(validation.errors[:3]),
+            retryable=False,
+        )
+
     actor = db.get(User, user_id)
     record_usage(
         db,
@@ -410,6 +434,7 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         finish_reason=llm_out.finish_reason,
         context_truncated=rendered.context_truncated,
         retries=llm_out.retries,
+        validation_status="pass",
     )
 
     final = db.get(WritingPlan, project_id) or WritingPlan(project_id=project_id)
@@ -423,12 +448,14 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         "safety_limit": PLAN_SAFETY_LIMIT,
         "failed": False,
         "draft_md": None,
+        "draft_raw": None,
+        "progress_message": None,
         "prior_content_md": None,
         "prompt_key": rendered.key,
         "prompt_version": rendered.version,
         "prompt_hash": rendered.prompt_hash,
         "plan_chars": validation.char_count,
-        "plan_validation_ok": validation.ok,
+        "plan_validation_ok": True,
     }
     if plan_sections_meta is not None:
         meta_patch["sections"] = plan_sections_meta
@@ -438,6 +465,8 @@ def handle_gen_plan(db: Session, job: Job) -> dict:
         cleaned = json.loads(final.meta_json or "{}")
         if isinstance(cleaned, dict):
             cleaned.pop("draft_md", None)
+            cleaned.pop("draft_raw", None)
+            cleaned.pop("progress_message", None)
             cleaned.pop("prior_content_md", None)
             cleaned.pop("fail_reason", None)
             cleaned.pop("unpublished_draft", None)
