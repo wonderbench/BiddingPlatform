@@ -37,6 +37,29 @@ _SUMMARY_MD = (
     "按合同约定期限履约并验收。"
 )
 
+_FACTS_JSON = json.dumps(
+    {
+        "facts": {
+            "project_name": "黄埭镇道路养护服务项目",
+            "project_no": "XZ001",
+            "purchaser": None,
+            "location": None,
+            "lot": None,
+            "scope": "道路养护",
+            "scale": None,
+            "duration": None,
+            "budget": None,
+            "standards": [],
+            "acceptance": [],
+            "mandatory_constraints": [],
+        },
+        "missing_fields": ["budget"],
+    },
+    ensure_ascii=False,
+)
+
+_SUMMARY_JSON = json.dumps({"summary_md": _SUMMARY_MD}, ensure_ascii=False)
+
 _LLM_JSON = json.dumps(
     {
         "summary_md": _SUMMARY_MD,
@@ -128,10 +151,13 @@ def test_light_tier_skips_overview_llm(monkeypatch) -> None:
 
 def test_quality_replaces_summary_on_success(monkeypatch) -> None:
     _patch_llm_ok(monkeypatch)
+    calls = {"n": 0}
 
     def fake_chat(**_kwargs: object) -> LlmResult:
+        calls["n"] += 1
+        body = _FACTS_JSON if calls["n"] == 1 else _SUMMARY_JSON
         return LlmResult(
-            content=_LLM_JSON,
+            content=body,
             usage=LlmUsage(prompt_tokens=3, completion_tokens=8, total_tokens=11),
             finish_reason="stop",
         )
@@ -152,15 +178,14 @@ def test_quality_replaces_summary_on_success(monkeypatch) -> None:
         project_id="p1",
         job_id="j1",
     )
+    assert calls["n"] == 2
     assert out["overview"]["summary_source"] == "llm"
     assert "项目概况" in out["overview"]["summary"]
     assert out["overview"]["facts"]["project_name"] == "黄埭镇道路养护服务项目"
     assert out["overview"]["facts"]["scope"] == "道路养护"
     assert out["quality"]["overview_extract"] == "llm"
     assert out["quality"]["overview_model"] == "deepseek-v4-flash"
-    assert out["quality"]["overview_chunks"] == 1
-    assert out["quality"]["overview_chunks_ok"] == 1
-    assert out["quality"]["overview_region_chars"] > 0
+    assert out["quality"]["overview_pack_chars"] > 0
 
 
 def test_quality_keeps_heuristic_on_llm_failure(monkeypatch) -> None:
@@ -192,7 +217,7 @@ def test_finish_reason_length_keeps_heuristic(monkeypatch) -> None:
 
     def truncated_chat(**_kwargs: object) -> LlmResult:
         return LlmResult(
-            content=_LLM_JSON[:80],
+            content=_FACTS_JSON[:40],
             usage=LlmUsage(prompt_tokens=1, completion_tokens=2, total_tokens=3),
             finish_reason="length",
         )
@@ -213,6 +238,35 @@ def test_finish_reason_length_keeps_heuristic(monkeypatch) -> None:
     )
     assert out["overview"]["summary"] == "启发式保留"
     assert out["overview"].get("summary_source") is None
+
+
+def test_facts_kept_when_summary_fails(monkeypatch) -> None:
+    """P2：正文失败时 facts 仍保留。"""
+    _patch_llm_ok(monkeypatch)
+    calls = {"n": 0}
+
+    def fake_chat(**_kwargs: object) -> LlmResult:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return LlmResult(
+                content=_FACTS_JSON,
+                usage=LlmUsage(prompt_tokens=2, completion_tokens=4, total_tokens=6),
+                finish_reason="stop",
+            )
+        raise LlmError("summary fail")
+
+    monkeypatch.setattr("app.domains.parse.llm_call.openai_compat.chat", fake_chat)
+    db = SimpleNamespace(get=lambda *_a, **_k: None)
+    out = enrich_structure_with_llm_overview(
+        db=db,  # type: ignore[arg-type]
+        user_id="u1",
+        markdown_text="# 项目概况\n" + ("内容" * 40),
+        structure={"overview": {"title": "黄埭", "summary": "启发式"}, "quality": {}},
+        quality_tier="quality",
+    )
+    assert out["overview"]["facts"]["project_no"] == "XZ001"
+    assert out["overview"]["summary"] == "启发式"
+    assert out["quality"]["overview_extract"] == "facts_only"
 
 
 def test_overview_region_prefers_atx_chapter_over_cover() -> None:
@@ -253,19 +307,14 @@ def test_overview_region_prefers_atx_chapter_over_cover() -> None:
     assert "第六章评分标准" not in region
 
 
-def test_quality_multi_chunk_calls_extract_and_merge(monkeypatch) -> None:
+def test_quality_dual_call_facts_then_summary(monkeypatch) -> None:
+    """多区域事实 + 正文两次调用（替代旧 chunk/merge 路径）。"""
     calls = {"n": 0}
     _patch_llm_ok(monkeypatch)
 
-    def fake_chat(**kwargs: object) -> LlmResult:
+    def fake_chat(**_kwargs: object) -> LlmResult:
         calls["n"] += 1
-        messages = kwargs.get("messages") or []
-        user = str(messages[-1].content if messages else "")
-        if "各窗口结构化结果" in user:
-            body = _LLM_JSON
-        else:
-            assert f"第 {calls['n']}/" in user
-            body = _CHUNK_JSON
+        body = _FACTS_JSON if calls["n"] == 1 else _SUMMARY_JSON
         return LlmResult(
             content=body,
             usage=LlmUsage(prompt_tokens=2, completion_tokens=4, total_tokens=6),
@@ -273,13 +322,6 @@ def test_quality_multi_chunk_calls_extract_and_merge(monkeypatch) -> None:
         )
 
     monkeypatch.setattr("app.domains.parse.llm_call.openai_compat.chat", fake_chat)
-    monkeypatch.setattr(
-        "app.domains.parse.overview_extract._iter_overview_chunks",
-        lambda _region, **_k: [
-            "chunk-one-padding-" + ("x" * 100),
-            "chunk-two-padding-" + ("y" * 100),
-        ],
-    )
 
     db = SimpleNamespace(get=lambda *_a, **_k: None)
     out = enrich_structure_with_llm_overview(
@@ -291,14 +333,11 @@ def test_quality_multi_chunk_calls_extract_and_merge(monkeypatch) -> None:
         project_id="p1",
         job_id="j1",
     )
-    # 2 段精读 + 1 次合并
-    assert calls["n"] >= 2
-    assert calls["n"] == 3
+    assert calls["n"] == 2
     assert out["overview"]["summary_source"] == "llm"
     assert out["quality"]["overview_extract"] == "llm"
-    assert out["quality"]["overview_chunks"] == 2
-    assert out["quality"]["overview_chunks_ok"] == 2
     assert "项目概况" in out["overview"]["summary"]
+    assert out["overview"]["facts"]["project_no"] == "XZ001"
 
 
 def test_iter_overview_chunks_splits_long_region() -> None:

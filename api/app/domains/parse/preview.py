@@ -101,7 +101,7 @@ def build_parse_preview(
         sc_mod = _module("failed", label="技术评分项", note="评分抽取失败")
     elif len(scores) > 0:
         sc_mod = _module("done", label="技术评分项", count=len(scores))
-    elif sc_extract in ("llm", "llm_empty", "preserved"):
+    elif sc_extract in ("llm", "llm_empty", "preserved", "table"):
         sc_mod = _module("empty", label="技术评分项", note="未抽到评分项")
     else:
         sc_mod = _module("pending" if stage != "done" else "empty", label="技术评分项")

@@ -14,8 +14,11 @@ from sqlalchemy.orm import Session
 
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
-from app.domains.parse.llm_call import dto_to_json_text, parse_llm_json, record_parse_usage
-from app.domains.parse.llm_schemas import OverviewChunkLlmOutput, OverviewLlmOutput
+from app.domains.parse.llm_call import parse_llm_json, record_parse_usage
+from app.domains.parse.llm_schemas import (
+    OverviewFactsLlmOutput,
+    OverviewSummaryLlmOutput,
+)
 from app.domains.parse.region_locate import pick_atx_start, pick_plain_anchor_start
 from app.domains.projects.models import Project
 from app.domains.settings_ai.repository import SettingsAiRepository
@@ -24,10 +27,15 @@ from app.integrations.llm.base import LlmError, LlmResult, LlmUsage
 from app.integrations.llm.credentials import resolve_llm_for_user
 from app.integrations.llm.prompts.industry import industry_profile_label
 from app.integrations.llm.prompts.parse import (
-    render_overview_chunk,
-    render_overview_extract,
-    render_overview_merge,
+    render_overview_facts,
+    render_overview_summary_from_facts,
 )
+from app.domains.parse.evidence_pack import (
+    bootstrap_facts_from_text,
+    build_evidence_pack,
+    merge_facts,
+)
+import json as _json
 
 logger = logging.getLogger(__name__)
 
@@ -169,15 +177,35 @@ def enrich_structure_with_llm_overview(
     quality_tier: str = "quality",
     model_ref: str | None = None,
 ) -> dict[str, Any]:
-    """高质量档整理概况；light 或失败时原样返回启发式 summary。"""
+    """概况：规则硬事实 →（quality）事实 LLM → 概况正文 LLM。
+
+    事实与正文解耦：正文失败时仍保留已抽到的 facts。
+    """
+    overview = dict(structure.get("overview") or {})
+    quality = dict(structure.get("quality") or {})
+    rule_facts = bootstrap_facts_from_text(markdown_text or "")
+    # 规则硬事实始终可写入（不覆盖已有非空）
+    if any(v for k, v in rule_facts.items() if k not in ("standards", "acceptance", "mandatory_constraints") and v):
+        overview["facts"] = merge_facts(overview.get("facts") or {}, rule_facts)
+        quality["overview_rule_facts"] = True
+
+    pack = build_evidence_pack(markdown_text or "")
+    quality["overview_pack_chars"] = len(pack)
+    # 兼容旧字段：仍记录单章区域长度
+    region = _overview_region_text(markdown_text or "")
+    quality["overview_region_chars"] = len(region)
+
     if quality_tier == "light":
-        quality = dict(structure.get("quality") or {})
         quality["overview_extract"] = "skipped_light"
         structure = dict(structure)
+        structure["overview"] = overview
         structure["quality"] = quality
         return structure
 
     if not user_id or not (markdown_text or "").strip():
+        structure = dict(structure)
+        structure["overview"] = overview
+        structure["quality"] = quality
         return structure
 
     defaults = SettingsAiRepository(db).get_defaults(user_id)
@@ -194,188 +222,67 @@ def enrich_structure_with_llm_overview(
         )
     except LlmError:
         logger.info("跳过概况 LLM：未配置可用模型 user=%s", user_id)
+        quality["overview_extract"] = "rule_facts" if overview.get("facts") else "skipped_no_model"
+        structure = dict(structure)
+        structure["overview"] = overview
+        structure["quality"] = quality
         return structure
 
-    overview = dict(structure.get("overview") or {})
     title = str(overview.get("title") or "")
     biz_type = _project_biz_type(db, project_id)
     meta = _source_metadata(title=title, biz_type=biz_type)
-    region = _overview_region_text(markdown_text)
-    chunks = _iter_overview_chunks(region)
-    if not chunks:
-        return structure
-
-    prompt_tokens = 0
-    completion_tokens = 0
-    total_tokens = 0
-    succeeded_chunks = 0
-    summary = ""
-    facts_payload: dict[str, Any] | None = None
+    industry_label = industry_profile_label(biz_type)
+    facts_payload = dict(overview.get("facts") or {})
     missing_fields: list[str] = []
     last_rendered = None
     last_llm: LlmResult | None = None
-    validation_status = "pass"
-    industry_label = industry_profile_label(biz_type)
+    prompt_tokens = 0
+    completion_tokens = 0
+    total_tokens = 0
+    facts_ok = False
+    summary = ""
 
+    # —— 1) 多区域事实 LLM ——
     try:
-        if len(chunks) == 1:
-            rendered = render_overview_extract(
-                tender_excerpt=chunks[0],
-                source_metadata=meta,
-                biz_type=biz_type,
-            )
-            last_rendered = rendered
-            dto, llm_out, _, validation_status = parse_llm_json(
-                resolved=resolved,
-                rendered=rendered,
-                model=OverviewLlmOutput,
-                kind="概况",
-                timeout_sec=60.0,
-                db=db,
-                user_id=user_id,
-                job_id=job_id,
-                project_id=project_id,
-            )
-            last_llm = llm_out
-            summary = dto.summary_md
-            facts_payload = dto.facts.model_dump()
-            missing_fields = list(dto.missing_fields)
-            if len(summary) < 80:
-                raise LlmError("概况 LLM 输出过短")
-            prompt_tokens = llm_out.usage.prompt_tokens
-            completion_tokens = llm_out.usage.completion_tokens
-            total_tokens = llm_out.usage.total_tokens
-            succeeded_chunks = 1
-            record_parse_usage(
-                db,
-                user_id=user_id,
-                resolved=resolved,
-                rendered=rendered,
-                llm_out=llm_out,
-                operation="extract_overview",
-                status="succeeded",
-                job_id=job_id,
-                project_id=project_id,
-                validation_status=validation_status,
-                industry_profile=industry_label,
-            )
-        else:
-            notes: list[str] = []
-            for idx, chunk in enumerate(chunks, start=1):
-                try:
-                    rendered = render_overview_chunk(
-                        tender_chunk=chunk,
-                        chunk_index=idx,
-                        chunk_total=len(chunks),
-                    )
-                    last_rendered = rendered
-                    dto_chunk, llm_out, _, vstat = parse_llm_json(
-                        resolved=resolved,
-                        rendered=rendered,
-                        model=OverviewChunkLlmOutput,
-                        kind="概况分窗",
-                        timeout_sec=60.0,
-                        db=db,
-                        user_id=user_id,
-                        job_id=job_id,
-                        project_id=project_id,
-                    )
-                    last_llm = llm_out
-                    if vstat == "repaired":
-                        validation_status = "repaired"
-                    record_parse_usage(
-                        db,
-                        user_id=user_id,
-                        resolved=resolved,
-                        rendered=rendered,
-                        llm_out=llm_out,
-                        operation="extract_overview",
-                        status="succeeded",
-                        job_id=job_id,
-                        project_id=project_id,
-                        validation_status=vstat,
-                        industry_profile=industry_label,
-                    )
-                except LlmError as exc:
-                    logger.warning(
-                        "概况段 %s/%s 失败：%s", idx, len(chunks), exc.message
-                    )
-                    if last_rendered is not None:
-                        record_parse_usage(
-                            db,
-                            user_id=user_id,
-                            resolved=resolved,
-                            rendered=last_rendered,
-                            llm_out=last_llm
-                            or LlmResult(content="", usage=LlmUsage()),
-                            operation="extract_overview",
-                            status="failed",
-                            job_id=job_id,
-                            project_id=project_id,
-                            error_code="llm_error",
-                            validation_status="failed",
-                            industry_profile=industry_label,
-                        )
-                    continue
-                note = dto_to_json_text(dto_chunk)
-                if len(note) < 20:
-                    logger.warning("概况段 %s/%s 要点过短，跳过", idx, len(chunks))
-                    continue
-                notes.append(note)
-                prompt_tokens += llm_out.usage.prompt_tokens
-                completion_tokens += llm_out.usage.completion_tokens
-                total_tokens += llm_out.usage.total_tokens
-                succeeded_chunks += 1
-
-            if not notes:
-                raise LlmError("概况多窗均未产出可用要点")
-
-            joined = "\n\n---\n\n".join(
-                f"【窗口 {i}/{len(notes)}】\n{block}"
-                for i, block in enumerate(notes, start=1)
-            )
-            merge_rendered = render_overview_merge(
-                chunk_results=joined,
-                source_metadata=meta,
-                biz_type=biz_type,
-            )
-            last_rendered = merge_rendered
-            merge_dto, merge_out, _, vstat = parse_llm_json(
-                resolved=resolved,
-                rendered=merge_rendered,
-                model=OverviewLlmOutput,
-                kind="概况合并",
-                timeout_sec=60.0,
-                db=db,
-                user_id=user_id,
-                job_id=job_id,
-                project_id=project_id,
-            )
-            last_llm = merge_out
-            if vstat == "repaired":
-                validation_status = "repaired"
-            summary = merge_dto.summary_md
-            facts_payload = merge_dto.facts.model_dump()
-            missing_fields = list(merge_dto.missing_fields)
-            if len(summary) < 80:
-                raise LlmError("概况合并输出过短")
-            prompt_tokens += merge_out.usage.prompt_tokens
-            completion_tokens += merge_out.usage.completion_tokens
-            total_tokens += merge_out.usage.total_tokens
-            record_parse_usage(
-                db,
-                user_id=user_id,
-                resolved=resolved,
-                rendered=merge_rendered,
-                llm_out=merge_out,
-                operation="extract_overview",
-                status="succeeded",
-                job_id=job_id,
-                project_id=project_id,
-                validation_status=vstat,
-                industry_profile=industry_label,
-            )
+        rendered = render_overview_facts(
+            tender_excerpt=pack or region,
+            source_metadata=meta,
+            biz_type=biz_type,
+        )
+        last_rendered = rendered
+        dto_facts, llm_out, _, vstat = parse_llm_json(
+            resolved=resolved,
+            rendered=rendered,
+            model=OverviewFactsLlmOutput,
+            kind="概况事实",
+            timeout_sec=60.0,
+            db=db,
+            user_id=user_id,
+            job_id=job_id,
+            project_id=project_id,
+        )
+        last_llm = llm_out
+        facts_payload = merge_facts(facts_payload, dto_facts.facts.model_dump())
+        missing_fields = list(dto_facts.missing_fields)
+        facts_ok = True
+        prompt_tokens += llm_out.usage.prompt_tokens
+        completion_tokens += llm_out.usage.completion_tokens
+        total_tokens += llm_out.usage.total_tokens
+        record_parse_usage(
+            db,
+            user_id=user_id,
+            resolved=resolved,
+            rendered=rendered,
+            llm_out=llm_out,
+            operation="extract_overview_facts",
+            status="succeeded",
+            job_id=job_id,
+            project_id=project_id,
+            validation_status=vstat,
+            industry_profile=industry_label,
+        )
     except LlmError as exc:
+        logger.warning("概况事实 LLM 失败，保留规则事实：%s", exc.message)
         actor = db.get(User, user_id)
         record_usage(
             db,
@@ -385,7 +292,7 @@ def enrich_structure_with_llm_overview(
             job_id=job_id,
             provider=resolved.model_ref,
             model=resolved.model_id,
-            operation="extract_overview",
+            operation="extract_overview_facts",
             status="failed",
             error_code="llm_error",
             prompt_tokens=prompt_tokens,
@@ -399,33 +306,96 @@ def enrich_structure_with_llm_overview(
             industry_profile=industry_label,
             validation_status="failed",
         )
-        logger.warning("概况 LLM 失败，保留启发式：%s", exc.message)
-        quality = dict(structure.get("quality") or {})
-        quality["overview_extract"] = "failed"
-        quality["overview_region_chars"] = len(region)
-        structure["quality"] = quality
-        return structure
-    except Exception:
-        logger.exception("概况 LLM 异常，保留启发式")
-        quality = dict(structure.get("quality") or {})
-        quality["overview_extract"] = "failed"
-        quality["overview_region_chars"] = len(region)
-        structure["quality"] = quality
-        return structure
+
+    # 事实先落结构，正文失败也不丢
+    if facts_payload:
+        overview["facts"] = facts_payload
+        if missing_fields:
+            overview["missing_fields"] = missing_fields
+
+    # —— 2) 基于事实生成概况正文 ——
+    if facts_payload and any(
+        (isinstance(v, str) and v.strip()) or (isinstance(v, list) and v)
+        for v in facts_payload.values()
+    ):
+        try:
+            facts_json = _json.dumps(facts_payload, ensure_ascii=False)
+            sum_rendered = render_overview_summary_from_facts(
+                facts_json=facts_json,
+                source_metadata=meta,
+            )
+            last_rendered = sum_rendered
+            dto_sum, llm_out, _, vstat = parse_llm_json(
+                resolved=resolved,
+                rendered=sum_rendered,
+                model=OverviewSummaryLlmOutput,
+                kind="概况正文",
+                timeout_sec=60.0,
+                db=db,
+                user_id=user_id,
+                job_id=job_id,
+                project_id=project_id,
+            )
+            last_llm = llm_out
+            summary = dto_sum.summary_md
+            if len(summary) < 80:
+                raise LlmError("概况正文过短")
+            prompt_tokens += llm_out.usage.prompt_tokens
+            completion_tokens += llm_out.usage.completion_tokens
+            total_tokens += llm_out.usage.total_tokens
+            record_parse_usage(
+                db,
+                user_id=user_id,
+                resolved=resolved,
+                rendered=sum_rendered,
+                llm_out=llm_out,
+                operation="extract_overview_summary",
+                status="succeeded",
+                job_id=job_id,
+                project_id=project_id,
+                validation_status=vstat,
+                industry_profile=industry_label,
+            )
+        except LlmError as exc:
+            logger.warning("概况正文 LLM 失败，保留事实：%s", exc.message)
+            actor = db.get(User, user_id)
+            record_usage(
+                db,
+                user_id=user_id,
+                username=actor.username if actor else None,
+                project_id=project_id,
+                job_id=job_id,
+                provider=resolved.model_ref,
+                model=resolved.model_id,
+                operation="extract_overview_summary",
+                status="failed",
+                error_code="llm_error",
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                total_tokens=total_tokens,
+                prompt_key=last_rendered.key if last_rendered else None,
+                prompt_version=last_rendered.version if last_rendered else None,
+                rendered_prompt_hash=last_rendered.prompt_hash if last_rendered else None,
+                requested_max_tokens=last_rendered.max_tokens if last_rendered else None,
+                finish_reason=last_llm.finish_reason if last_llm else None,
+                industry_profile=industry_label,
+                validation_status="failed",
+            )
 
     structure = dict(structure)
     overview = dict(overview)
-    overview["summary"] = summary
-    overview["summary_source"] = "llm"
-    if facts_payload is not None:
-        overview["facts"] = facts_payload
-        overview["missing_fields"] = missing_fields
-    structure["overview"] = overview
-    quality = dict(structure.get("quality") or {})
-    quality["overview_extract"] = "llm"
+    if summary:
+        overview["summary"] = summary
+        overview["summary_source"] = "llm"
+        quality["overview_extract"] = "llm"
+    elif facts_ok or facts_payload:
+        # 正文失败但事实在：不覆盖启发式 summary
+        quality["overview_extract"] = "facts_only" if facts_ok else "rule_facts"
+    else:
+        quality["overview_extract"] = "failed"
     quality["overview_model"] = resolved.model_id
-    quality["overview_chunks"] = len(chunks)
-    quality["overview_chunks_ok"] = succeeded_chunks
-    quality["overview_region_chars"] = len(region)
+    quality["overview_chunks"] = 1
+    quality["overview_chunks_ok"] = (1 if facts_ok else 0) + (1 if summary else 0)
+    structure["overview"] = overview
     structure["quality"] = quality
     return structure

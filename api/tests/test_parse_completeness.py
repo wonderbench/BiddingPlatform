@@ -53,6 +53,16 @@ def test_boq_empty_alone_not_partial() -> None:
     assert apply_parse_completeness(structure) == ParseStatus.SUCCEEDED.value
 
 
+def test_failed_score_extract_marks_empty_scores() -> None:
+    structure = {
+        "overview": {"summary": "x" * 100, "summary_source": "llm"},
+        "scores": [],
+        "quality": {"score_extract": "failed", "overview_extract": "llm"},
+    }
+    assert apply_parse_completeness(structure) == ParseStatus.PARTIAL.value
+    assert "empty_scores" in structure["quality"]["completeness_reasons"]
+
+
 def test_fill_tech_dir_from_scores() -> None:
     structure = {
         "overview": {"tech_dir": []},
