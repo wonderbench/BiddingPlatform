@@ -404,15 +404,23 @@ def enrich_structure_with_llm_overview(
 
     structure = dict(structure)
     overview = dict(overview)
-    if summary:
+    if summary and facts_ok:
         overview["summary"] = summary
         overview["summary_source"] = "llm"
         quality["overview_extract"] = "llm"
+    elif summary and not facts_ok:
+        # 摘要成功但事实失败：保留摘要，完成度标 llm_partial（不可假绿灯）
+        overview["summary"] = summary
+        overview["summary_source"] = "llm"
+        quality["overview_extract"] = "llm_partial"
     elif facts_ok or facts_payload:
         # 正文失败但事实在：不覆盖启发式 summary
         quality["overview_extract"] = "facts_only" if facts_ok else "rule_facts"
     else:
         quality["overview_extract"] = "failed"
+    quality["overview_facts_status"] = "succeeded" if facts_ok else (
+        "failed" if quality.get("overview_facts_error") else "skipped"
+    )
     quality["overview_model"] = resolved.model_id
     quality["overview_chunks"] = 1
     quality["overview_chunks_ok"] = (1 if facts_ok else 0) + (1 if summary else 0)

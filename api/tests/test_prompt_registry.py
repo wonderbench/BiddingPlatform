@@ -42,7 +42,7 @@ def db_session() -> Generator[Session, None, None]:
 
 
 def test_current_keys_resolve() -> None:
-    assert CURRENT["plan.generate"] == "v5"
+    assert CURRENT["plan.generate"] == "v6"
     assert CURRENT["outline.generate"] == "v2"
     assert CURRENT["outline.directions"] == "v2"
     assert CURRENT["outline.preview"] == "v2"
@@ -76,9 +76,10 @@ def test_rendered_hash_changes_when_message_changes() -> None:
     b = render_plan_generate(user_content="上下文 B", biz_type="道路工程")
     assert a.prompt_hash != b.prompt_hash
     assert len(a.prompt_hash) == 64
-    assert a.max_tokens == 6000
+    # v6 默认 target_chars_max=4000 → ceil(4000×1.3)+256
+    assert a.max_tokens == 5456
     assert a.temperature == 0.3
-    assert a.version == "v5"
+    assert a.version == "v6"
     # 任一字符变化即改变 hash
     messages_mut = list(a.messages)
     tweaked = (

@@ -281,8 +281,18 @@ export function WritingPlanPage() {
         return;
       }
       if (job.status === 'failed') {
-        message.error(job.error || '生成失败，可手动编辑后保存');
-        await loadPlan();
+        const plan = await getPlan(id).catch(() => null);
+        if (plan?.unpublished_draft && plan.content_md?.trim()) {
+          applyPlan(plan);
+          message.warning(
+            plan.fail_reason
+              ? `生成未完整发布（${plan.fail_reason}）。已保留草稿，可编辑后保存或重新生成。`
+              : '生成未完整发布。已保留草稿，可编辑后保存或重新生成。',
+          );
+        } else {
+          message.error(job.error || plan?.fail_reason || '生成失败，可手动编辑后保存');
+          await loadPlan();
+        }
         return;
       }
       const plan = await getPlan(id);

@@ -168,6 +168,11 @@ class PlanService:
         meta = _loads_meta(row.meta_json)
         meta["truncated"] = truncated
         meta["generating"] = False
+        # 用户保存即发布：清除失败态与未发布草稿标记
+        meta.pop("draft_md", None)
+        meta.pop("fail_reason", None)
+        meta.pop("unpublished_draft", None)
+        meta["failed"] = False
         if payload.catalog_style:
             meta["catalog_style"] = payload.catalog_style
         if payload.catalog_level is not None:
@@ -251,10 +256,14 @@ class PlanService:
             word_length_mode = meta["word_length_mode"]
         if isinstance(meta.get("segment_word_count"), int):
             segment_word_count = meta["segment_word_count"]
-        # 生成中优先返回 draft 预览，正式稿仍在 row.content_md
+        # 生成中或失败保留的未发布草稿：优先展示 draft 预览
         preview = row.content_md
         draft = meta.get("draft_md")
+        unpublished = bool(meta.get("unpublished_draft")) and isinstance(draft, str) and bool(draft.strip())
+        fail_reason = meta.get("fail_reason") if isinstance(meta.get("fail_reason"), str) else None
         if generating and isinstance(draft, str) and draft:
+            preview = draft
+        elif unpublished:
             preview = draft
         return PlanPublic(
             project_id=row.project_id,
@@ -271,4 +280,6 @@ class PlanService:
             catalog_chapters=catalog_chapters,
             word_length_mode=word_length_mode,
             segment_word_count=segment_word_count,
+            fail_reason=fail_reason,
+            unpublished_draft=unpublished,
         )

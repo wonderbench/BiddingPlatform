@@ -285,11 +285,16 @@ class ParseService:
                     "tech_dir_source",
                     "lots",
                     "lot_rules",
+                    "summary_user_edited",
                 ):
                     if keep not in ov and keep in existing_ov:
                         merged_ov[keep] = existing_ov[keep]
-                # 手工保存概况正文 → 重抽时保留
-                merged_ov["summary_user_edited"] = True
+                # 仅当概况正文相对旧值实质变化时冻结；进规划等无编辑 PATCH 不置位
+                if "summary" in ov:
+                    old_sum = str(existing_ov.get("summary") or "").strip()
+                    new_sum = str(ov.get("summary") or "").strip()
+                    if new_sum != old_sum:
+                        merged_ov["summary_user_edited"] = True
                 data["overview"] = merged_ov
             row.overview_json = json.dumps(data["overview"], ensure_ascii=False)
         if "scores" in data:

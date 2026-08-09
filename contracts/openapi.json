@@ -3625,6 +3625,18 @@
             "title": "Content Md",
             "type": "string"
           },
+          "fail_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Fail Reason"
+          },
           "generating": {
             "default": false,
             "title": "Generating",
@@ -3665,6 +3677,11 @@
           "truncated": {
             "default": false,
             "title": "Truncated",
+            "type": "boolean"
+          },
+          "unpublished_draft": {
+            "default": false,
+            "title": "Unpublished Draft",
             "type": "boolean"
           },
           "updated_at": {

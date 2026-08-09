@@ -407,6 +407,25 @@ def build_parse_context(
         format_hard_facts_block(facts),
     )
 
+    # Step2–4 统一消费采购需求全集（按 purpose 加权，不按 kind 删除）
+    if purpose in ("plan", "outline", "directions", "chapter") and isinstance(overview, dict):
+        from app.domains.parse.procurement_scope import format_requirements_for_prompt
+
+        req_purpose = purpose if purpose in ("plan", "outline", "directions", "chapter") else "default"
+        req_block = format_requirements_for_prompt(
+            overview.get("procurement_scope")
+            if isinstance(overview.get("procurement_scope"), dict)
+            else None,
+            purpose=req_purpose,  # type: ignore[arg-type]
+            limit=36 if purpose != "chapter" else 24,
+            max_chars=2800 if purpose == "plan" else 2200,
+        )
+        if req_block:
+            parts.insert(
+                min(3, len(parts)),
+                "采购需求/服务内容：\n" + req_block,
+            )
+
     scores = _loads(row.scores_json, [])
     if purpose in ("plan", "outline", "directions"):
         from app.domains.plan.context_budget import (
@@ -427,6 +446,17 @@ def build_parse_context(
             )
             if priority:
                 parts.append("高优先级评分细则：\n" + priority)
+            # 否决条款短索引（独立数据集，规划需可见）
+            veto_raw = _loads(row.veto_json, [])
+            veto_items = normalize_score_items(veto_raw)
+            if veto_items:
+                veto_lines = []
+                for i, v in enumerate(veto_items[:12], start=1):
+                    name = str(v.get("name") or "").strip()
+                    if name:
+                        veto_lines.append(f"{i}. {name[:120]}")
+                if veto_lines:
+                    parts.append("否决/废标条款：\n" + "\n".join(veto_lines))
     else:
         score_block = format_scores_for_prompt(
             scores,

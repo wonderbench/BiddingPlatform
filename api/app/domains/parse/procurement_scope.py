@@ -1,13 +1,13 @@
-"""采购需求范围（非计价 BOQ）：服务/工程共用最小结构。
+"""采购需求（RequirementItem）：服务/工程/货物共用最小结构。
 
-计价 BOQ 仍走 boq/boq_items；本模块承载范围摘要、服务对象、工作项、成果物等。
-当前以规则从采购需求章抽取，供规划链消费；后续可叠 AI 归类。
+计价 BOQ 仍走 boq/boq_items，只是工程项目的一种投影。
+本模块承载范围摘要与需求项，供 Step1 展示与 Step2–4 Prompt 统一消费。
 """
 
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, Literal
 
 from app.domains.parse.evidence_pack import collect_evidence_regions
 
@@ -19,10 +19,95 @@ _SCOPE_LABEL_RE = re.compile(
     re.S,
 )
 
+# kind → category / subject_type（兼容旧字段，读时补齐）
+_KIND_META: dict[str, tuple[str, str]] = {
+    "work_task": ("task", "services"),
+    "deliverable": ("deliverable", "services"),
+    "scope_object": ("scope", "services"),
+    "standard": ("standard", "services"),
+    "acceptance": ("acceptance", "services"),
+}
+
+_CATEGORY_LABEL: dict[str, str] = {
+    "scope": "服务对象",
+    "task": "工作任务",
+    "deliverable": "成果物",
+    "standard": "标准规范",
+    "acceptance": "验收要求",
+    "resource": "资源",
+    "commercial": "商务",
+}
+
+Purpose = Literal["plan", "outline", "directions", "chapter", "default"]
+
+# 各生成任务对 category 的权重顺序（越前越优先保留）
+_PURPOSE_CATEGORY_ORDER: dict[str, tuple[str, ...]] = {
+    "plan": ("task", "deliverable", "scope", "standard", "acceptance"),
+    "outline": ("task", "deliverable", "scope", "acceptance", "standard"),
+    "directions": ("task", "acceptance", "standard", "deliverable", "scope"),
+    "chapter": ("task", "acceptance", "standard", "deliverable", "scope"),
+    "default": ("task", "deliverable", "scope", "standard", "acceptance"),
+}
+
 
 def _clean(text: str) -> str:
     t = _TAG_RE.sub("", text or "")
     return _WS_RE.sub(" ", t).strip()
+
+
+def normalize_requirement_item(raw: dict[str, Any]) -> dict[str, Any] | None:
+    """将历史 kind 项补齐为 RequirementItem 形态；无效项返回 None。"""
+    if not isinstance(raw, dict):
+        return None
+    title = str(raw.get("title") or "").strip()
+    if not title:
+        return None
+    kind = str(raw.get("kind") or raw.get("category") or "task").strip()
+    # 旧 kind 名映射到 category
+    if kind in _KIND_META:
+        category, subject_type = _KIND_META[kind]
+    else:
+        category = kind if kind in _CATEGORY_LABEL else "task"
+        subject_type = str(raw.get("subject_type") or "services").strip() or "services"
+    if raw.get("subject_type"):
+        subject_type = str(raw["subject_type"]).strip() or subject_type
+    if raw.get("category") and str(raw["category"]) in _CATEGORY_LABEL:
+        category = str(raw["category"]).strip()
+    detail = str(raw.get("detail") or title).strip()[:800]
+    evidence = raw.get("evidence")
+    if evidence is not None:
+        evidence = str(evidence).strip()[:120] or None
+    conf = raw.get("confidence")
+    try:
+        confidence = float(conf) if conf is not None else 0.7
+    except (TypeError, ValueError):
+        confidence = 0.7
+    out: dict[str, Any] = {
+        "subject_type": subject_type,
+        "category": category,
+        "kind": kind if kind in _KIND_META else category,  # 兼容旧消费者
+        "title": title[:200],
+        "detail": detail,
+        "source": str(raw.get("source") or "rule").strip()[:40] or "rule",
+        "confidence": confidence,
+        "evidence": evidence,
+    }
+    for opt in ("quantity", "unit", "price"):
+        if raw.get(opt) not in (None, ""):
+            out[opt] = raw[opt]
+    return out
+
+
+def normalize_scope_items(scope: dict[str, Any] | None) -> list[dict[str, Any]]:
+    if not isinstance(scope, dict):
+        return []
+    items = scope.get("items") if isinstance(scope.get("items"), list) else []
+    out: list[dict[str, Any]] = []
+    for raw in items:
+        item = normalize_requirement_item(raw if isinstance(raw, dict) else {})
+        if item:
+            out.append(item)
+    return out
 
 
 def extract_procurement_scope(markdown_text: str) -> dict[str, Any]:
@@ -31,6 +116,7 @@ def extract_procurement_scope(markdown_text: str) -> dict[str, Any]:
     procurement = next((r for r in regions if r["key"] == "procurement"), None)
     body = procurement["text"] if procurement else (markdown_text or "")[:12000]
     plain = body
+    evidence_hint = "procurement"
 
     summary = ""
     m = _SCOPE_LABEL_RE.search(plain)
@@ -38,7 +124,6 @@ def extract_procurement_scope(markdown_text: str) -> dict[str, Any]:
         summary = _clean(m.group(1))[:2000]
 
     items: list[dict[str, Any]] = []
-    # 「具体要求」段落后的编号列表（按行）
     req_idx = plain.find("具体要求")
     req_body = plain[req_idx:] if req_idx >= 0 else plain
     for line in req_body.splitlines():
@@ -48,7 +133,6 @@ def extract_procurement_scope(markdown_text: str) -> dict[str, Any]:
         title = _clean(m.group(2))
         if len(title) < 4:
             continue
-        # 过滤表头噪音
         if title.startswith("序号") or "偏离" in title[:10]:
             continue
         kind = "work_task"
@@ -58,19 +142,20 @@ def extract_procurement_scope(markdown_text: str) -> dict[str, Any]:
             kind = "standard"
         elif any(k in title for k in ("验收", "考核")):
             kind = "acceptance"
-        items.append(
-            {
-                "kind": kind,
-                "title": title[:200],
-                "detail": title[:800],
-                "source": "rule_procurement",
-                "confidence": 0.7,
-            }
-        )
+        raw = {
+            "kind": kind,
+            "title": title[:200],
+            "detail": title[:800],
+            "source": "rule_procurement",
+            "confidence": 0.7,
+            "evidence": evidence_hint,
+        }
+        item = normalize_requirement_item(raw)
+        if item:
+            items.append(item)
         if len(items) >= 40:
             break
 
-    # 范围摘要里的对象词 → scope_object（轻量）
     objects: list[str] = []
     if summary:
         for token in (
@@ -85,16 +170,18 @@ def extract_procurement_scope(markdown_text: str) -> dict[str, Any]:
         ):
             if token in summary and token not in objects:
                 objects.append(token)
-                items.insert(
-                    0,
+                item = normalize_requirement_item(
                     {
                         "kind": "scope_object",
                         "title": token,
                         "detail": f"服务对象：{token}",
                         "source": "rule_procurement",
                         "confidence": 0.65,
-                    },
+                        "evidence": evidence_hint,
+                    }
                 )
+                if item:
+                    items.insert(0, item)
 
     return {
         "summary": summary or None,
@@ -104,18 +191,70 @@ def extract_procurement_scope(markdown_text: str) -> dict[str, Any]:
     }
 
 
-def format_procurement_scope_for_prompt(scope: dict[str, Any] | None, *, limit: int = 24) -> str:
-    """规划/目录用短文本块。"""
+def format_requirements_for_prompt(
+    scope: dict[str, Any] | None,
+    *,
+    purpose: Purpose = "plan",
+    limit: int = 36,
+    max_chars: int = 3200,
+) -> str:
+    """按生成任务加权输出采购需求块；不按 kind 删除类别。"""
     if not isinstance(scope, dict):
         return ""
     lines: list[str] = []
     summary = str(scope.get("summary") or "").strip()
     if summary:
         lines.append(f"范围摘要：{summary[:800]}")
-    items = scope.get("items") if isinstance(scope.get("items"), list) else []
-    work = [i for i in items if isinstance(i, dict) and i.get("kind") == "work_task"]
-    for i, item in enumerate(work[:limit], start=1):
-        title = str(item.get("title") or "").strip()
+
+    items = normalize_scope_items(scope)
+    if not items:
+        return "\n".join(lines)
+
+    order = _PURPOSE_CATEGORY_ORDER.get(purpose, _PURPOSE_CATEGORY_ORDER["default"])
+    rank = {cat: i for i, cat in enumerate(order)}
+    # 未知类别排最后
+    items_sorted = sorted(
+        items,
+        key=lambda x: (rank.get(str(x.get("category") or ""), 99), -float(x.get("confidence") or 0)),
+    )
+
+    # 按类别分组，保证每类至少露头（在总 limit 内）
+    by_cat: dict[str, list[dict[str, Any]]] = {}
+    for item in items_sorted:
+        cat = str(item.get("category") or "task")
+        by_cat.setdefault(cat, []).append(item)
+
+    selected: list[dict[str, Any]] = []
+    # 第一轮：每类取 1 条
+    for cat in order:
+        bucket = by_cat.get(cat) or []
+        if bucket and len(selected) < limit:
+            selected.append(bucket[0])
+    # 第二轮：按排序补满
+    for item in items_sorted:
+        if len(selected) >= limit:
+            break
+        if item not in selected:
+            selected.append(item)
+
+    for i, item in enumerate(selected, start=1):
+        cat = str(item.get("category") or "task")
+        label = _CATEGORY_LABEL.get(cat, cat)
+        title = str(item.get("title") or "").strip()[:160]
         if title:
-            lines.append(f"{i}. {title[:160]}")
-    return "\n".join(lines)
+            lines.append(f"{i}. [{label}] {title}")
+
+    text = "\n".join(lines)
+    if len(text) > max_chars:
+        text = text[: max_chars - 1] + "…"
+    return text
+
+
+def format_procurement_scope_for_prompt(
+    scope: dict[str, Any] | None,
+    *,
+    limit: int = 36,
+    purpose: Purpose = "plan",
+) -> str:
+    """兼容旧名：委托 format_requirements_for_prompt。"""
+    return format_requirements_for_prompt(scope, purpose=purpose, limit=limit)

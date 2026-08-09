@@ -43,3 +43,6 @@ class PlanPublic(BaseModel):
     # 进正文前预设篇幅（meta_json）
     word_length_mode: str | None = None
     segment_word_count: int | None = None
+    # 生成失败说明；未发布草稿时 content_md 可为截断预览
+    fail_reason: str | None = None
+    unpublished_draft: bool = False

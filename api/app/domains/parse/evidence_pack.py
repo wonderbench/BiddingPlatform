@@ -30,8 +30,9 @@ _PROJECT_NO_RE = re.compile(
     r"(?:项目编号|采购编号|招标编号)\s*[：:]\s*([A-Za-z0-9][A-Za-z0-9\-_/]{3,})"
 )
 _BUDGET_RE = re.compile(
-    r"(?:预算金额|最高限价|采购限价|监理服务采购限价)[^\n]{0,24}?"
-    r"(\d[\d,]*(?:\.\d+)?)\s*(万元|元)?"
+    r"(?:预算金额|最高限价|采购限价|监理服务采购限价)"
+    r"(?P<label>[^\n]{0,24}?)"
+    r"(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>万元|元)?"
 )
 _PURCHASER_RE = re.compile(r"采购人\s*[：:]\s*([^\n（(]{2,60})")
 _LOCATION_RE = re.compile(r"(?:建设地点|项目地点|服务地点)\s*[：:]\s*([^\n]{2,40})")
@@ -40,9 +41,19 @@ _DURATION_RE = re.compile(
 )
 _NAME_RE = re.compile(r"(?:项目名称)\s*[：:]\s*([^\n]{4,120})")
 _SCALE_RE = re.compile(
-    r"(?:建筑安装费|建安费|工程规模|投资额)[^\n]{0,12}?"
-    r"(\d[\d,]*(?:\.\d+)?)\s*(万元|元)?"
+    r"(?:建筑安装费|建安费|工程规模|投资额)"
+    r"(?P<label>[^\n]{0,12}?)"
+    r"(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>万元|元)?"
 )
+_UNIT_IN_LABEL_RE = re.compile(r"(万元|元)")
+
+
+def _unit_from_match(*, label: str, unit: str | None) -> str | None:
+    """优先数字后单位；否则读标签内「万元/元」。不确定则返回 None（禁止默认元）。"""
+    if unit:
+        return unit
+    m = _UNIT_IN_LABEL_RE.search(label or "")
+    return m.group(1) if m else None
 
 
 def _chapter_slice(text: str, start: int, limit: int) -> str:
@@ -173,12 +184,15 @@ def bootstrap_facts_from_text(markdown_text: str) -> dict[str, Any]:
         facts["duration"] = m.group(1).strip()[:80]
     m = _BUDGET_RE.search(pack)
     if m:
-        num, unit = m.group(1), m.group(2) or ""
-        facts["budget"] = f"{num}{unit or '元'}".strip()
+        num = m.group("num")
+        unit = _unit_from_match(label=m.group("label") or "", unit=m.group("unit"))
+        # 单位未知时只保留数字，禁止默认「元」造成万倍误差
+        facts["budget"] = f"{num}{unit}" if unit else num
     m = _SCALE_RE.search(pack)
     if m:
-        num, unit = m.group(1), m.group(2) or ""
-        facts["scale"] = f"建安费 {num}{unit}".strip()
+        num = m.group("num")
+        unit = _unit_from_match(label=m.group("label") or "", unit=m.group("unit"))
+        facts["scale"] = f"建安费 {num}{unit}" if unit else f"建安费 {num}"
     return facts
 
 
@@ -198,10 +212,5 @@ def merge_facts(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]
             out[key] = val.strip()
         elif val is not None and out.get(key) in (None, "", []):
             out[key] = val
-    # 预算规范化：纯数字补「元」
-    budget = out.get("budget")
-    if isinstance(budget, str) and budget.strip():
-        b = budget.strip()
-        if re.fullmatch(r"[\d,]+(?:\.\d+)?", b):
-            out["budget"] = f"{b}元"
+    # 预算：纯数字保持未知单位，不发明「元」
     return out

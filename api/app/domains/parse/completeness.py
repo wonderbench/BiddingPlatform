@@ -27,6 +27,9 @@ def apply_parse_completeness(structure: dict[str, Any]) -> str:
     region_chars = quality.get("overview_region_chars")
     summary_source = overview.get("summary_source") if isinstance(overview, dict) else None
     overview_extract = quality.get("overview_extract")
+    # 子模块失败不得被摘要成功掩盖（facts 截断 + summary 成功仍写 overview_extract=llm）
+    if quality.get("overview_facts_error") or overview_extract == "llm_partial":
+        reasons.append("overview_facts_failed")
     if overview_extract == "failed":
         reasons.append("overview_failed")
     elif overview_extract == "facts_only":
@@ -40,7 +43,7 @@ def apply_parse_completeness(structure: dict[str, Any]) -> str:
         and region_chars < 800
         and summary_source != "llm"
         and overview_extract
-        not in ("skipped_light", "preserved_llm", "preserved_on_score_refresh")
+        not in ("skipped_light", "preserved_llm", "preserved_on_score_refresh", "llm_partial")
     ):
         # 概况区域异常偏短且未产出 LLM 摘要（交叉引用误截的典型症状）
         reasons.append("overview_region_thin")

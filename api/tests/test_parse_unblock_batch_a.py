@@ -55,8 +55,23 @@ def test_rule_facts_marks_partial() -> None:
 def test_merge_facts_overlay_overrides_budget_unit() -> None:
     merged = merge_facts({"budget": "444600.00"}, {"budget": "444600.00元"})
     assert merged["budget"] == "444600.00元"
+    # 纯数字保持未知单位，禁止默认补「元」
     auto = merge_facts({}, {"budget": "444600.00"})
-    assert auto["budget"].endswith("元")
+    assert auto["budget"] == "444600.00"
+
+
+def test_completeness_facts_error_not_masked_by_summary() -> None:
+    structure = {
+        "overview": {"summary": "摘要成功", "summary_source": "llm", "facts": {}},
+        "scores": [{"name": "a", "points": 10}],
+        "quality": {
+            "overview_extract": "llm",
+            "overview_facts_error": "概况事实因输出长度截断不完整",
+            "score_extract": "table",
+        },
+    }
+    assert apply_parse_completeness(structure) == ParseStatus.PARTIAL.value
+    assert "overview_facts_failed" in structure["quality"]["completeness_reasons"]
 
 
 def test_procurement_scope_extracts_work_items() -> None:

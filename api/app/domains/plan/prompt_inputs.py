@@ -190,7 +190,9 @@ def build_plan_prompt_inputs(db: Session, project_id: str) -> PlanPromptInputs:
         scope_block = format_procurement_scope_for_prompt(
             overview.get("procurement_scope")
             if isinstance(overview.get("procurement_scope"), dict)
-            else None
+            else None,
+            purpose="plan",
+            limit=36,
         )
         if scope_block:
             structured_bits.append("采购需求：\n" + scope_block)

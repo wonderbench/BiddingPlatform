@@ -48,7 +48,7 @@ def test_seven_industry_profiles_inject_once() -> None:
         # 公共基础不含另一行业专属正文
         if industry != EngineeringIndustry.ROAD_MAINTENANCE:
             assert "日常巡查、病害识别" not in system or industry == EngineeringIndustry.ROAD_MAINTENANCE
-        assert rendered.version == "v5"
+        assert rendered.version == "v6"
         assert rendered.industry_profile_version == "v1"
 
 

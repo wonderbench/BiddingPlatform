@@ -843,6 +843,10 @@ export type PlanPublic = PlanPublicGenerated & {
   char_limit?: number;
   word_length_mode?: 'fixed' | 'smart' | string | null;
   segment_word_count?: number | null;
+  /** 生成失败原因（如 finish_reason=length） */
+  fail_reason?: string | null;
+  /** 截断未发布草稿已回填到 content_md 供检查 */
+  unpublished_draft?: boolean;
 };
 export type OutlineNodePublic = OutlineNodePublicGenerated;
 export type OutlineTreePublic = OutlineTreePublicGenerated;

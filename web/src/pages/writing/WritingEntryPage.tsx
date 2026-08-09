@@ -60,6 +60,8 @@ import {
 } from './extract/entryOptions';
 import { EntryKnowledgeSelect } from './extract/EntryKnowledgeSelect';
 import { OverviewFactsList } from './extract/OverviewFactsList';
+import { ProcurementScopeList } from './extract/ProcurementScopeList';
+import { parseProcurementScope } from './extract/procurementScope';
 import { parseOverviewFacts, type OverviewFacts } from './extract/overviewFacts';
 import { boqAttachmentAccept, readBoqAttachmentText } from './extract/boqAttachment';
 import {
@@ -901,6 +903,12 @@ export function WritingEntryPage() {
     parseError,
   });
   const boqRequired = bizKey !== EngineeringIndustry.监理检测;
+  const procurementScope = useMemo(
+    () => parseProcurementScope(overviewExtras.procurement_scope),
+    [overviewExtras.procurement_scope],
+  );
+  const showProcurementAsPrimary =
+    !displayedBoqItems.length && !boq.trim() && procurementScope.items.length > 0;
 
   const buildOverviewPayload = () => {
     const docToc = tocText
@@ -1593,10 +1601,16 @@ export function WritingEntryPage() {
             >
               <div className="info-card-head">
                 <span>
-                  {boqRequired ? <span className="req">*</span> : null} 工程量清单
-                  {!boqRequired ? (
+                  {boqRequired ? <span className="req">*</span> : null}{' '}
+                  {showProcurementAsPrimary ? '采购需求 / 服务内容' : '工程量清单'}
+                  {!boqRequired && !showProcurementAsPrimary ? (
                     <span style={{ marginLeft: 8, fontWeight: 400, color: 'var(--color-text-secondary)' }}>
                       （监理类非必填）
+                    </span>
+                  ) : null}
+                  {showProcurementAsPrimary ? (
+                    <span style={{ marginLeft: 8, fontWeight: 400, color: 'var(--color-text-secondary)' }}>
+                      （{procurementScope.items.length} 项）
                     </span>
                   ) : null}
                   {selectedLot?.attachment ? (
@@ -1667,9 +1681,16 @@ export function WritingEntryPage() {
                     ]}
                   />
                 ) : (
-                  <pre className="info-card-body pre" style={{ margin: 0, border: 'none', padding: 0 }}>
-                    {boq || boqEmptyHintForBiz(bizKey || '')}
-                  </pre>
+                  <>
+                    {overviewExtras.procurement_scope ? (
+                      <ProcurementScopeList scope={overviewExtras.procurement_scope} />
+                    ) : null}
+                    {!showProcurementAsPrimary ? (
+                      <pre className="info-card-body pre" style={{ margin: 0, border: 'none', padding: 0 }}>
+                        {boq || boqEmptyHintForBiz(bizKey || '')}
+                      </pre>
+                    ) : null}
+                  </>
                 )}
               </div>
             </div>
