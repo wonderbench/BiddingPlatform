@@ -308,6 +308,34 @@ def node_count_budget(chapter_count: int) -> tuple[int, int]:
     return lo, hi
 
 
+def allocate_batch_node_budgets(
+    total_chapters: int, batch_sizes: list[int]
+) -> list[tuple[int, int]]:
+    """按批章数比例切分全树 node_count_budget；合计 hi 不放大。"""
+    if not batch_sizes:
+        return []
+    global_lo, global_hi = node_count_budget(total_chapters)
+    weights = [max(1, int(s)) for s in batch_sizes]
+    total_weight = sum(weights)
+    result: list[tuple[int, int]] = []
+    used_lo = 0
+    used_hi = 0
+    n = len(weights)
+    for i, w in enumerate(weights):
+        if i == n - 1:
+            b_lo = max(2, global_lo - used_lo)
+            b_hi = max(3, global_hi - used_hi)
+        else:
+            b_hi = max(3, (global_hi * w) // total_weight)
+            b_lo = max(2, (global_lo * w) // total_weight)
+            used_lo += b_lo
+            used_hi += b_hi
+        if b_lo > b_hi:
+            b_lo = b_hi
+        result.append((b_lo, b_hi))
+    return result
+
+
 def outline_max_tokens(node_count_max: int) -> int:
     return min(6000, max(1800, 600 + int(node_count_max) * 55))
 

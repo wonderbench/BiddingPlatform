@@ -49,6 +49,27 @@ def _message_content(message: dict[str, Any]) -> str:
     return str(raw).strip()
 
 
+def _llm_http_error(status: int, body_text: str) -> LlmError:
+    """统一解析 HTTP 错误体中的 code/param，供 chat 与 chat_stream 共用。"""
+    snippet = (body_text or "")[:200].replace("\n", " ")
+    param = None
+    code = None
+    try:
+        err_body = json.loads(body_text or "")
+        err = err_body.get("error") if isinstance(err_body, dict) else None
+        if isinstance(err, dict):
+            param = err.get("param") if isinstance(err.get("param"), str) else None
+            code = err.get("code") if isinstance(err.get("code"), str) else None
+    except (json.JSONDecodeError, TypeError, ValueError):
+        pass
+    return LlmError(
+        f"模型返回 HTTP {status}：{snippet}",
+        status=status,
+        code=code,
+        param=param,
+    )
+
+
 def chat(
     *,
     messages: list[ChatMessage],
@@ -117,23 +138,7 @@ def chat(
             status=response.status_code,
         )
     if response.status_code >= 400:
-        snippet = response.text[:200].replace("\n", " ")
-        param = None
-        code = None
-        try:
-            err_body = response.json()
-            err = err_body.get("error") if isinstance(err_body, dict) else None
-            if isinstance(err, dict):
-                param = err.get("param") if isinstance(err.get("param"), str) else None
-                code = err.get("code") if isinstance(err.get("code"), str) else None
-        except Exception:  # noqa: BLE001 — 诊断可选
-            pass
-        raise LlmError(
-            f"模型返回 HTTP {response.status_code}：{snippet}",
-            status=response.status_code,
-            code=code,
-            param=param,
-        )
+        raise _llm_http_error(response.status_code, response.text)
 
     try:
         data = response.json()
@@ -211,13 +216,8 @@ def chat_stream(
                     status=response.status_code,
                 )
             if response.status_code >= 400:
-                snippet = response.read().decode("utf-8", errors="replace")[:200].replace(
-                    "\n", " "
-                )
-                raise LlmError(
-                    f"模型返回 HTTP {response.status_code}：{snippet}",
-                    status=response.status_code,
-                )
+                body = response.read().decode("utf-8", errors="replace")
+                raise _llm_http_error(response.status_code, body)
 
             for line in response.iter_lines():
                 if not line:

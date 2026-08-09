@@ -14,5 +14,6 @@ export interface PlanSaveRequest {
   confirmed?: boolean | null;
   /** @maxLength 500000 */
   content_md?: string;
+  expected_draft_revision?: number | null;
   expected_revision?: number | null;
 }

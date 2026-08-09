@@ -3136,6 +3136,30 @@
         "title": "OutlineNodePublic",
         "type": "object"
       },
+      "OutlinePipelineRequest": {
+        "description": "Step3 一键流水线：方向 → 目录 → 可选智能篇幅。",
+        "properties": {
+          "include_alloc": {
+            "default": false,
+            "title": "Include Alloc",
+            "type": "boolean"
+          },
+          "model_ref": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Ref"
+          }
+        },
+        "title": "OutlinePipelineRequest",
+        "type": "object"
+      },
       "OutlineReplaceRequest": {
         "properties": {
           "confirmed": {
@@ -3649,6 +3673,18 @@
             "default": null,
             "title": "Draft Preview"
           },
+          "draft_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Draft Revision"
+          },
           "fail_reason": {
             "anyOf": [
               {
@@ -3819,6 +3855,18 @@
             "maxLength": 500000,
             "title": "Content Md",
             "type": "string"
+          },
+          "expected_draft_revision": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Draft Revision"
           },
           "expected_revision": {
             "anyOf": [
@@ -10049,6 +10097,65 @@
           }
         ],
         "summary": "Put Outline Node Knowledge Policy",
+        "tags": [
+          "outline"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/outline/pipeline": {
+      "post": {
+        "operationId": "generate_outline_pipeline_api_v1_projects__project_id__outline_pipeline_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutlinePipelineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Generate Outline Pipeline Api V1 Projects  Project Id  Outline Pipeline Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Generate Outline Pipeline",
         "tags": [
           "outline"
         ]

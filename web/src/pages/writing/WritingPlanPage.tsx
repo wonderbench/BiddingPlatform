@@ -143,6 +143,7 @@ export function WritingPlanPage() {
   const [failReason, setFailReason] = useState<string | null>(null);
   const [unpublishedDraft, setUnpublishedDraft] = useState(false);
   const [draftContentHash, setDraftContentHash] = useState<string | null>(null);
+  const [draftRevision, setDraftRevision] = useState<number | null>(null);
   /** 重试计数：自增即重跑进页加载逻辑（复用生成中恢复等既有分支） */
   const [retryNonce, setRetryNonce] = useState(0);
   const autoStartedRef = useRef(false);
@@ -172,6 +173,11 @@ export function WritingPlanPage() {
     setFailReason(plan.fail_reason?.trim() || null);
     setUnpublishedDraft(Boolean(plan.unpublished_draft));
     setDraftContentHash(plan.draft_content_hash?.trim() || null);
+    setDraftRevision(
+      typeof plan.draft_revision === 'number' && plan.draft_revision >= 1
+        ? plan.draft_revision
+        : null,
+    );
     if (typeof plan.revision === 'number' && plan.revision >= 1) {
       setPlanRevision(plan.revision);
     }
@@ -430,6 +436,9 @@ export function WritingPlanPage() {
       const plan = await savePlan(id, {
         content_md: content,
         ...(planRevision != null ? { expected_revision: planRevision } : {}),
+        ...(unpublishedDraft && draftRevision != null
+          ? { expected_draft_revision: draftRevision }
+          : {}),
       });
       applyPlan(plan);
       setFailReason(null);
@@ -471,6 +480,9 @@ export function WritingPlanPage() {
       await savePlan(id, {
         content_md: content,
         ...(planRevision != null ? { expected_revision: planRevision } : {}),
+        ...(unpublishedDraft && draftRevision != null
+          ? { expected_draft_revision: draftRevision }
+          : {}),
         catalog_style: values.catalog_style,
         catalog_level: values.catalog_level,
         chapter_depths: values.chapter_depths,

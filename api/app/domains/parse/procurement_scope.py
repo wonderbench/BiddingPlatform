@@ -58,17 +58,23 @@ def _clean(text: str) -> str:
     return _WS_RE.sub(" ", t).strip()
 
 
-def _infer_subject_type(title: str) -> SubjectType:
-    """标题关键词推断；监理/服务类优先，避免被「工程」字样误判为 works。"""
-    t = title or ""
+def _infer_subject_type(title: str, *, detail: str = "", unit: str = "") -> SubjectType:
+    """多信号推断：标题 + 明细 + 单位；监理/服务优先于「工程」字样。"""
+    t = f"{title or ''} {detail or ''}"
+    u = (unit or "").strip()
     if any(
         k in t
         for k in ("监理", "咨询", "运维", "养护", "巡检", "服务内容", "技术服务")
     ):
         return "services"
-    if any(k in t for k in ("工程量", "立方米", "土建", "施工", "建筑安装")):
+    if u in ("立方米", "m³", "m3", "延长米", "㎡", "m2", "吨·公里"):
         return "works"
-    if any(k in t for k in ("吨", "设备", "货物", "物资", "供货")):
+    if u in ("台", "套", "件", "吨", "千克", "kg"):
+        if any(k in t for k in ("设备", "货物", "物资", "供货", "材料")):
+            return "goods"
+    if any(k in t for k in ("工程量", "土建", "施工", "建筑安装", "分部分项")):
+        return "works"
+    if any(k in t for k in ("设备", "货物", "物资", "供货")):
         return "goods"
     if "服务" in t:
         return "services"
@@ -94,7 +100,11 @@ def normalize_requirement_item(raw: dict[str, Any]) -> dict[str, Any] | None:
     if explicit_st in _SUBJECT_TYPES:
         subject_type: SubjectType = explicit_st  # type: ignore[assignment]
     else:
-        subject_type = _infer_subject_type(title)
+        subject_type = _infer_subject_type(
+            title,
+            detail=str(raw.get("detail") or ""),
+            unit=str(raw.get("unit") or ""),
+        )
     detail = str(raw.get("detail") or title).strip()[:800]
     evidence = raw.get("evidence")
     if evidence is not None:
@@ -263,9 +273,11 @@ def format_requirements_for_prompt(
     for i, item in enumerate(selected, start=1):
         cat = str(item.get("category") or "task")
         label = _CATEGORY_LABEL.get(cat, cat)
+        st = str(item.get("subject_type") or "").strip()
+        st_tag = f"/{st}" if st in _SUBJECT_TYPES else ""
         title = str(item.get("title") or "").strip()[:160]
         if title:
-            lines.append(f"{i}. [{label}] {title}")
+            lines.append(f"{i}. [{label}{st_tag}] {title}")
 
     text = "\n".join(lines)
     if len(text) > max_chars:

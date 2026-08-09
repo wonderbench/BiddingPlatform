@@ -39,6 +39,7 @@ from app.domains.outline.schemas import (
     OutlineGenerateResponse,
     OutlineNodeInput,
     OutlineNodePublic,
+    OutlinePipelineRequest,
     OutlineReplaceRequest,
     OutlineTreePublic,
 )
@@ -374,6 +375,67 @@ class OutlineService:
         job = self._jobs.create_job(
             JobCreateInput(
                 type=JobType.GEN_OUTLINE_DIRECTIONS.value,
+                project_id=project_id,
+                user_id=user.id,
+                payload=job_payload,
+            )
+        )
+        self._db.commit()
+        return OutlineGenerateResponse(job_id=job.id)
+
+    def generate_pipeline(
+        self,
+        user: User,
+        project_id: str,
+        payload: OutlinePipelineRequest,
+    ) -> OutlineGenerateResponse:
+        """初始化编写方向行并投递 directions→tree 流水线 Job。"""
+        project = assert_project_access(self._db, user, project_id, write=True)
+        titles = resolve_outline_chapter_titles(self._db, project_id)
+        if not titles:
+            raise OutlineGenerateError("无法解析章名，请先配置目录分章或完成解析")
+
+        rows = [
+            OutlineDirection(
+                id=str(uuid4()),
+                project_id=project_id,
+                sort=idx,
+                title=title,
+                content_md="",
+            )
+            for idx, title in enumerate(titles)
+        ]
+        self._outline.replace_directions(project_id, rows)
+
+        if project.current_step in (
+            ProjectStep.DRAFT.value,
+            ProjectStep.EXTRACT.value,
+            ProjectStep.PLAN.value,
+        ):
+            project.current_step = ProjectStep.OUTLINE.value
+
+        from app.integrations.llm.prompts import build_prompt_snapshot
+
+        job_payload: dict = {
+            "include_alloc": bool(payload.include_alloc),
+            "prompt_snapshot": build_prompt_snapshot(
+                "outline.generate",
+                biz_type=getattr(project, "biz_type", None),
+                biz_subtype=getattr(project, "biz_subtype", None),
+                biz_detail=getattr(project, "biz_detail", None),
+            ),
+            "directions_prompt_snapshot": build_prompt_snapshot(
+                "outline.directions",
+                biz_type=getattr(project, "biz_type", None),
+                biz_subtype=getattr(project, "biz_subtype", None),
+                biz_detail=getattr(project, "biz_detail", None),
+            ),
+        }
+        if payload.model_ref:
+            job_payload["model_ref"] = payload.model_ref
+        job = self._jobs.create_job(
+            JobCreateInput(
+                type=JobType.GEN_OUTLINE_PIPELINE.value,
                 project_id=project_id,
                 user_id=user.id,
                 payload=job_payload,

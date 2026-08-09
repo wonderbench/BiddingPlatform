@@ -27,6 +27,7 @@ from app.domains.outline.handlers import (
     handle_gen_outline_chapter_preview,
     handle_gen_outline_direction_one,
     handle_gen_outline_directions,
+    handle_gen_outline_pipeline,
 )
 from app.domains.outline.ai_edit import (
     handle_outline_ai_diff,
@@ -77,6 +78,7 @@ HANDLERS: dict[str, Handler] = {
     JobType.GEN_OUTLINE_DIRECTIONS.value: handle_gen_outline_directions,
     JobType.GEN_OUTLINE_DIRECTION_ONE.value: handle_gen_outline_direction_one,
     JobType.GEN_OUTLINE_CHAPTER_PREVIEW.value: handle_gen_outline_chapter_preview,
+    JobType.GEN_OUTLINE_PIPELINE.value: handle_gen_outline_pipeline,
     JobType.OUTLINE_AI_EXPAND.value: handle_outline_ai_expand,
     JobType.OUTLINE_AI_OPTIMIZE.value: handle_outline_ai_optimize,
     JobType.OUTLINE_AI_DIFF.value: handle_outline_ai_diff,

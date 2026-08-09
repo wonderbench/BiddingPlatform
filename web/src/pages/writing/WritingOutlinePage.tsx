@@ -33,8 +33,7 @@ import {
   confirmOutline,
   fetchProject,
   flattenOutlineNodes,
-  generateOutline,
-  generateOutlineDirections,
+  generateOutlinePipeline,
   getOutline,
   getParseResult,
   getPlan,
@@ -436,20 +435,32 @@ export function WritingOutlinePage() {
           projectId: id,
           jobId: active.job.id,
           onTick:
-            active.phase === 'directions'
+            active.job.type === 'gen_outline_pipeline' || active.phase === 'directions'
               ? () => {
                   void loadDirections();
+                  void loadOutline();
                 }
               : active.phase === 'tree'
                 ? () => {
                     void loadOutline();
                   }
                 : undefined,
+          onUpdate: (j) => {
+            if (j.type !== 'gen_outline_pipeline') return;
+            const stage = (j.result as { pipeline_stage?: unknown } | null)?.pipeline_stage;
+            if (stage === 'directions' || stage === 'tree' || stage === 'alloc') {
+              setGenPhase(stage);
+            }
+          },
         });
         if (job.status === 'cancelled') {
           message.info('已取消生成');
         } else if (job.status !== 'succeeded') {
           message.error(job.error || '任务失败');
+        } else if (active.job.type === 'gen_outline_pipeline') {
+          await loadDirections();
+          await loadOutline();
+          message.success('目录已生成');
         } else if (active.phase === 'directions') {
           await loadDirections();
           message.success('编写方向已生成');
@@ -788,48 +799,39 @@ export function WritingOutlinePage() {
     if (!id || generating) return;
     setGenPhase('directions');
     try {
-      const { job_id: dirJobId } = await generateOutlineDirections(id, modelRef ? { model_ref: modelRef } : undefined);
-      activeJobIdRef.current = dirJobId;
-      rememberJob('outline', id, dirJobId);
-      await loadDirections();
-      const dirJob = await attachOutlineJob({
+      const { job_id } = await generateOutlinePipeline(
+        id,
+        modelRef ? { model_ref: modelRef } : undefined,
+      );
+      activeJobIdRef.current = job_id;
+      rememberJob('outline', id, job_id);
+      const job = await attachOutlineJob({
         projectId: id,
-        jobId: dirJobId,
+        jobId: job_id,
         onTick: () => {
           void loadDirections();
+          void loadOutline();
+        },
+        onUpdate: (j) => {
+          const stage = (j.result as { pipeline_stage?: unknown } | null)?.pipeline_stage;
+          if (stage === 'directions' || stage === 'tree' || stage === 'alloc') {
+            setGenPhase(stage);
+          }
         },
       });
-      if (dirJob.status === 'cancelled') {
+      if (job.status === 'cancelled') {
         message.info('已取消生成');
         await loadDirections();
+        await loadOutline();
         return;
       }
-      if (dirJob.status !== 'succeeded') {
-        message.error(dirJob.error || '编写方向生成失败');
+      if (job.status !== 'succeeded') {
+        message.error(job.error || '目录生成失败，可手动编辑后保存');
         await loadDirections();
+        await loadOutline();
         return;
       }
       await loadDirections();
-
-      setGenPhase('tree');
-      const { job_id: treeJobId } = await generateOutline(id, modelRef ? { model_ref: modelRef } : undefined);
-      activeJobIdRef.current = treeJobId;
-      rememberJob('outline', id, treeJobId);
-      const treeJob = await attachOutlineJob({
-        projectId: id,
-        jobId: treeJobId,
-        onTick: () => {
-          void loadOutline();
-        },
-      });
-      if (treeJob.status === 'cancelled') {
-        message.info('已取消生成');
-        return;
-      }
-      if (treeJob.status !== 'succeeded') {
-        message.error(treeJob.error || '目录树生成失败，可手动编辑后保存');
-        return;
-      }
       await loadOutline();
       message.success('目录已生成');
     } catch (err) {

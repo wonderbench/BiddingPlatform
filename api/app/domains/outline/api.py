@@ -13,6 +13,7 @@ from app.domains.outline.schemas import (
     OutlineAiOptimizeRequest,
     OutlineConfirmRequest,
     OutlineGenerateRequest,
+    OutlinePipelineRequest,
     OutlineDirectionApplyPreviewRequest,
     OutlineDirectionPreviewRequest,
     OutlineDirectionRegenerateRequest,
@@ -135,6 +136,17 @@ def apply_outline_direction_preview(
     db: Session = Depends(get_db),
 ) -> dict:
     data = OutlineService(db).apply_direction_preview(user, project_id, direction_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/{project_id}/outline/pipeline")
+def generate_outline_pipeline(
+    project_id: str,
+    payload: OutlinePipelineRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = OutlineService(db).generate_pipeline(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
 
 

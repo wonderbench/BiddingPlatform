@@ -30,26 +30,26 @@ def supports_json_object(model_id: str | None) -> bool:
 
 
 def _field_unsupported(exc: LlmError, field: str) -> bool:
-    """仅当错误明确指向该请求字段不支持时才降级。"""
-    if getattr(exc, "param", None) == field:
-        return True
-    code = (getattr(exc, "code", None) or "").lower()
-    if code in ("unsupported_parameter", "invalid_request_error") and field in (
-        (exc.message or "").lower()
-    ):
-        # 需同时有 unsupported/unknown 语义，禁止裸「字段名 + 400」
-        msg = (exc.message or "").lower()
-        return any(
-            tip in msg
-            for tip in (
-                "unknown",
-                "unsupported",
-                "not support",
-                "not supported",
-                "unexpected",
-            )
-        )
+    """仅当错误明确指向该请求字段不支持时才降级。
+
+    仅有 param=field 不够：须同时有 unsupported/unknown 语义或 unsupported_parameter 类 code。
+    """
     msg = (exc.message or "").lower()
+    code = (getattr(exc, "code", None) or "").lower()
+    param_hit = getattr(exc, "param", None) == field
+    unsupported_tips = (
+        "unknown",
+        "unsupported",
+        "not support",
+        "not supported",
+        "unexpected",
+    )
+    tip_hit = any(tip in msg for tip in unsupported_tips)
+    code_hit = code in ("unsupported_parameter", "invalid_request_error")
+    if param_hit and (tip_hit or code == "unsupported_parameter"):
+        return True
+    if code_hit and field in msg and tip_hit:
+        return True
     if field not in msg:
         return False
     return any(

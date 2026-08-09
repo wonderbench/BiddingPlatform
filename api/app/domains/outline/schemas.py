@@ -9,6 +9,13 @@ class OutlineGenerateRequest(BaseModel):
     model_ref: str | None = Field(default=None, max_length=80)
 
 
+class OutlinePipelineRequest(BaseModel):
+    """Step3 一键流水线：方向 → 目录 → 可选智能篇幅。"""
+
+    model_ref: str | None = Field(default=None, max_length=80)
+    include_alloc: bool = False
+
+
 class OutlineGenerateResponse(BaseModel):
     job_id: str
 

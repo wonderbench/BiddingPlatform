@@ -17,6 +17,8 @@ class PlanSaveRequest(BaseModel):
     content_md: str = Field(default="", max_length=500_000)
     confirmed: bool | None = None
     expected_revision: int | None = Field(default=None, ge=1)
+    # 失败草稿并发：与 PlanPublic.draft_revision 对齐
+    expected_draft_revision: int | None = Field(default=None, ge=1)
     # 下一步进目录前的轻量配置（写入 meta_json，供 Step3 消费）
     catalog_style: str | None = Field(default=None, max_length=32)
     catalog_level: int | None = Field(default=None, ge=3, le=7)
@@ -49,3 +51,4 @@ class PlanPublic(BaseModel):
     unpublished_draft: bool = False
     draft_preview: str | None = None
     draft_content_hash: str | None = None
+    draft_revision: int | None = None

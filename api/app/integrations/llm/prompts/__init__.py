@@ -39,7 +39,9 @@ from app.integrations.llm.prompts.industry import (
 )
 from app.integrations.llm.prompts.knowledge import render_knowledge_enrich
 from app.integrations.llm.prompts.outline import (
+    allocate_batch_node_budgets,
     build_outline_system,
+    node_count_budget,
     render_outline_ai_edit,
     render_outline_directions,
     render_outline_generate,
@@ -177,6 +179,8 @@ __all__ = [
     "assemble_context_blocks",
     "build_outline_system",
     "build_prompt_snapshot",
+    "allocate_batch_node_budgets",
+    "build_outline_system",
     "build_rendered_prompt",
     "compute_rendered_prompt_hash",
     "compute_spec_hash",
@@ -187,6 +191,7 @@ __all__ = [
     "industry_profile_label",
     "list_prompt_keys",
     "list_prompt_versions",
+    "node_count_budget",
     "render_chapter_image_keywords",
     "render_chapter_rewrite",
     "render_chapter_text_transform",
