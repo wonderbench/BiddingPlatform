@@ -73,6 +73,8 @@ from app.integrations.llm.prompts.outline import (
     render_outline_directions,
     render_outline_generate,
     render_outline_preview,
+    theme_block_budget,
+    theme_block_budget_for_titles,
 )
 from app.integrations.llm.prompts import RenderedPrompt
 from app.integrations.llm.structured_chat import chat_structured_stream
@@ -180,6 +182,7 @@ def _prepare_directions_batch_render(
         db, project_id, chapters=chapters, plan_text=plan_text
     )
     d_min, d_max = direction_char_budget_for_titles([t for _, t in chapters])
+    t_min, t_max = theme_block_budget_for_titles([t for _, t in chapters])
     rendered = render_outline_directions(
         chapters_payload=inputs.chapters_payload,
         plan_excerpt=inputs.plan_excerpt,
@@ -188,6 +191,8 @@ def _prepare_directions_batch_render(
         chapter_count=len(chapters),
         direction_chars_min=d_min,
         direction_chars_max=d_max,
+        theme_blocks_min=t_min,
+        theme_blocks_max=t_max,
         biz_type=biz_type if biz_type is not None else inputs.biz.biz_type,
         biz_subtype=biz_subtype if biz_subtype is not None else inputs.biz.biz_subtype,
         biz_detail=biz_detail if biz_detail is not None else inputs.biz.biz_detail,
@@ -765,6 +770,7 @@ def _llm_direction_content(
     if current_content:
         extra = (extra + "\n" if extra else "") + f"当前编写方向参考：\n{(current_content or '')[:700]}"
     d_min, d_max = direction_char_budget(chapter_title)
+    t_min, t_max = theme_block_budget(chapter_title)
     rendered = render_outline_directions(
         chapters_payload=inputs.chapters_payload,
         plan_excerpt=inputs.plan_excerpt,
@@ -773,6 +779,8 @@ def _llm_direction_content(
         chapter_count=1,
         direction_chars_min=d_min,
         direction_chars_max=d_max,
+        theme_blocks_min=t_min,
+        theme_blocks_max=t_max,
         biz_type=inputs.biz.biz_type,
         biz_subtype=inputs.biz.biz_subtype,
         biz_detail=inputs.biz.biz_detail,
@@ -1863,14 +1871,17 @@ def handle_gen_outline(
         direction_chapters=dir_triples or None,
     )
     biz_type, biz_subtype, biz_detail = _biz_from_snapshot(snapshot, outline_inputs.biz)
-    lo, hi = node_count_budget(outline_inputs.chapter_count)
     # 多章一律分批：每批小而稳，降低 finish_length；单章仍走整树
     top_chapters = catalog_chapters or outline_inputs.catalog_lines or []
     use_batches = len(top_chapters) > 1
+    # 批预算分母与权重均按 top_chapters，避免与 chapter_count 漂移错位
+    n_top = len(top_chapters)
+    lo, hi = node_count_budget(n_top if n_top > 0 else outline_inputs.chapter_count)
+    batch_weights = [
+        2 if is_priority_direction_chapter(str(ch)) else 1 for ch in top_chapters
+    ]
     batch_budgets = (
-        allocate_batch_node_budgets(outline_inputs.chapter_count, [1] * len(top_chapters))
-        if use_batches
-        else []
+        allocate_batch_node_budgets(n_top, batch_weights) if use_batches else []
     )
 
     def _truncate_ctx(text: str, limit: int) -> str:

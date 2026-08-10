@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-from app.domains.outline.handlers import OutlineJobError
 from app.integrations.llm.base import LlmError, LlmResult, LlmUsage
 from app.integrations.llm.json_util import reject_if_finish_length
 from app.integrations.llm.prompts.outline import (
@@ -13,6 +12,8 @@ from app.integrations.llm.prompts.outline import (
     is_priority_direction_chapter,
     node_count_budget,
     outline_max_tokens,
+    theme_block_budget,
+    theme_block_budget_for_titles,
 )
 
 
@@ -38,6 +39,32 @@ def test_allocate_batch_node_budgets_eight_chapters() -> None:
     assert budgets[0] == (8, 22)
 
 
+def test_allocate_batch_node_budgets_priority_weight_relations() -> None:
+    """重点章权重×2：关系断言（不锁死绝对值；合计可能因 hi≥16 保底放大）。"""
+    titles = [
+        "监理服务总体方案",
+        "项目关键点和风险点的分析和控制策略",
+        "进度控制",
+        "成本控制",
+        "质量控制",
+        "安全控制",
+        "组织协调",
+        "人员配置方案",
+        "项目总监能力",
+    ]
+    weights = [2 if is_priority_direction_chapter(t) else 1 for t in titles]
+    assert weights[0] == 2 and weights[1] == 2
+    assert weights[2] == 1
+    budgets = allocate_batch_node_budgets(len(titles), weights)
+    assert len(budgets) == len(titles)
+    pri_his = [budgets[i][1] for i, w in enumerate(weights) if w == 2]
+    light_his = [budgets[i][1] for i, w in enumerate(weights) if w == 1]
+    assert pri_his and light_his
+    assert min(pri_his) > max(light_his)
+    assert min(light_his) >= 16
+    assert min(pri_his) >= max(light_his) * 1.5
+
+
 def test_outline_max_tokens_scales_with_budget() -> None:
     assert outline_max_tokens(8) == 1800
     assert outline_max_tokens(22) == 2140
@@ -50,8 +77,15 @@ def test_priority_direction_char_budget() -> None:
     assert direction_char_budget("进度控制") == (500, 800)
 
 
-def test_finish_length_outline_job_error_not_retryable() -> None:
-    """finish_length → OutlineJobError(retryable=False)，与 Plan 侧一致。"""
+def test_theme_block_budget_tiers() -> None:
+    assert theme_block_budget("监理服务总体方案") == (3, 8)
+    assert theme_block_budget("进度控制") == (2, 4)
+    assert theme_block_budget_for_titles(["总体方案", "进度控制"]) == (3, 8)
+    assert theme_block_budget_for_titles(["进度控制", "成本控制"]) == (2, 4)
+
+
+def test_finish_length_raises_llm_error() -> None:
+    """finish_length → LlmError；调用方应标 retryable=False（不经 handlers 导入，避免无关依赖）。"""
     llm_out = LlmResult(
         content='{"nodes":[]}',
         usage=LlmUsage(prompt_tokens=10, completion_tokens=20, total_tokens=30),
@@ -59,6 +93,4 @@ def test_finish_length_outline_job_error_not_retryable() -> None:
     )
     with pytest.raises(LlmError) as li:
         reject_if_finish_length(llm_out, kind="目录")
-    err = OutlineJobError(li.value.message, retryable=False)
-    assert err.retryable is False
-    assert "截断不完整" in err.message
+    assert "截断不完整" in li.value.message

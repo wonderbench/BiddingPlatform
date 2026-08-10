@@ -50,6 +50,8 @@ from app.integrations.llm.prompts.outline import (
     render_outline_generate,
     render_outline_preview,
     render_outline_word_length,
+    theme_block_budget,
+    theme_block_budget_for_titles,
 )
 from app.integrations.llm.prompts.plan import render_plan_generate
 from app.integrations.llm.prompts.parse import (
@@ -210,6 +212,8 @@ __all__ = [
     "render_outline_generate",
     "render_outline_preview",
     "render_outline_word_length",
+    "theme_block_budget",
+    "theme_block_budget_for_titles",
     "render_overview_chunk",
     "render_overview_extract",
     "render_overview_merge",

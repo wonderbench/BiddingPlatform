@@ -67,7 +67,7 @@ _DIRECTIONS_V2_BODY = """你是投标技术方案编写方向策划助手。编�
 
 每章 content 要求：
 1. 不少于 {{direction_chars_min}} 个中文字符，宜写满至约 {{direction_chars_max}}；明显短于下限视为不合格，禁止写成二三百字的摘要；
-2. 2–4 个“1. 2.”主题块；当下限≥900 时，每个主题块下至少 3–4 条独立换行的“(1)(2)”要点；否则每块至少 2 条；
+2. {{theme_blocks_min}}–{{theme_blocks_max}} 个“1. 2.”主题块；当下限≥900 时，每个主题块下至少 3–4 条独立换行的“(1)(2)”要点；否则每块至少 2 条；
 3. 输入中的采购范围/工作项清单：能对应的每项至少写一条要点；无法对应的列在末尾一句说明，不得假装覆盖；
 4. 每条要点尽量按「部位或工序 → 风险机理或技术难点 → 后果 → 监理/实施动作与核验证据」展开；禁止「加强检查」「及时纠偏」「按合同程序执行」等可套用于任意项目的句子单独成条；
 5. 「建设分析理解」类背景主题块最多一句，且须落到具体路段/对象、作业环境或工期气候匹配，不写通用项目概况；
@@ -354,12 +354,12 @@ def outline_max_tokens(node_count_max: int) -> int:
     return min(12000, max(1800, 600 + int(node_count_max) * 70))
 
 
-# 重点章标题提示（仅篇幅分档，非语义门禁）
+# 重点章标题提示（篇幅/主题块/树预算共用，非语义门禁）
 _PRIORITY_DIRECTION_MARKERS = ("关键点", "风险", "总体方案", "重点难点")
 
 
 def is_priority_direction_chapter(title: str) -> bool:
-    """标题命中关键点/风险/总体方案/重点难点 → 重点篇幅档。"""
+    """标题命中关键点/风险/总体方案/重点难点 → 重点档（字数、主题块、树预算权重）。"""
     text = (title or "").strip()
     return bool(text) and any(m in text for m in _PRIORITY_DIRECTION_MARKERS)
 
@@ -376,6 +376,20 @@ def direction_char_budget_for_titles(titles: list[str]) -> tuple[int, int]:
     if any(is_priority_direction_chapter(t) for t in titles):
         return 900, 1400
     return 500, 800
+
+
+def theme_block_budget(title: str) -> tuple[int, int]:
+    """主题块数：重点章 3–8（宽度型章可薄块铺开），轻章 2–4。"""
+    if is_priority_direction_chapter(title):
+        return 3, 8
+    return 2, 4
+
+
+def theme_block_budget_for_titles(titles: list[str]) -> tuple[int, int]:
+    """一批主题块档；与字数档相同，任一重点章则整批用重点档。"""
+    if any(is_priority_direction_chapter(t) for t in titles):
+        return 3, 8
+    return 2, 4
 
 
 def directions_max_tokens(chapter_count: int, *, chars_max: int = 800) -> int:
@@ -572,6 +586,8 @@ def render_outline_directions(
     chapter_count: int = 1,
     direction_chars_min: int = 500,
     direction_chars_max: int = 800,
+    theme_blocks_min: int = 2,
+    theme_blocks_max: int = 4,
     biz_type: str | None = None,
     biz_subtype: str | None = None,
     biz_detail: str | None = None,
@@ -588,6 +604,8 @@ def render_outline_directions(
         extra={
             "direction_chars_min": str(direction_chars_min),
             "direction_chars_max": str(direction_chars_max),
+            "theme_blocks_min": str(theme_blocks_min),
+            "theme_blocks_max": str(theme_blocks_max),
         },
     )
     req_block = wrap_user_requirements(user_requirements) or (

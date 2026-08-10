@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from app.integrations.llm.prompts.outline import direction_char_budget
+from app.integrations.llm.prompts.outline import direction_char_budget, theme_block_budget
 
 # 主题块：行首 1. / 1、
 _THEME_LINE = re.compile(r"(?m)^\s*\d+[\.、]\s*\S")
@@ -13,11 +13,13 @@ _SUB_LINE = re.compile(r"(?m)^\s*[（(]\d+[）)]\s*\S")
 
 
 def structure_retry_hint(chapter_title: str = "") -> str:
-    """结构不合格时的重试附加说明；字数带与本章分档一致。"""
+    """结构不合格时的重试附加说明；字数与主题块数与本章分档一致。"""
     lo, hi = direction_char_budget(chapter_title)
+    t_min, t_max = theme_block_budget(chapter_title)
     return (
         "上次输出结构不合格。必须严格换行："
-        "每行一个编号；一级用「1.」「2.」主题块（至少 3 块），"
+        "每行一个编号；一级用「1.」「2.」主题块"
+        f"（{t_min}–{t_max} 块），"
         "其下另起行写「(1)」「(2)」…（每块至少 2 条）；"
         "禁止把 1. 2. 3. 或 (1)(2) 挤在同一行；禁止写成一段摘要；"
         f"总长约 {lo}-{hi} 汉字。"
