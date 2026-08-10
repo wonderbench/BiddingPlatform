@@ -97,10 +97,15 @@ class OutlineNodeLlm(_StrictModel):
         return out
 
 
+# 与 prompts.outline.node_count_budget 硬顶一致（hi=min(n*22, 220)）。
+# 重点章树预算×2 后合并节点常超旧上限 120，校验须放行至预算顶。
+OUTLINE_NODES_MAX = 220
+
+
 class OutlineLlmOutput(_StrictModel):
     """outline.generate / preview 输出根对象。"""
 
-    nodes: list[OutlineNodeLlm] = Field(min_length=1, max_length=120)
+    nodes: list[OutlineNodeLlm] = Field(min_length=1, max_length=OUTLINE_NODES_MAX)
 
     @model_validator(mode="after")
     def _validate_tree(self) -> OutlineLlmOutput:

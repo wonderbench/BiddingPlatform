@@ -25,6 +25,13 @@ def test_node_count_budget_aligns_reference_density() -> None:
     assert lo == hi == 220
 
 
+def test_outline_llm_nodes_max_aligns_budget_cap() -> None:
+    """校验硬顶须覆盖 node_count_budget，避免合并超 120 时整树落库失败。"""
+    from app.domains.outline.llm_schemas import OUTLINE_NODES_MAX
+
+    assert OUTLINE_NODES_MAX == node_count_budget(999)[1] == 220
+
+
 def test_allocate_batch_node_budgets_eight_chapters() -> None:
     """8 章各批 size=1：每批约 22，合计等于全树 hi。"""
     global_lo, global_hi = node_count_budget(8)
