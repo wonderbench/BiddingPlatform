@@ -154,13 +154,16 @@ def _publish_parse_result(
     job: Job | None = None,
     claim: ExecutionClaim | None = None,
 ) -> str:
-    """评分兜底目录 → 完成度 → 落库；返回 parse_status。"""
+    """评分兜底目录 → 完成度 → 与 CAS 同事务落库；返回 parse_status。
+
+    正式路径禁止再走会 commit 的 progress preview，以免切断 CAS 事务。
+    """
+    from app.domains.jobs.fencing import write_publication_receipt
+
     structure = _annotate_absent_modules(structure)
     structure = _preserve_prior_scores_on_failure(db, project_id, structure)
     structure = _fill_tech_dir_from_scores(structure)
     parse_status = apply_parse_completeness(structure)
-    if job is not None and claim is not None:
-        publish_parse_preview(db, job, structure, claim=claim, stage="done")
     upsert_parse_result(
         db,
         project_id,
@@ -172,7 +175,20 @@ def _publish_parse_result(
         boq_items=structure.get("boq_items"),
         markdown_path=markdown_path,
         parse_status=parse_status,
+        commit=False,
     )
+    if job is not None and claim is not None:
+        write_publication_receipt(
+            job,
+            claim,
+            phase="parse_committed",
+            extra={
+                "project_id": project_id,
+                "parse_status": parse_status,
+                "section_count": (structure.get("quality") or {}).get("section_count", 0),
+            },
+        )
+    db.commit()
     return parse_status
 
 
@@ -438,10 +454,17 @@ def _assert_publish(db: Session, job: Job, claim: ExecutionClaim) -> None:
     try:
         require_publish(db, job, claim)
     except LeaseLostError as exc:
+        db.rollback()
         raise ParseJobError(exc.message) from exc
 
 
 def handle_parse_markdown(db: Session, job: Job, claim: ExecutionClaim) -> dict:
+    from app.domains.jobs.fencing import resume_formal_result
+
+    resumed = resume_formal_result(job, phase="parse_committed")
+    if resumed is not None:
+        return resumed
+
     project_id = job.project_id
     if not project_id:
         raise ParseJobError("Job 缺少 project_id")
@@ -490,6 +513,8 @@ def handle_parse_markdown(db: Session, job: Job, claim: ExecutionClaim) -> dict:
         "markdown_path": source.path,
         "section_count": structure["quality"].get("section_count", 0),
         "parse_status": parse_status,
+        "formal_published": True,
+        "publish_phase": "parse_committed",
     }
 
 
@@ -498,6 +523,12 @@ def handle_extract_structure(db: Session, job: Job, claim: ExecutionClaim) -> di
 
     默认 light + 保留已有 scores/veto；quality 档额外整理概况。
     """
+    from app.domains.jobs.fencing import resume_formal_result
+
+    resumed = resume_formal_result(job, phase="parse_committed")
+    if resumed is not None:
+        return resumed
+
     project_id = job.project_id
     if not project_id:
         raise ParseJobError("Job 缺少 project_id")
@@ -548,10 +579,18 @@ def handle_extract_structure(db: Session, job: Job, claim: ExecutionClaim) -> di
         "score_count": len(structure.get("scores") or []),
         "title": (structure.get("overview") or {}).get("title"),
         "parse_status": parse_status,
+        "formal_published": True,
+        "publish_phase": "parse_committed",
     }
 
 
 def handle_parse_mineru(db: Session, job: Job, claim: ExecutionClaim) -> dict:
+    from app.domains.jobs.fencing import resume_formal_result
+
+    resumed = resume_formal_result(job, phase="parse_committed")
+    if resumed is not None:
+        return resumed
+
     project_id = job.project_id
     user_id = job.user_id
     if not project_id:
@@ -660,4 +699,6 @@ def handle_parse_mineru(db: Session, job: Job, claim: ExecutionClaim) -> dict:
         "project_id": project_id,
         "markdown_path": md_rel,
         "parse_status": parse_status,
+        "formal_published": True,
+        "publish_phase": "parse_committed",
     }

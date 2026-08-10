@@ -1886,16 +1886,22 @@ def handle_gen_outline(
 
 
 def handle_alloc_word_length(db: Session, job: Job, claim: ExecutionClaim) -> dict:
-    """智能篇幅：LLM 批量选离散档 + basis，失败批权重降级；再推进 WRITE。"""
+    """智能篇幅：draft → CAS → 单事务落盘；已 alloc_committed 则只收口。"""
+    from app.domains.jobs.fencing import job_already_formally_published, read_job_result_dict
+
     project_id = job.project_id
     user_id = job.user_id
     if not project_id:
         raise OutlineJobError("Job 缺少 project_id")
+    if job_already_formally_published(job, phase="alloc_committed"):
+        existing = read_job_result_dict(job)
+        return {
+            **{k: v for k, v in existing.items() if k != "partial"},
+            "formal_published": True,
+            "publish_phase": "alloc_committed",
+            "resumed_from": "alloc_committed",
+        }
     _raise_if_cancelled(db, job)
-    try:
-        require_publish(db, job, claim)
-    except LeaseLostError as exc:
-        raise OutlineJobError(exc.message) from exc
     try:
         out = OutlineService(db).apply_smart_word_length_and_advance(
             project_id,
@@ -1905,6 +1911,9 @@ def handle_alloc_word_length(db: Session, job: Job, claim: ExecutionClaim) -> di
         )
         out["formal_published"] = True
         return out
+    except LeaseLostError as exc:
+        db.rollback()
+        raise OutlineJobError(exc.message) from exc
     except OutlineNotFoundError as exc:
         raise OutlineJobError(exc.message) from exc
     except OutlineGenerateError as exc:

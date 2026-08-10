@@ -443,6 +443,10 @@ def test_worker_cancel_retryable_false_still_cancelled(
             cancel_requested=True,
         )
         session.add(job)
+        session.flush()
+        from app.domains.outline.write_lock import acquire_outline_write_lock
+
+        acquire_outline_write_lock(session, pid, job.id)
         session.commit()
 
         def boom(_db: Session, _j: Job, _claim: ExecutionClaim) -> dict:
@@ -560,6 +564,10 @@ def test_worker_cancel_before_success_mark_is_cancelled(
             cancel_requested=False,
         )
         session.add(job)
+        session.flush()
+        from app.domains.outline.write_lock import acquire_outline_write_lock
+
+        acquire_outline_write_lock(session, pid, job.id)
         session.commit()
 
         def ok_then_flag_cancel(db: Session, j: Job, _claim: ExecutionClaim) -> dict:

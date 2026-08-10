@@ -122,6 +122,12 @@ class PlanJobError(Exception):
 
 
 def handle_gen_plan(db: Session, job: Job, claim: ExecutionClaim) -> dict:
+    from app.domains.jobs.fencing import resume_formal_result
+
+    resumed = resume_formal_result(job, phase="plan_committed")
+    if resumed is not None:
+        return resumed
+
     project_id = job.project_id
     user_id = job.user_id
     if not project_id:
@@ -320,6 +326,7 @@ def handle_gen_plan(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     try:
         require_publish(db, job, claim)
     except LeaseLostError as exc:
+        db.rollback()
         raise PlanJobError(exc.message) from exc
 
     final_pre = db.get(WritingPlan, project_id)
@@ -486,6 +493,21 @@ def handle_gen_plan(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     except json.JSONDecodeError:
         pass
     repo.upsert(final)
+    from app.domains.jobs.fencing import write_publication_receipt
+
+    write_publication_receipt(
+        job,
+        claim,
+        phase="plan_committed",
+        extra={
+            "project_id": project_id,
+            "chars": len(content),
+            "model_ref": resolved.model_ref,
+            "truncated": truncated,
+            "prompt_key": rendered.key,
+            "prompt_version": rendered.version,
+        },
+    )
     db.commit()
 
     return {
@@ -495,6 +517,8 @@ def handle_gen_plan(db: Session, job: Job, claim: ExecutionClaim) -> dict:
         "truncated": truncated,
         "prompt_key": rendered.key,
         "prompt_version": rendered.version,
+        "formal_published": True,
+        "publish_phase": "plan_committed",
         **(
             {"resolved_at_execution": True}
             if snapshot.resolved_at_execution

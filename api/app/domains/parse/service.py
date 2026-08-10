@@ -577,6 +577,7 @@ def upsert_parse_result(
     parse_status: str,
     boq: str | None = None,
     boq_items: list | None = None,
+    commit: bool = True,
 ) -> None:
     """Worker 写入解析结果并更新项目 parse_status。"""
     from app.domains.projects.models import Project
@@ -598,4 +599,7 @@ def upsert_parse_result(
     project = db.get(Project, project_id)
     if project is not None:
         project.parse_status = parse_status
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()

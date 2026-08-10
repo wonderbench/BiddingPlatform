@@ -150,6 +150,27 @@ def process_one(db: Session, worker_id: str) -> bool:
         logger.error("unsupported job type=%s id=%s", job.type, job.id)
         return True
 
+    from app.domains.outline.write_lock import (
+        assert_outline_lock_holder,
+        is_outline_mutating_type,
+    )
+
+    if is_outline_mutating_type(job.type):
+        try:
+            assert_outline_lock_holder(db, job.project_id, job.id)
+        except LeaseLostError as exc:
+            # 已请求取消时优先「用户取消」，避免误报写锁易主掩盖取消语义
+            msg = (
+                "用户取消"
+                if bool(getattr(job, "cancel_requested", False))
+                else exc.message
+            )
+            logger.warning(
+                "skip outline job without write lock id=%s: %s", job.id, msg
+            )
+            repo.mark_cancelled(job, msg, claim_generation=claim_gen)
+            return True
+
     logger.info(
         "running job id=%s type=%s attempt=%s claim_gen=%s",
         job.id,
