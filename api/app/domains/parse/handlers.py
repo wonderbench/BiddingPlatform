@@ -37,13 +37,13 @@ def _llm_job_parallelism() -> int:
     return max(1, min(3, int(get_settings().LLM_JOB_PARALLELISM or 1)))
 
 
-def _sidecar_session(db: Session) -> Session:
-    """短会话：与主线程同引擎（测试 StaticPool / Worker 均安全），勿复用主 Session。"""
-    return sessionmaker(bind=db.get_bind(), autoflush=False, autocommit=False)()
+def _sidecar_session(bind: Any) -> Session:
+    """短会话：引擎须在主线程捕获后传入，勿在池线程触碰主 Session。"""
+    return sessionmaker(bind=bind, autoflush=False, autocommit=False)()
 
 
 def _run_enrich_sidecar(
-    db: Session,
+    bind: Any,
     enrich_fn: Callable[..., dict[str, Any]],
     *,
     structure: dict,
@@ -53,12 +53,12 @@ def _run_enrich_sidecar(
     project_id: str | None,
     quality_tier: str,
     model_ref: str | None,
+    score_chunk_parallelism: int | None = None,
 ) -> dict[str, Any]:
     """独立短会话跑单路 enrich（可写 Usage）；提交后关闭。"""
-    side = _sidecar_session(db)
+    side = _sidecar_session(bind)
     try:
-        result = enrich_fn(
-            side,
+        kwargs: dict[str, Any] = dict(
             user_id=user_id,
             markdown_text=markdown_text,
             structure=dict(structure),
@@ -67,6 +67,10 @@ def _run_enrich_sidecar(
             quality_tier=quality_tier,
             model_ref=model_ref,
         )
+        # 嵌套在 overview||scores 时关闭分窗并行，避免突破 Job 内并发上限
+        if score_chunk_parallelism is not None:
+            kwargs["chunk_parallelism"] = score_chunk_parallelism
+        result = enrich_fn(side, **kwargs)
         side.commit()
         return result
     except Exception:
@@ -371,19 +375,22 @@ def _enrich_after_heuristic(
             quality_tier=quality_tier,
             model_ref=model_ref,
         )
+        # 主线程捕获引擎，池内只拿 bind 开 sidecar（勿触碰主 Session）
+        bind = db.get_bind()
         with ThreadPoolExecutor(max_workers=2) as pool:
             fut_ov = pool.submit(
                 _run_enrich_sidecar,
-                db,
+                bind,
                 enrich_structure_with_llm_overview,
                 structure=structure,
                 **enrich_kwargs,
             )
             fut_sc = pool.submit(
                 _run_enrich_sidecar,
-                db,
+                bind,
                 enrich_structure_with_llm_scores,
                 structure=structure,
+                score_chunk_parallelism=1,
                 **enrich_kwargs,
             )
             ov_struct = fut_ov.result()

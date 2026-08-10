@@ -103,6 +103,8 @@ def test_enrich_overview_scores_run_in_parallel(
 
     def fake_scores(db, **kwargs):  # noqa: ARG001
         nonlocal active, peak
+        # 嵌套路径须关掉分窗并行，避免突破 Job 内并发上限
+        assert kwargs.get("chunk_parallelism") == 1
         with lock:
             active += 1
             peak = max(peak, active)
