@@ -93,6 +93,29 @@ def test_theme_block_budget_tiers() -> None:
     assert theme_block_budget_for_titles(["进度控制", "成本控制"]) == (2, 4)
 
 
+def test_chapter_subtree_preview_budget_aligns_batch() -> None:
+    """单章预览预算与分批同源：重点章 hi 明显高于轻章，且 max_tokens 随 hi 放大。"""
+    from app.integrations.llm.prompts.outline import (
+        chapter_subtree_node_budget,
+        outline_max_tokens,
+        render_outline_preview,
+    )
+
+    n = 9
+    pri_lo, pri_hi = chapter_subtree_node_budget("监理服务总体方案", total_chapters=n)
+    light_lo, light_hi = chapter_subtree_node_budget("进度控制", total_chapters=n)
+    assert pri_hi > light_hi
+    assert light_hi >= 16
+    assert pri_hi >= 33
+    rendered = render_outline_preview(
+        chapter_title="监理服务总体方案",
+        total_chapters=n,
+    )
+    assert rendered.max_tokens == outline_max_tokens(pri_hi)
+    assert rendered.max_tokens > 2000
+    assert str(pri_hi) in rendered.messages[0].content
+
+
 def test_finish_length_raises_llm_error() -> None:
     """finish_length → LlmError；调用方应标 retryable=False（不经 handlers 导入，避免无关依赖）。"""
     llm_out = LlmResult(

@@ -47,7 +47,8 @@ MAX_TOKENS_BY_POLICY: dict[str, int] = {
     "outline_default_8000": 8000,
     "outline_directions_3600": 3600,
     "outline_generate_dynamic": 6000,
-    "outline_preview_2000": 2000,
+    "outline_preview_dynamic": 4000,
+    "outline_preview_2000": 2000,  # 兼容旧策略名；实发由 outline_max_tokens(hi) 覆盖
     "outline_word_length_1200": 1200,
     "chapter_default_4800": 4800,
     "chapter_write_assist_950": 950,

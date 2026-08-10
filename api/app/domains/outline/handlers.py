@@ -1074,6 +1074,8 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job, claim: ExecutionCl
         plan_text=plan_text,
     )
     compact = format_chapter_context_compact(preview_pack)
+    # 分母与分批树同源：有正式方向用方向数，否则至少 1
+    n_chapters = max(1, len(repo.list_directions(project_id)))
     rendered = render_outline_preview(
         catalog_basis=f"本章：{direction.title}" + (f"（chapter_key={dir_key}）" if dir_key else ""),
         directions=dir_block,
@@ -1084,6 +1086,8 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job, claim: ExecutionCl
         user_requirements=str(extra_require or ""),
         catalog_style=str(catalog_style or "通用"),
         target_depth=level,
+        chapter_title=direction.title or "",
+        total_chapters=n_chapters,
         biz_type=biz.biz_type,
         biz_subtype=biz.biz_subtype,
         biz_detail=biz.biz_detail,

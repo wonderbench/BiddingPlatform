@@ -41,6 +41,7 @@ from app.integrations.llm.prompts.knowledge import render_knowledge_enrich
 from app.integrations.llm.prompts.outline import (
     allocate_batch_node_budgets,
     build_outline_system,
+    chapter_subtree_node_budget,
     direction_char_budget,
     direction_char_budget_for_titles,
     is_priority_direction_chapter,
@@ -200,6 +201,7 @@ __all__ = [
     "list_prompt_keys",
     "list_prompt_versions",
     "node_count_budget",
+    "chapter_subtree_node_budget",
     "render_chapter_image_keywords",
     "render_chapter_rewrite",
     "render_chapter_text_transform",

@@ -178,12 +178,12 @@ OUTLINE_GENERATE_V2 = PromptSpec(
 OUTLINE_PREVIEW_V2 = PromptSpec(
     key="outline.preview",
     version="v2",
-    description="单章目录预览（复用 generate 模板，缩小节点预算）",
+    description="单章目录预览（复用 generate 模板；节点预算与分批同源）",
     system_template="{{common_system_guard}}\n\n" + _OUTLINE_GENERATE_V2_BODY,
     user_template=_OUTLINE_GENERATE_V2_USER,
     output_kind="json",
     temperature=0.0,
-    max_tokens_policy="outline_preview_2000",
+    max_tokens_policy="outline_preview_dynamic",
     validator_name="OutlineLlmOutput",
     industry_mode="full",
 )
@@ -398,6 +398,19 @@ def theme_block_budget_for_titles(titles: list[str]) -> tuple[int, int]:
     return 2, 4
 
 
+def chapter_subtree_node_budget(
+    title: str, *, total_chapters: int
+) -> tuple[int, int]:
+    """单章子树节点预算：与 gen_outline 分批预算同源（重点章权重×2）。
+
+    其余章按轻章估权，避免单条权重吞掉全树预算。
+    """
+    n = max(1, int(total_chapters or 1))
+    w = 2 if is_priority_direction_chapter(title) else 1
+    weights = [w] + [1] * (n - 1)
+    return allocate_batch_node_budgets(n, weights)[0]
+
+
 def directions_max_tokens(chapter_count: int, *, chars_max: int = 800) -> int:
     """按本批章数与单章字数上限估算输出 token，避免重点章 finish_length。"""
     n = max(1, int(chapter_count or 1))
@@ -534,14 +547,26 @@ def render_outline_preview(
     basis_mode: str = "score",
     catalog_style: str = "通用",
     target_depth: int = 4,
+    chapter_title: str = "",
+    total_chapters: int = 1,
+    node_count_min: int | None = None,
+    node_count_max: int | None = None,
     biz_type: str | None = None,
     biz_subtype: str | None = None,
     biz_detail: str | None = None,
     temperature: float | None = None,
     max_tokens: int | None = None,
 ) -> RenderedPrompt:
-    """单章预览：scope=单个依据章，节点预算 8–30。"""
-    lo, hi = 8, 30
+    """单章预览：节点预算与分批同源；max_tokens=outline_max_tokens(hi)。"""
+    lo, hi = chapter_subtree_node_budget(
+        chapter_title, total_chapters=total_chapters
+    )
+    if node_count_min is not None:
+        lo = int(node_count_min)
+    if node_count_max is not None:
+        hi = int(node_count_max)
+    if lo > hi:
+        lo = hi
     depth = max(3, min(6, int(target_depth or 4)))
     system, profile_ver, profile_lbl = _industry_system(
         OUTLINE_PREVIEW_V2,
@@ -572,12 +597,13 @@ def render_outline_preview(
         hard_facts_fenced=fence_untrusted(hard_facts or "（无）", name="hard_facts"),
         user_requirements_block=req_block,
     )
+    tokens = max_tokens if max_tokens is not None else outline_max_tokens(hi)
     return build_rendered_prompt(
         OUTLINE_PREVIEW_V2,
         system_content=system,
         user_content=user,
         temperature=temperature,
-        max_tokens=max_tokens or 2000,
+        max_tokens=tokens,
         industry_profile_version=profile_ver,
         industry_profile_label=profile_lbl,
     )
