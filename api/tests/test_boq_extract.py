@@ -10,9 +10,7 @@ from app.domains.parse.boq_extract import extract_boq_from_markdown, extract_boq
 from app.domains.parse.structure import extract_structure_from_markdown
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-_REAL_MD_CANDIDATES = list(
-    (_REPO_ROOT / "data" / "files" / "projects").glob("*/parse_mineru_*.md")
-)
+# 钉死已知含 BOQ 表的黄埭样例；勿用无序 glob 任意项目（检查类招文常有表无清单）
 _REAL_MD_3A7D = list(
     (_REPO_ROOT / "data" / "files" / "projects").glob("3a7d7671-*/parse_mineru_*.md")
 )
@@ -74,9 +72,10 @@ def test_structure_includes_boq() -> None:
     assert result["boq_items"][0]["name"] == "养护"
 
 
-@pytest.mark.skipif(not _REAL_MD_CANDIDATES, reason="无本地 MinerU 落盘样例")
+@pytest.mark.skipif(not _REAL_MD_3A7D, reason="无 3a7d7671 MinerU 落盘样例（含工程量清单表）")
 def test_real_mineru_md_has_boq_tables() -> None:
-    text = _REAL_MD_CANDIDATES[0].read_text(encoding="utf-8", errors="replace")
+    # 勿用无序 glob()[0]：本地其它项目 MD 常有表但无 BOQ 表头，会误红
+    text = _REAL_MD_3A7D[0].read_text(encoding="utf-8", errors="replace")
     boq = extract_boq_from_markdown(text)
     assert boq
     assert "项目名称" in boq

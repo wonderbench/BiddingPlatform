@@ -382,7 +382,7 @@ def test_gen_outline_job_persists_score_refs(
 
     def fake_chat_stream(**kwargs: object) -> LlmResult:
         captured_messages.append(kwargs.get("messages"))
-        # chapter_count 默认按 8 估预算 → 需 ≥24 节点，避免走 repair 绕过预算门禁
+        # chapter_count 默认按 8 估 → node_count_budget=(64,176)；凑足下限
         nodes = [
             {
                 "node_key": "n1",
@@ -399,7 +399,7 @@ def test_gen_outline_job_persists_score_refs(
                 "score_refs": [score_id],
             },
         ]
-        for i in range(3, 25):
+        for i in range(3, 65):
             nodes.append(
                 {
                     "node_key": f"n{i}",

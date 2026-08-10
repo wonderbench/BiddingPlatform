@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import threading
 import time
-from types import SimpleNamespace
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
 
 from app.core.config import get_settings
 from app.domains.auth.enums import UserRole
@@ -24,11 +23,12 @@ from tests.auth_helpers import create_user
 
 
 @pytest.fixture()
-def db_session():
+def db_session(tmp_path: Path):
+    # 文件库 + 默认连接池，才能真正跑 overview||scores 双写 sidecar（StaticPool 会被生产路径禁用）
+    db_path = tmp_path / "enrich_parallel.db"
     engine = create_engine(
-        "sqlite://",
+        f"sqlite:///{db_path}",
         connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
     )
     Base.metadata.create_all(bind=engine)
     TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
@@ -37,6 +37,7 @@ def db_session():
         yield session
     finally:
         session.close()
+        engine.dispose()
 
 
 def test_enrich_overview_scores_run_in_parallel(

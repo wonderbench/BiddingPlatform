@@ -298,7 +298,7 @@ def test_outline_stream_does_not_mutate_formal_tree(
                     )
                 finally:
                     peek.close()
-            # 默认 chapter_count=8 → 预算 ≥24；凑足节点以免被全局预算门禁挡下
+            # 默认 chapter_count=8 → node_count_budget=(64,176)；凑足下限以免被整树门禁挡下
             nodes = [
                 {
                     "node_key": "a",
@@ -315,7 +315,7 @@ def test_outline_stream_does_not_mutate_formal_tree(
                     "score_refs": [],
                 },
             ]
-            for i in range(3, 25):
+            for i in range(3, 65):
                 nodes.append(
                     {
                         "node_key": f"n{i}",
