@@ -34,7 +34,7 @@ class Job(Base):
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     lease_owner: Mapped[str | None] = mapped_column(String(64), nullable=True)
     lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    # 协作取消：叶子循环间隙检查；单次 LLM 调用不可中断
+    # 协作取消：流式增量 / 叶子循环间隙检查；置位后尽快终止
     cancel_requested: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,

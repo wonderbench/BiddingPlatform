@@ -326,6 +326,11 @@ export function WritingOutlinePage() {
   const [expandedKeys, setExpandedKeys] = useState<Key[]>([]);
   const activeJobIdRef = useRef<string | null>(null);
   const recoveringRef = useRef(false);
+  /** 防双击/StrictMode 连投两个 Job */
+  const generateInFlightRef = useRef(false);
+  /** 用户已点取消：冻结预览增量，避免「取消后仍在刷字」的错觉 */
+  const cancelRequestedRef = useRef(false);
+  const [cancelPending, setCancelPending] = useState(false);
 
   const generating = genPhase !== 'idle' && genPhase !== 'reconnecting';
   const watching = genPhase !== 'idle';
@@ -333,10 +338,16 @@ export function WritingOutlinePage() {
     (watching || previewUnpublished) && previewDirections.length > 0
       ? previewDirections
       : directions;
+  // 生成中（方向/目录）不回落正式树，避免「已完成又在生成」错觉
   const displayTree =
-    (watching || previewUnpublished) && previewTree.length > 0 ? previewTree : tree;
+    watching && (genPhase === 'directions' || genPhase === 'tree')
+      ? previewTree
+      : (watching || previewUnpublished) && previewTree.length > 0
+        ? previewTree
+        : tree;
 
   const applyRunSnapshot = useCallback((result: unknown) => {
+    if (cancelRequestedRef.current) return;
     const snap = readOutlineRunSnapshot(result, { minSeq: previewSeqRef.current });
     if (snap.seq > 0 && snap.seq < previewSeqRef.current) return;
     if (snap.seq > previewSeqRef.current) {
@@ -803,7 +814,11 @@ export function WritingOutlinePage() {
 
   const treeData = useMemo(() => {
     const source =
-      (watching || previewUnpublished) && previewTree.length > 0 ? previewTree : tree;
+      watching && (genPhase === 'directions' || genPhase === 'tree')
+        ? previewTree
+        : (watching || previewUnpublished) && previewTree.length > 0
+          ? previewTree
+          : tree;
     const base = toTreeData(source);
     const plainTitle = (key: string) => plainTitleById.get(key) ?? '';
     return mapTreeEditable({
@@ -827,6 +842,7 @@ export function WritingOutlinePage() {
     previewTree,
     previewUnpublished,
     watching,
+    genPhase,
     editId,
     editTitle,
     plainTitleById,
@@ -866,6 +882,8 @@ export function WritingOutlinePage() {
   const statusHint =
     genPhase === 'reconnecting'
       ? '连接中断，后台任务可能仍在运行，可刷新继续跟踪…'
+      : cancelPending
+        ? '正在取消，即将停止输出…'
       : genPhase === 'directions'
       ? '编写方向生成中，请勿离开…'
       : genPhase === 'tree'
@@ -877,20 +895,29 @@ export function WritingOutlinePage() {
   const onCancelGenerate = () => {
     const jobId = activeJobIdRef.current;
     if (!jobId) {
-      message.info('正在请求取消…');
+      message.info('任务尚未就绪，请稍后再取消');
       return;
     }
+    cancelRequestedRef.current = true;
+    setCancelPending(true);
     void cancelJob(jobId)
-      .then(() => message.success('已请求取消'))
-      .catch((e) => message.error(e instanceof ApiError ? e.message : '取消失败'));
+      .then(() => message.success('已停止接收新输出，正在终止任务…'))
+      .catch((e) => {
+        cancelRequestedRef.current = false;
+        setCancelPending(false);
+        message.error(e instanceof ApiError ? e.message : '取消失败');
+      });
   };
 
   const onGenerate = async (mode: 'auto' | 'pipeline' | 'tree' = 'auto') => {
-    if (!id || watching) return;
+    if (!id || watching || generateInFlightRef.current) return;
+    generateInFlightRef.current = true;
     // 正式方向表非空 → 仅重生树；否则走方向+树流水线
     const formalDirsExist = displayDirections.length > 0;
     const usePipeline =
       mode === 'pipeline' || (mode === 'auto' && !formalDirsExist);
+    cancelRequestedRef.current = false;
+    setCancelPending(false);
     setGenPhase(usePipeline ? 'directions' : 'tree');
     if (usePipeline) {
       setPreviewDirections([]);
@@ -972,10 +999,13 @@ export function WritingOutlinePage() {
         err instanceof ApiError ? err.message : '生成观察中断，可刷新继续跟踪后台任务',
       );
     } finally {
+      generateInFlightRef.current = false;
       if (!keepWatch) {
         activeJobIdRef.current = null;
         clearJob('outline', id);
         setGenPhase('idle');
+        cancelRequestedRef.current = false;
+        setCancelPending(false);
       }
     }
   };

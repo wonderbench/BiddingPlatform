@@ -11,7 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 from app.integrations.llm import openai_compat
-from app.integrations.llm.base import ChatMessage, LlmError, LlmResult
+from app.integrations.llm.base import ChatMessage, LlmCancelled, LlmError, LlmResult
 from app.integrations.llm.openai_compat import THINKING_DISABLED
 
 
@@ -77,6 +77,7 @@ def _build_kwargs(
     want_json: bool,
     disable_thinking: bool,
     on_delta: Callable[[str], None] | None = None,
+    should_abort: Callable[[], bool] | None = None,
     stream: bool = False,
 ) -> dict[str, Any]:
     kwargs: dict[str, Any] = {
@@ -95,6 +96,8 @@ def _build_kwargs(
     if stream:
         if on_delta is not None:
             kwargs["on_delta"] = on_delta
+        if should_abort is not None:
+            kwargs["should_abort"] = should_abort
     return kwargs
 
 
@@ -104,6 +107,8 @@ def _retry_without_unsupported(
     kwargs: dict[str, Any],
     exc: LlmError,
 ) -> LlmResult:
+    if isinstance(exc, LlmCancelled):
+        raise exc
     stripped = dict(kwargs)
     changed = False
     if "thinking" in stripped and _field_unsupported(exc, "thinking"):
@@ -160,6 +165,7 @@ def chat_structured_stream(
     want_json: bool = True,
     disable_thinking: bool = True,
     on_delta: Callable[[str], None] | None = None,
+    should_abort: Callable[[], bool] | None = None,
 ) -> LlmResult:
     """结构化流式入口（目录 JSON 等）；能力与降级规则同 chat_structured。"""
     kwargs = _build_kwargs(
@@ -173,10 +179,13 @@ def chat_structured_stream(
         want_json=want_json,
         disable_thinking=disable_thinking,
         on_delta=on_delta,
+        should_abort=should_abort,
         stream=True,
     )
     try:
         return openai_compat.chat_stream(**kwargs)
+    except LlmCancelled:
+        raise
     except LlmError as exc:
         return _retry_without_unsupported(
             call=openai_compat.chat_stream, kwargs=kwargs, exc=exc

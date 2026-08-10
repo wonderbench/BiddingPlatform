@@ -67,7 +67,7 @@ class JobService:
         """请求协作取消。
 
         仅 pending/running 可取消；pending 立即 cancelled；running 协作终止后 cancelled。
-        **仅在叶子节点循环间隙生效，单次 LLM 调用不可中断。**
+        目录等流式任务在 SSE 增量间隙可中断；正文叶子循环在节点间隙生效。
         """
         job = self._jobs.get_by_id_for_user(job_id, user_id)
         if job is None:

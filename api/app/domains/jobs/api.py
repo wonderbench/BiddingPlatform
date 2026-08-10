@@ -31,8 +31,8 @@ def get_job(
     description=(
         "协作取消：仅任务属主、且状态为 pending/running 可调用。"
         "pending 立即置 cancelled（error「用户取消」）；running 置 cancel_requested，"
-        "由 write_chapters 等处理器在**叶子节点循环间隙**检查后终止为 cancelled。"
-        "**单次 LLM 调用不可中断。**"
+        "流式 LLM 在增量间隙检查后关闭上游并终止为 cancelled；"
+        "正文等叶子循环仍在节点间隙检查。"
     ),
 )
 def cancel_job(

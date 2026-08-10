@@ -49,3 +49,10 @@ class LlmError(Exception):
         self.code = code
         self.param = param
         super().__init__(message)
+
+
+class LlmCancelled(LlmError):
+    """流式读取过程中协作取消；关闭上游 SSE，勿走能力降级重试。"""
+
+    def __init__(self, message: str = "用户取消") -> None:
+        super().__init__(message, code="cancelled")
