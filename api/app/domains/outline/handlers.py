@@ -54,7 +54,7 @@ from app.domains.jobs.progress import merge_job_snapshot
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
-from app.integrations.llm.base import ChatMessage, LlmCancelled, LlmError, LlmResult
+from app.integrations.llm.base import ChatMessage, LlmCancelled, LlmError, LlmResult, LlmUsage
 from app.integrations.llm.credentials import resolve_llm_for_user
 from app.integrations.llm.json_util import (
     extract_and_validate_object,
@@ -117,6 +117,10 @@ def _pack_direction_batches(drafts: list[_DraftDirection]) -> list[list[_DraftDi
     return batches
 
 
+def _llm_job_parallelism() -> int:
+    return max(1, min(3, int(get_settings().LLM_JOB_PARALLELISM or 1)))
+
+
 def _invoke_directions_llm(
     *,
     rendered: RenderedPrompt,
@@ -124,6 +128,27 @@ def _invoke_directions_llm(
     should_abort=None,
 ) -> LlmResult:
     """纯 HTTP 调用，可供线程池并行；不触碰主线程 DB Session。"""
+    return chat_structured_stream(
+        messages=list(rendered.messages),
+        model=resolved.model_id,
+        base_url=resolved.base_url,
+        api_key=resolved.api_key,
+        temperature=rendered.temperature,
+        max_tokens=rendered.max_tokens,
+        on_delta=None,
+        should_abort=should_abort,
+        want_json=True,
+        disable_thinking=True,
+    )
+
+
+def _invoke_outline_batch_llm(
+    *,
+    rendered: RenderedPrompt,
+    resolved,
+    should_abort=None,
+) -> LlmResult:
+    """目录分批纯 HTTP；线程池并行时不触碰主线程 Session。"""
     return chat_structured_stream(
         messages=list(rendered.messages),
         model=resolved.model_id,
@@ -1537,7 +1562,7 @@ def handle_gen_outline_directions(
             if direction_content_is_structured(direction.content_md or ""):
                 structured_n += 1
 
-    parallelism = max(1, min(3, int(get_settings().LLM_JOB_PARALLELISM or 1)))
+    parallelism = _llm_job_parallelism()
     use_parallel = parallelism > 1 and len(pending_chunks) > 1
 
     if not use_parallel:
@@ -1964,61 +1989,20 @@ def handle_gen_outline(
                     sorted(seed_titles),
                     project_id,
                 )
-            for idx, ch in enumerate(top_chapters):
-                _raise_if_cancelled(db, job)
-                ch_title = str(ch).strip()
-                if ch_title and ch_title in seed_titles:
-                    continue
-                b_lo, b_hi = batch_budgets[idx]
-                matched_dirs = [
-                    (
-                        (getattr(d, "chapter_key", None) or "").strip(),
-                        d.title,
-                        d.content_md or "",
-                    )
-                    for d in dir_rows_for_batch
-                    if (d.title or "").strip() == str(ch).strip()
-                ]
-                batch_directions = (
-                    format_directions_block(matched_dirs) if matched_dirs else ""
-                )
-                matched_key = matched_dirs[0][0] if matched_dirs else ""
-                matched_md = matched_dirs[0][2] if matched_dirs else ""
-                # 分批注入章级上下文包，避免共用 plan[:2000]
-                batch_inputs = build_outline_prompt_inputs(
-                    db,
-                    project_id,
-                    plan_text=plan_text,
-                    directions_block=batch_directions or None,
-                    catalog_chapters=catalog_chapters,
-                    chapter_title=str(ch),
-                    chapter_key=matched_key or None,
-                    l1_direction_md=matched_md,
-                )
-                batch_rendered = _render_for_scope(
-                    f"仅本章一级「{ch}」：只输出 1 个 level=1 节点及其子树，禁止输出其他一级章",
-                    [ch],
-                    node_count_min=b_lo,
-                    node_count_max=b_hi,
-                    directions_override=batch_directions,
-                    plan_excerpt_override=_truncate_ctx(batch_inputs.plan_excerpt, 1200),
-                    score_catalog_override=_truncate_ctx(
-                        batch_inputs.score_catalog or outline_inputs.score_catalog, 2000
-                    ),
-                    hard_facts_override=_truncate_ctx(batch_inputs.hard_facts, 1500),
-                )
-                batch_out = chat_structured_stream(
-                    messages=list(batch_rendered.messages),
-                    model=resolved.model_id,
-                    base_url=resolved.base_url,
-                    api_key=resolved.api_key,
-                    temperature=batch_rendered.temperature,
-                    max_tokens=batch_rendered.max_tokens,
-                    should_abort=_make_stream_abort(db, job),
-                    want_json=True,
-                    disable_thinking=True,
-                )
+
+            def _merge_batch_llm_out(
+                *,
+                idx: int,
+                ch: str,
+                b_hi: int,
+                batch_out: LlmResult,
+                batch_rendered_local: RenderedPrompt,
+            ) -> None:
+                """主线程：校验 / 按一级章原序合并 / 检查点。"""
+                nonlocal total_prompt, total_completion, total_reasoning, last_finish
+                nonlocal batch_rendered, llm_out
                 llm_out = batch_out
+                batch_rendered = batch_rendered_local
                 try:
                     reject_if_finish_length(batch_out, kind="目录")
                 except LlmError as exc:
@@ -2038,14 +2022,14 @@ def handle_gen_outline(
                         completion_tokens=batch_out.usage.completion_tokens,
                         total_tokens=batch_out.usage.total_tokens,
                         reasoning_tokens=batch_out.usage.reasoning_tokens,
-                        prompt_key=batch_rendered.key,
-                        prompt_version=batch_rendered.version,
-                        rendered_prompt_hash=batch_rendered.prompt_hash,
-                        input_chars=batch_rendered.input_chars,
+                        prompt_key=batch_rendered_local.key,
+                        prompt_version=batch_rendered_local.version,
+                        rendered_prompt_hash=batch_rendered_local.prompt_hash,
+                        input_chars=batch_rendered_local.input_chars,
                         output_chars=len(batch_out.content or ""),
-                        requested_max_tokens=batch_rendered.max_tokens,
+                        requested_max_tokens=batch_rendered_local.max_tokens,
                         finish_reason=batch_out.finish_reason,
-                        context_truncated=batch_rendered.context_truncated,
+                        context_truncated=batch_rendered_local.context_truncated,
                     )
                     raise OutlineJobError(exc.message, retryable=False) from exc
                 total_prompt += batch_out.usage.prompt_tokens or 0
@@ -2076,7 +2060,7 @@ def handle_gen_outline(
                 if len(dto.nodes) > b_hi:
                     dto = dto.trim_to_max_nodes(b_hi)
                 # 批次内 key 加前缀防冲突
-                prefix = ch[:12]
+                prefix = str(ch)[:12]
                 for n in dto.nodes:
                     merged_raw.append(
                         {
@@ -2108,15 +2092,131 @@ def handle_gen_outline(
                         batch_total=len(top_chapters),
                     )
                 except Exception:  # noqa: BLE001 — 预览检查点失败不阻断正式合并
-                    logger = __import__("logging").getLogger(__name__)
                     logger.exception(
                         "outline batch checkpoint failed job=%s batch=%s",
                         job.id,
                         idx + 1,
                     )
-            raw = json.dumps({"nodes": merged_raw}, ensure_ascii=False)
-            from app.integrations.llm.base import LlmResult, LlmUsage
 
+            def _assemble_batch_item(idx: int, ch: object) -> dict:
+                """主线程装配单章分批 prompt（不发起 HTTP）。"""
+                b_lo, b_hi = batch_budgets[idx]
+                matched_dirs = [
+                    (
+                        (getattr(d, "chapter_key", None) or "").strip(),
+                        d.title,
+                        d.content_md or "",
+                    )
+                    for d in dir_rows_for_batch
+                    if (d.title or "").strip() == str(ch).strip()
+                ]
+                batch_directions = (
+                    format_directions_block(matched_dirs) if matched_dirs else ""
+                )
+                matched_key = matched_dirs[0][0] if matched_dirs else ""
+                matched_md = matched_dirs[0][2] if matched_dirs else ""
+                # 分批注入章级上下文包，避免共用 plan[:2000]
+                batch_inputs = build_outline_prompt_inputs(
+                    db,
+                    project_id,
+                    plan_text=plan_text,
+                    directions_block=batch_directions or None,
+                    catalog_chapters=catalog_chapters,
+                    chapter_title=str(ch),
+                    chapter_key=matched_key or None,
+                    l1_direction_md=matched_md,
+                )
+                rendered_batch = _render_for_scope(
+                    f"仅本章一级「{ch}」：只输出 1 个 level=1 节点及其子树，禁止输出其他一级章",
+                    [ch],
+                    node_count_min=b_lo,
+                    node_count_max=b_hi,
+                    directions_override=batch_directions,
+                    plan_excerpt_override=_truncate_ctx(batch_inputs.plan_excerpt, 1200),
+                    score_catalog_override=_truncate_ctx(
+                        batch_inputs.score_catalog or outline_inputs.score_catalog, 2000
+                    ),
+                    hard_facts_override=_truncate_ctx(batch_inputs.hard_facts, 1500),
+                )
+                return {
+                    "idx": idx,
+                    "ch": ch,
+                    "b_hi": b_hi,
+                    "rendered": rendered_batch,
+                }
+
+            # 并行装配：跳过 resume 已覆盖章，其余主线程组 prompt
+            prepared: list[dict] = []
+            for idx, ch in enumerate(top_chapters):
+                ch_title = str(ch).strip()
+                if ch_title and ch_title in seed_titles:
+                    continue
+                prepared.append(_assemble_batch_item(idx, ch))
+
+            parallelism = _llm_job_parallelism()
+            use_parallel = parallelism > 1 and len(prepared) > 1
+
+            if use_parallel:
+                logger.info(
+                    "outline batch parallel chapters=%s workers=%s project=%s",
+                    len(prepared),
+                    parallelism,
+                    project_id,
+                )
+                abort_fn = _make_job_id_abort(job.id)
+                results_by_prep: dict[int, LlmResult] = {}
+                next_merge = 0
+                with ThreadPoolExecutor(max_workers=parallelism) as pool:
+                    futures = {
+                        pool.submit(
+                            _invoke_outline_batch_llm,
+                            rendered=item["rendered"],
+                            resolved=resolved,
+                            should_abort=abort_fn,
+                        ): prep_i
+                        for prep_i, item in enumerate(prepared)
+                    }
+                    for fut in as_completed(futures):
+                        _raise_if_cancelled(db, job)
+                        prep_i = futures[fut]
+                        try:
+                            results_by_prep[prep_i] = fut.result()
+                        except LlmCancelled as exc:
+                            raise OutlineJobError("用户取消", retryable=True) from exc
+                        # 按一级章原序有序合并（prepared 已按 top_chapters 顺序）
+                        while next_merge in results_by_prep:
+                            item = prepared[next_merge]
+                            _merge_batch_llm_out(
+                                idx=item["idx"],
+                                ch=str(item["ch"]),
+                                b_hi=item["b_hi"],
+                                batch_out=results_by_prep[next_merge],
+                                batch_rendered_local=item["rendered"],
+                            )
+                            next_merge += 1
+            else:
+                for item in prepared:
+                    _raise_if_cancelled(db, job)
+                    batch_out = chat_structured_stream(
+                        messages=list(item["rendered"].messages),
+                        model=resolved.model_id,
+                        base_url=resolved.base_url,
+                        api_key=resolved.api_key,
+                        temperature=item["rendered"].temperature,
+                        max_tokens=item["rendered"].max_tokens,
+                        should_abort=_make_stream_abort(db, job),
+                        want_json=True,
+                        disable_thinking=True,
+                    )
+                    _merge_batch_llm_out(
+                        idx=item["idx"],
+                        ch=str(item["ch"]),
+                        b_hi=item["b_hi"],
+                        batch_out=batch_out,
+                        batch_rendered_local=item["rendered"],
+                    )
+
+            raw = json.dumps({"nodes": merged_raw}, ensure_ascii=False)
             llm_out = LlmResult(
                 content=raw,
                 usage=LlmUsage(
