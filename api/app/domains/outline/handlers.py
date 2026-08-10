@@ -1649,6 +1649,9 @@ def handle_gen_outline(
                         dto.assert_l1_chapter_keys(batch_expected)
                     except ValueError as exc:
                         raise OutlineJobError(str(exc), retryable=True) from exc
+                # 单批超预算：裁深叶子，避免合并后全局爆表并触发无意义重试
+                if len(dto.nodes) > b_hi:
+                    dto = dto.trim_to_max_nodes(b_hi)
                 # 批次内 key 加前缀防冲突
                 prefix = ch[:12]
                 for n in dto.nodes:
@@ -1663,6 +1666,30 @@ def handle_gen_outline(
                             "chapter_key": n.chapter_key,
                             "score_refs": list(n.score_refs),
                         }
+                    )
+                # 分批路径也写 draft，避免右侧一直「等待目录预览」
+                try:
+                    partial_dto = OutlineLlmOutput.model_validate({"nodes": merged_raw})
+                    partial_nodes = nodes_from_outline_dto(
+                        project_id, partial_dto, repo.dumps_score_refs
+                    )
+                    _checkpoint(
+                        db,
+                        job,
+                        claim,
+                        stream="outline_tree",
+                        node_count=len(partial_nodes),
+                        draft_nodes=[_node_to_draft(n) for n in partial_nodes],
+                        phase="outline_batch",
+                        batch_index=idx + 1,
+                        batch_total=len(top_chapters),
+                    )
+                except Exception:  # noqa: BLE001 — 预览检查点失败不阻断正式合并
+                    logger = __import__("logging").getLogger(__name__)
+                    logger.exception(
+                        "outline batch checkpoint failed job=%s batch=%s",
+                        job.id,
+                        idx + 1,
                     )
             raw = json.dumps({"nodes": merged_raw}, ensure_ascii=False)
             from app.integrations.llm.base import LlmResult, LlmUsage
@@ -1751,32 +1778,37 @@ def handle_gen_outline(
                 context_truncated=rendered.context_truncated,
             )
             raise OutlineJobError(exc.message, retryable=False) from exc
-    try:
         try:
-            dto = extract_and_validate_object(raw or "", model=OutlineLlmOutput, kind="目录")
-            dto.assert_score_refs_allowlist(outline_inputs.score_allowlist)
-            if expected_l1:
-                dto.assert_l1_chapter_keys(expected_l1)
-            nodes = nodes_from_outline_dto(project_id, dto, repo.dumps_score_refs)
-            validation_status = "passed"
-        except (LlmError, ValueError) as exc:
-            # 有方向 key 协议时禁止历史数组/peek 绕过身份校验
-            if expected_l1:
-                raise OutlineJobError(str(exc)) from exc
             try:
-                nodes = nodes_from_llm_text(project_id, raw or "", repo.dumps_score_refs)
-                validation_status = "repaired"
-            except LlmError:
-                peeked = peek_preview_items(raw or "")
-                if not peeked:
+                dto = extract_and_validate_object(raw or "", model=OutlineLlmOutput, kind="目录")
+                dto.assert_score_refs_allowlist(outline_inputs.score_allowlist)
+                if expected_l1:
+                    dto.assert_l1_chapter_keys(expected_l1)
+                if len(dto.nodes) > hi:
+                    dto = dto.trim_to_max_nodes(hi)
+                nodes = nodes_from_outline_dto(project_id, dto, repo.dumps_score_refs)
+                validation_status = "passed"
+            except (LlmError, ValueError) as exc:
+                # 有方向 key 协议时禁止历史数组/peek 绕过身份校验
+                if expected_l1:
                     raise OutlineJobError(str(exc)) from exc
-                nodes = nodes_from_llm_items(project_id, peeked, repo.dumps_score_refs)
-                validation_status = "repaired"
-        # 整树与分批合并后均校验全局节点预算
-        n_nodes = len(nodes)
-        if n_nodes < lo or n_nodes > hi:
-            raise OutlineJobError(f"节点数 {n_nodes} 不在预算 {lo}–{hi} 内") from None
-    except OutlineJobError:
+                try:
+                    nodes = nodes_from_llm_text(project_id, raw or "", repo.dumps_score_refs)
+                    validation_status = "repaired"
+                except LlmError:
+                    peeked = peek_preview_items(raw or "")
+                    if not peeked:
+                        raise OutlineJobError(str(exc)) from exc
+                    nodes = nodes_from_llm_items(project_id, peeked, repo.dumps_score_refs)
+                    validation_status = "repaired"
+            # 整树与分批合并后均校验全局节点预算；超上沿已 trim，仍不合则不再空耗重试
+            n_nodes = len(nodes)
+            if n_nodes < lo or n_nodes > hi:
+                raise OutlineJobError(
+                    f"节点数 {n_nodes} 不在预算 {lo}–{hi} 内",
+                    retryable=False,
+                ) from None
+        except OutlineJobError:
         record_usage(
             db,
             user_id=user_id,

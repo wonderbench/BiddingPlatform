@@ -123,6 +123,48 @@ def test_keep_expected_l1_subtrees_drops_extra_chapters() -> None:
     assert all(n.chapter_key != "ck-progress" for n in sliced.nodes)
 
 
+def test_trim_to_max_nodes_drops_deep_leaves() -> None:
+    dto = OutlineLlmOutput.model_validate(
+        {
+            "nodes": [
+                {
+                    "node_key": "a",
+                    "parent_key": None,
+                    "title": "章",
+                    "level": 1,
+                    "chapter_key": "ck-a",
+                    "score_refs": [],
+                },
+                {
+                    "node_key": "a1",
+                    "parent_key": "a",
+                    "title": "节1",
+                    "level": 2,
+                    "score_refs": [],
+                },
+                {
+                    "node_key": "a1a",
+                    "parent_key": "a1",
+                    "title": "点1",
+                    "level": 3,
+                    "score_refs": [],
+                },
+                {
+                    "node_key": "a2",
+                    "parent_key": "a",
+                    "title": "节2",
+                    "level": 2,
+                    "score_refs": [],
+                },
+            ]
+        }
+    )
+    trimmed = dto.trim_to_max_nodes(3)
+    assert len(trimmed.nodes) == 3
+    assert trimmed.nodes[0].level == 1
+    assert all(n.node_key != "a1a" for n in trimmed.nodes)
+
+
 def test_format_directions_block_includes_chapter_key() -> None:
     block = format_directions_block(
         [("uuid-a", "章A", "方向正文"), ("uuid-b", "章B", "另一方向")]

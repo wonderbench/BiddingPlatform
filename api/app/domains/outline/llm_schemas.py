@@ -208,6 +208,26 @@ class OutlineLlmOutput(_StrictModel):
             raise ValueError("裁剪后目录为空")
         return OutlineLlmOutput(nodes=out)
 
+    def trim_to_max_nodes(self, max_nodes: int) -> OutlineLlmOutput:
+        """超预算时自深向浅删叶子，保留全部一级章与树连续。"""
+        limit = max(1, int(max_nodes))
+        if len(self.nodes) <= limit:
+            return self
+        nodes = list(self.nodes)
+        while len(nodes) > limit:
+            parent_keys = {n.parent_key for n in nodes if n.parent_key}
+            candidates = [
+                n
+                for n in nodes
+                if n.node_key not in parent_keys and int(n.level) > 1
+            ]
+            if not candidates:
+                break
+            candidates.sort(key=lambda n: (int(n.level), n.node_key), reverse=True)
+            drop = candidates[0].node_key
+            nodes = [n for n in nodes if n.node_key != drop]
+        return OutlineLlmOutput(nodes=nodes)
+
     def assert_l1_chapter_keys(
         self,
         expected: list[tuple[str, str]] | set[str] | tuple[str, ...],
