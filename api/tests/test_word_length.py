@@ -45,7 +45,9 @@ def test_normalize_snaps_to_step() -> None:
 
     assert normalize_segment_words(350) == 400  # 小档 step 100
     assert normalize_segment_words(1300) == 1400  # 中档 step 200
-    assert normalize_segment_words(5550) == 5700  # 大档 step 300
+    # 超过单叶上限钳制到 3600
+    assert normalize_segment_words(5550) == 3600
+    assert normalize_segment_words(3500) == 3600
 
 
 def test_snap_gear_nearest() -> None:

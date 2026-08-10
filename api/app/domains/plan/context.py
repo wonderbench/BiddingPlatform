@@ -265,13 +265,19 @@ def extract_hard_facts(
     return deduped[:28]
 
 
-def format_hard_facts_block(facts: list[str]) -> str:
+def format_hard_facts_block(facts: list[str], *, purpose: str = "default") -> str:
     if not facts:
         return (
             "硬指标摘录：（未能自动抽出编号/金额/规模等；"
             "请仅使用下文概况与招文中确有的事实，缺项写「招文未载明」。）"
         )
     body = "\n".join(f"- {x}" for x in facts)
+    # 章撰写不强制「开篇项目总体认知」口吻，避免误导单章正文
+    if purpose == "chapter":
+        return (
+            "硬指标摘录（有则照录量化与编号类事实，无则写「招文未载明」，禁止编造）：\n"
+            + body
+        )
     return (
         "硬指标摘录（须写入开篇「项目总体认知与响应」，禁止空话替代；"
         "有则照录量化与编号类事实，无则写「招文未载明」，禁止编造）：\n" + body
@@ -337,6 +343,12 @@ def build_parse_context(
         score_limit = max(score_limit, 500)
         score_detail_limit = 80
         summary_limit = 1200
+    elif purpose == "chapter":
+        # 章撰写：压缩概况与评分细则，优先保留硬指标/需求/招文摘录
+        md_limit = min(md_limit, 3000)
+        score_limit = max(score_limit, 500)
+        score_detail_limit = 80
+        summary_limit = 600
 
     row = db.get(ParseResult, project_id)
     if row is None:
@@ -445,7 +457,7 @@ def build_parse_context(
     # 硬指标紧挨概况之后，便于模型优先落地
     parts.insert(
         min(2, len(parts)),
-        format_hard_facts_block(facts),
+        format_hard_facts_block(facts, purpose=purpose),
     )
 
     # Step2–4 统一消费采购需求全集（按 purpose 加权，不按 kind 删除）
@@ -467,8 +479,15 @@ def build_parse_context(
                 "采购需求/服务内容：\n" + req_block,
             )
 
+    # 章撰写：招文摘录置于评分块之前，避免 handler 截断时挤掉摘录
+    if purpose == "chapter" and md_excerpt:
+        from app.integrations.llm.prompts.fence import fence_untrusted
+
+        parts.append("招文摘录：\n" + fence_untrusted(md_excerpt, name="tender_excerpt"))
+        md_excerpt = None
+
     scores = _loads(row.scores_json, [])
-    if purpose in ("plan", "outline", "directions"):
+    if purpose in ("plan", "outline", "directions", "chapter"):
         from app.domains.plan.context_budget import (
             format_priority_score_details,
             format_score_short_index,
@@ -498,6 +517,12 @@ def build_parse_context(
                         veto_lines.append(f"{i}. {name[:120]}")
                 if veto_lines:
                     parts.append("否决/废标条款：\n" + "\n".join(veto_lines))
+        elif purpose == "chapter":
+            priority = format_priority_score_details(
+                scores, limit=8, detail_limit=score_detail_limit
+            )
+            if priority:
+                parts.append("高优先级评分细则：\n" + priority)
     else:
         score_block = format_scores_for_prompt(
             scores,

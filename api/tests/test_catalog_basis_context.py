@@ -134,6 +134,10 @@ def test_extract_hard_facts_from_huangdai_like_summary() -> None:
     block = format_hard_facts_block(facts)
     assert "硬指标摘录" in block
     assert "JSZC" in block
+    chapter_block = format_hard_facts_block(facts, purpose="chapter")
+    assert "硬指标摘录" in chapter_block
+    assert "项目总体认知与响应" not in chapter_block
+    assert "JSZC" in chapter_block
 
 
 def test_plan_prompts_are_scheme_not_score_table() -> None:

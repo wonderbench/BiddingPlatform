@@ -14,10 +14,17 @@ def _messages() -> list[ChatMessage]:
 
 
 class _FakeStreamResponse:
-    def __init__(self, lines: list[str], status_code: int = 200, error_body: bytes = b"") -> None:
+    def __init__(
+        self,
+        lines: list[str],
+        status_code: int = 200,
+        error_body: bytes = b"",
+        headers: dict[str, str] | None = None,
+    ) -> None:
         self.status_code = status_code
         self._lines = lines
         self._error_body = error_body
+        self.headers = headers or {}
         self.closed = False
 
     def __enter__(self) -> _FakeStreamResponse:
@@ -46,6 +53,25 @@ class _FakeClient:
 
     def stream(self, *args: object, **kwargs: object) -> _FakeStreamResponse:
         return self._response
+
+    def close(self) -> None:
+        self.is_closed = True
+
+
+class _SequencedFakeClient:
+    """连续 stream() 返回不同假响应，用于首包前重试。"""
+
+    def __init__(self, responses: list[_FakeStreamResponse]) -> None:
+        self._responses = list(responses)
+        self._i = 0
+        self.is_closed = False
+
+    def stream(self, *args: object, **kwargs: object) -> _FakeStreamResponse:
+        if self._i >= len(self._responses):
+            raise AssertionError("unexpected extra stream() call")
+        resp = self._responses[self._i]
+        self._i += 1
+        return resp
 
     def close(self) -> None:
         self.is_closed = True
@@ -97,6 +123,7 @@ def test_chat_stream_broken_payload_raises(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_chat_stream_http_error_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(openai_compat.time, "sleep", lambda _s: None)
     monkeypatch.setattr(
         openai_compat,
         "get_http_client",
@@ -179,3 +206,47 @@ def test_chat_stream_aborts_when_on_delta_raises(monkeypatch: pytest.MonkeyPatch
             on_delta=boom,
         )
     assert resp.closed is True
+
+
+def test_chat_stream_retries_429_before_first_delta(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(openai_compat.time, "sleep", lambda _s: None)
+    ok_lines = [
+        'data: {"choices":[{"delta":{"content":"ok"}}]}',
+        'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}',
+        "data: [DONE]",
+    ]
+    client = _SequencedFakeClient(
+        [
+            _FakeStreamResponse([], status_code=429, error_body=b"rate limit"),
+            _FakeStreamResponse(ok_lines),
+        ]
+    )
+    monkeypatch.setattr(openai_compat, "get_http_client", lambda: client)
+
+    result = chat_stream(
+        messages=_messages(),
+        model="deepseek-v4-flash",
+        base_url="https://api.example.com",
+        api_key="sk-test",
+    )
+    assert result.content == "ok"
+    assert result.retries >= 1
+    assert result.finish_reason == "stop"
+
+
+def test_chat_stream_eof_without_done_sets_incomplete(monkeypatch: pytest.MonkeyPatch) -> None:
+    lines = [
+        'data: {"choices":[{"delta":{"content":"partial"}}]}',
+    ]
+    monkeypatch.setattr(
+        openai_compat, "get_http_client", lambda: _FakeClient(_FakeStreamResponse(lines))
+    )
+
+    result = chat_stream(
+        messages=_messages(),
+        model="deepseek-v4-flash",
+        base_url="https://api.example.com",
+        api_key="sk-test",
+    )
+    assert result.content == "partial"
+    assert result.finish_reason == "incomplete_stream"

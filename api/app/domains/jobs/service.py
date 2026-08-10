@@ -69,6 +69,9 @@ class JobService:
         仅 pending/running 可取消；pending 立即 cancelled；running 协作终止后 cancelled。
         目录等流式任务在 SSE 增量间隙可中断；正文叶子循环在节点间隙生效。
         """
+        from app.domains.jobs.cancel_finalize import finalize_cancelled_job
+        from app.domains.jobs.enums import JobType
+
         job = self._jobs.get_by_id_for_user(job_id, user_id)
         if job is None:
             raise JobNotFoundError()
@@ -77,6 +80,12 @@ class JobService:
         updated = self._jobs.request_cancel(job_id, user_id)
         if updated is None:
             raise JobNotFoundError()
+        # running 仅置 cancel_requested；正文类提前清 generating，便于随后继续生成
+        if updated.status == JobStatus.RUNNING.value and updated.type in (
+            JobType.WRITE_CHAPTERS.value,
+            JobType.REWRITE_CHAPTER.value,
+        ):
+            finalize_cancelled_job(self._db, updated)
         self._db.commit()
         self._db.refresh(updated)
         return self.to_public(updated)

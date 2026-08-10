@@ -5,6 +5,7 @@ import time
 import httpx
 
 from app.domains.settings_ai.enums import ProviderProtocol
+from app.integrations.net import describe_connect_error
 
 
 def _normalize_base_url(base_url: str) -> str:
@@ -33,10 +34,10 @@ async def test_llm_connection(
 
     start = time.perf_counter()
     try:
-        async with httpx.AsyncClient(timeout=timeout_sec) as client:
+        async with httpx.AsyncClient(timeout=timeout_sec, trust_env=False) as client:
             response = await client.get(url, headers=headers)
     except httpx.HTTPError as exc:
-        return False, f"网络错误: {type(exc).__name__}", None
+        return False, f"网络错误: {describe_connect_error(exc)}", None
 
     latency_ms = int((time.perf_counter() - start) * 1000)
     if response.status_code in (200, 401, 403):

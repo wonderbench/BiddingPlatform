@@ -6,6 +6,7 @@ import type {
   AuditReportPublic as AuditReportPublicGenerated,
   ChapterListPublic as ChapterListPublicGenerated,
   ChapterPublic as ChapterPublicGenerated,
+  ChapterStatus,
   ExportOptions as ExportOptionsGenerated,
   ExportPreflightPublic as ExportPreflightPublicGenerated,
   ExportPublic as ExportPublicGenerated,
@@ -1185,14 +1186,8 @@ export function flattenOutlineNodes(
   return out;
 }
 
-// OpenAPI 将 status 展平为 string；UI 仍依赖字面量联合做映射
-export type ChapterPublic = Omit<ChapterPublicGenerated, 'status'> & {
-  status: 'empty' | 'generating' | 'draft' | 'done' | 'failed';
-};
-
-export type ChapterListPublic = Omit<ChapterListPublicGenerated, 'chapters'> & {
-  chapters: ChapterPublic[];
-};
+export type ChapterPublic = ChapterPublicGenerated;
+export type ChapterListPublic = ChapterListPublicGenerated;
 
 export function listChapters(
   projectId: string,
@@ -1218,7 +1213,7 @@ export function listChapterKnowledgeEvidence(
 export function patchChapter(
   projectId: string,
   chapterId: string,
-  payload: { content_md?: string; status?: string; expected_version?: number },
+  payload: { content_md?: string; status?: ChapterStatus; expected_version?: number },
 ): Promise<ChapterPublic> {
   return apiRequest<ChapterPublic>(`/projects/${projectId}/chapters/${chapterId}`, {
     method: 'PATCH',

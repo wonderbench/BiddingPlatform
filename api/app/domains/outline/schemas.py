@@ -50,7 +50,7 @@ class OutlineNodeInput(BaseModel):
     parent_id: str | None = Field(default=None, max_length=36)
     title: str = Field(..., min_length=1, max_length=512)
     level: int = Field(default=1, ge=1, le=6)
-    target_words: int = Field(default=0, ge=0)
+    target_words: int = Field(default=0, ge=0, le=3600)
     sort: int = Field(default=0, ge=0)
     score_refs: list[str] | None = None
     word_length_basis: str | None = Field(default=None, max_length=2000)

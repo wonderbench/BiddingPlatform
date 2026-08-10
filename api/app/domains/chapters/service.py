@@ -143,13 +143,16 @@ class ChapterService:
             return
         chapters = self._chapters.list_by_outline_nodes(project_id, list(target_node_ids))
         if any(c.status == ChapterStatus.GENERATING.value for c in chapters):
-            raise ChapterBusyError()
+            raise ChapterBusyError("该段正在生成中，请稍后再试")
 
         active = self._job_repo.list_active_for_project(
             project_id,
             [JobType.WRITE_CHAPTERS.value, JobType.REWRITE_CHAPTER.value],
         )
+        canceling = False
         for job in active:
+            if bool(getattr(job, "cancel_requested", False)):
+                canceling = True
             try:
                 payload = json.loads(job.payload_json or "{}")
             except json.JSONDecodeError:
@@ -159,17 +162,29 @@ class ChapterService:
                 if isinstance(job_nodes, list) and job_nodes:
                     overlap = target_node_ids.intersection(str(x) for x in job_nodes)
                     if overlap:
-                        raise ChapterBusyError()
+                        raise ChapterBusyError(
+                            "正在终止上一轮生成，请稍后再试"
+                            if canceling or bool(getattr(job, "cancel_requested", False))
+                            else "该段正在生成中，请稍后再试"
+                        )
                 else:
                     # 无 node_ids 表示整本叶子
-                    raise ChapterBusyError()
+                    raise ChapterBusyError(
+                        "正在终止上一轮生成，请稍后再试"
+                        if bool(getattr(job, "cancel_requested", False))
+                        else "该段正在生成中，请稍后再试"
+                    )
             elif job.type == JobType.REWRITE_CHAPTER.value:
                 chapter_id = payload.get("chapter_id")
                 if not chapter_id:
                     continue
                 chapter = self._chapters.get_for_project(project_id, str(chapter_id))
                 if chapter is not None and chapter.outline_node_id in target_node_ids:
-                    raise ChapterBusyError()
+                    raise ChapterBusyError(
+                        "正在终止上一轮生成，请稍后再试"
+                        if bool(getattr(job, "cancel_requested", False))
+                        else "该段正在生成中，请稍后再试"
+                    )
 
     def list_chapters(
         self,
@@ -346,6 +361,22 @@ class ChapterService:
             target_ids = {nid for nid in payload.node_ids if nid in allowed}
         else:
             target_ids = {n.id for n in leaves}
+
+        # 入口与单次生成上限对齐，避免 UI 大档进 Job 后卡 generating
+        from app.integrations.llm.prompts.chapter import CHAPTER_SINGLE_REQUEST_CHAR_CAP
+
+        over = [
+            n
+            for n in leaves
+            if n.id in target_ids and int(n.target_words or 0) > CHAPTER_SINGLE_REQUEST_CHAR_CAP
+        ]
+        if over:
+            sample = "、".join((n.title or "未命名")[:20] for n in over[:3])
+            raise ChapterWriteError(
+                f"有 {len(over)} 个章节目标字数超过单次上限 "
+                f"{CHAPTER_SINGLE_REQUEST_CHAR_CAP}（如「{sample}」），"
+                "请先在目录中拆分子节或调低字数档位后再生成"
+            )
 
         job_payload: dict[str, object] = {}
         if payload.node_ids:
@@ -558,9 +589,18 @@ class ChapterService:
             plan_excerpt = pack_plan
         else:
             plan_excerpt = _slice_plan_for_chapter(plan_src, node.title or "", path)
-        eng_compact = format_chapter_context_compact(ctx_pack, include_plan_section=False)
+        eng_compact = format_chapter_context_compact(
+            ctx_pack, include_plan_section=False, include_l1_direction=False
+        )
+        eng_blocks: list[str] = []
         if eng_compact:
-            plan_excerpt = f"【本章工程上下文】\n{eng_compact}\n\n{plan_excerpt}"
+            eng_blocks.append(f"【本章工程上下文】\n{eng_compact}")
+        if l1_direction:
+            clipped = l1_direction if len(l1_direction) <= 800 else l1_direction[:800] + "…"
+            eng_blocks.append(f"【一级章编写方向】\n{clipped}")
+        if eng_blocks:
+            eng_prefix = "\n\n".join(eng_blocks)
+            plan_excerpt = f"{eng_prefix}\n\n{plan_excerpt}" if plan_excerpt else eng_prefix
         rendered = build_write_assist_rendered(
             field=payload.field,
             node_title=node.title or "未命名",
