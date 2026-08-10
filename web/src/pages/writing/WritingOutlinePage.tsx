@@ -564,15 +564,15 @@ export function WritingOutlinePage() {
 
   const plainTitleById = useMemo(() => {
     const m = new Map<string, string>();
-    for (const n of flattenOutlineNodes(tree)) m.set(n.id, n.title);
+    for (const n of flattenOutlineNodes(displayTree)) m.set(n.id, n.title);
     return m;
-  }, [tree]);
+  }, [displayTree]);
 
   const levelById = useMemo(() => {
     const m = new Map<string, number>();
-    for (const n of flattenOutlineNodes(tree)) m.set(n.id, n.level);
+    for (const n of flattenOutlineNodes(displayTree)) m.set(n.id, n.level);
     return m;
-  }, [tree]);
+  }, [displayTree]);
 
   const onAddChild = useCallback((parentId: string) => {
     setTree((prev) => addChildNode(prev, parentId));
