@@ -572,6 +572,7 @@ def format_chapter_context_compact(
     *,
     include_plan_section: bool = True,
     include_l1_direction: bool = True,
+    include_hard_facts: bool = True,
 ) -> str:
     """将上下文包压成可嵌入 chapters_payload / 撰写 Prompt 的短文本。"""
     lines: list[str] = []
@@ -591,6 +592,8 @@ def format_chapter_context_compact(
         if key == "plan_section" and not include_plan_section:
             continue
         if key == "l1_direction_md" and not include_l1_direction:
+            continue
+        if key == "hard_facts" and not include_hard_facts:
             continue
         val = str(pack.get(key) or "").strip()
         if key == "l1_direction_md" and len(val) > 600:

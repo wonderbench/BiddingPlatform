@@ -18,7 +18,6 @@ from app.core.db import get_db
 from app.domains.auth.enums import UserRole
 from app.domains.auth.models import User
 from app.domains.chapters.handlers import (
-    KNOWLEDGE_PRIORITY_RULES,
     handle_write_chapters,
 )
 from app.domains.chapters.models import Chapter, ChapterKnowledgeEvidence
@@ -244,7 +243,6 @@ def test_write_persists_evidence_matching_prompt_fragments(
 
         assert captured
         user_content = next(m.content for m in captured[0] if m.role == "user")
-        assert KNOWLEDGE_PRIORITY_RULES.split("\n")[0] in user_content
         assert "流水施工" in user_content
         # Prompt 片段与证据一致：证据摘录应出现在 Prompt 知识区
         for row in rows:

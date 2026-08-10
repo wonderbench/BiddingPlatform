@@ -1234,7 +1234,7 @@ export function writeChapters(
 export function rewriteChapter(
   projectId: string,
   chapterId: string,
-  payload?: { model_ref?: string },
+  payload?: { model_ref?: string; requirements?: string },
 ): Promise<{ job_id: string }> {
   return apiRequest<{ job_id: string }>(`/projects/${projectId}/chapters/${chapterId}/rewrite`, {
     method: 'POST',

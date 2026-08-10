@@ -20,6 +20,7 @@ from app.integrations.llm.prompts.chapter import (
     render_chapter_text_transform,
     render_chapter_write,
     render_chapter_write_assist,
+    resolve_table_policy,
     target_char_bounds,
 )
 from app.integrations.llm.prompts.industry import format_industry_profile_text
@@ -30,6 +31,7 @@ def test_extract_protected_facts_covers_road_standards_and_duration() -> None:
     """道路主场景标准号与工期须命中，避免重写硬事实保护静默失效。"""
     facts = extract_protected_facts(
         "依据 JTG 3432-2024、JTG/T 3610-2019 与 CJJ 1-2008，工期 120天、36个月。"
+        "设置检测点 2座，巡检 5次，响应时限三个工作日。"
     )
     joined = " ".join(sorted(facts))
     assert "JTG 3432-2024" in joined
@@ -37,18 +39,44 @@ def test_extract_protected_facts_covers_road_standards_and_duration() -> None:
     assert "CJJ 1-2008" in joined
     assert "120天" in joined
     assert "36个月" in joined
+    assert "2座" in joined
+    assert "5次" in joined
+    assert "三个工作日" in joined
+
+
+def test_validate_chapter_markdown_bare_leading_title() -> None:
+    title = "质量保障措施"
+    bare = validate_chapter_markdown(
+        f"{title}\n\n拟按计划开展巡检与记录。",
+        title=title,
+        target_words=10,
+    )
+    assert bare.status == "failed"
+    assert "leading_heading_eq_title" in bare.flags
+
+
+def test_format_chapter_context_compact_skips_hard_facts() -> None:
+    from app.domains.plan.chapter_context import format_chapter_context_compact
+
+    pack = {"hard_facts": "工期 120天", "requirements": "须旁站"}
+    assert "硬事实" in format_chapter_context_compact(pack)
+    skipped = format_chapter_context_compact(pack, include_hard_facts=False)
+    assert "硬事实" not in skipped
+    assert "相关需求" in skipped
 
 
 def test_current_versions_after_slice_e() -> None:
-    assert CURRENT["chapter.write"] == "v5"
-    assert CURRENT["chapter.rewrite"] == "v4"
+    assert CURRENT["chapter.write"] == "v6"
+    assert CURRENT["chapter.rewrite"] == "v5"
     assert CURRENT["chapter.write_assist"] == "v2"
     assert CURRENT["chapter.text_transform"] == "v2"
     assert CURRENT["chapter.image_keywords"] == "v2"
     assert CURRENT["knowledge.enrich"] == "v2"
     assert CURRENT["outline.ai_edit"] == "v2"
-    # 上一版仍可解析
+    # 上一版仍可解析（Job 回放）
+    assert get_prompt("chapter.write", "v5").version == "v5"
     assert get_prompt("chapter.write", "v4").version == "v4"
+    assert get_prompt("chapter.rewrite", "v4").version == "v4"
     assert get_prompt("chapter.rewrite", "v3").version == "v3"
 
 
@@ -77,7 +105,7 @@ def test_seven_industry_profiles_in_chapter_write() -> None:
         )
         assert profile is not None
         assert profile.split("\n")[0][:16] in system
-        assert rendered.version == "v5"
+        assert rendered.version == "v6"
         assert rendered.temperature == 0.35
         # 跨行业禁词：非养护 system 不应注入养护专属 Profile 长句
         if industry != EngineeringIndustry.ROAD_MAINTENANCE:
@@ -102,6 +130,39 @@ def test_format_contract_table_chart_image() -> None:
     off = format_contract_from_write_meta({"table": False, "chart": False, "image": False})
     assert "table=false" in off
     assert "chart=false" in off
+    # 缺省 / auto → table=auto 且允许表格
+    auto_empty = format_contract_from_write_meta({})
+    assert "table=auto" in auto_empty
+    assert resolve_table_policy({})[1] is True
+    assert resolve_table_policy({"table": "auto"}) == (
+        resolve_table_policy({})[0],
+        True,
+    )
+    assert resolve_table_policy({"table": False})[1] is False
+    assert resolve_table_policy({"table": True})[1] is True
+    assert "table=false" in resolve_table_policy({"table": "off"})[0]
+    assert "table=true" in resolve_table_policy({"table": "on"})[0]
+
+
+def test_chapter_write_v6_appellation_drops_write_settings_fence() -> None:
+    rendered = render_chapter_write(
+        chapter_path="第一章 / 质量",
+        chapter_title="质量保障",
+        plan_excerpt="规划",
+        tender_context="招文",
+        score_items="评分",
+        write_settings="段落=普通；表格=开",
+        format_contract=format_contract_from_write_meta({}),
+        appellation="监理机构",
+    )
+    system = rendered.messages[0].content
+    user = rendered.messages[1].content
+    assert rendered.version == "v6"
+    assert "监理机构" in system
+    assert "行文规则" in system
+    assert "## 写作设置" not in user
+    assert "write_settings" not in user
+    assert "<write_settings>" not in user
 
 
 def test_target_bounds_and_single_request_cap() -> None:

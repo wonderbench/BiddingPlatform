@@ -10,7 +10,7 @@ import {
   SubnodeOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
-import { App, Button, Collapse, Dropdown, Input, Space, Spin, Splitter, Table, Tooltip, Tree } from 'antd';
+import { Alert, App, Button, Collapse, Dropdown, Input, Space, Spin, Splitter, Table, Tooltip, Tree } from 'antd';
 import type { DataNode, TreeProps } from 'antd/es/tree';
 import { DirectionEditModal } from '../../components/DirectionEditModal';
 import { DirectionsBatchEditModal } from '../../components/DirectionsBatchEditModal';
@@ -81,6 +81,7 @@ import {
   type OutlineDropPosition,
 } from '../../utils/outlineTreeOps';
 import { coerceScoreItems, type ScoreItem } from '../../utils/scoreItems';
+import { schemeCoverageWarnText } from '../../utils/scoreCoverage';
 
 type GenPhase = OutlineGenPhase;
 
@@ -291,6 +292,8 @@ export function WritingOutlinePage() {
   const [previewTree, setPreviewTree] = useState<OutlineNodePublic[]>([]);
   const previewSeqRef = useRef(0);
   const [coverageHint, setCoverageHint] = useState<string | null>(null);
+  const [schemeCoverage, setSchemeCoverage] = useState<number | null>(null);
+  const [unmappedScoreIds, setUnmappedScoreIds] = useState<string[] | null>(null);
   const [previewUnpublished, setPreviewUnpublished] = useState(false);
   const [projectTitle, setProjectTitle] = useState('');
   const [loading, setLoading] = useState(true);
@@ -346,6 +349,12 @@ export function WritingOutlinePage() {
         ? previewTree
         : tree;
 
+  const schemeWarnBanner = useMemo(
+    () => schemeCoverageWarnText(schemeCoverage, unmappedScoreIds, scoreItems),
+    [schemeCoverage, unmappedScoreIds, scoreItems],
+  );
+  const coverageBanner = schemeWarnBanner || coverageHint;
+
   const applyRunSnapshot = useCallback((result: unknown) => {
     if (cancelRequestedRef.current) return;
     const snap = readOutlineRunSnapshot(result, { minSeq: previewSeqRef.current });
@@ -382,6 +391,10 @@ export function WritingOutlinePage() {
       });
       setPreviewTree(snap.nodes.map(toPublic));
       setPreviewUnpublished(true);
+    }
+    if (typeof snap.scheme_coverage === 'number') {
+      setSchemeCoverage(snap.scheme_coverage);
+      setUnmappedScoreIds(snap.unmapped_score_ids ?? null);
     }
     if (snap.coverage_hint) setCoverageHint(snap.coverage_hint);
     else if (typeof snap.leaf_inherited_coverage === 'number' && snap.leaf_inherited_coverage < 0.7) {
@@ -530,9 +543,19 @@ export function WritingOutlinePage() {
           setPreviewDirections([]);
           setPreviewTree([]);
           const cov = readOutlineRunSnapshot(job.result);
-          if (cov.coverage_hint) {
-            setCoverageHint(cov.coverage_hint);
-            message.warning(cov.coverage_hint);
+          if (typeof cov.scheme_coverage === 'number') {
+            setSchemeCoverage(cov.scheme_coverage);
+            setUnmappedScoreIds(cov.unmapped_score_ids ?? null);
+          }
+          const schemeWarn = schemeCoverageWarnText(
+            cov.scheme_coverage,
+            cov.unmapped_score_ids,
+            scoreItems,
+          );
+          if (schemeWarn || cov.coverage_hint) {
+            const hint = schemeWarn || cov.coverage_hint!;
+            setCoverageHint(hint);
+            message.warning(hint);
           } else if (
             typeof cov.leaf_inherited_coverage === 'number' &&
             cov.leaf_inherited_coverage < 0.7
@@ -542,6 +565,8 @@ export function WritingOutlinePage() {
             message.warning(hint);
           } else {
             setCoverageHint(null);
+            setSchemeCoverage(null);
+            setUnmappedScoreIds(null);
             message.success('目录已生成');
           }
         } else if (active.phase === 'directions') {
@@ -969,9 +994,19 @@ export function WritingOutlinePage() {
       setPreviewDirections([]);
       setPreviewTree([]);
       const cov = readOutlineRunSnapshot(job.result);
-      if (cov.coverage_hint) {
-        setCoverageHint(cov.coverage_hint);
-        message.warning(cov.coverage_hint);
+      if (typeof cov.scheme_coverage === 'number') {
+        setSchemeCoverage(cov.scheme_coverage);
+        setUnmappedScoreIds(cov.unmapped_score_ids ?? null);
+      }
+      const schemeWarn = schemeCoverageWarnText(
+        cov.scheme_coverage,
+        cov.unmapped_score_ids,
+        scoreItems,
+      );
+      if (schemeWarn || cov.coverage_hint) {
+        const hint = schemeWarn || cov.coverage_hint!;
+        setCoverageHint(hint);
+        message.warning(hint);
       } else if (
         typeof cov.leaf_inherited_coverage === 'number' &&
         cov.leaf_inherited_coverage < 0.7 &&
@@ -982,6 +1017,8 @@ export function WritingOutlinePage() {
         message.warning(hint);
       } else {
         setCoverageHint(null);
+        setSchemeCoverage(null);
+        setUnmappedScoreIds(null);
         message.success(usePipeline ? '目录与编写方向已生成' : '目录已重新生成');
       }
     } catch (err) {
@@ -1119,7 +1156,9 @@ export function WritingOutlinePage() {
           center={
             <Space direction="vertical" size={4} style={{ width: '100%' }}>
               {/* 黄灯仅观测提示，不得替换操作区 */}
-              {coverageHint ? <div className="meta">{coverageHint}</div> : null}
+              {coverageBanner ? (
+                <Alert type="warning" showIcon message={coverageBanner} banner />
+              ) : null}
               {watching ? (
                 <JobProgressHint
                   text={statusHint || '目录生成中…'}

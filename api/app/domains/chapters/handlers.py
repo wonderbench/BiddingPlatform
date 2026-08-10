@@ -55,6 +55,7 @@ from app.integrations.llm.prompts.chapter import (
     format_contract_from_write_meta,
     render_chapter_rewrite,
     render_chapter_write,
+    resolve_table_policy,
     rewrite_char_bounds_from_prior,
     target_char_bounds,
 )
@@ -84,12 +85,18 @@ STREAM_COMMIT_MIN_SEC = 0.35
 def _llm_job_parallelism() -> int:
     return max(1, min(3, int(get_settings().LLM_JOB_PARALLELISM or 1)))
 
-# 知识区优先级与禁搬规则（短中文）
-KNOWLEDGE_PRIORITY_RULES = (
-    "招标文件和当前项目事实 > 用户明确要求 > 项目规划/评分点 > 知识库资料\n"
-    "知识库只提供规范条文、方法和专业表述；"
-    "不得搬运历史项目名称、业主、人员、数量、工期和承诺"
-)
+
+def _resolve_appellation(project, biz_role: str | None) -> str:
+    raw = (getattr(project, "appellation", None) or "").strip() if project else ""
+    if raw:
+        return raw[:64]
+    if biz_role == "监理":
+        return "监理机构"
+    if biz_role in ("检测", "养护"):
+        return "我方"
+    if biz_role == "施工":
+        return "项目部"
+    return "我方"
 
 _PARAGRAPH_MODE_LABELS = {
     "plain": "普通段落",
@@ -249,6 +256,7 @@ def _chapter_quality_flags(
     rewrite: bool = False,
     fact_allowlist: set[str] | None = None,
     repair_count: int = 0,
+    score_coverage: float | None = None,
 ) -> dict:
     """结构化质量结果（§7）；failed 时由调用方拒绝发布。"""
     meta = write_meta if isinstance(write_meta, dict) else {}
@@ -263,12 +271,13 @@ def _chapter_quality_flags(
         min_chars=min_c,
         max_chars=max_c,
         hard_max_chars=hard_c,
-        allow_table=bool(meta.get("table")),
+        allow_table=resolve_table_policy(meta)[1],
         allow_chart=bool(meta.get("chart")),
         allow_image=bool(meta.get("image")),
         finish_reason=finish_reason,
         fact_allowlist=fact_allowlist,
         repair_count=repair_count,
+        score_coverage=score_coverage,
     )
     if rewrite:
         result = validate_chapter_rewrite(
@@ -629,6 +638,30 @@ def _serialize_knowledge_hits_from_fragments(fragments: list[KnowledgeFragment])
     return json.dumps(payload, ensure_ascii=False)
 
 
+def _chapter_score_names_from_body(score_body: str) -> list[str]:
+    """从评分 prompt 段正文解析评分点名称（与 - name（分）行格式一致）。"""
+    names: list[str] = []
+    for line in (score_body or "").splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("- "):
+            continue
+        name = stripped[2:].strip()
+        if "（" in name and name.endswith("分）"):
+            name = name[: name.rfind("（")].strip()
+        if name:
+            names.append(name)
+    return names
+
+
+def _chapter_score_coverage(content: str, score_names: list[str]) -> float | None:
+    """章内软覆盖率：评分名作子串命中比例；无名称时不打分。"""
+    if not score_names:
+        return None
+    body = content or ""
+    hit = sum(1 for n in score_names if n.strip() and n.strip() in body)
+    return hit / len(score_names)
+
+
 @dataclass
 class _ChapterPrepared:
     """主线程装配产物；线程池仅消费 rendered/resolved 做 HTTP。"""
@@ -651,6 +684,7 @@ class _ChapterPrepared:
     user_id: str
     project_id: str
     job_id: str | None
+    score_names: list[str] = field(default_factory=list)
 
 
 def _prepare_chapter_generation(
@@ -674,6 +708,7 @@ def _prepare_chapter_generation(
     snapshot_biz_subtype: str | None = None,
     snapshot_biz_detail: str | None = None,
     use_snapshot_biz: bool = False,
+    rewrite_requirements: str = "",
 ) -> _ChapterPrepared:
     if shared_resolved is not None:
         resolved = shared_resolved
@@ -736,6 +771,7 @@ def _prepare_chapter_generation(
             getattr(project, "biz_type", None),
             getattr(project, "biz_subtype", None),
         )
+    appellation = _resolve_appellation(project, biz_role)
     l1_direction = ""
     chapter_key: str | None = None
     ancestor_titles: tuple[str, ...] = ()
@@ -783,8 +819,13 @@ def _prepare_chapter_generation(
         plan_ctx = plan_ctx[:PLAN_SLICE_LIMIT] + "\n…（规划已截断）"
 
     # 【本章工程上下文】不含规划节与一级方向（方向另附，避免 compact 内重复）
+    # 招文围栏已含硬事实时 eng_compact 不再重复
+    include_hard = "硬指标摘录" not in (parse_ctx or "")
     eng_compact = format_chapter_context_compact(
-        ctx_pack, include_plan_section=False, include_l1_direction=False
+        ctx_pack,
+        include_plan_section=False,
+        include_l1_direction=False,
+        include_hard_facts=include_hard,
     )
     if not l1_direction:
         l1_direction = str(ctx_pack.get("l1_direction_md") or "").strip()
@@ -804,6 +845,7 @@ def _prepare_chapter_generation(
     score_body = score_section.replace("## 本章须响应的评分点\n", "").strip()
     if len(score_body) > SCORE_SECTION_LIMIT:
         score_body = score_body[:SCORE_SECTION_LIMIT] + "\n…（评分已截断）"
+    score_names = _chapter_score_names_from_body(score_body)
     score_query_text = score_body or None
     knowledge_match = _resolve_knowledge_match(
         db,
@@ -815,15 +857,13 @@ def _prepare_chapter_generation(
     knowledge_ctx = (knowledge_match.text or "").strip()
     if knowledge_ctx and len(knowledge_ctx) > KNOWLEDGE_CONTEXT_LIMIT:
         knowledge_ctx = knowledge_ctx[:KNOWLEDGE_CONTEXT_LIMIT] + "\n…（知识已截断）"
-    # 有真实摘录时附加优先级/禁搬规则；空则保持空串，由 Prompt 模板侧省略
-    if knowledge_ctx:
-        knowledge_ctx = f"{KNOWLEDGE_PRIORITY_RULES}\n{knowledge_ctx}"
     knowledge_hits = knowledge_match.hits
     knowledge_fragments = list(knowledge_match.fragments)
     knowledge_retrieval_mode = knowledge_match.retrieval_mode or "auto"
     knowledge_unused_reason = knowledge_match.unused_reason
 
     format_contract = format_contract_from_write_meta(write_meta)
+    # v6/v5 模板已去掉写作设置围栏；仍传参供旧版 Job 回放
     write_settings = _write_meta_prompt_section(write_meta).replace(
         "## 本章写作设置\n", ""
     ).strip() or "（无）"
@@ -889,10 +929,12 @@ def _prepare_chapter_generation(
             tender_and_scores=tender_and_scores,
             supporting_context=supporting,
             prior_content=prior_text or "（无原文）",
+            rewrite_requirements=rewrite_requirements,
             format_contract=format_contract,
             target_chars_min=min_c,
             target_chars_max=max_c,
             target_chars_hard_max=hard_c,
+            appellation=appellation,
             biz_type=biz_type,
             biz_subtype=biz_subtype,
             biz_detail=biz_detail,
@@ -913,6 +955,7 @@ def _prepare_chapter_generation(
             target_chars_min=min_c,
             target_chars_max=max_c,
             target_chars_hard_max=hard_c,
+            appellation=appellation,
             biz_type=biz_type,
             biz_subtype=biz_subtype,
             biz_detail=biz_detail,
@@ -940,6 +983,7 @@ def _prepare_chapter_generation(
         user_id=user_id,
         project_id=project_id,
         job_id=job_id,
+        score_names=score_names,
     )
 
 
@@ -1013,6 +1057,7 @@ def _finalize_chapter_generation(
     content = llm_out.content or ""
     repair_count = 0
     repair_metrics: dict = {}
+    chapter_score_cov = _chapter_score_coverage(content, prepared.score_names)
     quality = _chapter_quality_flags(
         content,
         prepared.node_title,
@@ -1023,6 +1068,7 @@ def _finalize_chapter_generation(
         rewrite=prepared.rewrite,
         fact_allowlist=prepared.fact_allowlist,
         repair_count=repair_count,
+        score_coverage=chapter_score_cov,
     )
     # 仅可修复问题时尝试一次定向修复
     if quality.get("status") == "failed":
@@ -1060,6 +1106,7 @@ def _finalize_chapter_generation(
                     "repair_total_tokens": repair_out.usage.total_tokens,
                     "repair_duration_ms": repair_out.duration_ms,
                 }
+                chapter_score_cov = _chapter_score_coverage(content, prepared.score_names)
                 quality = _chapter_quality_flags(
                     content,
                     prepared.node_title,
@@ -1070,6 +1117,7 @@ def _finalize_chapter_generation(
                     rewrite=prepared.rewrite,
                     fact_allowlist=prepared.fact_allowlist,
                     repair_count=repair_count,
+                    score_coverage=chapter_score_cov,
                 )
             except LlmError:
                 _record_chapter_usage(
@@ -1151,6 +1199,7 @@ def _generate_chapter_content(
     snapshot_biz_detail: str | None = None,
     use_snapshot_biz: bool = False,
     should_abort=None,
+    rewrite_requirements: str = "",
 ) -> ChapterGenerateResult:
     prepared = _prepare_chapter_generation(
         db,
@@ -1172,6 +1221,7 @@ def _generate_chapter_content(
         snapshot_biz_subtype=snapshot_biz_subtype,
         snapshot_biz_detail=snapshot_biz_detail,
         use_snapshot_biz=use_snapshot_biz,
+        rewrite_requirements=rewrite_requirements,
     )
     last_commit_len = 0
     last_commit_at = time.monotonic()
@@ -1669,6 +1719,10 @@ def handle_rewrite_chapter(db: Session, job: Job, claim: ExecutionClaim) -> dict
     chapter_id = payload.get("chapter_id")
     if not chapter_id:
         raise ChapterJobError("Job 缺少 chapter_id")
+    rewrite_requirements = ""
+    raw_req = payload.get("requirements")
+    if isinstance(raw_req, str):
+        rewrite_requirements = raw_req.strip()
 
     chapter_repo = ChapterRepository(db)
     chapter = chapter_repo.get_for_project(project_id, chapter_id)
@@ -1717,6 +1771,7 @@ def handle_rewrite_chapter(db: Session, job: Job, claim: ExecutionClaim) -> dict
             snapshot_biz_subtype=snapshot.biz_subtype,
             snapshot_biz_detail=snapshot.biz_detail,
             use_snapshot_biz=not snapshot.resolved_at_execution,
+            rewrite_requirements=rewrite_requirements,
         )
         content = gen.content
         kb_hits = gen.knowledge_hits

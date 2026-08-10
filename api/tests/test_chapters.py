@@ -366,7 +366,8 @@ def test_generate_chapter_injects_write_meta(
     assert captured_messages
     system_content = next(m.content for m in captured_messages[0] if m.role == "system")
     user_content = next(m.content for m in captured_messages[0] if m.role == "user")
-    assert "写作设置" in user_content
+    # v6 已去掉写作设置围栏；用户要求与格式契约仍须注入
+    assert "## 写作设置" not in user_content
     assert "突出工期保障" in system_content or "突出工期保障" in user_content
     assert "写清人员配置" in system_content or "写清人员配置" in user_content
     assert "paragraph_mode=titled" in system_content
@@ -398,6 +399,36 @@ def test_start_write_node_busy_when_generating(client: TestClient) -> None:
     body = busy.json()
     assert body["code"] == 40963
     assert "生成中" in body["message"]
+
+
+def test_start_rewrite_payload_includes_requirements(client: TestClient) -> None:
+    import json
+
+    from app.domains.jobs.models import Job
+
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id, _parent_id, _leaf_id = _seed_outline_leaves(client, headers)
+    listed = client.get(f"/api/v1/projects/{project_id}/chapters", headers=headers)
+    chapter_id = listed.json()["data"]["chapters"][0]["id"]
+
+    resp = client.post(
+        f"/api/v1/projects/{project_id}/chapters/{chapter_id}/rewrite",
+        headers=headers,
+        json={"requirements": "  本次突出工期闭环  "},
+    )
+    assert resp.status_code == 200
+    job_id = resp.json()["data"]["job_id"]
+
+    SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
+    session: Session = SessionLocal()
+    try:
+        job = session.get(Job, job_id)
+        assert job is not None
+        payload = json.loads(job.payload_json or "{}")
+        assert payload.get("requirements") == "本次突出工期闭环"
+        assert "require" not in payload
+    finally:
+        session.close()
 
 
 def test_write_assist_direction_mocked_llm(

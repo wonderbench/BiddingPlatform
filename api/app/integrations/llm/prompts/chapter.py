@@ -194,6 +194,118 @@ CHAPTER_REWRITE_V4 = PromptSpec(
     industry_mode="full",
 )
 
+# ─── chapter.write v6 / chapter.rewrite v5（行文质量 + 称谓）───
+
+_CHAPTER_WRITE_V6_BODY = """你是投标技术文件正文撰写专家。请根据本章路径、相关规划、招文事实、评分点和知识资料撰写本章正文。
+
+只输出本章中文 Markdown 正文，不要解释、前言、JSON 或代码围栏。
+
+事实与响应规则：
+1. 招文事实优先于规划和知识资料；知识资料只能提供表达和通用做法，不能覆盖招文，其中的业绩、参数不得当成本项目事实直接引用；
+2. 不得编造人数、数量、频次、距离、时限、设备、业绩、资质、标准号或报价、折扣等商务值；
+3. 招文未明确但属于拟实施方案的内容，使用“拟、计划、将”等方案口吻，不得伪装成招文硬性要求；反过来，招文提出的要求也只写为响应方案，不得改写成“我方已具备、已承诺”的既成事实；
+4. 本章有评分点时，每个评分点都应有可定位的响应段落，按“要求—措施—责任—记录或验收证据”自然响应，不得遗漏关键要求，也不要机械重复四个标签；评分细则只给出方向而未明确数值时，不得擅自补出人员数量、响应时限或服务频次等具体承诺；
+5. 措施、资源、指标和验收之间应能互相支撑，不写所述方法无法支撑的结论；不用“全面、领先、显著、高效”等无信息拔高词替代实施说明；
+6. 保持当前行业角色边界，不在无关章节重复项目概况；
+7. 不输出“以下内容供参考、作为AI、请结合实际调整”等元话语，不把内部资料编号、来源标记或推理过程写入正文。
+
+格式规则：
+1. 不重复输出与章节标题相同的标题，不使用 # 或 ##；
+2. 严格遵守下列段落、文风和媒体规则：
+{{format_contract}}
+3. 篇幅按去空白字符计数，控制在 {{target_chars_min}}–{{target_chars_max}}；硬上限 {{target_chars_hard_max}}；
+4. 内容不足时补充可执行动作、责任、检查、记录和异常闭环，不用同义句注水。
+
+行文规则：
+1. 首段第一句直接给出本章的对象、动作或结论；禁止以“X是保障/落实Y的基础、核心、关键环节”句式开场，禁止在首段复述项目名称、范围、地市清单等概况；
+2. 优先写可核验的具体内容：频次、时限、数量、岗位、工序、验收标准；招文已给数值的照录并给出针对性的落实做法，未给数值的写清动作和判断条件而非态度；每章至少一处体现“针对本项目××特点/要求，因此采取……”的对应关系；
+3. 全章按“做什么—怎么做—谁负责—留什么记录”推进，背景铺垫不超过全章 5%；相邻段落避免相同的开头词与收尾句式；
+4. 评分点响应须紧扣评分细则原文：细则中的关键词应在响应段落中显性出现；篇幅不足时沿本章评分维度细化措施、频次和记录，不得向无关话题扩展；按评分点类型组织：方案类先方法后资源，管理类先制度后流程，保障类先资源后启用条件，不逐点套用同一骨架；
+5. 当内容含多项并列措施、参数对照或职责分工时，用一个表格总结收拢，替代冗长罗列；全文自称统一使用「{{appellation}}」。"""
+
+_CHAPTER_WRITE_V6_USER = """## 章节路径
+{{chapter_path_fenced}}
+
+## 章节标题
+{{chapter_title_fenced}}
+
+## 本章相关规划
+{{plan_excerpt_fenced}}
+
+## 本章相关招文事实与摘录
+{{tender_context_fenced}}
+
+## 本章须响应的评分点
+{{score_items_fenced}}
+
+{{knowledge_block}}
+{{user_requirements_block}}
+
+请撰写本章正文。"""
+
+_CHAPTER_REWRITE_V5_BODY = """你是投标技术文件正文重写专家。请在原章节正文基础上，按本次重写要求修正结构、专业表达、评分响应和篇幅。
+
+只输出完整的替换后 Markdown 正文，不要输出修改说明、差异对比、前言、JSON 或代码围栏。
+
+规则：
+1. 保留原文中与招文一致的项目名称、编号、金额、期限、标准号和其他硬事实；
+2. 删除或改正与招文矛盾、无依据或跨行业套用的内容；
+3. 只对重写要求涉及的方面作必要调整，不无视原文另起炉灶；
+4. 有评分点时补齐“要求—措施—责任—记录或验收证据”；细则关键词须在响应段落中显性出现；
+5. 不重复章节标题，不使用 # 或 ##；
+6. 遵守以下段落、文风和媒体规则：
+{{format_contract}}
+7. 篇幅控制在 {{target_chars_min}}–{{target_chars_max}}，硬上限 {{target_chars_hard_max}}；
+8. 不得编造新的量化承诺、人员设备、资质业绩或标准号；
+9. 改写只消除冲突、降级无依据断言或恢复有依据口径，不得顺便扩大承诺或为好看而选择更激进的数值；
+10. 首段直接给出对象、动作或结论，禁止空泛开场与概况复述；优先可核验的具体措施、频次、责任与记录；全文自称统一使用「{{appellation}}」。"""
+
+_CHAPTER_REWRITE_V5_USER = """## 章节路径
+{{chapter_path_fenced}}
+
+## 章节标题
+{{chapter_title_fenced}}
+
+## 重写要求
+{{user_requirements_block}}
+
+## 招文事实与评分点
+{{tender_and_scores_fenced}}
+
+## 相关规划与知识资料
+{{supporting_context_fenced}}
+
+## 原章节正文
+{{prior_content_fenced}}
+
+请输出完整的重写后正文。"""
+
+CHAPTER_WRITE_V6 = PromptSpec(
+    key="chapter.write",
+    version="v6",
+    description="章节正文撰写（行文质量 + 称谓 + 三态表格）",
+    system_template="{{common_system_guard}}\n\n" + _CHAPTER_WRITE_V6_BODY,
+    user_template=_CHAPTER_WRITE_V6_USER,
+    output_kind="markdown",
+    temperature=0.35,
+    max_tokens_policy="chapter_default_4800",
+    validator_name="validate_chapter_markdown",
+    industry_mode="full",
+)
+
+CHAPTER_REWRITE_V5 = PromptSpec(
+    key="chapter.rewrite",
+    version="v5",
+    description="章节正文重写（行文质量 + 称谓）",
+    system_template="{{common_system_guard}}\n\n" + _CHAPTER_REWRITE_V5_BODY,
+    user_template=_CHAPTER_REWRITE_V5_USER,
+    output_kind="markdown",
+    temperature=0.3,
+    max_tokens_policy="chapter_default_4800",
+    validator_name="validate_chapter_rewrite",
+    industry_mode="full",
+)
+
 # ─── §6.14 write_assist v2 ───
 
 _WRITE_ASSIST_V2_BODY = """你是投标技术方案写作设置助手。根据当前节点、相关评分点和规划切片，只生成“{{field_label}}”，不是章节正文。
@@ -292,16 +404,18 @@ CHAPTER_IMAGE_KEYWORDS_V2 = PromptSpec(
 SPECS: dict[tuple[str, str], PromptSpec] = {
     ("chapter.write", "v4"): CHAPTER_WRITE_V4,
     ("chapter.write", "v5"): CHAPTER_WRITE_V5,
+    ("chapter.write", "v6"): CHAPTER_WRITE_V6,
     ("chapter.rewrite", "v3"): CHAPTER_REWRITE_V3,
     ("chapter.rewrite", "v4"): CHAPTER_REWRITE_V4,
+    ("chapter.rewrite", "v5"): CHAPTER_REWRITE_V5,
     ("chapter.write_assist", "v2"): CHAPTER_WRITE_ASSIST_V2,
     ("chapter.text_transform", "v2"): CHAPTER_TEXT_TRANSFORM_V2,
     ("chapter.image_keywords", "v2"): CHAPTER_IMAGE_KEYWORDS_V2,
 }
 
 CURRENT: dict[str, str] = {
-    "chapter.write": "v5",
-    "chapter.rewrite": "v4",
+    "chapter.write": "v6",
+    "chapter.rewrite": "v5",
     "chapter.write_assist": "v2",
     "chapter.text_transform": "v2",
     "chapter.image_keywords": "v2",
@@ -343,6 +457,41 @@ def _fill(template: str, **kwargs: str) -> str:
     return out
 
 
+_TABLE_ON_CONTRACT = (
+    "table=true：只在确有比较或清单价值时输出至多一个合法 GFM 表格，"
+    "默认不超过 6 列、20 行；单元格使用短语，表中数字仍须有事实依据；不用表格替代应有论述。"
+)
+_TABLE_OFF_CONTRACT = "table=false：不输出表格。"
+_TABLE_AUTO_CONTRACT = (
+    "table=auto：当内容含多项并列措施、参数对照或职责分工时，可用一个合法 GFM 表格总结收拢；"
+    "否则不用表格；表格默认不超过 6 列、20 行，单元格使用短语，表中数字须有事实依据。"
+)
+
+
+def resolve_table_policy(meta: dict[str, Any] | None) -> tuple[str, bool]:
+    """三态表格策略 → (format_contract 片段, allow_table)。
+
+    缺省 / "auto" → auto（允许）；True / "on" → on；False / "off" → off。
+    """
+    data = meta if isinstance(meta, dict) else {}
+    raw = data.get("table", "auto")
+    if isinstance(raw, str):
+        token = raw.strip().lower()
+    elif raw is True:
+        token = "on"
+    elif raw is False:
+        token = "off"
+    elif raw is None:
+        token = "auto"
+    else:
+        token = "auto"
+    if token in ("on", "true", "1"):
+        return _TABLE_ON_CONTRACT, True
+    if token in ("off", "false", "0"):
+        return _TABLE_OFF_CONTRACT, False
+    return _TABLE_AUTO_CONTRACT, True
+
+
 def format_contract_from_write_meta(meta: dict[str, Any] | None) -> str:
     """按 write_meta 渲染可信 format_contract（§6.10）。"""
     data = meta if isinstance(meta, dict) else {}
@@ -351,13 +500,8 @@ def format_contract_from_write_meta(meta: dict[str, Any] | None) -> str:
     lines.append(_PARAGRAPH_CONTRACT.get(paragraph_mode, _PARAGRAPH_CONTRACT["plain"]))
     writing_style = str(data.get("writing_style") or "general").strip() or "general"
     lines.append(_STYLE_CONTRACT.get(writing_style, _STYLE_CONTRACT["general"]))
-    if data.get("table"):
-        lines.append(
-            "table=true：只在确有比较或清单价值时输出至多一个合法 GFM 表格，"
-            "默认不超过 6 列、20 行；单元格使用短语，表中数字仍须有事实依据；不用表格替代应有论述。"
-        )
-    else:
-        lines.append("table=false：不输出表格。")
+    table_line, _allow = resolve_table_policy(data)
+    lines.append(table_line)
     if data.get("chart"):
         lines.append(
             "chart=true：不生成 Mermaid 或虚构图形，只输出一处“【图表建议：名称｜数据维度｜数据来源】”。"
@@ -465,6 +609,7 @@ def render_chapter_write(
     target_chars_min: int = 0,
     target_chars_max: int = 0,
     target_chars_hard_max: int = 0,
+    appellation: str = "我方",
     biz_type: str | None = None,
     biz_subtype: str | None = None,
     biz_detail: str | None = None,
@@ -490,6 +635,7 @@ def render_chapter_write(
         target_chars_min=str(target_chars_min or "（按内容完整为准）"),
         target_chars_max=str(target_chars_max or "（按内容完整为准）"),
         target_chars_hard_max=str(target_chars_hard_max or "（按内容完整为准）"),
+        appellation=(appellation or "我方").strip() or "我方",
     )
     tokens = max_tokens or chapter_max_tokens_for_chars(int(target_chars_max or 0) or 2400)
 
@@ -558,6 +704,7 @@ def render_chapter_rewrite(
     target_chars_min: int = 0,
     target_chars_max: int = 0,
     target_chars_hard_max: int = 0,
+    appellation: str = "我方",
     biz_type: str | None = None,
     biz_subtype: str | None = None,
     biz_detail: str | None = None,
@@ -582,6 +729,7 @@ def render_chapter_rewrite(
         target_chars_min=str(target_chars_min or "（按原文相近）"),
         target_chars_max=str(target_chars_max or "（按原文相近）"),
         target_chars_hard_max=str(target_chars_hard_max or "（按原文相近）"),
+        appellation=(appellation or "我方").strip() or "我方",
     )
     tokens = max_tokens or chapter_max_tokens_for_chars(int(target_chars_max or 0) or 2400)
 
