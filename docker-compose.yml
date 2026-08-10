@@ -29,4 +29,6 @@ services:
       ALLOW_DEMO_SEED_USERS: "true"
       JOB_WORKER_PROCESSES: "2"
       JOB_WORKER_IDLE_SLEEP_SEC: "0.2"
+      # Job 内 LLM HTTP 并行度（默认 2，上限代码侧钳到 3）
+      LLM_JOB_PARALLELISM: "2"
     command: uv run python -m app.worker

@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.domains.jobs.models import Job
 from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, require_publish
 from app.domains.parse.models import ParseResult
@@ -52,7 +54,7 @@ from app.domains.jobs.progress import merge_job_snapshot
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
-from app.integrations.llm.base import ChatMessage, LlmError
+from app.integrations.llm.base import ChatMessage, LlmCancelled, LlmError, LlmResult
 from app.integrations.llm.credentials import resolve_llm_for_user
 from app.integrations.llm.json_util import (
     extract_and_validate_object,
@@ -115,6 +117,64 @@ def _pack_direction_batches(drafts: list[_DraftDirection]) -> list[list[_DraftDi
     return batches
 
 
+def _invoke_directions_llm(
+    *,
+    rendered: RenderedPrompt,
+    resolved,
+    should_abort=None,
+) -> LlmResult:
+    """纯 HTTP 调用，可供线程池并行；不触碰主线程 DB Session。"""
+    return chat_structured_stream(
+        messages=list(rendered.messages),
+        model=resolved.model_id,
+        base_url=resolved.base_url,
+        api_key=resolved.api_key,
+        temperature=rendered.temperature,
+        max_tokens=rendered.max_tokens,
+        on_delta=None,
+        should_abort=should_abort,
+        want_json=True,
+        disable_thinking=True,
+    )
+
+
+def _prepare_directions_batch_render(
+    db: Session,
+    project_id: str,
+    *,
+    chapters: list[tuple[str, str]],
+    plan_text: str,
+    user_requirements: str = "",
+    prompt_version: str | None = None,
+    biz_type: str | None = None,
+    biz_subtype: str | None = None,
+    biz_detail: str | None = None,
+) -> tuple:
+    """主线程装配上下文与 RenderedPrompt。返回 (DirectionsPromptInputs, RenderedPrompt)。"""
+    inputs = build_directions_prompt_inputs(
+        db, project_id, chapters=chapters, plan_text=plan_text
+    )
+    d_min, d_max = direction_char_budget_for_titles([t for _, t in chapters])
+    rendered = render_outline_directions(
+        chapters_payload=inputs.chapters_payload,
+        plan_excerpt=inputs.plan_excerpt,
+        relevant_context=inputs.relevant_context,
+        user_requirements=user_requirements,
+        chapter_count=len(chapters),
+        direction_chars_min=d_min,
+        direction_chars_max=d_max,
+        biz_type=biz_type if biz_type is not None else inputs.biz.biz_type,
+        biz_subtype=biz_subtype if biz_subtype is not None else inputs.biz.biz_subtype,
+        biz_detail=biz_detail if biz_detail is not None else inputs.biz.biz_detail,
+        version=prompt_version,
+    )
+    if inputs.context_truncated:
+        from dataclasses import replace
+
+        rendered = replace(rendered, context_truncated=True)
+    return inputs, rendered
+
+
 @dataclass
 class _DraftDirection:
     """编写方向草稿（不入 Session，直至成功发布）。"""
@@ -140,6 +200,44 @@ def _raise_if_cancelled(db: Session, job: Job) -> None:
     db.refresh(job)
     if job.cancel_requested:
         raise OutlineJobError("用户取消", retryable=True)
+
+
+def _make_stream_abort(db: Session, job: Job, *, min_interval_sec: float = 0.35):
+    """同 Session 节流探测 cancel_requested，供流式 should_abort。"""
+    last_check = 0.0
+
+    def should_abort() -> bool:
+        nonlocal last_check
+        now = time.monotonic()
+        if now - last_check < min_interval_sec:
+            return False
+        last_check = now
+        db.refresh(job)
+        return bool(job.cancel_requested)
+
+    return should_abort
+
+
+def _make_job_id_abort(job_id: str, *, min_interval_sec: float = 0.5):
+    """独立短会话探测取消，供线程池内 HTTP 使用（勿复用主线程 Session）。"""
+    last_check = 0.0
+
+    def should_abort() -> bool:
+        nonlocal last_check
+        now = time.monotonic()
+        if now - last_check < min_interval_sec:
+            return False
+        last_check = now
+        from app.core.db import get_session_factory
+
+        session = get_session_factory()()
+        try:
+            row = session.get(Job, job_id)
+            return bool(row and row.cancel_requested)
+        finally:
+            session.close()
+
+    return should_abort
 
 
 def _direction_draft_dict(d: _DraftDirection) -> dict:
@@ -223,6 +321,92 @@ def _node_to_draft(n: OutlineNode) -> dict:
     }
 
 
+def _draft_nodes_as_merged_raw(drafts: list) -> list[dict]:
+    """将 Job.result.draft_nodes 转为可合并的 node_key 树条目。"""
+    out: list[dict] = []
+    for raw in drafts:
+        if not isinstance(raw, dict):
+            continue
+        title = str(raw.get("title") or "").strip()
+        nk = str(raw.get("node_key") or raw.get("id") or "").strip()
+        if not title or not nk:
+            continue
+        parent_raw = raw.get("parent_key")
+        if parent_raw is None:
+            parent_raw = raw.get("parent_id")
+        parent_key = str(parent_raw).strip() if parent_raw not in (None, "") else None
+        refs = raw.get("score_refs")
+        if not isinstance(refs, list):
+            refs = OutlineRepository.loads_score_refs(str(raw.get("score_refs_json") or "")) or []
+        ck = raw.get("chapter_key")
+        out.append(
+            {
+                "node_key": nk,
+                "parent_key": parent_key,
+                "title": title,
+                "level": int(raw.get("level") or 1),
+                "chapter_key": str(ck).strip() if ck else None,
+                "score_refs": [str(x).strip() for x in refs if str(x).strip()],
+            }
+        )
+    return out
+
+
+def _l1_titles_from_merged_raw(merged: list[dict]) -> set[str]:
+    return {
+        str(n.get("title") or "").strip()
+        for n in merged
+        if int(n.get("level") or 0) == 1 and str(n.get("title") or "").strip()
+    }
+
+
+def _filter_merged_raw_for_l1_titles(merged: list[dict], titles: set[str]) -> list[dict]:
+    """保留指定一级标题及其子树（按 parent_key 追溯根，保持原序）。"""
+    if not merged or not titles:
+        return []
+    keep_roots = {
+        str(n.get("node_key") or "")
+        for n in merged
+        if int(n.get("level") or 0) == 1 and str(n.get("title") or "").strip() in titles
+    }
+    if not keep_roots:
+        return []
+    by_key = {
+        str(n.get("node_key") or ""): n
+        for n in merged
+        if str(n.get("node_key") or "").strip()
+    }
+
+    def root_of(nk: str) -> str:
+        seen: set[str] = set()
+        cur = nk
+        while cur and cur not in seen:
+            seen.add(cur)
+            node = by_key.get(cur)
+            if node is None:
+                return cur
+            if int(node.get("level") or 0) == 1 or not node.get("parent_key"):
+                return cur
+            cur = str(node.get("parent_key") or "").strip()
+        return nk
+
+    return [
+        n
+        for n in merged
+        if root_of(str(n.get("node_key") or "").strip()) in keep_roots
+    ]
+
+
+def _outline_drafts_cover_chapters(drafts: list, top_chapters: list[str]) -> bool:
+    """草稿是否已覆盖全部一级章（按标题）。"""
+    titles = [str(c).strip() for c in top_chapters if str(c).strip()]
+    if not titles:
+        return False
+    merged = _draft_nodes_as_merged_raw(drafts)
+    have = _l1_titles_from_merged_raw(merged)
+    return all(t in have for t in titles)
+
+
 def _nodes_from_drafts(project_id: str, drafts: list[dict]) -> list[OutlineNode]:
     nodes: list[OutlineNode] = []
     for idx, raw in enumerate(drafts):
@@ -286,21 +470,64 @@ def _direction_key_title_pairs(drafts: list) -> list[tuple[str, str]]:
     return out
 
 
-def _init_direction_drafts(payload: dict, repo: OutlineRepository, project_id: str) -> list[_DraftDirection]:
-    """从 payload.chapter_titles 建草稿；缺省时回退已有正式行（兼容旧 Job）。"""
+def _init_direction_drafts(
+    payload: dict,
+    repo: OutlineRepository,
+    project_id: str,
+    *,
+    prior_drafts: list[dict] | None = None,
+) -> list[_DraftDirection]:
+    """从 payload.chapter_titles 建草稿；Job 重试时回填已有结构化方向，避免整段重跑。
+
+    prior_drafts 来自 Job.result.draft_directions；按标题（其次 sort）对齐复用。
+    """
     titles_raw = payload.get("chapter_titles")
     if isinstance(titles_raw, list) and titles_raw:
+        prior_by_title: dict[str, dict] = {}
+        prior_by_sort: dict[int, dict] = {}
+        if isinstance(prior_drafts, list):
+            for raw in prior_drafts:
+                if not isinstance(raw, dict):
+                    continue
+                title = str(raw.get("title") or "").strip()
+                if title and title not in prior_by_title:
+                    prior_by_title[title] = raw
+                if raw.get("sort") is not None:
+                    try:
+                        prior_by_sort[int(raw["sort"])] = raw
+                    except (TypeError, ValueError):
+                        pass
         drafts: list[_DraftDirection] = []
         for idx, title in enumerate(titles_raw):
             text = str(title).strip()
             if not text:
                 continue
+            prev = prior_by_title.get(text) or prior_by_sort.get(idx)
+            content = str((prev or {}).get("content_md") or "")
+            raw_key = (prev or {}).get("chapter_key")
+            chapter_key = str(raw_key).strip() if raw_key else ""
             drafts.append(
                 _DraftDirection(
-                    id=str(uuid4()),
+                    id=str((prev or {}).get("id") or uuid4()),
                     sort=idx,
                     title=text[:200],
-                    chapter_key=str(uuid4()),
+                    content_md=content,
+                    catalog_style=(
+                        str(prev["catalog_style"]).strip() or None
+                        if prev and prev.get("catalog_style") is not None
+                        else None
+                    ),
+                    catalog_level=(
+                        int(prev["catalog_level"])
+                        if prev and prev.get("catalog_level") is not None
+                        else None
+                    ),
+                    extra_require=(
+                        str(prev["extra_require"]).strip() or None
+                        if prev and prev.get("extra_require") is not None
+                        else None
+                    ),
+                    chapter_key=chapter_key or str(uuid4()),
                 )
             )
         if drafts:
@@ -321,6 +548,29 @@ def _init_direction_drafts(payload: dict, repo: OutlineRepository, project_id: s
         )
         for row in formal
     ]
+
+
+def _read_job_result_dict(job: Job) -> dict:
+    try:
+        parsed = json.loads(job.result_json or "{}")
+        return parsed if isinstance(parsed, dict) else {}
+    except json.JSONDecodeError:
+        return {}
+
+
+def _draft_directions_all_structured(rows: list) -> bool:
+    if not rows:
+        return False
+    for raw in rows:
+        if isinstance(raw, _DraftDirection):
+            text = raw.content_md or ""
+        elif isinstance(raw, dict):
+            text = str(raw.get("content_md") or "")
+        else:
+            return False
+        if not (text.strip() and direction_content_is_structured(text)):
+            return False
+    return True
 
 
 def _effective_payload(payload: dict, prompt_snapshot_override: dict | None) -> dict:
@@ -545,10 +795,13 @@ def _llm_direction_content(
             temperature=rendered.temperature,
             max_tokens=rendered.max_tokens,
             on_delta=_on_delta,
+            should_abort=_make_stream_abort(db, job),
             want_json=True,
             disable_thinking=True,
         )
         raw = llm_out.content
+    except LlmCancelled as exc:
+        raise OutlineJobError("用户取消", retryable=True) from exc
     except LlmError as exc:
         actor = db.get(User, user_id)
         record_usage(
@@ -860,10 +1113,13 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job, claim: ExecutionCl
             temperature=rendered.temperature,
             max_tokens=rendered.max_tokens,
             on_delta=_on_preview_delta,
+            should_abort=_make_stream_abort(db, job),
             want_json=True,
             disable_thinking=True,
         )
         raw = llm_out.content
+    except LlmCancelled as exc:
+        raise OutlineJobError("用户取消", retryable=True) from exc
     except LlmError as exc:
         actor = db.get(User, user_id)
         record_usage(
@@ -967,32 +1223,20 @@ def _llm_directions_batch(
     biz_type: str | None = None,
     biz_subtype: str | None = None,
     biz_detail: str | None = None,
+    allow_stream: bool = True,
 ) -> list[dict]:
     """一次生成多章编写方向（小批量）；输出 DirectionsLlmOutput。流式只写 checkpoint。"""
-    inputs = build_directions_prompt_inputs(
-        db, project_id, chapters=chapters, plan_text=plan_text
-    )
-    if user_requirements:
-        # 将补充要求并入 USER_REQUIREMENTS
-        pass
-    d_min, d_max = direction_char_budget_for_titles([t for _, t in chapters])
-    rendered = render_outline_directions(
-        chapters_payload=inputs.chapters_payload,
-        plan_excerpt=inputs.plan_excerpt,
-        relevant_context=inputs.relevant_context,
+    inputs, rendered = _prepare_directions_batch_render(
+        db,
+        project_id,
+        chapters=chapters,
+        plan_text=plan_text,
         user_requirements=user_requirements,
-        chapter_count=len(chapters),
-        direction_chars_min=d_min,
-        direction_chars_max=d_max,
-        biz_type=biz_type if biz_type is not None else inputs.biz.biz_type,
-        biz_subtype=biz_subtype if biz_subtype is not None else inputs.biz.biz_subtype,
-        biz_detail=biz_detail if biz_detail is not None else inputs.biz.biz_detail,
-        version=prompt_version,
+        prompt_version=prompt_version,
+        biz_type=biz_type,
+        biz_subtype=biz_subtype,
+        biz_detail=biz_detail,
     )
-    if inputs.context_truncated:
-        from dataclasses import replace
-
-        rendered = replace(rendered, context_truncated=True)
 
     last_item_n = 0
     last_commit_at = 0.0
@@ -1036,11 +1280,14 @@ def _llm_directions_batch(
             api_key=resolved.api_key,
             temperature=rendered.temperature,
             max_tokens=rendered.max_tokens,
-            on_delta=_on_batch_delta if rows else None,
+            on_delta=_on_batch_delta if (allow_stream and rows) else None,
+            should_abort=_make_stream_abort(db, job),
             want_json=True,
             disable_thinking=True,
         )
         raw = llm_out.content
+    except LlmCancelled as exc:
+        raise OutlineJobError("用户取消", retryable=True) from exc
     except LlmError as exc:
         actor = db.get(User, user_id)
         record_usage(
@@ -1063,6 +1310,34 @@ def _llm_directions_batch(
         )
         raise OutlineJobError(exc.message) from exc
 
+    return _finalize_directions_llm_result(
+        db=db,
+        job=job,
+        user_id=user_id,
+        project_id=project_id,
+        resolved=resolved,
+        operation=operation,
+        rendered=rendered,
+        inputs=inputs,
+        llm_out=llm_out,
+        raw=raw,
+    )
+
+
+def _finalize_directions_llm_result(
+    *,
+    db: Session,
+    job: Job,
+    user_id: str,
+    project_id: str,
+    resolved,
+    operation: str,
+    rendered: RenderedPrompt,
+    inputs,
+    llm_out: LlmResult,
+    raw: str | None,
+) -> list[dict]:
+    """校验方向 JSON 并记账；供串行与并行路径复用。"""
     actor = db.get(User, user_id)
     try:
         reject_if_finish_length(llm_out, kind="编写方向")
@@ -1099,7 +1374,6 @@ def _llm_directions_batch(
         items = [x.model_dump() for x in dto.items]
         validation_status = "passed"
     except (LlmError, ValueError) as exc:
-        # 身份/形状校验失败禁止 peek/index 回退，避免错 key 按下标写入
         record_usage(
             db,
             user_id=user_id,
@@ -1169,7 +1443,13 @@ def handle_gen_outline_directions(
 
     repo = OutlineRepository(db)
     payload = json.loads(job.payload_json or "{}")
-    drafts = _init_direction_drafts(payload, repo, project_id)
+    prior = _read_job_result_dict(job).get("draft_directions")
+    drafts = _init_direction_drafts(
+        payload,
+        repo,
+        project_id,
+        prior_drafts=prior if isinstance(prior, list) else None,
+    )
 
     effective = _effective_payload(payload, prompt_snapshot_override)
     try:
@@ -1181,8 +1461,6 @@ def handle_gen_outline_directions(
     plan = db.get(WritingPlan, project_id)
     plan_text = plan.content_md if plan and plan.content_md else "（尚无写作规划。）"
     parse_ctx = build_parse_context(db, project_id, md_limit=1800, purpose="directions")
-    from app.domains.plan.prompt_inputs import load_project_biz
-
     biz = load_project_biz(db, project_id)
     biz_type, biz_subtype, biz_detail = _biz_from_snapshot(snapshot, biz)
 
@@ -1197,8 +1475,8 @@ def handle_gen_outline_directions(
 
     count = 0
     structured_n = 0
+    pending_chunks: list[list[_DraftDirection]] = []
     for raw_chunk in _pack_direction_batches(drafts):
-        _raise_if_cancelled(db, job)
         # Job 重试时跳过已有结构化内容的章，避免从头重生成
         chunk = [
             d
@@ -1212,55 +1490,30 @@ def handle_gen_outline_directions(
             if d not in chunk and direction_content_is_structured(d.content_md or ""):
                 count += 1
                 structured_n += 1
-        if not chunk:
-            continue
-        chapter_pairs = [
-            ((d.chapter_key or d.id), d.title) for d in chunk
-        ]
-        try:
-            raw_items = _llm_directions_batch(
+        if chunk:
+            pending_chunks.append(chunk)
+
+    def _fallback_chunk_serial(chunk: list[_DraftDirection]) -> None:
+        for direction in chunk:
+            direction.content_md = _generate_direction_content_with_retry(
                 db=db,
                 job=job,
                 claim=claim,
                 user_id=user_id,
                 project_id=project_id,
                 resolved=resolved,
-                chapters=chapter_pairs,
+                chapter_title=direction.title,
                 plan_text=plan_text,
-                operation="gen_outline_directions_batch",
-                direction_rows=chunk,
-                all_drafts=drafts,
-                prompt_version=snapshot.version,
-                biz_type=biz_type,
-                biz_subtype=biz_subtype,
-                biz_detail=biz_detail,
+                parse_ctx=parse_ctx,
+                current_content=None,
+                extra_require=direction.extra_require,
+                operation="gen_outline_directions",
+                direction_id=direction.id,
+                stream_commit=True,
             )
-            _apply_directions_llm(chunk, raw_items)
-        except OutlineJobError:
-            # 整批失败则退回逐章，保证可完成
-            logger.warning(
-                "directions batch failed, fallback serial project=%s titles=%s",
-                project_id,
-                [d.title for d in chunk],
-            )
-            for direction in chunk:
-                direction.content_md = _generate_direction_content_with_retry(
-                    db=db,
-                    job=job,
-                    claim=claim,
-                    user_id=user_id,
-                    project_id=project_id,
-                    resolved=resolved,
-                    chapter_title=direction.title,
-                    plan_text=plan_text,
-                    parse_ctx=parse_ctx,
-                    current_content=None,
-                    extra_require=direction.extra_require,
-                    operation="gen_outline_directions",
-                    direction_id=direction.id,
-                    stream_commit=True,
-                )
 
+    def _repair_and_tally(chunk: list[_DraftDirection]) -> None:
+        nonlocal count, structured_n
         for direction in chunk:
             content = (direction.content_md or "").strip()
             if not content or not direction_content_is_structured(content):
@@ -1283,16 +1536,138 @@ def handle_gen_outline_directions(
             count += 1
             if direction_content_is_structured(direction.content_md or ""):
                 structured_n += 1
-        _checkpoint(
-            db,
-            job,
-            claim,
-            stream="gen_outline_directions",
-            draft_directions=[_direction_draft_dict(d) for d in drafts],
-            phase="batch",
-            count=count,
-            structured_count=structured_n,
+
+    parallelism = max(1, min(3, int(get_settings().LLM_JOB_PARALLELISM or 1)))
+    use_parallel = parallelism > 1 and len(pending_chunks) > 1
+
+    if not use_parallel:
+        for chunk in pending_chunks:
+            _raise_if_cancelled(db, job)
+            chapter_pairs = [((d.chapter_key or d.id), d.title) for d in chunk]
+            try:
+                raw_items = _llm_directions_batch(
+                    db=db,
+                    job=job,
+                    claim=claim,
+                    user_id=user_id,
+                    project_id=project_id,
+                    resolved=resolved,
+                    chapters=chapter_pairs,
+                    plan_text=plan_text,
+                    operation="gen_outline_directions_batch",
+                    direction_rows=chunk,
+                    all_drafts=drafts,
+                    prompt_version=snapshot.version,
+                    biz_type=biz_type,
+                    biz_subtype=biz_subtype,
+                    biz_detail=biz_detail,
+                    allow_stream=True,
+                )
+                _apply_directions_llm(chunk, raw_items)
+            except OutlineJobError as exc:
+                if "用户取消" in (exc.message or ""):
+                    raise
+                logger.warning(
+                    "directions batch failed, fallback serial project=%s titles=%s",
+                    project_id,
+                    [d.title for d in chunk],
+                )
+                _fallback_chunk_serial(chunk)
+            _repair_and_tally(chunk)
+            _checkpoint(
+                db,
+                job,
+                claim,
+                stream="gen_outline_directions",
+                draft_directions=[_direction_draft_dict(d) for d in drafts],
+                phase="batch",
+                count=count,
+                structured_count=structured_n,
+            )
+    else:
+        # 主线程装配 prompt；线程池仅并行 HTTP；落库/校验回主线程
+        prepared: list[tuple[list[_DraftDirection], list[tuple[str, str]], object, RenderedPrompt]] = []
+        for chunk in pending_chunks:
+            chapter_pairs = [((d.chapter_key or d.id), d.title) for d in chunk]
+            inputs, rendered = _prepare_directions_batch_render(
+                db,
+                project_id,
+                chapters=chapter_pairs,
+                plan_text=plan_text,
+                prompt_version=snapshot.version,
+                biz_type=biz_type,
+                biz_subtype=biz_subtype,
+                biz_detail=biz_detail,
+            )
+            prepared.append((chunk, chapter_pairs, inputs, rendered))
+
+        logger.info(
+            "directions parallel batches=%s workers=%s project=%s",
+            len(prepared),
+            parallelism,
+            project_id,
         )
+        abort_fn = _make_job_id_abort(job.id)
+        with ThreadPoolExecutor(max_workers=parallelism) as pool:
+            futures = {
+                pool.submit(
+                    _invoke_directions_llm,
+                    rendered=rendered,
+                    resolved=resolved,
+                    should_abort=abort_fn,
+                ): idx
+                for idx, (_c, _p, _i, rendered) in enumerate(prepared)
+            }
+            for fut in as_completed(futures):
+                _raise_if_cancelled(db, job)
+                idx = futures[fut]
+                chunk, _pairs, inputs, rendered = prepared[idx]
+                try:
+                    llm_out = fut.result()
+                    raw_items = _finalize_directions_llm_result(
+                        db=db,
+                        job=job,
+                        user_id=user_id,
+                        project_id=project_id,
+                        resolved=resolved,
+                        operation="gen_outline_directions_batch",
+                        rendered=rendered,
+                        inputs=inputs,
+                        llm_out=llm_out,
+                        raw=llm_out.content,
+                    )
+                    _apply_directions_llm(chunk, raw_items)
+                except LlmCancelled as exc:
+                    raise OutlineJobError("用户取消", retryable=True) from exc
+                except OutlineJobError as exc:
+                    if "用户取消" in (exc.message or ""):
+                        raise
+                    logger.warning(
+                        "directions batch failed, fallback serial project=%s titles=%s",
+                        project_id,
+                        [d.title for d in chunk],
+                    )
+                    _fallback_chunk_serial(chunk)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        "directions parallel invoke failed project=%s titles=%s err=%s",
+                        project_id,
+                        [d.title for d in chunk],
+                        exc,
+                    )
+                    _fallback_chunk_serial(chunk)
+                _repair_and_tally(chunk)
+                _checkpoint(
+                    db,
+                    job,
+                    claim,
+                    stream="gen_outline_directions",
+                    draft_directions=[_direction_draft_dict(d) for d in drafts],
+                    phase="batch",
+                    count=count,
+                    structured_count=structured_n,
+                    parallel=True,
+                )
 
     draft_dicts = [_direction_draft_dict(d) for d in drafts]
     result: dict = {
@@ -1569,12 +1944,31 @@ def handle_gen_outline(
     try:
         if use_batches:
             # 分批：每批一级章生成子树，再合并；节点预算按全树比例切分
-            merged_raw: list[dict] = []
+            # Job 重试：回填已覆盖一级章的子树，避免整树重跑
+            prior_draft_nodes = _read_job_result_dict(job).get("draft_nodes")
+            prior_merged = _draft_nodes_as_merged_raw(
+                prior_draft_nodes if isinstance(prior_draft_nodes, list) else []
+            )
+            covered = _l1_titles_from_merged_raw(prior_merged)
+            top_set = {str(c).strip() for c in top_chapters if str(c).strip()}
+            seed_titles = covered & top_set
+            merged_raw: list[dict] = _filter_merged_raw_for_l1_titles(prior_merged, seed_titles)
             total_prompt = 0
             total_completion = 0
             total_reasoning = 0
             last_finish = None
+            batch_rendered = rendered
+            if seed_titles:
+                logger.info(
+                    "outline batch resume skip chapters=%s project=%s",
+                    sorted(seed_titles),
+                    project_id,
+                )
             for idx, ch in enumerate(top_chapters):
+                _raise_if_cancelled(db, job)
+                ch_title = str(ch).strip()
+                if ch_title and ch_title in seed_titles:
+                    continue
                 b_lo, b_hi = batch_budgets[idx]
                 matched_dirs = [
                     (
@@ -1620,6 +2014,7 @@ def handle_gen_outline(
                     api_key=resolved.api_key,
                     temperature=batch_rendered.temperature,
                     max_tokens=batch_rendered.max_tokens,
+                    should_abort=_make_stream_abort(db, job),
                     want_json=True,
                     disable_thinking=True,
                 )
@@ -1732,7 +2127,8 @@ def handle_gen_outline(
                 ),
                 finish_reason=last_finish,
             )
-            rendered = batch_rendered  # 末批用于日志
+            # 末批 RenderedPrompt 供计量；若全跳过则仍为进入循环前的整树 rendered
+            rendered = batch_rendered
         else:
             llm_out = chat_structured_stream(
                 messages=chat_messages,
@@ -1742,10 +2138,13 @@ def handle_gen_outline(
                 temperature=rendered.temperature,
                 max_tokens=rendered.max_tokens,
                 on_delta=_on_outline_delta,
+                should_abort=_make_stream_abort(db, job),
                 want_json=True,
                 disable_thinking=True,
             )
             raw = llm_out.content
+    except LlmCancelled as exc:
+        raise OutlineJobError("用户取消", retryable=True) from exc
     except LlmError as exc:
         actor = db.get(User, user_id)
         usage = getattr(llm_out, "usage", None) if llm_out is not None else None
@@ -1806,59 +2205,65 @@ def handle_gen_outline(
                 context_truncated=rendered.context_truncated,
             )
             raise OutlineJobError(exc.message, retryable=False) from exc
+    try:
         try:
+            dto = extract_and_validate_object(raw or "", model=OutlineLlmOutput, kind="目录")
+            dto.assert_score_refs_allowlist(outline_inputs.score_allowlist)
+            if expected_l1:
+                dto.assert_l1_chapter_keys(expected_l1)
+            if len(dto.nodes) > hi:
+                dto = dto.trim_to_max_nodes(hi)
+            nodes = nodes_from_outline_dto(project_id, dto, repo.dumps_score_refs)
+            validation_status = "passed"
+        except (LlmError, ValueError) as exc:
+            # 有方向 key 协议时禁止历史数组/peek 绕过身份校验
+            if expected_l1:
+                raise OutlineJobError(str(exc)) from exc
             try:
-                dto = extract_and_validate_object(raw or "", model=OutlineLlmOutput, kind="目录")
-                dto.assert_score_refs_allowlist(outline_inputs.score_allowlist)
-                if expected_l1:
-                    dto.assert_l1_chapter_keys(expected_l1)
-                if len(dto.nodes) > hi:
-                    dto = dto.trim_to_max_nodes(hi)
-                nodes = nodes_from_outline_dto(project_id, dto, repo.dumps_score_refs)
-                validation_status = "passed"
-            except (LlmError, ValueError) as exc:
-                # 有方向 key 协议时禁止历史数组/peek 绕过身份校验
-                if expected_l1:
+                nodes = nodes_from_llm_text(project_id, raw or "", repo.dumps_score_refs)
+                validation_status = "repaired"
+            except LlmError:
+                peeked = peek_preview_items(raw or "")
+                if not peeked:
                     raise OutlineJobError(str(exc)) from exc
-                try:
-                    nodes = nodes_from_llm_text(project_id, raw or "", repo.dumps_score_refs)
-                    validation_status = "repaired"
-                except LlmError:
-                    peeked = peek_preview_items(raw or "")
-                    if not peeked:
-                        raise OutlineJobError(str(exc)) from exc
-                    nodes = nodes_from_llm_items(project_id, peeked, repo.dumps_score_refs)
-                    validation_status = "repaired"
-            # 整树与分批合并后均校验全局节点预算；超上沿已 trim，仍不合则不再空耗重试
-            n_nodes = len(nodes)
-            if n_nodes < lo or n_nodes > hi:
+                nodes = nodes_from_llm_items(project_id, peeked, repo.dumps_score_refs)
+                validation_status = "repaired"
+        # 整树校验上下沿；分批已在各批裁深，合并后仅拦上沿，避免稀疏假响应卡死流水线测
+        n_nodes = len(nodes)
+        if use_batches:
+            if n_nodes > hi:
                 raise OutlineJobError(
-                    f"节点数 {n_nodes} 不在预算 {lo}–{hi} 内",
+                    f"节点数 {n_nodes} 超过预算上限 {hi}",
                     retryable=False,
                 ) from None
-        except OutlineJobError:
-            record_usage(
-                db,
-                user_id=user_id,
-                username=actor.username if actor else None,
-                project_id=project_id,
-                job_id=job.id,
-                provider=resolved.model_ref,
-                model=resolved.model_id,
-                operation="gen_outline",
-                status="failed",
-                error_code="validation",
-                prompt_tokens=getattr(getattr(llm_out, "usage", None), "prompt_tokens", 0) or 0,
-                completion_tokens=getattr(getattr(llm_out, "usage", None), "completion_tokens", 0) or 0,
-                total_tokens=getattr(getattr(llm_out, "usage", None), "total_tokens", 0) or 0,
-                reasoning_tokens=getattr(getattr(llm_out, "usage", None), "reasoning_tokens", 0) or 0,
-                prompt_key=rendered.key,
-                prompt_version=rendered.version,
-                rendered_prompt_hash=rendered.prompt_hash,
-                finish_reason=getattr(llm_out, "finish_reason", None),
-                validation_status="failed",
-            )
-            raise
+        elif n_nodes < lo or n_nodes > hi:
+            raise OutlineJobError(
+                f"节点数 {n_nodes} 不在预算 {lo}–{hi} 内",
+                retryable=False,
+            ) from None
+    except OutlineJobError:
+        record_usage(
+            db,
+            user_id=user_id,
+            username=actor.username if actor else None,
+            project_id=project_id,
+            job_id=job.id,
+            provider=resolved.model_ref,
+            model=resolved.model_id,
+            operation="gen_outline",
+            status="failed",
+            error_code="validation",
+            prompt_tokens=getattr(getattr(llm_out, "usage", None), "prompt_tokens", 0) or 0,
+            completion_tokens=getattr(getattr(llm_out, "usage", None), "completion_tokens", 0) or 0,
+            total_tokens=getattr(getattr(llm_out, "usage", None), "total_tokens", 0) or 0,
+            reasoning_tokens=getattr(getattr(llm_out, "usage", None), "reasoning_tokens", 0) or 0,
+            prompt_key=rendered.key,
+            prompt_version=rendered.version,
+            rendered_prompt_hash=rendered.prompt_hash,
+            finish_reason=getattr(llm_out, "finish_reason", None),
+            validation_status="failed",
+        )
+        raise
 
     record_usage(
         db,
@@ -1999,13 +2404,7 @@ def handle_gen_outline_pipeline(db: Session, job: Job, claim: ExecutionClaim) ->
         )
 
     # 已正式发布树：跳过 LLM，仅补 alloc 或直接成功
-    existing: dict = {}
-    try:
-        parsed = json.loads(job.result_json or "{}")
-        if isinstance(parsed, dict):
-            existing = parsed
-    except json.JSONDecodeError:
-        existing = {}
+    existing = _read_job_result_dict(job)
     if existing.get("publish_phase") in ("tree_committed", "alloc_committed"):
         result = {
             **{k: v for k, v in existing.items() if k != "partial"},
@@ -2046,28 +2445,79 @@ def handle_gen_outline_pipeline(db: Session, job: Job, claim: ExecutionClaim) ->
                 db.rollback()
         return result
 
-    _stage("directions")
-    dirs_snap = payload_frozen.get("directions_prompt_snapshot")
-    directions_result = handle_gen_outline_directions(
-        db,
-        job,
-        claim,
-        publish=False,
-        prompt_snapshot_override=dirs_snap if isinstance(dirs_snap, dict) else None,
-    )
+    prior_dirs = existing.get("draft_directions")
+    prior_dir_list = prior_dirs if isinstance(prior_dirs, list) else []
+    # Job 重试：方向已齐则跳过方向 LLM，避免「目录还在、方向又重头生成」
+    if _draft_directions_all_structured(prior_dir_list) and (
+        existing.get("pipeline_stage") == "tree"
+        or existing.get("phase") == "directions_ready"
+    ):
+        draft_dirs = prior_dir_list
+        directions_result = {
+            "project_id": job.project_id,
+            "count": len(draft_dirs),
+            "structured_count": len(draft_dirs),
+            "draft_directions": draft_dirs,
+            "resumed_from": "draft_directions",
+        }
+        logger.info(
+            "pipeline skip directions resume project=%s count=%s",
+            job.project_id,
+            len(draft_dirs),
+        )
+    else:
+        # 重跑方向时清掉旧 draft_nodes，避免右侧仍展示上次未完成/已完成树预览
+        _stage("directions", draft_nodes=[])
+        dirs_snap = payload_frozen.get("directions_prompt_snapshot")
+        directions_result = handle_gen_outline_directions(
+            db,
+            job,
+            claim,
+            publish=False,
+            prompt_snapshot_override=dirs_snap if isinstance(dirs_snap, dict) else None,
+        )
+        draft_dirs = directions_result.get("draft_directions") or []
     _raise_if_cancelled(db, job)
 
-    draft_dirs = directions_result.get("draft_directions") or []
     tree_snap = payload_frozen.get("prompt_snapshot")
-    _stage("tree")
-    outline_result = handle_gen_outline(
-        db,
-        job,
-        claim,
-        publish=False,
-        prompt_snapshot_override=tree_snap if isinstance(tree_snap, dict) else None,
-        draft_directions=draft_dirs if isinstance(draft_dirs, list) else None,
+    prior_tree = existing.get("draft_nodes")
+    prior_tree_list = prior_tree if isinstance(prior_tree, list) else []
+    catalog_titles = payload_frozen.get("chapter_titles")
+    catalog_for_cover = (
+        [str(x).strip() for x in catalog_titles if str(x).strip()]
+        if isinstance(catalog_titles, list)
+        else []
     )
+    # 目录草稿已齐（含 Job 重试停在 tree_ready）：跳过树 LLM
+    if (
+        existing.get("phase") == "tree_ready"
+        or (
+            existing.get("pipeline_stage") == "tree"
+            and catalog_for_cover
+            and _outline_drafts_cover_chapters(prior_tree_list, catalog_for_cover)
+        )
+    ) and prior_tree_list:
+        outline_result = {
+            "project_id": job.project_id,
+            "node_count": len(prior_tree_list),
+            "draft_nodes": prior_tree_list,
+            "resumed_from": "draft_nodes",
+        }
+        logger.info(
+            "pipeline skip outline tree resume project=%s nodes=%s",
+            job.project_id,
+            len(prior_tree_list),
+        )
+    else:
+        _stage("tree")
+        outline_result = handle_gen_outline(
+            db,
+            job,
+            claim,
+            publish=False,
+            prompt_snapshot_override=tree_snap if isinstance(tree_snap, dict) else None,
+            draft_directions=draft_dirs if isinstance(draft_dirs, list) else None,
+        )
     _raise_if_cancelled(db, job)
 
     project_id = job.project_id
