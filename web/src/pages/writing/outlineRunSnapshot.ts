@@ -27,6 +27,7 @@ export type OutlineRunSnapshot = {
   scheme_coverage?: number | null;
   leaf_inherited_coverage?: number | null;
   coverage_hint?: string | null;
+  unmapped_score_ids?: string[] | null;
   unpublished?: boolean;
 };
 
@@ -138,6 +139,12 @@ export function readOutlineRunSnapshot(
         ? r.coverage_hint
         : null;
 
+  const schemeRaw = report?.scheme_coverage ?? r.scheme_coverage;
+  const unmappedRaw = report?.unmapped_score_ids ?? r.unmapped_score_ids;
+  const unmapped_score_ids = Array.isArray(unmappedRaw)
+    ? unmappedRaw.filter((x): x is string => typeof x === 'string' && Boolean(x.trim()))
+    : null;
+
   return {
     run_id: typeof r.run_id === 'string' ? r.run_id : undefined,
     seq,
@@ -145,10 +152,11 @@ export function readOutlineRunSnapshot(
     directions,
     nodes: roots,
     score_coverage: typeof r.score_coverage === 'number' ? r.score_coverage : null,
-    scheme_coverage: typeof r.scheme_coverage === 'number' ? r.scheme_coverage : null,
+    scheme_coverage: typeof schemeRaw === 'number' ? schemeRaw : null,
     leaf_inherited_coverage:
       typeof r.leaf_inherited_coverage === 'number' ? r.leaf_inherited_coverage : null,
     coverage_hint: hint,
+    unmapped_score_ids,
     unpublished: Boolean(r.partial) || Boolean(r.unpublished_preview),
   };
 }

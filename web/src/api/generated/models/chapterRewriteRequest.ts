@@ -7,4 +7,6 @@
 
 export interface ChapterRewriteRequest {
   model_ref?: string | null;
+  /** 仅本次重写生效的临时要求 */
+  requirements?: string | null;
 }

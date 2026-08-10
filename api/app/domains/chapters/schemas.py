@@ -47,6 +47,11 @@ class ChapterWriteRequest(BaseModel):
 
 class ChapterRewriteRequest(BaseModel):
     model_ref: str | None = Field(default=None, max_length=128)
+    requirements: str | None = Field(
+        default=None,
+        max_length=2000,
+        description="仅本次重写生效的临时要求",
+    )
 
 
 class ChapterJobResponse(BaseModel):

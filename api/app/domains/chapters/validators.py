@@ -16,7 +16,7 @@ _CHART_PLACEHOLDER = re.compile(r"【图表建议：[^】]+】")
 _IMAGE_PLACEHOLDER = re.compile(r"【配图建议：[^】]+】")
 _MERMAID = re.compile(r"```\s*mermaid|^\s*(graph|sequenceDiagram|flowchart)\b", re.M | re.I)
 _HTTP_URL = re.compile(r"https?://\S+", re.I)
-# 常见硬事实：国标/行标（含道路 JTG、市政 CJJ）、金额、日期、工期等
+# 常见硬事实：国标/行标（含道路 JTG、市政 CJJ）、金额、日期、工期、数量单位等
 _PROTECTED_FACT = re.compile(
     r"(?:"
     r"GB/?T?\s*[\d.\-]+|"
@@ -25,6 +25,11 @@ _PROTECTED_FACT = re.compile(
     r"CJJ(?:/T)?\s*[\d.\-]+|"
     r"\d{4}[-年]\d{1,2}[-月]\d{1,2}日?|"
     r"\d+(?:\.\d+)?\s*(?:万元|元|%|％|天|日|个月)|"
+    r"\d+\s*座|"
+    r"\d+\s*次|"
+    r"\d+\s*个|"
+    r"[一二三四五六七八九十两]+个工作日|"
+    r"\d+个工作日|"
     r"[A-Z]{1,6}[-_]?\d{2,}(?:[-_/]\d+)*"
     r")"
 )
@@ -230,6 +235,12 @@ def validate_chapter_markdown(
             ):
                 flags.append("leading_heading_eq_title")
                 errors.append("正文开头不得重复章节标题")
+        elif title_norm and (
+            stripped == title.strip() or _title_norm(stripped) == title_norm
+        ):
+            # 首行裸文本重复章名，与 ATX 标题同标
+            flags.append("leading_heading_eq_title")
+            errors.append("正文开头不得重复章节标题")
         break
 
     # 全文扫描禁止的 H1/H2（非仅首行）

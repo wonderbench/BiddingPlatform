@@ -435,6 +435,11 @@ class ChapterService:
         job_payload: dict[str, object] = {"chapter_id": chapter_id}
         if payload and payload.model_ref:
             job_payload["model_ref"] = payload.model_ref.strip()
+        # 仅本次 Job 生效，不写入 write_meta.require
+        if payload and payload.requirements:
+            req = payload.requirements.strip()
+            if req:
+                job_payload["requirements"] = req
         from app.domains.projects.models import Project
         from app.integrations.llm.prompts import build_prompt_snapshot
 

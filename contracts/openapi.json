@@ -925,6 +925,19 @@
               }
             ],
             "title": "Model Ref"
+          },
+          "requirements": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "仅本次重写生效的临时要求",
+            "title": "Requirements"
           }
         },
         "title": "ChapterRewriteRequest",

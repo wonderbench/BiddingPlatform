@@ -79,3 +79,21 @@ export function nodeScoreTagSummary(
   if (names.length <= maxTags) return { tags: names, extra: 0 };
   return { tags: names.slice(0, maxTags), extra: names.length - maxTags };
 }
+
+/** 技术评分映射偏低时的短提示；无偏低则返回 null。 */
+export function schemeCoverageWarnText(
+  schemeCoverage: number | null | undefined,
+  unmappedIds: string[] | null | undefined,
+  items: ScoreItem[],
+  maxNames = 6,
+): string | null {
+  if (typeof schemeCoverage !== 'number' || schemeCoverage >= 0.7) return null;
+  const pct = Math.round(schemeCoverage * 100);
+  const byId = new Map(items.map((it) => [it.id, it.name]));
+  const ids = (unmappedIds || []).filter(Boolean);
+  const names = ids.map((id) => byId.get(id) || id).filter(Boolean);
+  if (!names.length) return `技术评分映射约 ${pct}%，请人工核对未映射项`;
+  const shown = names.slice(0, maxNames);
+  const extra = names.length > maxNames ? `等 ${names.length} 项` : '';
+  return `技术评分映射约 ${pct}%：未映射 ${shown.join('、')}${extra}`;
+}
