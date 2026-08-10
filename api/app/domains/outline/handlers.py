@@ -1641,7 +1641,8 @@ def handle_gen_outline_directions(
             project_id,
         )
         abort_fn = _make_job_id_abort(job.id)
-        with ThreadPoolExecutor(max_workers=parallelism) as pool:
+        pool = ThreadPoolExecutor(max_workers=parallelism)
+        try:
             futures = {
                 pool.submit(
                     _invoke_directions_llm,
@@ -1701,6 +1702,9 @@ def handle_gen_outline_directions(
                     structured_count=structured_n,
                     parallel=True,
                 )
+        finally:
+            # 取消尚未开始的 HTTP，避免用户取消后仍烧付费额度
+            pool.shutdown(wait=True, cancel_futures=True)
 
     draft_dicts = [_direction_draft_dict(d) for d in drafts]
     result: dict = {
@@ -2177,7 +2181,8 @@ def handle_gen_outline(
                 abort_fn = _make_job_id_abort(job.id)
                 results_by_prep: dict[int, LlmResult] = {}
                 next_merge = 0
-                with ThreadPoolExecutor(max_workers=parallelism) as pool:
+                pool = ThreadPoolExecutor(max_workers=parallelism)
+                try:
                     futures = {
                         pool.submit(
                             _invoke_outline_batch_llm,
@@ -2205,6 +2210,9 @@ def handle_gen_outline(
                                 batch_rendered_local=item["rendered"],
                             )
                             next_merge += 1
+                finally:
+                    # 取消尚未开始的 HTTP，避免用户取消后仍烧付费额度
+                    pool.shutdown(wait=True, cancel_futures=True)
             else:
                 for item in prepared:
                     _raise_if_cancelled(db, job)

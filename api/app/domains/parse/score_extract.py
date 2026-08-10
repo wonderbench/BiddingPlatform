@@ -423,7 +423,8 @@ def enrich_structure_with_llm_scores(
             collected: dict[
                 int, tuple[list[Any], list[Any], LlmResult, RenderedPrompt, str] | None
             ] = {}
-            with ThreadPoolExecutor(max_workers=parallelism) as pool:
+            pool = ThreadPoolExecutor(max_workers=parallelism)
+            try:
                 futures = {
                     pool.submit(
                         _invoke_score_chunk,
@@ -469,6 +470,9 @@ def enrich_structure_with_llm_scores(
                         collected[idx] = None
                         continue
                     collected[idx] = (scores_raw, veto_raw, llm_out, rendered, vstat)
+            finally:
+                # 取消尚未开始的 HTTP，避免用户取消后仍烧付费额度
+                pool.shutdown(wait=True, cancel_futures=True)
             for idx in range(1, chunk_total + 1):
                 item = collected.get(idx)
                 if item is None:

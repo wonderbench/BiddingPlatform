@@ -377,7 +377,8 @@ def _enrich_after_heuristic(
         )
         # 主线程捕获引擎，池内只拿 bind 开 sidecar（勿触碰主 Session）
         bind = db.get_bind()
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        pool = ThreadPoolExecutor(max_workers=2)
+        try:
             fut_ov = pool.submit(
                 _run_enrich_sidecar,
                 bind,
@@ -395,6 +396,9 @@ def _enrich_after_heuristic(
             )
             ov_struct = fut_ov.result()
             sc_struct = fut_sc.result()
+        finally:
+            # 取消尚未开始的 HTTP，避免用户取消后仍烧付费额度
+            pool.shutdown(wait=True, cancel_futures=True)
         structure = _merge_overview_scores_structures(ov_struct, sc_struct)
         out = _preserve_user_overview_fields(structure, existing)
         _checkpoint(

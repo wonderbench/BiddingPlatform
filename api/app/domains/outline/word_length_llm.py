@@ -232,7 +232,8 @@ def assign_gears_via_llm(
             parallelism,
             project_id,
         )
-        with ThreadPoolExecutor(max_workers=parallelism) as pool:
+        pool = ThreadPoolExecutor(max_workers=parallelism)
+        try:
             futures = {
                 pool.submit(
                     _invoke_word_length_llm,
@@ -277,6 +278,9 @@ def assign_gears_via_llm(
                         error=str(exc)[:200],
                     )
                     continue
+        finally:
+            # 取消尚未开始的 HTTP，避免用户取消后仍烧付费额度
+            pool.shutdown(wait=True, cancel_futures=True)
         return assignments
 
     for bi, rendered in prepared:

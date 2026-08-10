@@ -1411,7 +1411,8 @@ def handle_write_chapters(db: Session, job: Job, claim: ExecutionClaim) -> dict:
             project_id,
         )
         abort_fn = _make_job_id_abort(job.id)
-        with ThreadPoolExecutor(max_workers=parallelism) as pool:
+        pool = ThreadPoolExecutor(max_workers=parallelism)
+        try:
             futures = {
                 pool.submit(
                     _invoke_chapter_llm,
@@ -1458,6 +1459,9 @@ def handle_write_chapters(db: Session, job: Job, claim: ExecutionClaim) -> dict:
                     chapter.status = ChapterStatus.FAILED.value
                     db.commit()
                     errors.append(f"「{node.title}」：生成失败")
+        finally:
+            # 取消尚未开始的 HTTP，避免用户取消后仍烧付费额度
+            pool.shutdown(wait=True, cancel_futures=True)
 
     if _job_cancel_requested(db, job.id):
         _revert_generating_chapters()
