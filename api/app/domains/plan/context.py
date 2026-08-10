@@ -539,8 +539,8 @@ def directions_system_prompt() -> str:
     guard = fill_common_system_guard(industry_profile="（未指定工程类别）")
     return (
         spec.system_template.replace("{{common_system_guard}}", guard)
-        .replace("{{direction_chars_min}}", "280")
-        .replace("{{direction_chars_max}}", "500")
+        .replace("{{direction_chars_min}}", "500")
+        .replace("{{direction_chars_max}}", "800")
     )
 
 

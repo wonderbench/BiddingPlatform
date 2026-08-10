@@ -69,10 +69,11 @@ _DIRECTIONS_V2_BODY = """你是投标技术方案编写方向策划助手。编�
 1. 约 {{direction_chars_min}}–{{direction_chars_max}} 个中文字符；
 2. 2–4 个“1. 2.”主题块；
 3. 每个主题块下至少有 2 条独立换行的“(1)(2)”要点；
-4. 优先写该章相关评分要求、招文硬指标、实施动作、责任角色、记录或验收证据；
-5. 体现当前行业角色和专业侧重点，但不得加入招文没有的参数、频次或承诺；
-6. 不重复大段项目概况，不写完整正文；
-7. 不得将多个编号挤在同一行。"""
+4. 输入中的采购范围/工作项清单：能对应的每项至少写一条要点；无法对应的列在末尾一句说明，不得假装覆盖；
+5. 每条要点尽量按「部位或工序 → 风险机理或技术难点 → 后果 → 监理/实施动作与核验证据」展开；禁止「加强检查」「及时纠偏」「按合同程序执行」等可套用于任意项目的句子单独成条；
+6. 「建设分析理解」类背景主题块最多一句，且须落到具体路段/对象、作业环境或工期气候匹配，不写通用项目概况；
+7. 体现当前行业角色和专业侧重点，但不得加入招文没有的参数、频次或承诺；
+8. 不写完整正文；不得将多个编号挤在同一行。"""
 
 _DIRECTIONS_V2_USER = """请为以下章节生成编写方向。
 
@@ -163,7 +164,8 @@ OUTLINE_GENERATE_V2 = PromptSpec(
     system_template="{{common_system_guard}}\n\n" + _OUTLINE_GENERATE_V2_BODY,
     user_template=_OUTLINE_GENERATE_V2_USER,
     output_kind="json",
-    temperature=0.2,
+    # 纯结构任务：降采样方差，避免「重新生成」无意义抖动
+    temperature=0.0,
     max_tokens_policy="outline_generate_dynamic",
     validator_name="OutlineLlmOutput",
     industry_mode="full",
@@ -176,7 +178,7 @@ OUTLINE_PREVIEW_V2 = PromptSpec(
     system_template="{{common_system_guard}}\n\n" + _OUTLINE_GENERATE_V2_BODY,
     user_template=_OUTLINE_GENERATE_V2_USER,
     output_kind="json",
-    temperature=0.2,
+    temperature=0.0,
     max_tokens_policy="outline_preview_2000",
     validator_name="OutlineLlmOutput",
     industry_mode="full",
@@ -305,14 +307,11 @@ def _industry_system(
 def node_count_budget(chapter_count: int) -> tuple[int, int]:
     """动态节点预算：按章数估算，并保证 lo ≤ hi。
 
-    上限 100；章数很大时压缩下限，避免 (102,100) 类非法区间。
-    样例目标密度约 45–70（评分驱动分配在上层完成）。
+    对齐参考平台密度（每章约 21 个节点）：lo=n*8、hi=min(n*22, 220)。
     """
     n = max(0, int(chapter_count or 0))
-    hi = min(max(n * 8, 12), 100)
-    lo = max(n * 3, 12)
-    if lo > hi:
-        lo = max(12, hi - max(8, hi // 5))
+    hi = min(max(n * 22, 22), 220)
+    lo = max(n * 8, 8)
     if lo > hi:
         lo = hi
     return lo, hi
@@ -321,7 +320,7 @@ def node_count_budget(chapter_count: int) -> tuple[int, int]:
 def allocate_batch_node_budgets(
     total_chapters: int, batch_sizes: list[int]
 ) -> list[tuple[int, int]]:
-    """按批章数比例切分全树 node_count_budget；合计 hi 不放大。"""
+    """按批章数比例切分全树 node_count_budget；每批 hi 保底 16（合计可因此放大）。"""
     if not batch_sizes:
         return []
     global_lo, global_hi = node_count_budget(total_chapters)
@@ -334,9 +333,9 @@ def allocate_batch_node_budgets(
     for i, w in enumerate(weights):
         if i == n - 1:
             b_lo = max(2, global_lo - used_lo)
-            b_hi = max(3, global_hi - used_hi)
+            b_hi = max(16, global_hi - used_hi)
         else:
-            b_hi = max(3, (global_hi * w) // total_weight)
+            b_hi = max(16, (global_hi * w) // total_weight)
             b_lo = max(2, (global_lo * w) // total_weight)
             used_lo += b_lo
             used_hi += b_hi
@@ -347,11 +346,38 @@ def allocate_batch_node_budgets(
 
 
 def outline_max_tokens(node_count_max: int) -> int:
-    return min(6000, max(1800, 600 + int(node_count_max) * 55))
+    return min(12000, max(1800, 600 + int(node_count_max) * 70))
 
 
-def directions_max_tokens(chapter_count: int) -> int:
-    return min(3600, 300 + max(1, int(chapter_count)) * 1000)
+# 重点章标题提示（仅篇幅分档，非语义门禁）
+_PRIORITY_DIRECTION_MARKERS = ("关键点", "风险", "总体方案", "重点难点")
+
+
+def is_priority_direction_chapter(title: str) -> bool:
+    """标题命中关键点/风险/总体方案/重点难点 → 重点篇幅档。"""
+    text = (title or "").strip()
+    return bool(text) and any(m in text for m in _PRIORITY_DIRECTION_MARKERS)
+
+
+def direction_char_budget(title: str) -> tuple[int, int]:
+    """重点章 900–1400，其余 500–800。"""
+    if is_priority_direction_chapter(title):
+        return 900, 1400
+    return 500, 800
+
+
+def direction_char_budget_for_titles(titles: list[str]) -> tuple[int, int]:
+    """一批内任一重点章则整批用重点档（避免混批时配额被掐死）。"""
+    if any(is_priority_direction_chapter(t) for t in titles):
+        return 900, 1400
+    return 500, 800
+
+
+def directions_max_tokens(chapter_count: int, *, chars_max: int = 800) -> int:
+    """按本批章数与单章字数上限估算输出 token，避免重点章 finish_length。"""
+    n = max(1, int(chapter_count or 1))
+    per = max(1000, int(chars_max or 800) * 2)
+    return min(8000, 500 + n * per)
 
 
 def build_outline_system(basis_mode: str, *, max_level: int = 5) -> str:
@@ -539,8 +565,8 @@ def render_outline_directions(
     relevant_context: str = "",
     user_requirements: str = "",
     chapter_count: int = 1,
-    direction_chars_min: int = 280,
-    direction_chars_max: int = 500,
+    direction_chars_min: int = 500,
+    direction_chars_max: int = 800,
     biz_type: str | None = None,
     biz_subtype: str | None = None,
     biz_detail: str | None = None,
@@ -571,7 +597,9 @@ def render_outline_directions(
         ),
         user_requirements_block=req_block,
     )
-    tokens = max_tokens or directions_max_tokens(chapter_count)
+    tokens = max_tokens or directions_max_tokens(
+        chapter_count, chars_max=direction_chars_max
+    )
     return build_rendered_prompt(
         spec,
         system_content=system,
