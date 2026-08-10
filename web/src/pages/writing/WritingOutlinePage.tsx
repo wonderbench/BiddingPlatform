@@ -771,32 +771,35 @@ export function WritingOutlinePage() {
   }, [tree]);
 
   const onCopyOutline = useCallback(async () => {
-    if (tree.length === 0) {
+    if (displayTree.length === 0) {
       message.warning('暂无目录可复制');
       return;
     }
     try {
-      await navigator.clipboard.writeText(formatOutlineText(tree));
+      // 与右栏所见一致：预览未发布时复制 preview，否则复制正式树
+      await navigator.clipboard.writeText(formatOutlineText(displayTree));
       message.success('已复制到剪贴板');
     } catch {
       message.error('复制失败');
     }
-  }, [tree]);
+  }, [displayTree]);
 
   const onClearOutline = useCallback(() => {
     modal.confirm({
       title: '删除目录',
-      content: '将清空预览目录（需点击保存后才会写入服务端）',
+      content: '将清空当前预览目录（若已有正式树，需再点保存才会写入服务端）',
       okText: '删除',
       okButtonProps: { danger: true },
       cancelText: '取消',
       onOk: () => {
         setTree([]);
+        setPreviewTree([]);
+        setPreviewUnpublished(false);
         setEmpty(true);
         setExpandedKeys([]);
       },
     });
-  }, []);
+  }, [modal]);
 
   const treeData = useMemo(() => {
     const source =
@@ -843,17 +846,17 @@ export function WritingOutlinePage() {
     wordLengthMode === 'smart' ? '智能分配' : `单段 ${segmentWords} 字`;
 
   const allNodeKeys = useMemo(
-    () => flattenOutlineNodes(tree).map((n) => n.id),
-    [tree],
+    () => flattenOutlineNodes(displayTree).map((n) => n.id),
+    [displayTree],
   );
 
   /** 展开 level < maxVisible 的节点，使「展示 N 级」时第 N 级可见 */
   const keysToShowLevel = useCallback(
     (maxVisibleLevel: number) =>
-      flattenOutlineNodes(tree)
+      flattenOutlineNodes(displayTree)
         .filter((n) => n.level < maxVisibleLevel)
         .map((n) => n.id),
-    [tree],
+    [displayTree],
   );
 
   useEffect(() => {
@@ -1300,38 +1303,41 @@ export function WritingOutlinePage() {
                             {
                               key: 'expand-all',
                               label: '展示全部',
-                              disabled: tree.length === 0,
+                              disabled: displayTree.length === 0,
                               onClick: () => setExpandedKeys(allNodeKeys),
                             },
                             {
                               key: 'collapse-all',
                               label: '折叠全部',
-                              disabled: tree.length === 0,
+                              disabled: displayTree.length === 0,
                               onClick: () => setExpandedKeys([]),
                             },
                             {
                               key: 'show-l2',
                               label: '展示二级',
-                              disabled: tree.length === 0,
+                              disabled: displayTree.length === 0,
                               onClick: () => setExpandedKeys(keysToShowLevel(2)),
                             },
                             {
                               key: 'show-l3',
                               label: '展示三级',
-                              disabled: tree.length === 0,
+                              disabled: displayTree.length === 0,
                               onClick: () => setExpandedKeys(keysToShowLevel(3)),
                             },
                           ],
                         }}
                       >
-                        <Button size="small" disabled={generating || tree.length === 0}>
+                        <Button
+                          size="small"
+                          disabled={generating || displayTree.length === 0}
+                        >
                           层级操作 <DownOutlined />
                         </Button>
                       </Dropdown>
                       <Button
                         size="small"
                         icon={<CopyOutlined />}
-                        disabled={generating}
+                        disabled={generating || displayTree.length === 0}
                         onClick={() => void onCopyOutline()}
                       >
                         复制目录
@@ -1340,7 +1346,7 @@ export function WritingOutlinePage() {
                         size="small"
                         danger
                         icon={<DeleteOutlined />}
-                        disabled={generating || tree.length === 0}
+                        disabled={generating || displayTree.length === 0}
                         onClick={onClearOutline}
                       >
                         删除目录
