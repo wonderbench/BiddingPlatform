@@ -80,14 +80,16 @@ def test_outline_max_tokens_scales_with_budget() -> None:
 
 def test_priority_direction_char_budget() -> None:
     assert is_priority_direction_chapter("项目关键点和风险点的分析和控制策略")
-    assert direction_char_budget("监理服务总体方案") == (900, 1400)
+    assert direction_char_budget("监理服务总体方案") == (900, 1600)
     assert direction_char_budget("进度控制") == (500, 800)
 
 
 def test_theme_block_budget_tiers() -> None:
-    assert theme_block_budget("监理服务总体方案") == (3, 8)
+    assert theme_block_budget("监理服务总体方案") == (6, 8)
+    assert theme_block_budget("项目关键点和风险点的分析和控制策略") == (3, 8)
     assert theme_block_budget("进度控制") == (2, 4)
-    assert theme_block_budget_for_titles(["总体方案", "进度控制"]) == (3, 8)
+    assert theme_block_budget_for_titles(["总体方案", "进度控制"]) == (6, 8)
+    assert theme_block_budget_for_titles(["关键点分析", "进度控制"]) == (3, 8)
     assert theme_block_budget_for_titles(["进度控制", "成本控制"]) == (2, 4)
 
 

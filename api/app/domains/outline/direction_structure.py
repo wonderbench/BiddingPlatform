@@ -16,11 +16,17 @@ def structure_retry_hint(chapter_title: str = "") -> str:
     """结构不合格时的重试附加说明；字数与主题块数与本章分档一致。"""
     lo, hi = direction_char_budget(chapter_title)
     t_min, t_max = theme_block_budget(chapter_title)
+    # 总体方案走宽度型：块多、条少；勿用风险章四段式把字数花在纵深
+    point_hint = (
+        "每块 1–2 条"
+        if "总体方案" in (chapter_title or "")
+        else "每块至少 2 条"
+    )
     return (
         "上次输出结构不合格。必须严格换行："
         "每行一个编号；一级用「1.」「2.」主题块"
         f"（{t_min}–{t_max} 块），"
-        "其下另起行写「(1)」「(2)」…（每块至少 2 条）；"
+        f"其下另起行写「(1)」「(2)」…（{point_hint}）；"
         "禁止把 1. 2. 3. 或 (1)(2) 挤在同一行；禁止写成一段摘要；"
         f"总长约 {lo}-{hi} 汉字。"
     )

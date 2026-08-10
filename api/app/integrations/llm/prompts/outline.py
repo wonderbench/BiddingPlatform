@@ -67,12 +67,13 @@ _DIRECTIONS_V2_BODY = """你是投标技术方案编写方向策划助手。编�
 
 每章 content 要求：
 1. 不少于 {{direction_chars_min}} 个中文字符，宜写满至约 {{direction_chars_max}}；明显短于下限视为不合格，禁止写成二三百字的摘要；
-2. {{theme_blocks_min}}–{{theme_blocks_max}} 个“1. 2.”主题块；当下限≥900 时，每个主题块下至少 3–4 条独立换行的“(1)(2)”要点；否则每块至少 2 条；
+2. {{theme_blocks_min}}–{{theme_blocks_max}} 个“1. 2.”主题块；关键点/风险类且下限≥900 时，每块至少 3–4 条独立换行的“(1)(2)”要点；总体方案类每块 1–2 条即可；其余每块至少 2 条；
 3. 输入中的采购范围/工作项清单：能对应的每项至少写一条要点；无法对应的列在末尾一句说明，不得假装覆盖；
-4. 每条要点尽量按「部位或工序 → 风险机理或技术难点 → 后果 → 监理/实施动作与核验证据」展开；禁止「加强检查」「及时纠偏」「按合同程序执行」等可套用于任意项目的句子单独成条；
-5. 「建设分析理解」类背景主题块最多一句，且须落到具体路段/对象、作业环境或工期气候匹配，不写通用项目概况；
-6. 体现当前行业角色和专业侧重点，但不得加入招文没有的参数、频次或承诺；
-7. 不写完整正文；不得将多个编号挤在同一行。"""
+4. 关键点、风险类章节的要点尽量按「部位或工序 → 风险机理或技术难点 → 后果 → 监理/实施动作与核验证据」展开；禁止「加强检查」「及时纠偏」「按合同程序执行」等可套用于任意项目的句子单独成条；
+5. 总体方案类章节以铺开维度为主，优先 6–8 个主题块（如目标范围、工作流程、机构设置、人员计划、岗位职责、工作方法、保证措施、制度、成果物），每块要点可精简至 1–2 条，维度勿重复；
+6. 「建设分析理解」类背景主题块最多一句，且须落到具体路段/对象、作业环境或工期气候匹配，不写通用项目概况；
+7. 体现当前行业角色和专业侧重点，但不得加入招文没有的参数、频次或承诺；
+8. 不写完整正文；不得将多个编号挤在同一行。"""
 
 _DIRECTIONS_V2_USER = """请为以下章节生成编写方向。
 
@@ -365,28 +366,33 @@ def is_priority_direction_chapter(title: str) -> bool:
 
 
 def direction_char_budget(title: str) -> tuple[int, int]:
-    """重点章 900–1400，其余 500–800。"""
+    """重点章 900–1600，其余 500–800。"""
     if is_priority_direction_chapter(title):
-        return 900, 1400
+        return 900, 1600
     return 500, 800
 
 
 def direction_char_budget_for_titles(titles: list[str]) -> tuple[int, int]:
     """一批内任一重点章则整批用重点档（避免混批时配额被掐死）。"""
     if any(is_priority_direction_chapter(t) for t in titles):
-        return 900, 1400
+        return 900, 1600
     return 500, 800
 
 
 def theme_block_budget(title: str) -> tuple[int, int]:
-    """主题块数：重点章 3–8（宽度型章可薄块铺开），轻章 2–4。"""
-    if is_priority_direction_chapter(title):
+    """主题块数：总体方案 6–8（宽度铺开）；其他重点章 3–8；轻章 2–4。"""
+    text = (title or "").strip()
+    if "总体方案" in text:
+        return 6, 8
+    if is_priority_direction_chapter(text):
         return 3, 8
     return 2, 4
 
 
 def theme_block_budget_for_titles(titles: list[str]) -> tuple[int, int]:
-    """一批主题块档；与字数档相同，任一重点章则整批用重点档。"""
+    """一批主题块档：有总体方案用 6–8；否则任一重点章用 3–8。"""
+    if any("总体方案" in (t or "") for t in titles):
+        return 6, 8
     if any(is_priority_direction_chapter(t) for t in titles):
         return 3, 8
     return 2, 4
