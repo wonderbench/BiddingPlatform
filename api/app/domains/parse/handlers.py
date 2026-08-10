@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any, Callable
 from uuid import uuid4
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
 from app.core.crypto import decrypt_secret
@@ -29,6 +31,64 @@ from app.domains.sources.models import SourceFile
 from app.integrations.mineru import MineruError, parse_document_to_markdown
 
 logger = logging.getLogger(__name__)
+
+
+def _llm_job_parallelism() -> int:
+    return max(1, min(3, int(get_settings().LLM_JOB_PARALLELISM or 1)))
+
+
+def _sidecar_session(db: Session) -> Session:
+    """短会话：与主线程同引擎（测试 StaticPool / Worker 均安全），勿复用主 Session。"""
+    return sessionmaker(bind=db.get_bind(), autoflush=False, autocommit=False)()
+
+
+def _run_enrich_sidecar(
+    db: Session,
+    enrich_fn: Callable[..., dict[str, Any]],
+    *,
+    structure: dict,
+    user_id: str | None,
+    markdown_text: str,
+    job_id: str | None,
+    project_id: str | None,
+    quality_tier: str,
+    model_ref: str | None,
+) -> dict[str, Any]:
+    """独立短会话跑单路 enrich（可写 Usage）；提交后关闭。"""
+    side = _sidecar_session(db)
+    try:
+        result = enrich_fn(
+            side,
+            user_id=user_id,
+            markdown_text=markdown_text,
+            structure=dict(structure),
+            job_id=job_id,
+            project_id=project_id,
+            quality_tier=quality_tier,
+            model_ref=model_ref,
+        )
+        side.commit()
+        return result
+    except Exception:
+        side.rollback()
+        raise
+    finally:
+        side.close()
+
+
+def _merge_overview_scores_structures(
+    ov_struct: dict[str, Any], sc_struct: dict[str, Any]
+) -> dict[str, Any]:
+    """概况结果为底，叠加评分/否决及其 quality 字段。"""
+    out = dict(ov_struct)
+    out["scores"] = sc_struct.get("scores", out.get("scores"))
+    out["veto"] = sc_struct.get("veto", out.get("veto"))
+    q = dict(out.get("quality") or {})
+    for key, value in (sc_struct.get("quality") or {}).items():
+        if key.startswith("score_") or key.startswith("veto_"):
+            q[key] = value
+    out["quality"] = q
+    return out
 
 
 def _annotate_absent_modules(structure: dict) -> dict:
@@ -263,6 +323,8 @@ def _enrich_after_heuristic(
 
     refresh_scores：保留库内概况，只重跑评分多段抽取（避免多耗一次概况 LLM）。
     各阶段发布 parse_preview，供前端模块渐进展示。
+    双 LLM 正常路径（非 preserve / 非 refresh-only / 非 light）且并行度>1 时，
+    概况与评分用独立短会话并发，合并后一次 checkpoint。
     """
     project_id = job.project_id or ""
     existing = (
@@ -281,6 +343,63 @@ def _enrich_after_heuristic(
         markdown_path=markdown_path,
         stage="heuristic",
     )
+
+    run_overview_llm = not (refresh_scores and existing is not None)
+    run_scores_full = not (preserve_scores and existing is not None)
+    parallelism = _llm_job_parallelism()
+    # 仅清晰双 LLM 路径并行；概况内 facts→summary 仍串行
+    can_parallel = (
+        parallelism > 1
+        and run_overview_llm
+        and run_scores_full
+        and quality_tier != "light"
+    )
+
+    if can_parallel:
+        publish_parse_preview(
+            db, job, structure, claim=claim, stage="enrich", running="overview+scores"
+        )
+        logger.info(
+            "parse enrich parallel overview||scores project=%s workers=2",
+            project_id,
+        )
+        enrich_kwargs = dict(
+            user_id=job.user_id,
+            markdown_text=text,
+            job_id=job.id,
+            project_id=job.project_id,
+            quality_tier=quality_tier,
+            model_ref=model_ref,
+        )
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            fut_ov = pool.submit(
+                _run_enrich_sidecar,
+                db,
+                enrich_structure_with_llm_overview,
+                structure=structure,
+                **enrich_kwargs,
+            )
+            fut_sc = pool.submit(
+                _run_enrich_sidecar,
+                db,
+                enrich_structure_with_llm_scores,
+                structure=structure,
+                **enrich_kwargs,
+            )
+            ov_struct = fut_ov.result()
+            sc_struct = fut_sc.result()
+        structure = _merge_overview_scores_structures(ov_struct, sc_struct)
+        out = _preserve_user_overview_fields(structure, existing)
+        _checkpoint(
+            db,
+            job,
+            claim,
+            project_id,
+            out,
+            markdown_path=markdown_path,
+            stage="scores",
+        )
+        return out
 
     if refresh_scores and existing is not None:
         try:

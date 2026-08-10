@@ -3,7 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_SECRET = "dev-only-change-me-bidding-platform-32b"
@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     # 同机并行认领线程数（租约互斥）；SQLite WAL 下建议 1–4
     JOB_WORKER_PROCESSES: int = 2
     JOB_WORKER_IDLE_SLEEP_SEC: float = 0.2
+    # Job 内 LLM HTTP 并行度（directions / write_chapters 等；落库仍在主线程）
+    # 兼容旧环境变量 DIRECTIONS_LLM_PARALLELISM
+    LLM_JOB_PARALLELISM: int = Field(
+        default=2,
+        validation_alias=AliasChoices("LLM_JOB_PARALLELISM", "DIRECTIONS_LLM_PARALLELISM"),
+    )
     # 启动校验库 revision == alembic head；测试 create_all 场景可关
     SCHEMA_REVISION_CHECK: bool = True
     # 非 dev/test 默认禁止演示种子账号存活
