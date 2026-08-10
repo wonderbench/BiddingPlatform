@@ -314,12 +314,14 @@ def enrich_structure_with_llm_scores(
     project_id: str | None = None,
     quality_tier: str = "quality",
     model_ref: str | None = None,
+    chunk_parallelism: int | None = None,
 ) -> dict[str, Any]:
     """评分抽取：HTML 表规则优先；无表时 quality 档走 LLM。
 
     - 已有可用 scores 时跳过
     - light 档仍可走表规则（零成本）；无表则 skipped_light
     - LLM 全窗失败写 score_extract=failed（供 partial 门禁）
+    - chunk_parallelism：显式覆盖分窗并行度（嵌套在 overview||scores 时传 1）
     """
     existing = normalize_score_items(structure.get("scores") or [])
     if existing:
@@ -395,12 +397,15 @@ def enrich_structure_with_llm_scores(
     last_rendered = None
     last_llm: LlmResult | None = None
     chunk_total = len(chunks)
-    parallelism = _llm_job_parallelism()
+    if chunk_parallelism is None:
+        parallelism = _llm_job_parallelism()
+    else:
+        parallelism = max(1, min(3, int(chunk_parallelism or 1)))
     use_parallel = parallelism > 1 and chunk_total > 1
 
     try:
         if use_parallel:
-            # 主线程装配 prompt；线程池仅并行 HTTP；合并/Usage 回主线程
+            # 主线程装配 prompt；线程池仅并行 HTTP；按窗序合并/Usage 回主线程
             prepared: list[tuple[int, str, RenderedPrompt]] = []
             for idx, chunk in enumerate(chunks, start=1):
                 rendered = render_score_extract(
@@ -415,6 +420,9 @@ def enrich_structure_with_llm_scores(
                 chunk_total,
                 parallelism,
             )
+            collected: dict[
+                int, tuple[list[Any], list[Any], LlmResult, RenderedPrompt, str] | None
+            ] = {}
             with ThreadPoolExecutor(max_workers=parallelism) as pool:
                 futures = {
                     pool.submit(
@@ -442,6 +450,7 @@ def enrich_structure_with_llm_scores(
                             job_id=job_id,
                             project_id=project_id,
                         )
+                        collected[idx] = None
                         continue
                     except Exception as exc:  # noqa: BLE001
                         logger.warning(
@@ -457,27 +466,34 @@ def enrich_structure_with_llm_scores(
                             job_id=job_id,
                             project_id=project_id,
                         )
+                        collected[idx] = None
                         continue
-                    last_rendered = rendered
-                    last_llm = llm_out
-                    pt, ct, tt = _apply_score_chunk_success(
-                        db,
-                        user_id=user_id,
-                        resolved=resolved,
-                        scores_raw=scores_raw,
-                        veto_raw=veto_raw,
-                        llm_out=llm_out,
-                        rendered=rendered,
-                        vstat=vstat,
-                        job_id=job_id,
-                        project_id=project_id,
-                        all_scores_raw=all_scores_raw,
-                        all_veto_raw=all_veto_raw,
-                    )
-                    prompt_tokens += pt
-                    completion_tokens += ct
-                    total_tokens += tt
-                    succeeded_chunks += 1
+                    collected[idx] = (scores_raw, veto_raw, llm_out, rendered, vstat)
+            for idx in range(1, chunk_total + 1):
+                item = collected.get(idx)
+                if item is None:
+                    continue
+                scores_raw, veto_raw, llm_out, rendered, vstat = item
+                last_rendered = rendered
+                last_llm = llm_out
+                pt, ct, tt = _apply_score_chunk_success(
+                    db,
+                    user_id=user_id,
+                    resolved=resolved,
+                    scores_raw=scores_raw,
+                    veto_raw=veto_raw,
+                    llm_out=llm_out,
+                    rendered=rendered,
+                    vstat=vstat,
+                    job_id=job_id,
+                    project_id=project_id,
+                    all_scores_raw=all_scores_raw,
+                    all_veto_raw=all_veto_raw,
+                )
+                prompt_tokens += pt
+                completion_tokens += ct
+                total_tokens += tt
+                succeeded_chunks += 1
         else:
             for idx, chunk in enumerate(chunks, start=1):
                 try:

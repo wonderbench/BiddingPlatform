@@ -104,8 +104,9 @@ def test_score_chunks_invoke_in_parallel(monkeypatch: pytest.MonkeyPatch) -> Non
     assert out["quality"]["score_extract"] == "llm"
     assert out["quality"]["score_chunks"] == 3
     assert out["quality"]["score_chunks_ok"] == 3
-    names = {s["name"] for s in out["scores"]}
-    assert names == {"项A", "项B", "项C"}
+    names = [s["name"] for s in out["scores"]]
+    # 按窗序合并，不因 as_completed 乱序
+    assert names == ["项A", "项B", "项C"]
     get_settings.cache_clear()
 
 
@@ -197,4 +198,59 @@ def test_score_chunk_failure_continues(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert out["quality"]["score_chunks_ok"] == 1
     assert out["scores"][0]["name"] == "幸存"
+    get_settings.cache_clear()
+
+
+def test_score_chunk_parallelism_override_disables_pool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """嵌套 enrich 传 chunk_parallelism=1 时走串行窗。"""
+    monkeypatch.setenv("LLM_JOB_PARALLELISM", "3")
+    get_settings.cache_clear()
+    _patch_common(monkeypatch)
+
+    invoke_calls = {"n": 0}
+    chat_calls = {"n": 0}
+
+    def fake_invoke(**_k):
+        invoke_calls["n"] += 1
+        raise AssertionError("override=1 不应走并行 invoke")
+
+    def fake_chat_chunk(**_k):
+        chat_calls["n"] += 1
+        return (
+            [{"name": f"S{chat_calls['n']}", "points": 1, "detail": "d"}],
+            [],
+            LlmResult(
+                content="{}",
+                usage=LlmUsage(prompt_tokens=1, completion_tokens=1, total_tokens=2),
+            ),
+            SimpleNamespace(
+                messages=[],
+                key="k",
+                version="v",
+                prompt_hash="h",
+                input_chars=1,
+                max_tokens=100,
+                temperature=0.2,
+                context_truncated=False,
+                industry_profile_version=None,
+            ),
+            "pass",
+        )
+
+    monkeypatch.setattr(score_mod, "_invoke_score_chunk", fake_invoke)
+    monkeypatch.setattr(score_mod, "_chat_extract_chunk", fake_chat_chunk)
+
+    out = enrich_structure_with_llm_scores(
+        db=SimpleNamespace(get=lambda *_a, **_k: None),  # type: ignore[arg-type]
+        user_id="u1",
+        markdown_text="# 评分标准\n" + ("x" * 50),
+        structure={"overview": {}, "scores": [], "veto": [], "quality": {}},
+        quality_tier="quality",
+        chunk_parallelism=1,
+    )
+    assert invoke_calls["n"] == 0
+    assert chat_calls["n"] == 3
+    assert out["quality"]["score_chunks_ok"] == 3
     get_settings.cache_clear()
