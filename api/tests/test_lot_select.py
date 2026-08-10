@@ -55,6 +55,29 @@ def test_lots_and_attachment_inline() -> None:
     assert items[1]["qty"] == "10"
 
 
+def test_package_lots_from_budget_lines() -> None:
+    """磋商「分包N + 人民币」预算行 → lots（无伪造附件）。"""
+    md = """
+预算金额：人民币57.2万元；
+最高限价：人民币57万元，其中：
+分包1 人民币28.5 万元；
+分包2 人民币28.5 万元。
+分包1：南京、无锡、常州。
+分包2：徐州、连云港、淮安。
+"""
+    meta = extract_lots_heuristic(md)
+    lots = meta["lots"]
+    assert meta["lot_source"] == "budget_lines"
+    assert len(lots) == 2
+    assert lots[0]["name"] == "分包1"
+    assert lots[0]["budget"] == "28.5"
+    assert lots[0]["attachment"] is None
+    assert lots[0]["brief"] and "南京" in lots[0]["brief"]
+    assert lots[1]["name"] == "分包2"
+    assert lots[1]["budget"] == "28.5"
+
+
+
 def test_boq_items_attachment_inline_fixture() -> None:
     items = extract_boq_items(_INLINE)
     assert items[0]["attachment"] == "附件1"

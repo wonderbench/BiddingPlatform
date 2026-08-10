@@ -20,6 +20,38 @@ _CROSS_REF_TITLE_RE = re.compile(
     r"(?:见|详见|参见|参阅|对应|对照|按照?|根据).{0,16}"
     r"第[一二三四五六七八九十百千零〇两\d]+[章节篇]"
 )
+# 锚词前紧贴「第N章/节/篇」→ 真章标题（如「第五章采购需求」）
+_CHAPTER_BEFORE_RE = re.compile(
+    r"第[一二三四五六七八九十百千零〇两\d]+[章节篇]\s*$"
+)
+# 标题终止：冒号/书名号闭合/ATX 痕迹
+_TITLE_AFTER_RE = re.compile(r"^[\s：:》\*#]")
+# 句中连接：「采购需求和提交」「采购需求中的技术」
+_EMBEDDED_AFTER_RE = re.compile(r"^[中和等的与]")
+
+
+def is_embedded_anchor(text: str, pos: int, key: str) -> bool:
+    """句中嵌入的锚词，不是章节/条款标题。
+
+    典型伪命中：「最终采购需求和提交最后报价」。
+    保留：「第五章采购需求」「1.4 采购需求：」「第四章 项目需求」。
+    """
+    raw = text or ""
+    if pos < 0 or not key or pos + len(key) > len(raw):
+        return False
+    before = raw[max(0, pos - 16) : pos]
+    after = raw[pos + len(key) : pos + len(key) + 4]
+    # 真章标题「第N章…{key}」或书名号起笔
+    if _CHAPTER_BEFORE_RE.search(before) or before.endswith("《"):
+        return False
+    prev = before[-1] if before else ""
+    # 前接汉字 → 句中嵌入（「最终采购需求」）
+    if prev and "\u4e00" <= prev <= "\u9fff":
+        return True
+    # 后接「中/和/等…」且无标题终止符
+    if _EMBEDDED_AFTER_RE.match(after) and not _TITLE_AFTER_RE.match(after):
+        return True
+    return False
 
 
 def is_cross_ref_title(title: str) -> bool:
@@ -92,7 +124,8 @@ def pick_plain_anchor_start(
             if line_end < 0:
                 line_end = len(raw)
             line = raw[line_start:line_end]
-            if not is_cross_ref_title(line):
+            # 丢弃交叉引用行与句中伪锚（「最终采购需求和提交」）
+            if not is_cross_ref_title(line) and not is_embedded_anchor(raw, i, key):
                 positions.append(i)
             cursor = i + len(key)
     if not positions:

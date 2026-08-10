@@ -81,3 +81,5 @@ def test_procurement_scope_extracts_work_items() -> None:
     assert any("开工报告" in t for t in titles)
     assert any(i.get("kind") == "work_task" for i in scope["items"])
     assert extract_veto_rules("供应商弄虚作假的，按废标处理。")
+    # 政府采购磋商常见「无效响应」
+    assert extract_veto_rules("不提供承诺函按无效响应处理。")
