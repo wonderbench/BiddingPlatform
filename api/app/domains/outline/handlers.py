@@ -18,8 +18,6 @@ from app.domains.plan.context import (
     build_parse_context,
     chapter_preview_system_prompt,
     chapter_preview_user_prompt,
-    direction_one_system_prompt,
-    direction_one_user_prompt,
     directions_system_prompt,
     directions_user_prompt,
     format_directions_block,
@@ -33,8 +31,8 @@ from app.domains.plan.prompt_inputs import (
     load_project_biz,
 )
 from app.domains.outline.direction_structure import (
-    STRUCTURE_RETRY_HINT,
     direction_content_is_structured,
+    structure_retry_hint,
 )
 from app.domains.outline.errors import OutlineGenerateError, OutlineNotFoundError
 from app.domains.outline.llm_schemas import DirectionsLlmOutput, OutlineLlmOutput
@@ -621,7 +619,7 @@ def _generate_direction_content_with_retry(
     direction_id: str | None = None,
     stream_commit: bool = False,
 ) -> str:
-    """生成单章方向；结构不合格时带 STRUCTURE_RETRY_HINT 再试一次。"""
+    """生成单章方向；结构不合格时带 structure_retry_hint 再试一次。"""
     content = _llm_direction_content(
         db=db,
         job=job,
@@ -641,9 +639,10 @@ def _generate_direction_content_with_retry(
     if direction_content_is_structured(content):
         return content
 
-    retry_extra = STRUCTURE_RETRY_HINT
+    hint = structure_retry_hint(chapter_title)
+    retry_extra = hint
     if extra_require and extra_require.strip():
-        retry_extra = f"{extra_require.strip()}\n{STRUCTURE_RETRY_HINT}"
+        retry_extra = f"{extra_require.strip()}\n{hint}"
     logger.info(
         "direction structure weak, retry once project=%s title=%s",
         project_id,

@@ -231,7 +231,7 @@ def test_direction_one_user_prompt_numbered_style() -> None:
     )
     assert "强制格式" in text
     assert "(1)" in text
-    assert "280-650" in text
+    assert "500-800" in text
     assert "六维" in text
     assert "禁止把多个" in text
     assert "第二章 质量" in text

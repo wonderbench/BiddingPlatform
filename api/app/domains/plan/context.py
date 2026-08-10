@@ -566,7 +566,8 @@ def directions_user_prompt(
 def direction_one_system_prompt() -> str:
     return (
         "你是投标技术标撰写顾问。仅输出 JSON 对象，不要 Markdown 说明。"
-        "字段：content（字符串，该章编写方向，约 280-650 个汉字）。"
+        "字段：content（字符串，该章编写方向，约 500-800 个汉字；"
+        "关键点/风险/总体方案/重点难点类可达 900-1400）。"
         "必须严格换行：「1.」「2.」主题块（通常 3–5 块，了解/认知类优先覆盖六维）"
         "与另起行的「(1)」「(2)」要点（每块至少 2 条）；"
         "禁止同行堆编号、禁止一段摘要；须引用招文具体指标。"
@@ -583,9 +584,12 @@ def direction_one_user_prompt(
     plan = (plan_excerpt or "（尚无写作规划）")[:2000]
     prior = (current_content or "").strip()
     extra = (extra_require or "").strip()
+    from app.integrations.llm.prompts.outline import direction_char_budget
+
+    d_min, d_max = direction_char_budget(chapter_title)
     parts = [
         f"请为「{chapter_title}」重写一章编写方向。\n"
-        "输出 JSON：{\"content\":\"…\"}，content 约 280-650 汉字。\n"
+        f"输出 JSON：{{\"content\":\"…\"}}，content 约 {d_min}-{d_max} 汉字。\n"
         "强制格式（真实换行）：\n"
         "1. 主题块\n"
         "(1) 要点……\n"
