@@ -113,6 +113,11 @@ def test_light_tier_skips_llm(monkeypatch) -> None:
 
 def test_quality_multi_chunk_calls_chat_per_piece(monkeypatch) -> None:
     calls = {"n": 0}
+    import json
+    import re
+    import threading
+
+    lock = threading.Lock()
 
     monkeypatch.setattr(
         "app.domains.parse.score_extract.SettingsAiRepository",
@@ -129,11 +134,15 @@ def test_quality_multi_chunk_calls_chat_per_piece(monkeypatch) -> None:
     )
 
     def fake_chat(**kwargs: object) -> LlmResult:
-        calls["n"] += 1
+        with lock:
+            calls["n"] += 1
         messages = kwargs.get("messages") or []
-        user = messages[-1].content if messages else ""
-        # 按段返回不同项，验证合并
-        if calls["n"] == 1:
+        user = str(messages[-1].content if messages else "")
+        m = re.search(r"第\s*(\d+)\s*/", user)
+        assert m is not None
+        idx = int(m.group(1))
+        # 按段返回不同项，验证合并（不依赖完成顺序）
+        if idx == 1:
             body = {"scores": [{"name": "项A", "points": 6, "detail": "A档完整"}], "veto": []}
         else:
             body = {
@@ -143,9 +152,6 @@ def test_quality_multi_chunk_calls_chat_per_piece(monkeypatch) -> None:
                 ],
                 "veto": [{"name": "弄虚作假", "detail": "废标"}],
             }
-        assert f"第 {calls['n']}/" in str(user)
-        import json
-
         return LlmResult(
             content=json.dumps(body, ensure_ascii=False),
             usage=LlmUsage(prompt_tokens=2, completion_tokens=3, total_tokens=5),

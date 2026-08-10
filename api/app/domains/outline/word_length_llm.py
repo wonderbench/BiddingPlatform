@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.domains.jobs.models import Job
@@ -26,9 +28,10 @@ from app.domains.parse.score_items import normalize_score_items
 from app.domains.plan.context_budget import format_score_short_index
 from app.domains.plan.prompt_inputs import load_project_biz
 from app.domains.settings_ai.repository import SettingsAiRepository
-from app.integrations.llm.base import LlmError
+from app.integrations.llm.base import LlmError, LlmResult
 from app.integrations.llm.credentials import resolve_llm_for_user
 from app.integrations.llm.json_util import extract_and_validate_object, reject_if_finish_length
+from app.integrations.llm.prompts.base import RenderedPrompt
 from app.integrations.llm.prompts.outline import render_outline_word_length
 from app.integrations.llm.structured_chat import chat_structured
 
@@ -38,6 +41,10 @@ _BATCH_SIZE = 10
 # LLM allowlist 仅开放 ≤3600 档，避免智能路径分配超长单叶
 _GEARS_CSV = ", ".join(str(g) for g in SMART_SEGMENT_WORD_GEARS)
 _ALLOWED = set(SMART_SEGMENT_WORD_GEARS)
+
+
+def _llm_job_parallelism() -> int:
+    return max(1, min(3, int(get_settings().LLM_JOB_PARALLELISM or 1)))
 
 
 def _leaf_path(node: OutlineNode, by_id: dict[str, OutlineNode]) -> str:
@@ -75,6 +82,84 @@ def _score_catalog(db: Session, project_id: str) -> list[dict[str, Any]]:
     return [x for x in out if x["id"]]
 
 
+def _invoke_word_length_llm(*, rendered: RenderedPrompt, resolved: Any) -> LlmResult:
+    """纯 HTTP；线程池并行时不触碰主线程 Session。"""
+    return chat_structured(
+        messages=list(rendered.messages),
+        model=resolved.model_id,
+        base_url=resolved.base_url,
+        api_key=resolved.api_key,
+        temperature=rendered.temperature,
+        max_tokens=rendered.max_tokens,
+        want_json=True,
+        disable_thinking=True,
+    )
+
+
+def _apply_word_length_batch(
+    db: Session,
+    job: Job,
+    *,
+    claim: ExecutionClaim,
+    user_id: str,
+    project_id: str,
+    actor: User | None,
+    resolved: Any,
+    by_id: dict[str, OutlineNode],
+    bi: int,
+    total_batches: int,
+    rendered: RenderedPrompt,
+    llm_out: LlmResult,
+    assignments: dict[str, tuple[int, str]],
+) -> None:
+    """主线程：校验 DTO、记账、合并 snapshot。"""
+    reject_if_finish_length(llm_out, kind="篇幅档位")
+    dto = extract_and_validate_object(
+        llm_out.content or "", model=WordLengthLlmOutput, kind="篇幅档位"
+    )
+    for item in dto.items:
+        nid = item.node_id.strip()
+        if nid not in by_id:
+            continue
+        if item.gear not in _ALLOWED:
+            continue
+        gear, _clamped = clamp_smart_gear(int(item.gear))
+        basis = (item.basis or "").strip()
+        assignments[nid] = (gear, basis)
+    record_usage(
+        db,
+        user_id=user_id,
+        username=actor.username if actor else None,
+        project_id=project_id,
+        job_id=job.id,
+        provider=resolved.model_ref,
+        model=resolved.model_id,
+        operation="alloc_word_length",
+        prompt_tokens=llm_out.usage.prompt_tokens,
+        completion_tokens=llm_out.usage.completion_tokens,
+        total_tokens=llm_out.usage.total_tokens,
+        reasoning_tokens=llm_out.usage.reasoning_tokens,
+        status="succeeded",
+        prompt_key=rendered.key,
+        prompt_version=rendered.version,
+        rendered_prompt_hash=rendered.prompt_hash,
+        input_chars=rendered.input_chars,
+        requested_max_tokens=rendered.max_tokens,
+        finish_reason=llm_out.finish_reason,
+        industry_profile=rendered.industry_profile_version,
+    )
+    merge_job_snapshot(
+        db,
+        job,
+        claim,
+        stream="alloc_word_length",
+        batch=bi + 1,
+        total_batches=total_batches,
+        assigned=len(assignments),
+    )
+    db.commit()
+
+
 def assign_gears_via_llm(
     db: Session,
     job: Job,
@@ -110,10 +195,11 @@ def assign_gears_via_llm(
     assignments: dict[str, tuple[int, str]] = {}
     total_batches = max(1, (len(leaves) + _BATCH_SIZE - 1) // _BATCH_SIZE)
 
+    # 主线程装配全部 batch prompt
+    prepared: list[tuple[int, RenderedPrompt]] = []
     for bi, start in enumerate(range(0, len(leaves), _BATCH_SIZE)):
         chunk = leaves[start : start + _BATCH_SIZE]
         payload_leaves = []
-        leaf_ids: list[str] = []
         for n in chunk:
             refs = load_refs(n.score_refs_json) or []
             ref_desc = [
@@ -128,60 +214,88 @@ def assign_gears_via_llm(
                     "score_refs": ref_desc,
                 }
             )
-            leaf_ids.append(n.id)
-
         rendered = render_outline_word_length(
             allowed_gears=_GEARS_CSV,
             score_catalog=score_index,
             leaf_payload=json.dumps({"leaves": payload_leaves}, ensure_ascii=False),
             biz_type=biz.biz_type,
         )
+        prepared.append((bi, rendered))
+
+    parallelism = _llm_job_parallelism()
+    use_parallel = parallelism > 1 and len(prepared) > 1
+
+    if use_parallel:
+        logger.info(
+            "word_length parallel batches=%s workers=%s project=%s",
+            len(prepared),
+            parallelism,
+            project_id,
+        )
+        with ThreadPoolExecutor(max_workers=parallelism) as pool:
+            futures = {
+                pool.submit(
+                    _invoke_word_length_llm,
+                    rendered=rendered,
+                    resolved=resolved,
+                ): (bi, rendered)
+                for bi, rendered in prepared
+            }
+            for fut in as_completed(futures):
+                bi, rendered = futures[fut]
+                try:
+                    llm_out = fut.result()
+                    _apply_word_length_batch(
+                        db,
+                        job,
+                        claim=claim,
+                        user_id=user_id,
+                        project_id=project_id,
+                        actor=actor,
+                        resolved=resolved,
+                        by_id=by_id,
+                        bi=bi,
+                        total_batches=total_batches,
+                        rendered=rendered,
+                        llm_out=llm_out,
+                        assignments=assignments,
+                    )
+                except (LlmError, Exception) as exc:  # noqa: BLE001
+                    logger.warning(
+                        "alloc_word_length batch failed project=%s batch=%s: %s",
+                        project_id,
+                        bi,
+                        exc,
+                    )
+                    merge_job_snapshot(
+                        db,
+                        job,
+                        claim,
+                        stream="alloc_word_length",
+                        batch=bi + 1,
+                        total_batches=total_batches,
+                        error=str(exc)[:200],
+                    )
+                    continue
+        return assignments
+
+    for bi, rendered in prepared:
         try:
-            llm_out = chat_structured(
-                messages=list(rendered.messages),
-                model=resolved.model_id,
-                base_url=resolved.base_url,
-                api_key=resolved.api_key,
-                temperature=rendered.temperature,
-                max_tokens=rendered.max_tokens,
-                want_json=True,
-                disable_thinking=True,
-            )
-            reject_if_finish_length(llm_out, kind="篇幅档位")
-            dto = extract_and_validate_object(
-                llm_out.content or "", model=WordLengthLlmOutput, kind="篇幅档位"
-            )
-            # 宽松：逐项校验，不合格叶跳过（确定性降级）
-            for item in dto.items:
-                nid = item.node_id.strip()
-                if nid not in by_id:
-                    continue
-                if item.gear not in _ALLOWED:
-                    continue
-                gear, _clamped = clamp_smart_gear(int(item.gear))
-                basis = (item.basis or "").strip()
-                assignments[nid] = (gear, basis)
-            record_usage(
+            llm_out = _invoke_word_length_llm(rendered=rendered, resolved=resolved)
+            _apply_word_length_batch(
                 db,
+                job,
+                claim=claim,
                 user_id=user_id,
-                username=actor.username if actor else None,
                 project_id=project_id,
-                job_id=job.id,
-                provider=resolved.model_ref,
-                model=resolved.model_id,
-                operation="alloc_word_length",
-                prompt_tokens=llm_out.usage.prompt_tokens,
-                completion_tokens=llm_out.usage.completion_tokens,
-                total_tokens=llm_out.usage.total_tokens,
-                reasoning_tokens=llm_out.usage.reasoning_tokens,
-                status="succeeded",
-                prompt_key=rendered.key,
-                prompt_version=rendered.version,
-                rendered_prompt_hash=rendered.prompt_hash,
-                input_chars=rendered.input_chars,
-                requested_max_tokens=rendered.max_tokens,
-                finish_reason=llm_out.finish_reason,
-                industry_profile=rendered.industry_profile_version,
+                actor=actor,
+                resolved=resolved,
+                by_id=by_id,
+                bi=bi,
+                total_batches=total_batches,
+                rendered=rendered,
+                llm_out=llm_out,
+                assignments=assignments,
             )
         except (LlmError, Exception) as exc:  # noqa: BLE001
             logger.warning(
@@ -200,16 +314,5 @@ def assign_gears_via_llm(
                 error=str(exc)[:200],
             )
             continue
-
-        merge_job_snapshot(
-            db,
-            job,
-            claim,
-            stream="alloc_word_length",
-            batch=bi + 1,
-            total_batches=total_batches,
-            assigned=len(assignments),
-        )
-        db.commit()
 
     return assignments
