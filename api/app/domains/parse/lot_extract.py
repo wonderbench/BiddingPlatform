@@ -22,6 +22,17 @@ _LOT_ATTACH_RE = re.compile(
     r"（[^）]{1,40}）)"
     r"[^。\n]{0,40}详见附件\s*(?P<att>\d+)",
 )
+# 磋商/服务类：分包1 人民币28.5 万元（允许「分包 2」空格）
+_LOT_PACKAGE_BUDGET_RE = re.compile(
+    r"(?P<name>分包\s*(?P<num>[一二三四五六七八九十百千零〇两\d]+))"
+    r"[^\n]{0,40}?"
+    r"(?:￥[：:]\s*|人民币)\s*(?P<budget>[\d,.]+)",
+)
+# 可选片区简述：分包1：南京、无锡… / 分包1 对南京、无锡…
+_LOT_PACKAGE_BRIEF_RE = re.compile(
+    r"分包\s*(?P<num>[一二三四五六七八九十百千零〇两\d]+)\s*"
+    r"(?:[：:]|对+)\s*(?P<areas>[^\n；;。]{2,80})"
+)
 # **附件1：…（黄埭片区）清单…**
 _ATTACH_HEAD_RE = re.compile(
     r"附件\s*(?P<att>\d+)\s*[：:]\s*(?P<title>[^\n*]{4,120})",
@@ -52,10 +63,9 @@ def extract_lots_heuristic(markdown_text: str) -> dict[str, Any]:
         seen.add(name)
         budget = m.group("budget").replace(",", "")
         att = attach_by_name.get(name)
-        lot_id = f"lot-{len(lots) + 1}"
         lots.append(
             {
-                "id": lot_id,
+                "id": f"lot-{len(lots) + 1}",
                 "name": name,
                 "brief": (m.group("area") or "").strip() or None,
                 "budget": budget,
@@ -64,15 +74,37 @@ def extract_lots_heuristic(markdown_text: str) -> dict[str, Any]:
             }
         )
 
+    # 工程「第N标段」未命中时，再认磋商「分包N + 人民币」预算行
+    if not lots:
+        briefs = _package_briefs(head)
+        for m in _LOT_PACKAGE_BUDGET_RE.finditer(head):
+            num = (m.group("num") or "").strip()
+            name = f"分包{num}"
+            if name in seen:
+                continue
+            seen.add(name)
+            budget = m.group("budget").replace(",", "")
+            lots.append(
+                {
+                    "id": f"lot-{len(lots) + 1}",
+                    "name": name,
+                    "brief": briefs.get(num),
+                    "budget": budget,
+                    "attachment": None,
+                    "end_date": None,
+                }
+            )
+
     # 无预算行时，用附件标题兜底合成 lots
     if not lots:
         lots = _lots_from_attachments(plain)
         source = "attachment_heads" if lots else "empty"
     else:
-        # 补全缺失 attachment：按序号对齐 附件N
-        for i, lot in enumerate(lots):
-            if not lot.get("attachment"):
-                lot["attachment"] = f"附件{i + 1}"
+        # 仅当文中已有「详见附件N」映射时，按序号补齐缺失 attachment
+        if attach_by_name:
+            for i, lot in enumerate(lots):
+                if not lot.get("attachment"):
+                    lot["attachment"] = f"附件{i + 1}"
         source = "budget_lines"
 
     return {
@@ -81,6 +113,17 @@ def extract_lots_heuristic(markdown_text: str) -> dict[str, Any]:
         "lot_source": source,
         "lot_count": len(lots),
     }
+
+
+def _package_briefs(head: str) -> dict[str, str]:
+    """分包序号 → 片区简述（可选补全）。"""
+    out: dict[str, str] = {}
+    for m in _LOT_PACKAGE_BRIEF_RE.finditer(head):
+        num = (m.group("num") or "").strip()
+        areas = _SPACE_RE.sub(" ", (m.group("areas") or "").strip())[:60]
+        if num and areas and num not in out:
+            out[num] = areas
+    return out
 
 
 def _lots_from_attachments(plain: str) -> list[dict[str, Any]]:

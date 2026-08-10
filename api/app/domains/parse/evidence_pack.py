@@ -9,7 +9,11 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.domains.parse.region_locate import is_cross_ref_title, is_true_chapter_title
+from app.domains.parse.region_locate import (
+    is_cross_ref_title,
+    is_true_chapter_title,
+    pick_plain_anchor_start,
+)
 
 _ATX_CHAPTER_RE = re.compile(
     r"(?m)^(#{1,3})\s+(?:\*\*|<strong>)?(?P<title>[^\n]+)"
@@ -22,7 +26,8 @@ _REGION_SPECS: tuple[tuple[str, tuple[str, ...], int], ...] = (
     ("cover", (), 2800),  # 文首
     ("announcement", ("招标公告", "采购公告", "投标邀请"), 5000),
     ("front_table", ("投标须知前附表", "须知前附表", "前附表"), 8000),
-    ("procurement", ("采购需求", "工程概况", "项目概况", "服务需求"), 6000),
+    # 「项目需求」覆盖磋商/服务类真章；句中「最终采购需求和提交」由 region_locate 过滤
+    ("procurement", ("采购需求", "项目需求", "工程概况", "项目概况", "服务需求"), 6000),
     ("contract", ("政府采购合同", "合同专用", "专用合同条款", "合同条款"), 5000),
 )
 
@@ -57,9 +62,13 @@ def _unit_from_match(*, label: str, unit: str | None) -> str | None:
 
 
 def _chapter_slice(text: str, start: int, limit: int) -> str:
-    rest = text[start:]
-    m = _NEXT_CHAPTER_RE.search(rest[1:] if len(rest) > 1 else "")
-    end = start + 1 + m.start() if m else min(len(text), start + limit)
+    """截到下一真章；从本行之后搜索，避免当前「第N章」自命中。"""
+    line_end = text.find("\n", start)
+    if line_end < 0:
+        line_end = len(text)
+    rest = text[line_end + 1 :]
+    m = _NEXT_CHAPTER_RE.search(rest)
+    end = line_end + 1 + m.start() if m else min(len(text), start + limit)
     if end <= start + 40:
         end = min(len(text), start + limit)
     return text[start:end][:limit]
@@ -86,19 +95,8 @@ def _find_region_start(text: str, anchors: tuple[str, ...]) -> int | None:
         return true_hits[-1]
     if soft_hits:
         return soft_hits[-1]
-    # 纯文本锚点
-    positions: list[int] = []
-    for a in anchors:
-        cursor = 0
-        while True:
-            i = text.find(a, cursor)
-            if i < 0:
-                break
-            line = text[max(0, i - 20) : i + 40]
-            if "偏离" not in line and not is_cross_ref_title(line):
-                positions.append(i)
-            cursor = i + len(a)
-    return positions[-1] if positions else None
+    # 纯文本锚点：复用 region_locate（含句中伪锚过滤）
+    return pick_plain_anchor_start(text, anchors)
 
 
 def collect_evidence_regions(markdown_text: str) -> list[dict[str, Any]]:

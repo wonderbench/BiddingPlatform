@@ -1,6 +1,6 @@
 """否决/废标条款规则抽取（与评分表通道独立）。
 
-从招文 Markdown 抓取含「投标无效 / 废标 / 否决」等后果表述的短条款。
+从招文 Markdown 抓取含「投标无效 / 废标 / 否决 / 无效响应」等后果表述的短条款。
 不调用付费 API；结果可与 LLM veto 合并去重。
 """
 
@@ -11,9 +11,9 @@ from typing import Any
 
 from app.domains.parse.score_items import normalize_score_items
 
-_VETO_LINE_RE = re.compile(
-    r"(?m)^.{0,200}?(?:投标无效|废标|否决|无效投标|不予受理|拒绝其投标).{0,120}$"
-)
+# 统一词表：政府采购常见「无效响应」，工程招标常见「废标/投标无效」
+_VETO_KEYWORDS = r"投标无效|废标|否决|无效投标|无效响应|不予受理|拒绝其投标"
+_VETO_LINE_RE = re.compile(rf"(?m)^.{{0,200}}?(?:{_VETO_KEYWORDS}).{{0,120}}$")
 _TAG_RE = re.compile(r"<[^>]+>")
 _WS_RE = re.compile(r"\s+")
 
@@ -43,7 +43,7 @@ def extract_veto_rules(markdown_text: str, *, limit: int = 40) -> list[dict[str,
             s = sent.strip(" 。；;·-")
             if len(s) < 8 or len(s) > 400:
                 continue
-            if not re.search(r"投标无效|废标|否决|无效投标|不予受理", s):
+            if not re.search(_VETO_KEYWORDS, s):
                 continue
             # 跳过纯目录/交叉引用噪音
             if s.startswith("见") or "详见" in s[:6]:

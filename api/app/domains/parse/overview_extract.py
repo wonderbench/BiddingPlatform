@@ -46,6 +46,7 @@ _CHUNK_OVERLAP = 600
 _MAX_CHUNKS = 6
 _OVERVIEW_ANCHORS = (
     "采购需求",
+    "项目需求",
     "招标书",
     "技术要求",
     "工程概况",
@@ -56,7 +57,7 @@ _OVERVIEW_ANCHORS = (
 _ATX_OVERVIEW_RE = re.compile(
     r"(?m)^(#{1,3})\s+"
     r"(?:\*\*|<strong>)?"
-    r"(?P<title>[^\n]{0,80}?(?:采购需求|招标书|技术要求|工程概况|项目概况|服务需求|项目基本情况)[^\n]*)"
+    r"(?P<title>[^\n]{0,80}?(?:采购需求|项目需求|招标书|技术要求|工程概况|项目概况|服务需求|项目基本情况)[^\n]*)"
 )
 _NEXT_CHAPTER_RE = re.compile(
     r"(?m)^#{1,3}\s+(?:\*\*|<strong>)?第[一二三四五六七八九十百千零〇两\d]+[章节篇]"
@@ -89,7 +90,11 @@ def _overview_region_text(markdown_text: str) -> str:
         half = _CHUNK_LIMIT
         return f"{text[:half]}\n…（中间已省略）\n{text[-half:]}"
 
-    rest = text[start + 1 :]
+    # 从本标题行之后再找截止点，避免把当前「第N章」自身当成下一章
+    line_end = text.find("\n", start)
+    if line_end < 0:
+        line_end = len(text)
+    rest = text[line_end + 1 :]
     end_rel_candidates: list[int] = []
     m_ch = _NEXT_CHAPTER_RE.search(rest)
     if m_ch:
@@ -100,12 +105,11 @@ def _overview_region_text(markdown_text: str) -> str:
     m_score = _SCORE_CHAPTER_END_RE.search(rest)
     if m_score:
         end_rel_candidates.append(m_score.start())
-    end = start + 1 + min(end_rel_candidates) if end_rel_candidates else len(text)
-    line_end = text.find("\n", start)
-    if line_end < 0:
-        line_end = len(text)
-    if end <= line_end:
-        end = len(text)
+    end = (
+        line_end + 1 + min(end_rel_candidates)
+        if end_rel_candidates
+        else len(text)
+    )
     return text[start:end]
 
 

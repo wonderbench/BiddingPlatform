@@ -135,6 +135,12 @@ def parse_score_tables(markdown_text: str) -> dict[str, Any]:
                 continue
 
             name = (name or "").strip()
+            detail = (detail or "").strip()
+            # MinerU 跨页拆表：前列全空、仅细则续写 → 并入上一条
+            if rows and not name and points is None and detail:
+                prev = rows[-1]
+                prev["detail"] = f"{prev.get('detail') or ''}{detail}"[:4000]
+                continue
             if not name or name in ("评分因素", "分值", "评分细则"):
                 continue
             if "分值构成" in name:
