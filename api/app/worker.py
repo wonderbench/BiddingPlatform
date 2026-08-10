@@ -227,6 +227,8 @@ def process_one(db: Session, worker_id: str) -> bool:
             return True
         logger.info("job succeeded id=%s", job.id)
     except LeaseLostError as exc:
+        # 丢弃 Handler 未提交脏写，避免后续同 Session 误提交
+        db.rollback()
         logger.warning("job aborted lease lost id=%s: %s", job.id, exc.message)
     except (
         ParseJobError,
@@ -237,6 +239,14 @@ def process_one(db: Session, worker_id: str) -> bool:
         AuditJobError,
         KnowledgeJobError,
     ) as exc:
+        job_id = job.id
+        # 先 rollback：脏 ORM 不得随 mark_failed commit 落库
+        db.rollback()
+        job = db.get(Job, job_id)
+        if job is None:
+            logger.error("job row missing after rollback id=%s", job_id)
+            clear_lease_lost(job_id)
+            return True
         if is_lease_lost(job.id):
             logger.warning("skip fail mark after lease loss id=%s", job.id)
         else:
@@ -256,8 +266,13 @@ def process_one(db: Session, worker_id: str) -> bool:
                 )
             logger.warning("job failed id=%s: %s", job.id, msg)
     except Exception as exc:  # noqa: BLE001 — 终端化，避免租约悬挂
+        job_id = job.id
         logger.exception("job crashed id=%s", job.id)
-        if not is_lease_lost(job.id):
+        db.rollback()
+        job = db.get(Job, job_id)
+        if job is None:
+            logger.error("job row missing after crash rollback id=%s", job_id)
+        elif not is_lease_lost(job.id):
             repo.mark_failed_or_retry(
                 job,
                 f"内部错误: {type(exc).__name__}",
@@ -265,7 +280,7 @@ def process_one(db: Session, worker_id: str) -> bool:
                 claim_generation=claim_gen,
             )
     finally:
-        clear_lease_lost(job.id)
+        clear_lease_lost(job.id if job is not None else "")
     return True
 
 
