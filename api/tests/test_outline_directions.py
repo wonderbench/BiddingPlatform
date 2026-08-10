@@ -270,6 +270,7 @@ def test_directions_system_prompt_asks_structured_agenda() -> None:
     from app.domains.plan.context import directions_system_prompt
 
     text = directions_system_prompt()
+    assert "不少于" in text
     assert "500" in text and "800" in text
     assert "(1)" in text
     assert "不得将多个编号挤在同一行" in text

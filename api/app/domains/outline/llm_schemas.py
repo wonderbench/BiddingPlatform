@@ -27,7 +27,7 @@ class DirectionItem(_StrictModel):
         serialization_alias="chapter_key",
     )
     title: str = Field(min_length=1, max_length=200)
-    content: str = Field(min_length=1, max_length=4000)
+    content: str = Field(min_length=1, max_length=8000)
 
 
 class DirectionsLlmOutput(_StrictModel):
