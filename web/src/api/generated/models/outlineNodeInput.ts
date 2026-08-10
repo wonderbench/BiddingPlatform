@@ -17,7 +17,10 @@ export interface OutlineNodeInput {
   score_refs?: string[] | null;
   /** @minimum 0 */
   sort?: number;
-  /** @minimum 0 */
+  /**
+     * @minimum 0
+     * @maximum 3600
+     */
   target_words?: number;
   /**
      * @minLength 1
