@@ -78,6 +78,51 @@ def test_outline_l1_chapter_key_ordered_mapping() -> None:
         bad.assert_l1_chapter_keys([("ck-quality", "质量控制")])
 
 
+def test_keep_expected_l1_subtrees_drops_extra_chapters() -> None:
+    """分批场景：模型多吐一级章时裁到本批期望章。"""
+    dto = OutlineLlmOutput.model_validate(
+        {
+            "nodes": [
+                {
+                    "node_key": "a",
+                    "parent_key": None,
+                    "title": "质量控制",
+                    "level": 1,
+                    "chapter_key": "ck-quality",
+                    "score_refs": [],
+                },
+                {
+                    "node_key": "a1",
+                    "parent_key": "a",
+                    "title": "抽检",
+                    "level": 2,
+                    "score_refs": [],
+                },
+                {
+                    "node_key": "b",
+                    "parent_key": None,
+                    "title": "进度控制",
+                    "level": 1,
+                    "chapter_key": "ck-progress",
+                    "score_refs": [],
+                },
+                {
+                    "node_key": "c",
+                    "parent_key": None,
+                    "title": "安全管理",
+                    "level": 1,
+                    "chapter_key": "ck-safety",
+                    "score_refs": [],
+                },
+            ]
+        }
+    )
+    sliced = dto.keep_expected_l1_subtrees([("ck-quality", "质量控制")])
+    sliced.assert_l1_chapter_keys([("ck-quality", "质量控制")])
+    assert [n.node_key for n in sliced.nodes] == ["a", "a1"]
+    assert all(n.chapter_key != "ck-progress" for n in sliced.nodes)
+
+
 def test_format_directions_block_includes_chapter_key() -> None:
     block = format_directions_block(
         [("uuid-a", "章A", "方向正文"), ("uuid-b", "章B", "另一方向")]

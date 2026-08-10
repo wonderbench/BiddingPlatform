@@ -132,6 +132,82 @@ class OutlineLlmOutput(_StrictModel):
             seen_order.append(node.node_key)
         return self
 
+    def keep_expected_l1_subtrees(
+        self,
+        expected: list[tuple[str, str]],
+    ) -> OutlineLlmOutput:
+        """只保留期望一级章及其子树。
+
+        分批 / 单章预览时模型常多吐其他一级章；在严格 key 校验前裁剪，避免误杀整批。
+        优先按 chapter_key 匹配，其次按 title，并强制回写服务端 key/title。
+        """
+        pairs = [(str(k).strip(), str(t).strip()) for k, t in expected if str(k).strip()]
+        if not pairs:
+            return self
+
+        l1_nodes = [n for n in self.nodes if int(n.level) == 1]
+        by_key = {
+            (n.chapter_key or "").strip(): n
+            for n in l1_nodes
+            if (n.chapter_key or "").strip()
+        }
+        by_title: dict[str, OutlineNodeLlm] = {}
+        for n in l1_nodes:
+            title = (n.title or "").strip()
+            if title and title not in by_title:
+                by_title[title] = n
+
+        fixed_roots: list[OutlineNodeLlm] = []
+        root_keys: set[str] = set()
+        for ck, title in pairs:
+            node = by_key.get(ck)
+            if node is None and title:
+                node = by_title.get(title)
+            if node is None:
+                raise ValueError(
+                    f"目录缺少一级章 chapter_key={ck}"
+                    + (f" title={title}" if title else "")
+                )
+            fixed = node.model_copy(
+                update={
+                    "chapter_key": ck,
+                    "title": title or node.title,
+                }
+            )
+            fixed_roots.append(fixed)
+            root_keys.add(fixed.node_key)
+
+        by_nk = {n.node_key: n for n in self.nodes}
+
+        def _under_kept_root(node: OutlineNodeLlm) -> bool:
+            cur: OutlineNodeLlm | None = node
+            seen: set[str] = set()
+            while cur is not None:
+                if cur.node_key in root_keys:
+                    return True
+                if cur.node_key in seen:
+                    return False
+                seen.add(cur.node_key)
+                pk = cur.parent_key
+                if not pk:
+                    return False
+                cur = by_nk.get(pk)
+            return False
+
+        fixed_by_nk = {n.node_key: n for n in fixed_roots}
+        out: list[OutlineNodeLlm] = []
+        for n in self.nodes:
+            if n.node_key in fixed_by_nk:
+                out.append(fixed_by_nk[n.node_key])
+                continue
+            if int(n.level) == 1:
+                continue
+            if _under_kept_root(n):
+                out.append(n)
+        if not out:
+            raise ValueError("裁剪后目录为空")
+        return OutlineLlmOutput(nodes=out)
+
     def assert_l1_chapter_keys(
         self,
         expected: list[tuple[str, str]] | set[str] | tuple[str, ...],

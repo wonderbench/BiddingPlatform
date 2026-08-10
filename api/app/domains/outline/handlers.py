@@ -882,7 +882,9 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job, claim: ExecutionCl
         reject_if_finish_length(llm_out, kind="目录预览")
         dto = extract_and_validate_object(raw or "", model=OutlineLlmOutput, kind="目录预览")
         if dir_key:
-            dto.assert_l1_chapter_keys([(dir_key, direction.title or "")])
+            expected_one = [(dir_key, direction.title or "")]
+            dto = dto.keep_expected_l1_subtrees(expected_one)
+            dto.assert_l1_chapter_keys(expected_one)
         raw_items = [
             {
                 "title": n.title,
@@ -1572,7 +1574,7 @@ def handle_gen_outline(
                     l1_direction_md=matched_md,
                 )
                 batch_rendered = _render_for_scope(
-                    f"一级章：{ch}",
+                    f"仅本章一级「{ch}」：只输出 1 个 level=1 节点及其子树，禁止输出其他一级章",
                     [ch],
                     node_count_min=b_lo,
                     node_count_max=b_hi,
@@ -1641,7 +1643,12 @@ def handle_gen_outline(
                     and (getattr(d, "chapter_key", None) or "").strip()
                 ]
                 if batch_expected:
-                    dto.assert_l1_chapter_keys(batch_expected)
+                    try:
+                        # 模型常把整树多章一次吐出；先裁到本批一级章再校验
+                        dto = dto.keep_expected_l1_subtrees(batch_expected)
+                        dto.assert_l1_chapter_keys(batch_expected)
+                    except ValueError as exc:
+                        raise OutlineJobError(str(exc), retryable=True) from exc
                 # 批次内 key 加前缀防冲突
                 prefix = ch[:12]
                 for n in dto.nodes:
