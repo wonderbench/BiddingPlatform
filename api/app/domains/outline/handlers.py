@@ -66,6 +66,9 @@ from app.integrations.llm.prompts import resolve_job_prompt_snapshot
 from app.integrations.llm.prompts.base import PromptVersionUnavailableError
 from app.integrations.llm.prompts.outline import (
     allocate_batch_node_budgets,
+    direction_char_budget,
+    direction_char_budget_for_titles,
+    is_priority_direction_chapter,
     node_count_budget,
     render_outline_directions,
     render_outline_generate,
@@ -89,6 +92,29 @@ class OutlineJobError(Exception):
         self.message = message
         self.retryable = retryable
         super().__init__(message)
+
+
+def _pack_direction_batches(drafts: list[_DraftDirection]) -> list[list[_DraftDirection]]:
+    """按文档顺序分批：重点章 1–2/批，轻章 3/批；不与异档混批。"""
+    batches: list[list[_DraftDirection]] = []
+    cur: list[_DraftDirection] = []
+    cur_priority: bool | None = None
+    for d in drafts:
+        pri = is_priority_direction_chapter(d.title or "")
+        limit = 2 if pri else 3
+        if cur and (cur_priority != pri or len(cur) >= (2 if cur_priority else 3)):
+            batches.append(cur)
+            cur = []
+            cur_priority = None
+        cur.append(d)
+        cur_priority = pri
+        if len(cur) >= limit:
+            batches.append(cur)
+            cur = []
+            cur_priority = None
+    if cur:
+        batches.append(cur)
+    return batches
 
 
 @dataclass
@@ -465,16 +491,18 @@ def _llm_direction_content(
     extra = (extra_require or "").strip()
     if current_content:
         extra = (extra + "\n" if extra else "") + f"当前编写方向参考：\n{(current_content or '')[:700]}"
+    d_min, d_max = direction_char_budget(chapter_title)
     rendered = render_outline_directions(
         chapters_payload=inputs.chapters_payload,
         plan_excerpt=inputs.plan_excerpt,
         relevant_context=inputs.relevant_context or parse_ctx,
         user_requirements=extra,
         chapter_count=1,
+        direction_chars_min=d_min,
+        direction_chars_max=d_max,
         biz_type=inputs.biz.biz_type,
         biz_subtype=inputs.biz.biz_subtype,
         biz_detail=inputs.biz.biz_detail,
-        max_tokens=1200,
     )
 
     last_commit_len = 0
@@ -948,12 +976,15 @@ def _llm_directions_batch(
     if user_requirements:
         # 将补充要求并入 USER_REQUIREMENTS
         pass
+    d_min, d_max = direction_char_budget_for_titles([t for _, t in chapters])
     rendered = render_outline_directions(
         chapters_payload=inputs.chapters_payload,
         plan_excerpt=inputs.plan_excerpt,
         relevant_context=inputs.relevant_context,
         user_requirements=user_requirements,
         chapter_count=len(chapters),
+        direction_chars_min=d_min,
+        direction_chars_max=d_max,
         biz_type=biz_type if biz_type is not None else inputs.biz.biz_type,
         biz_subtype=biz_subtype if biz_subtype is not None else inputs.biz.biz_subtype,
         biz_detail=biz_detail if biz_detail is not None else inputs.biz.biz_detail,
@@ -1165,12 +1196,10 @@ def handle_gen_outline_directions(
         phase="started",
     )
 
-    batch_size = 3
     count = 0
     structured_n = 0
-    for start in range(0, len(drafts), batch_size):
+    for raw_chunk in _pack_direction_batches(drafts):
         _raise_if_cancelled(db, job)
-        raw_chunk = drafts[start : start + batch_size]
         # Job 重试时跳过已有结构化内容的章，避免从头重生成
         chunk = [
             d
@@ -1211,9 +1240,9 @@ def handle_gen_outline_directions(
         except OutlineJobError:
             # 整批失败则退回逐章，保证可完成
             logger.warning(
-                "directions batch failed, fallback serial project=%s start=%s",
+                "directions batch failed, fallback serial project=%s titles=%s",
                 project_id,
-                start,
+                [d.title for d in chunk],
             )
             for direction in chunk:
                 direction.content_md = _generate_direction_content_with_retry(
@@ -1436,9 +1465,9 @@ def handle_gen_outline(
     )
     biz_type, biz_subtype, biz_detail = _biz_from_snapshot(snapshot, outline_inputs.biz)
     lo, hi = node_count_budget(outline_inputs.chapter_count)
-    # 预计节点 > 60：按一级依据章分批再合并（最小实现）
+    # 多章一律分批：每批小而稳，降低 finish_length；单章仍走整树
     top_chapters = catalog_chapters or outline_inputs.catalog_lines or []
-    use_batches = hi > 60 and len(top_chapters) > 1
+    use_batches = len(top_chapters) > 1
     batch_budgets = (
         allocate_batch_node_budgets(outline_inputs.chapter_count, [1] * len(top_chapters))
         if use_batches

@@ -432,7 +432,8 @@ def build_outline_prompt_inputs(
                 else None,
                 purpose="outline",
                 limit=36,
-                max_chars=2200,
+                # 树生成：仅条目标题短清单，管理章靠它实例化风险/关键点
+                max_chars=1000,
             )
         md_excerpt, md_full = _read_md_excerpt(row, md_limit=1800)
         facts = extract_hard_facts(
@@ -505,7 +506,8 @@ def build_outline_prompt_inputs(
         [
             ("catalog_basis", catalog_block, 1),
             ("directions", directions_block or "（无）", 2),
-            ("requirements", req_block if not chapter_title else "", 3),
+            # 分批/单章也保留采购短清单；章包匹配细则另在 hard_facts 中叠加
+            ("requirements", req_block, 3),
             ("score_catalog", score_index, 4),
             ("plan_excerpt", plan_for_prompt, 5),
             ("hard_facts", hard, 6),

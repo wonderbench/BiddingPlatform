@@ -436,8 +436,10 @@ def _filter_overlapping_requirements(
         ):
             matched.append(item)
     if not matched:
-        # 无章级重叠时返回空，避免把全量采购需求塞进每章
-        return ""
+        # 无章级词面重叠时仍注入全局短清单，避免管理章空上下文
+        return format_requirements_for_prompt(
+            scope, purpose="directions", limit=limit, max_chars=1000
+        )
     slim = {
         "summary": scope.get("summary"),
         "items": matched[:limit],

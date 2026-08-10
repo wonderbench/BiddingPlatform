@@ -33,6 +33,7 @@ import {
   confirmOutline,
   fetchProject,
   flattenOutlineNodes,
+  generateOutline,
   generateOutlinePipeline,
   getOutline,
   getParseResult,
@@ -51,7 +52,7 @@ import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 import { ModelSelect } from '../../components/ModelSelect';
 import { confirmProjectRollback } from './confirmProjectRollback';
 import { JobProgressHint } from './JobProgressHint';
-import { rememberJob } from './jobSession';
+import { clearJob, rememberJob } from './jobSession';
 import {
   attachOutlineJob,
   OUTLINE_JOB_WATCH_MS,
@@ -878,20 +879,31 @@ export function WritingOutlinePage() {
       .catch((e) => message.error(e instanceof ApiError ? e.message : '取消失败'));
   };
 
-  const onGenerate = async () => {
+  const onGenerate = async (mode: 'auto' | 'pipeline' | 'tree' = 'auto') => {
     if (!id || watching) return;
-    setGenPhase('directions');
-    setPreviewDirections([]);
+    // 正式方向表非空 → 仅重生树；否则走方向+树流水线
+    const formalDirsExist = displayDirections.length > 0;
+    const usePipeline =
+      mode === 'pipeline' || (mode === 'auto' && !formalDirsExist);
+    setGenPhase(usePipeline ? 'directions' : 'tree');
+    if (usePipeline) {
+      setPreviewDirections([]);
+    }
     setPreviewTree([]);
     setPreviewUnpublished(false);
     previewSeqRef.current = 0;
     setCoverageHint(null);
     let keepWatch = false;
     try {
-      const { job_id } = await generateOutlinePipeline(
-        id,
-        modelRef ? { model_ref: modelRef } : undefined,
-      );
+      const { job_id } = usePipeline
+        ? await generateOutlinePipeline(
+            id,
+            modelRef ? { model_ref: modelRef } : undefined,
+          )
+        : await generateOutline(
+            id,
+            modelRef ? { model_ref: modelRef } : undefined,
+          );
       activeJobIdRef.current = job_id;
       rememberJob('outline', id, job_id);
       const job = await attachOutlineJob({
@@ -918,7 +930,9 @@ export function WritingOutlinePage() {
         return;
       }
       setPreviewUnpublished(false);
-      setPreviewDirections([]);
+      if (usePipeline) {
+        setPreviewDirections([]);
+      }
       setPreviewTree([]);
       await loadDirections();
       await loadOutline();
@@ -936,7 +950,7 @@ export function WritingOutlinePage() {
         message.warning(hint);
       } else {
         setCoverageHint(null);
-        message.success('目录已生成');
+        message.success(usePipeline ? '目录与编写方向已生成' : '目录已重新生成');
       }
     } catch (err) {
       if (err instanceof ApiError && err.code === 40952) {
@@ -949,10 +963,13 @@ export function WritingOutlinePage() {
       keepWatch = true;
       setGenPhase('reconnecting');
       setPreviewUnpublished(true);
-      message.warning(err instanceof ApiError ? err.message : '生成观察中断，可刷新继续跟踪后台任务');
+      message.warning(
+        err instanceof ApiError ? err.message : '生成观察中断，可刷新继续跟踪后台任务',
+      );
     } finally {
       if (!keepWatch) {
         activeJobIdRef.current = null;
+        clearJob('outline', id);
         setGenPhase('idle');
       }
     }
@@ -1030,7 +1047,6 @@ export function WritingOutlinePage() {
   };
 
   const hasDirections = displayDirections.length > 0;
-  const dirsFilled = displayDirections.some((d) => d.content_md.trim());
 
   return (
     <WritingShell
@@ -1084,9 +1100,30 @@ export function WritingOutlinePage() {
                     placeholder="默认模型"
                     style={{ width: 200 }}
                   />
-                  <Button icon={<ReloadOutlined />} onClick={() => void onGenerate()}>
-                    {empty && !dirsFilled ? '生成目录' : '重新生成'}
-                  </Button>
+                  {hasDirections ? (
+                    <Dropdown.Button
+                      icon={<DownOutlined />}
+                      onClick={() => void onGenerate('tree')}
+                      menu={{
+                        items: [
+                          {
+                            key: 'pipeline',
+                            label: '连同编写方向重新生成',
+                            onClick: () => void onGenerate('pipeline'),
+                          },
+                        ],
+                      }}
+                    >
+                      重新生成目录
+                    </Dropdown.Button>
+                  ) : (
+                    <Button
+                      icon={<ReloadOutlined />}
+                      onClick={() => void onGenerate('pipeline')}
+                    >
+                      生成目录
+                    </Button>
+                  )}
                   <Button
                     disabled={empty || generating}
                     onClick={() => openAiEdit('diff', null)}
