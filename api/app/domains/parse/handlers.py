@@ -10,6 +10,7 @@ from typing import Any, Callable
 from uuid import uuid4
 
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from app.core.config import get_settings
 from app.core.crypto import decrypt_secret
@@ -35,6 +36,12 @@ logger = logging.getLogger(__name__)
 
 def _llm_job_parallelism() -> int:
     return max(1, min(3, int(get_settings().LLM_JOB_PARALLELISM or 1)))
+
+
+def _bind_allows_concurrent_sessions(bind: Any) -> bool:
+    """StaticPool 单连接下禁止双写 sidecar，回退串行（与「落库主线程」一致）。"""
+    pool = getattr(bind, "pool", None)
+    return not isinstance(pool, StaticPool)
 
 
 def _sidecar_session(bind: Any) -> Session:
@@ -329,6 +336,7 @@ def _enrich_after_heuristic(
     各阶段发布 parse_preview，供前端模块渐进展示。
     双 LLM 正常路径（非 preserve / 非 refresh-only / 非 light）且并行度>1 时，
     概况与评分用独立短会话并发，合并后一次 checkpoint。
+    StaticPool 单连接下禁止双写 sidecar，回退串行（与「落库主线程」一致）。
     """
     project_id = job.project_id or ""
     existing = (
@@ -351,12 +359,15 @@ def _enrich_after_heuristic(
     run_overview_llm = not (refresh_scores and existing is not None)
     run_scores_full = not (preserve_scores and existing is not None)
     parallelism = _llm_job_parallelism()
+    # 主线程捕获引擎；StaticPool 单连接下禁止双写 sidecar，回退串行
+    bind = db.get_bind()
     # 仅清晰双 LLM 路径并行；概况内 facts→summary 仍串行
     can_parallel = (
         parallelism > 1
         and run_overview_llm
         and run_scores_full
         and quality_tier != "light"
+        and _bind_allows_concurrent_sessions(bind)
     )
 
     if can_parallel:
@@ -375,8 +386,7 @@ def _enrich_after_heuristic(
             quality_tier=quality_tier,
             model_ref=model_ref,
         )
-        # 主线程捕获引擎，池内只拿 bind 开 sidecar（勿触碰主 Session）
-        bind = db.get_bind()
+        # 池内只拿 bind 开 sidecar（勿触碰主 Session）
         pool = ThreadPoolExecutor(max_workers=2)
         try:
             fut_ov = pool.submit(
