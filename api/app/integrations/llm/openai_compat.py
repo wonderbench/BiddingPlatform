@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 
-from app.integrations.llm.base import ChatMessage, LlmError, LlmResult, LlmUsage
+from app.integrations.llm.base import ChatMessage, LlmCancelled, LlmError, LlmResult, LlmUsage
 from app.integrations.llm.http_pool import get_http_client
 
 # DeepSeek V4 等：结构化任务默认关闭 thinking，避免推理耗尽 max_tokens
@@ -177,10 +177,12 @@ def chat_stream(
     response_format: dict | None = None,
     thinking: dict[str, Any] | None = None,
     on_delta: Callable[[str], None] | None = None,
+    should_abort: Callable[[], bool] | None = None,
 ) -> LlmResult:
     """流式对话：累积正文并回调 on_delta(accumulated)，返回最终 LlmResult。
 
     仅累积 delta.content；忽略 reasoning_content。
+    should_abort 为真或 on_delta 抛 LlmCancelled 时关闭上游流并抛 LlmCancelled。
     """
     url = f"{_normalize_base_url(base_url)}/chat/completions"
     headers = {
@@ -220,6 +222,9 @@ def chat_stream(
                 raise _llm_http_error(response.status_code, body)
 
             for line in response.iter_lines():
+                if should_abort is not None and should_abort():
+                    response.close()
+                    raise LlmCancelled()
                 if not line:
                     continue
                 if not line.startswith("data:"):
@@ -255,7 +260,13 @@ def chat_stream(
                     ttft_ms = (time.monotonic() - t0) * 1000
                 accumulated += str(piece)
                 if on_delta is not None:
-                    on_delta(accumulated)
+                    try:
+                        on_delta(accumulated)
+                    except LlmCancelled:
+                        response.close()
+                        raise
+    except LlmCancelled:
+        raise
     except LlmError:
         raise
     except httpx.HTTPError as exc:
