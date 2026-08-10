@@ -1809,28 +1809,28 @@ def handle_gen_outline(
                     retryable=False,
                 ) from None
         except OutlineJobError:
-        record_usage(
-            db,
-            user_id=user_id,
-            username=actor.username if actor else None,
-            project_id=project_id,
-            job_id=job.id,
-            provider=resolved.model_ref,
-            model=resolved.model_id,
-            operation="gen_outline",
-            status="failed",
-            error_code="validation",
-            prompt_tokens=getattr(getattr(llm_out, "usage", None), "prompt_tokens", 0) or 0,
-            completion_tokens=getattr(getattr(llm_out, "usage", None), "completion_tokens", 0) or 0,
-            total_tokens=getattr(getattr(llm_out, "usage", None), "total_tokens", 0) or 0,
-            reasoning_tokens=getattr(getattr(llm_out, "usage", None), "reasoning_tokens", 0) or 0,
-            prompt_key=rendered.key,
-            prompt_version=rendered.version,
-            rendered_prompt_hash=rendered.prompt_hash,
-            finish_reason=getattr(llm_out, "finish_reason", None),
-            validation_status="failed",
-        )
-        raise
+            record_usage(
+                db,
+                user_id=user_id,
+                username=actor.username if actor else None,
+                project_id=project_id,
+                job_id=job.id,
+                provider=resolved.model_ref,
+                model=resolved.model_id,
+                operation="gen_outline",
+                status="failed",
+                error_code="validation",
+                prompt_tokens=getattr(getattr(llm_out, "usage", None), "prompt_tokens", 0) or 0,
+                completion_tokens=getattr(getattr(llm_out, "usage", None), "completion_tokens", 0) or 0,
+                total_tokens=getattr(getattr(llm_out, "usage", None), "total_tokens", 0) or 0,
+                reasoning_tokens=getattr(getattr(llm_out, "usage", None), "reasoning_tokens", 0) or 0,
+                prompt_key=rendered.key,
+                prompt_version=rendered.version,
+                rendered_prompt_hash=rendered.prompt_hash,
+                finish_reason=getattr(llm_out, "finish_reason", None),
+                validation_status="failed",
+            )
+            raise
 
     record_usage(
         db,
