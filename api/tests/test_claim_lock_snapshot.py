@@ -484,6 +484,104 @@ def test_cas_claim_rejects_cancel_before_commit(client: TestClient) -> None:
             cas_claim_for_publish(session, claim)
 
 
+def test_cas_claim_rejects_expired_lease(client: TestClient) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, cas_claim_for_publish
+
+    SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
+    with SessionLocal() as session:
+        user_id, project_id = _seed(session)
+        past = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=30)
+        job = Job(
+            id=str(uuid4()),
+            type=JobType.GEN_OUTLINE_PIPELINE.value,
+            project_id=project_id,
+            user_id=user_id,
+            payload_json="{}",
+            status=JobStatus.RUNNING.value,
+            attempts=1,
+            cancel_requested=False,
+            claim_generation=3,
+            lease_owner="worker-old",
+            lease_until=past,
+        )
+        session.add(job)
+        session.commit()
+        with pytest.raises(LeaseLostError):
+            cas_claim_for_publish(session, ExecutionClaim.from_job(job), lease_seconds=60)
+
+
+def test_cas_claim_renews_unexpired_lease(client: TestClient) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from app.domains.jobs.fencing import ExecutionClaim, cas_claim_for_publish
+
+    SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
+    with SessionLocal() as session:
+        user_id, project_id = _seed(session)
+        soon = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(seconds=20)
+        job = Job(
+            id=str(uuid4()),
+            type=JobType.GEN_OUTLINE_PIPELINE.value,
+            project_id=project_id,
+            user_id=user_id,
+            payload_json="{}",
+            status=JobStatus.RUNNING.value,
+            attempts=1,
+            cancel_requested=False,
+            claim_generation=1,
+            lease_owner="worker-a",
+            lease_until=soon,
+        )
+        session.add(job)
+        session.commit()
+        cas_claim_for_publish(session, ExecutionClaim.from_job(job), lease_seconds=300)
+        session.commit()
+        session.refresh(job)
+        assert job.lease_until is not None
+        assert job.lease_until > soon
+
+
+def test_reconcile_picks_unique_winner_for_project(client: TestClient) -> None:
+    from app.domains.outline.write_lock import reconcile_stale_outline_write_locks
+
+    SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
+    with SessionLocal() as session:
+        user_id, project_id = _seed(session)
+        j1 = Job(
+            id=str(uuid4()),
+            type=JobType.GEN_OUTLINE_PIPELINE.value,
+            project_id=project_id,
+            user_id=user_id,
+            payload_json="{}",
+            status=JobStatus.PENDING.value,
+            attempts=0,
+        )
+        j2 = Job(
+            id=str(uuid4()),
+            type=JobType.GEN_OUTLINE_DIRECTIONS.value,
+            project_id=project_id,
+            user_id=user_id,
+            payload_json="{}",
+            status=JobStatus.PENDING.value,
+            attempts=0,
+        )
+        session.add_all([j1, j2])
+        session.commit()
+        n = reconcile_stale_outline_write_locks(session)
+        assert n >= 1
+        session.refresh(j1)
+        session.refresh(j2)
+        statuses = {j1.status, j2.status}
+        assert JobStatus.CANCELLED.value in statuses
+        assert JobStatus.PENDING.value in statuses or JobStatus.RUNNING.value in statuses
+        lock = session.get(ProjectOutlineWriteLock, project_id)
+        assert lock is not None
+        winner = j1 if j1.status != JobStatus.CANCELLED.value else j2
+        assert lock.job_id == winner.id
+
+
 def test_cancel_finalizer_releases_outline_write_lock(client: TestClient) -> None:
     from app.domains.jobs.cancel_finalize import finalize_cancelled_job
 

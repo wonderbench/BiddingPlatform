@@ -136,8 +136,19 @@ def reacquire_outline_write_lock(db: Session, project_id: str, job_id: str) -> N
     acquire_outline_write_lock(db, project_id, job_id)
 
 
+def assert_outline_lock_holder(db: Session, project_id: str | None, job_id: str) -> None:
+    """Worker 执行目录类 Job 前：必须是项目写锁持有者。"""
+    from app.domains.jobs.fencing import LeaseLostError
+
+    if not project_id:
+        raise LeaseLostError("Job 缺少 project_id，放弃执行")
+    row = db.get(ProjectOutlineWriteLock, project_id)
+    if row is None or row.job_id != job_id:
+        raise LeaseLostError("目录写锁已易主，放弃执行")
+
+
 def reconcile_stale_outline_write_locks(db: Session) -> int:
-    """启动对账：孤锁清理 + 活跃 mutating Job 补锁。"""
+    """启动对账：孤锁清理；同项目多 active mutating Job 确定唯一赢家并终态化其余。"""
     rows = list(db.scalars(select(ProjectOutlineWriteLock)).all())
     removed = 0
     for row in rows:
@@ -158,7 +169,7 @@ def reconcile_stale_outline_write_locks(db: Session) -> int:
         if not is_outline_mutating_type(job.type):
             db.delete(row)
             removed += 1
-    # 活跃 mutating Job 无锁 → 补锁（修复「有 Job 无锁」）
+
     active_jobs = list(
         db.scalars(
             select(Job).where(
@@ -167,31 +178,63 @@ def reconcile_stale_outline_write_locks(db: Session) -> int:
             )
         ).all()
     )
-    added = 0
+    by_project: dict[str, list[Job]] = {}
     for job in active_jobs:
         if not job.project_id:
             continue
-        existing = db.get(ProjectOutlineWriteLock, job.project_id)
-        if existing is None:
-            try:
-                acquire_outline_write_lock(db, job.project_id, job.id)
-                added += 1
-            except OutlineBusyError:
-                pass
-        elif existing.job_id != job.id:
-            # 锁指向其他持有者：若指向已终态/不存在则替换
-            other = db.get(Job, existing.job_id) if existing.job_id else None
-            if other is None or other.status in _TERMINAL or (
-                existing.job_id or ""
-            ).startswith("human:"):
-                db.delete(existing)
+        by_project.setdefault(job.project_id, []).append(job)
+
+    added = 0
+    superseded = 0
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    for pid, jobs in by_project.items():
+        jobs_sorted = sorted(
+            jobs,
+            key=lambda j: (
+                j.created_at or now,
+                j.id,
+            ),
+        )
+        lock = db.get(ProjectOutlineWriteLock, pid)
+        winner: Job | None = None
+        if lock is not None and lock.job_id and not str(lock.job_id).startswith("human:"):
+            winner = next((j for j in jobs_sorted if j.id == lock.job_id), None)
+        if winner is None:
+            winner = jobs_sorted[0]
+            if lock is not None and lock.job_id != winner.id:
+                db.delete(lock)
                 db.flush()
+                lock = None
+            if lock is None:
                 try:
-                    acquire_outline_write_lock(db, job.project_id, job.id)
+                    acquire_outline_write_lock(db, pid, winner.id)
                     added += 1
                 except OutlineBusyError:
                     pass
-    changed = removed + added
+        for job in jobs_sorted:
+            if job.id == winner.id:
+                continue
+            # 终态化失败者，避免并发写
+            job.status = JobStatus.CANCELLED.value
+            job.error = "同项目已有目录写入任务，本任务已作废"
+            job.lease_owner = None
+            job.lease_until = None
+            job.cancel_requested = True
+            try:
+                meta = {}
+                import json
+
+                parsed = json.loads(job.result_json or "{}")
+                if isinstance(parsed, dict):
+                    meta = parsed
+                meta["outcome"] = "cancelled"
+                meta["superseded_by"] = winner.id
+                job.result_json = json.dumps(meta, ensure_ascii=False)
+            except Exception:  # noqa: BLE001
+                pass
+            superseded += 1
+
+    changed = removed + added + superseded
     if changed:
         db.commit()
     return changed

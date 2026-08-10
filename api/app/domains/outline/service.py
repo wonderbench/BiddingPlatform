@@ -739,15 +739,42 @@ class OutlineService:
         job_id: str | None = None,
         claim=None,
     ) -> dict:
-        """Worker：LLM 选档（失败则权重离散档）后推进 WRITE 并建章。"""
-        from app.domains.jobs.fencing import LeaseLostError, require_publish
+        """Worker：先算 draft_allocations，CAS 成功后再单事务落盘并写 alloc_committed。"""
+        from app.domains.jobs.fencing import (
+            LeaseLostError,
+            job_already_formally_published,
+            require_publish,
+            write_publication_receipt,
+        )
         from app.domains.jobs.models import Job
-        from app.domains.outline.word_length import apply_llm_gear_assignments, apply_smart_weight_gears
+        from app.domains.outline.word_length import (
+            apply_draft_word_allocations,
+            draft_llm_gear_assignments,
+            draft_smart_weight_gears,
+        )
         from app.domains.outline.word_length_llm import assign_gears_via_llm
 
         project = self._db.get(Project, project_id)
         if project is None:
             raise OutlineGenerateError("项目不存在")
+        job_row = self._db.get(Job, job_id) if job_id else None
+        if job_row is not None and job_already_formally_published(
+            job_row, phase="alloc_committed"
+        ):
+            from app.domains.jobs.fencing import read_job_result_dict
+
+            existing = read_job_result_dict(job_row)
+            return {
+                "project_id": project_id,
+                "leaf_count": existing.get("leaf_count"),
+                "total_words": existing.get("total_words"),
+                "used_llm": existing.get("used_llm"),
+                "result_source": existing.get("result_source"),
+                "formal_published": True,
+                "publish_phase": "alloc_committed",
+                "resumed_from": "alloc_committed",
+            }
+
         flat = self._outline.list_flat(project_id)
         if not flat:
             raise OutlineNotFoundError()
@@ -756,7 +783,6 @@ class OutlineService:
         score_points = self._score_points_map(project_id)
         assignments: dict[str, tuple[int, str]] = {}
         used_llm = False
-        job_row = self._db.get(Job, job_id) if job_id else None
         if user_id and job_row is not None and leaves:
             try:
                 from app.domains.jobs.fencing import ExecutionClaim
@@ -779,10 +805,12 @@ class OutlineService:
                 assignments = {}
 
         if assignments:
-            total = apply_llm_gear_assignments(leaves, assignments, score_points=score_points)
+            draft = draft_llm_gear_assignments(
+                leaves, assignments, score_points=score_points
+            )
             result_source = "llm"
         else:
-            total = apply_smart_weight_gears(leaves, score_points=score_points)
+            draft = draft_smart_weight_gears(leaves, score_points=score_points)
             result_source = "heuristic_fallback"
             if user_id and job_row is not None:
                 from app.domains.admin.logging import record_usage
@@ -800,24 +828,39 @@ class OutlineService:
                     fallback="heuristic_fallback",
                 )
 
-        # 推进/建章前再 fence：迟到取消不得改项目状态
+        # 正式落盘前 CAS；失败必须 rollback，禁止脏 target_words 带出
         if claim is not None and job_row is not None:
             try:
                 require_publish(self._db, job_row, claim)
-            except LeaseLostError as exc:
-                raise OutlineGenerateError(exc.message) from exc
+            except LeaseLostError:
+                self._db.rollback()
+                raise
 
+        total = apply_draft_word_allocations(leaves, draft)
         if project.current_step not in (ProjectStep.WRITE.value, ProjectStep.EXPORT.value):
             project.current_step = advance_project_step(project.current_step, ProjectStep.WRITE)
         ChapterService(self._db).ensure_chapters_for_project(project_id)
-        self._db.commit()
-        return {
+        out = {
             "project_id": project_id,
             "leaf_count": len(leaves),
             "total_words": total,
             "used_llm": used_llm,
             "result_source": result_source,
+            "draft_allocations": {
+                nid: {"gear": gear, "basis": basis} for nid, (gear, basis) in draft.items()
+            },
+            "formal_published": True,
+            "publish_phase": "alloc_committed",
         }
+        if claim is not None and job_row is not None:
+            write_publication_receipt(
+                job_row,
+                claim,
+                phase="alloc_committed",
+                extra=out,
+            )
+        self._db.commit()
+        return out
 
     def _score_points_map(self, project_id: str) -> dict[str, float]:
         row = self._db.get(ParseResult, project_id)

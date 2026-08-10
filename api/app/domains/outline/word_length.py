@@ -141,21 +141,71 @@ def apply_target_words(
     return len(leaves) * seg
 
 
+def draft_smart_weight_gears(
+    leaves: list[OutlineNode],
+    *,
+    score_points: dict[str, float],
+) -> dict[str, tuple[int, str]]:
+    """纯计算：权重离散档 → {node_id: (gear, basis)}，不写 ORM。"""
+    weights = [_score_weight(n, score_points) for n in leaves]
+    wsum = sum(weights) or float(len(leaves))
+    budget = len(leaves) * DEFAULT_SEGMENT_WORDS
+    out: dict[str, tuple[int, str]] = {}
+    for i, node in enumerate(leaves):
+        raw = budget * (weights[i] / wsum)
+        gear, clamped = clamp_smart_gear(int(round(raw)))
+        basis = GEAR_CAP_BASIS_NOTE if clamped else FALLBACK_BASIS
+        out[node.id] = (gear, basis)
+    return out
+
+
+def draft_llm_gear_assignments(
+    leaves: list[OutlineNode],
+    assignments: dict[str, tuple[int, str]],
+    *,
+    score_points: dict[str, float] | None = None,
+) -> dict[str, tuple[int, str]]:
+    """纯计算：LLM 选档 + 缺叶权重兜底，不写 ORM。"""
+    out: dict[str, tuple[int, str]] = {}
+    by_id = {n.id: n for n in leaves}
+    for nid, (gear, basis) in assignments.items():
+        if nid not in by_id:
+            continue
+        clamped_gear, clamped = clamp_smart_gear(int(gear))
+        text = (basis or "").strip()
+        if clamped:
+            note = GEAR_CAP_BASIS_NOTE
+            text = f"{text}；{note}" if text else note
+        out[nid] = (clamped_gear, (text[:500] if text else FALLBACK_BASIS))
+    missing = [n for n in leaves if n.id not in out]
+    if missing:
+        out.update(draft_smart_weight_gears(missing, score_points=score_points or {}))
+    return out
+
+
+def apply_draft_word_allocations(
+    leaves: list[OutlineNode],
+    draft: dict[str, tuple[int, str]],
+) -> int:
+    """将 draft 写入叶节点 target_words / basis。"""
+    for node in leaves:
+        pair = draft.get(node.id)
+        if pair is None:
+            continue
+        gear, basis = pair
+        node.target_words = int(gear)
+        node.word_length_basis = (basis or FALLBACK_BASIS)[:500]
+    return sum(int(n.target_words or 0) for n in leaves)
+
+
 def apply_smart_weight_gears(
     leaves: list[OutlineNode],
     *,
     score_points: dict[str, float],
 ) -> int:
     """零 LLM 降级：权重比例 × 默认预算 → 离散档（≤3600）；basis 用固定短句。"""
-    weights = [_score_weight(n, score_points) for n in leaves]
-    wsum = sum(weights) or float(len(leaves))
-    budget = len(leaves) * DEFAULT_SEGMENT_WORDS
-    for i, node in enumerate(leaves):
-        raw = budget * (weights[i] / wsum)
-        gear, clamped = clamp_smart_gear(int(round(raw)))
-        node.target_words = gear
-        node.word_length_basis = GEAR_CAP_BASIS_NOTE if clamped else FALLBACK_BASIS
-    return sum(int(n.target_words or 0) for n in leaves)
+    draft = draft_smart_weight_gears(leaves, score_points=score_points)
+    return apply_draft_word_allocations(leaves, draft)
 
 
 def apply_llm_gear_assignments(
@@ -165,20 +215,7 @@ def apply_llm_gear_assignments(
     score_points: dict[str, float] | None = None,
 ) -> int:
     """写入 LLM 选档结果（钳制 ≤3600）；缺叶用权重离散档兜底。"""
-    by_id = {n.id: n for n in leaves}
-    for nid, (gear, basis) in assignments.items():
-        node = by_id.get(nid)
-        if node is None:
-            continue
-        clamped_gear, clamped = clamp_smart_gear(int(gear))
-        node.target_words = clamped_gear
-        text = (basis or "").strip()
-        if clamped:
-            note = GEAR_CAP_BASIS_NOTE
-            text = f"{text}；{note}" if text else note
-        node.word_length_basis = text[:500] if text else FALLBACK_BASIS
-
-    missing = [n for n in leaves if n.id not in assignments]
-    if missing:
-        apply_smart_weight_gears(missing, score_points=score_points or {})
-    return sum(int(n.target_words or 0) for n in leaves)
+    draft = draft_llm_gear_assignments(
+        leaves, assignments, score_points=score_points
+    )
+    return apply_draft_word_allocations(leaves, draft)

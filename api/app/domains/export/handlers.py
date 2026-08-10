@@ -111,6 +111,12 @@ def _to_docx_options(payload: dict) -> DocxExportOptions:
 
 
 def handle_export_docx(db: Session, job: Job, claim: ExecutionClaim) -> dict:
+    from app.domains.jobs.fencing import resume_formal_result
+
+    resumed = resume_formal_result(job, phase="export_committed")
+    if resumed is not None:
+        return resumed
+
     project_id = job.project_id
     user_id = job.user_id
     if not project_id:
@@ -180,13 +186,6 @@ def handle_export_docx(db: Session, job: Job, claim: ExecutionClaim) -> dict:
             db.commit()
             raise ExportJobError("导出用户不存在")
 
-        try:
-            require_publish(db, job, claim)
-        except LeaseLostError as exc:
-            _fail_export(export_row, exc.message)
-            db.commit()
-            raise ExportJobError(exc.message) from exc
-
         files_root = Path(get_settings().FILES_ROOT)
         doc = build_project_docx(
             project.title,
@@ -199,6 +198,13 @@ def handle_export_docx(db: Session, job: Job, claim: ExecutionClaim) -> dict:
         out_path = ExportService.export_file_path(project_id, export_id)
         save_docx(doc, out_path)
 
+        # 文件落盘后、正式 Export 写回前 CAS；失败不改共享 Export 记录
+        try:
+            require_publish(db, job, claim)
+        except LeaseLostError as exc:
+            db.rollback()
+            raise ExportJobError(exc.message) from exc
+
         export_row.path = str(out_path)
         export_row.status = ExportStatus.SUCCEEDED.value
         # 回写规范化后的 options，便于历史列表展示
@@ -206,14 +212,35 @@ def handle_export_docx(db: Session, job: Job, claim: ExecutionClaim) -> dict:
             options_from_payload(payload).model_dump(mode="json"),
             ensure_ascii=False,
         )
+        from app.domains.jobs.fencing import write_publication_receipt
+
+        write_publication_receipt(
+            job,
+            claim,
+            phase="export_committed",
+            extra={"export_id": export_id, "path": str(out_path)},
+        )
         db.commit()
 
         logger.info("export_docx succeeded project=%s export=%s path=%s", project_id, export_id, out_path)
-        return {"export_id": export_id, "path": str(out_path)}
+        return {
+            "export_id": export_id,
+            "path": str(out_path),
+            "formal_published": True,
+            "publish_phase": "export_committed",
+        }
     except ExportJobError:
         raise
+    except LeaseLostError as exc:
+        db.rollback()
+        raise ExportJobError(exc.message) from exc
     except Exception as exc:  # noqa: BLE001
+        # 仅在仍持有正式写回权时标记 Export 失败
         msg = f"{type(exc).__name__}: {exc}"
-        _fail_export(export_row, msg)
-        db.commit()
+        try:
+            require_publish(db, job, claim)
+            _fail_export(export_row, msg)
+            db.commit()
+        except LeaseLostError:
+            db.rollback()
         raise ExportJobError(msg) from exc
