@@ -113,6 +113,39 @@ function mergeChapterProgress(
   });
 }
 
+/** 将全文列表中的正文合并进当前章节状态（补 summary 缺口）。 */
+function mergeChapterBodies(
+  prev: ChapterPublic[],
+  full: ChapterPublic[],
+): ChapterPublic[] {
+  const fullById = new Map(full.map((c) => [c.id, c]));
+  return prev.map((c) => {
+    const f = fullById.get(c.id);
+    if (!f) return c;
+    const body = (f.content_md || '').trim();
+    if (!body) return { ...c, status: f.status, content_chars: f.content_chars || c.content_chars };
+    return {
+      ...c,
+      content_md: f.content_md,
+      status: f.status,
+      content_chars: f.content_chars || countContentChars(f.content_md),
+      knowledge_hits: f.knowledge_hits?.length ? f.knowledge_hits : c.knowledge_hits,
+      version: f.version,
+      model_used: f.model_used,
+      updated_at: f.updated_at,
+    };
+  });
+}
+
+function chapterNeedsBodyHydrate(c: ChapterPublic): boolean {
+  const chars =
+    typeof c.content_chars === 'number' && c.content_chars > 0
+      ? c.content_chars
+      : 0;
+  if (chars <= 0 && c.status !== 'draft' && c.status !== 'done') return false;
+  return !(c.content_md || '').trim() && (chars > 0 || c.status === 'draft' || c.status === 'done');
+}
+
 function isAbortError(e: unknown): boolean {
   return (
     (e instanceof DOMException && e.name === 'AbortError') ||
@@ -154,9 +187,15 @@ export function WritingWritePage() {
   const activeIdRef = useRef<string | null>(null);
   const waitAbortRef = useRef<AbortController | null>(null);
   const currentJobIdRef = useRef<string | null>(null);
+  /** 递增代数：终止后旧 runWriteJob.finally 不得清掉新一轮 writing */
+  const writeEpochRef = useRef(0);
+  /** 已安排补拉正文的章节，避免 summary 轮询重复打全文接口 */
+  const bodyHydratePendingRef = useRef(new Set<string>());
   const recoveringRef = useRef(false);
   /** 部分失败时保留错误条，避免被成功 toast 冲掉 */
   const [partialErrors, setPartialErrors] = useState<string[]>([]);
+  /** 已请求取消、等待服务端落到终态 */
+  const [stopping, setStopping] = useState(false);
 
   useEffect(() => {
     activeIdRef.current = drawerNodeId;
@@ -249,13 +288,45 @@ export function WritingWritePage() {
       waitAbortRef.current = ac;
       currentJobIdRef.current = jobId;
       if (id) rememberJob('write', id, jobId);
+
+      const hydrateMissingBodies = (merged: ChapterPublic[]) => {
+        if (!id || ac.signal.aborted) return;
+        const needIds = merged
+          .filter(chapterNeedsBodyHydrate)
+          .map((c) => c.id)
+          .filter((cid) => !bodyHydratePendingRef.current.has(cid));
+        if (needIds.length === 0) return;
+        for (const cid of needIds) bodyHydratePendingRef.current.add(cid);
+        void listChapters(id)
+          .then((full) => {
+            if (ac.signal.aborted) return;
+            setChapters((prev) => mergeChapterBodies(prev, full.chapters));
+            for (const c of full.chapters) {
+              if ((c.content_md || '').trim()) bodyHydratePendingRef.current.delete(c.id);
+            }
+            // 仍无正文的允许后续轮询重试
+            for (const cid of needIds) {
+              const row = full.chapters.find((c) => c.id === cid);
+              if (!row || !(row.content_md || '').trim()) {
+                bodyHydratePendingRef.current.delete(cid);
+              }
+            }
+          })
+          .catch(() => {
+            for (const cid of needIds) bodyHydratePendingRef.current.delete(cid);
+          });
+      };
+
       const refreshProgress = () => {
         if (!id || ac.signal.aborted) return;
         void listChapters(id, { summary: true })
           .then((data) => {
-            if (!ac.signal.aborted) {
-              setChapters((prev) => mergeChapterProgress(prev, data.chapters));
-            }
+            if (ac.signal.aborted) return;
+            setChapters((prev) => {
+              const merged = mergeChapterProgress(prev, data.chapters);
+              hydrateMissingBodies(merged);
+              return merged;
+            });
           })
           .catch(() => {
             /* 轮询失败忽略 */
@@ -320,8 +391,11 @@ export function WritingWritePage() {
       } finally {
         window.clearInterval(timer);
         if (waitAbortRef.current === ac) waitAbortRef.current = null;
-        if (currentJobIdRef.current === jobId) currentJobIdRef.current = null;
-        if (id) clearJob('write', id);
+        // 仅当本轮仍是当前 Job 时清理，避免终止后「继续生成」被旧 wait 清掉会话
+        if (currentJobIdRef.current === jobId) {
+          currentJobIdRef.current = null;
+          if (id) clearJob('write', id);
+        }
       }
     },
     [id],
@@ -335,6 +409,7 @@ export function WritingWritePage() {
       const job = await resolveWriteActiveJob(id);
       if (!job || cancelled) return;
       recoveringRef.current = true;
+      const epoch = ++writeEpochRef.current;
       setWriting(true);
       try {
         const done = await waitWriteJobWithPoll(job.id, WRITE_JOB_TIMEOUT_MS);
@@ -346,7 +421,7 @@ export function WritingWritePage() {
           message.error(e instanceof ApiError ? e.message : '恢复编写任务失败');
         }
       } finally {
-        if (!cancelled) setWriting(false);
+        if (!cancelled && writeEpochRef.current === epoch) setWriting(false);
         recoveringRef.current = false;
       }
     })();
@@ -358,13 +433,54 @@ export function WritingWritePage() {
 
   const stopWaiting = () => {
     const jobId = currentJobIdRef.current;
+    // 作废进行中的 wait / runWriteJob.finally，避免随后「继续生成」被旧回调清掉 writing
+    writeEpochRef.current += 1;
     waitAbortRef.current?.abort();
     setWriting(false);
-    if (jobId) {
-      void cancelJob(jobId).catch(() => undefined);
+    if (!jobId) {
+      message.info('已停止等待生成结果');
+      return;
     }
-    message.info('已停止等待生成结果');
-    if (id) void listChapters(id).then((data) => setChapters(data.chapters)).catch(() => undefined);
+    setStopping(true);
+    void (async () => {
+      let terminal: 'cancelled' | 'failed' | 'succeeded' | null = null;
+      try {
+        await cancelJob(jobId);
+        const deadline = Date.now() + 90_000;
+        while (Date.now() < deadline) {
+          const job = await getJob(jobId);
+          if (
+            job.status === 'cancelled' ||
+            job.status === 'failed' ||
+            job.status === 'succeeded'
+          ) {
+            terminal = job.status;
+            break;
+          }
+          await new Promise<void>((r) => window.setTimeout(r, 500));
+        }
+      } catch {
+        /* 取消/轮询失败不阻断解锁 */
+      } finally {
+        if (id) clearJob('write', id);
+        if (currentJobIdRef.current === jobId) currentJobIdRef.current = null;
+        setStopping(false);
+        if (id) {
+          void listChapters(id)
+            .then((data) => setChapters(data.chapters))
+            .catch(() => undefined);
+        }
+        if (terminal === 'cancelled') {
+          message.info('已终止生成，可继续生成未完成章节');
+        } else if (terminal === 'succeeded') {
+          message.info('生成已完成（终止请求到达时任务已结束）');
+        } else if (terminal === 'failed') {
+          message.warning('生成已结束（失败），可继续生成未完成章节');
+        } else {
+          message.warning('终止请求已发送，请稍后刷新确认章节状态');
+        }
+      }
+    })();
   };
 
   const leaves = useMemo(() => collectLeafNodes(tree), [tree]);
@@ -393,9 +509,13 @@ export function WritingWritePage() {
   }, [tree, leaves, chapterByNode]);
 
   const showContinue =
-    !writing && stats.leafCount > 0 && stats.doneLeafCount > 0 && stats.doneLeafCount < stats.leafCount;
+    !writing &&
+    !stopping &&
+    stats.leafCount > 0 &&
+    stats.doneLeafCount > 0 &&
+    stats.doneLeafCount < stats.leafCount;
   const showRegenerate =
-    !writing && stats.leafCount > 0 && stats.doneLeafCount >= stats.leafCount;
+    !writing && !stopping && stats.leafCount > 0 && stats.doneLeafCount >= stats.leafCount;
 
   const batchFooterLabel = showRegenerate
     ? '重新生成'
@@ -433,10 +553,15 @@ export function WritingWritePage() {
 
   const runWriteJob = async (opts?: { nodeIds?: string[]; force?: boolean }) => {
     if (!id) return;
+    if (stopping) {
+      message.warning('正在终止上一轮生成，请稍后再试');
+      return;
+    }
     if (knowledgePolicyBusy || settingsSaving) {
       message.warning('知识策略保存中，请稍后再生成');
       return;
     }
+    const epoch = ++writeEpochRef.current;
     setWriting(true);
     setPartialErrors([]);
     try {
@@ -452,7 +577,7 @@ export function WritingWritePage() {
       if (isAbortError(e)) return;
       message.error(e instanceof ApiError ? e.message : '编写失败');
     } finally {
-      setWriting(false);
+      if (writeEpochRef.current === epoch) setWriting(false);
     }
   };
 
@@ -463,14 +588,19 @@ export function WritingWritePage() {
         content: '将覆盖全部已有正文并重新生成，确认继续？',
         okText: '重新生成',
         okButtonProps: { danger: true },
-        onOk: () => runWriteJob({ force: true }),
+        // 勿 return 长任务 Promise：antd 会一直 loading 到 Job 结束
+        onOk: () => {
+          void runWriteJob({ force: true });
+        },
       });
       return;
     }
     modal.confirm({
       title: showContinue ? '继续生成' : '批量生成',
       content: '将为未完成的正文节点生成内容，已有正文默认跳过。确认开始？',
-      onOk: () => runWriteJob(),
+      onOk: () => {
+        void runWriteJob();
+      },
     });
   };
 
@@ -481,18 +611,25 @@ export function WritingWritePage() {
     modal.confirm({
       title: '批量生成本枝',
       content: `将生成「${node.title}」下 ${leafIds.length} 个正文节点（已有正文默认跳过）。`,
-      onOk: () => runWriteJob({ nodeIds: leafIds }),
+      onOk: () => {
+        void runWriteJob({ nodeIds: leafIds });
+      },
     });
   };
 
   const generateLeaf = async (nodeId: string) => {
     if (!id) return;
+    if (stopping) {
+      message.warning('正在终止上一轮生成，请稍后再试');
+      return;
+    }
     if (knowledgePolicyBusy || settingsSaving) {
       message.warning('知识策略保存中，请稍后再生成');
       return;
     }
     const chapter = chapterByNode.get(nodeId);
     if (chapter && isChapterDone(chapter)) {
+      const epoch = ++writeEpochRef.current;
       setWriting(true);
       try {
         const { job_id } = await rewriteChapter(id, chapter.id, modelRef ? { model_ref: modelRef } : undefined);
@@ -509,7 +646,7 @@ export function WritingWritePage() {
         if (isAbortError(e)) return;
         message.error(e instanceof ApiError ? e.message : '生成本段失败');
       } finally {
-        setWriting(false);
+        if (writeEpochRef.current === epoch) setWriting(false);
       }
       return;
     }
@@ -703,15 +840,19 @@ export function WritingWritePage() {
                 ],
               }}
             >
-              <Button icon={<DownOutlined />} disabled={writing}>
+              <Button icon={<DownOutlined />} disabled={writing || stopping}>
                 回退
               </Button>
             </Dropdown>
           }
           center={
             writing ? (
-              <Button danger size="large" onClick={stopWaiting}>
+              <Button danger size="large" onClick={stopWaiting} disabled={stopping}>
                 终止
+              </Button>
+            ) : stopping ? (
+              <Button size="large" loading disabled>
+                正在终止…
               </Button>
             ) : (
               <Space>
@@ -833,7 +974,26 @@ export function WritingWritePage() {
                 onExpand={(keys) => setExpandedKeys(keys as Key[])}
                 activeNodeId={drawerNodeId}
                 handlers={{
-                  onOpenLeaf: (nodeId) => setDrawerNodeId(nodeId),
+                  onOpenLeaf: (nodeId) => {
+                    setDrawerNodeId(nodeId);
+                    const ch = chapterByNode.get(nodeId);
+                    if (
+                      id &&
+                      ch &&
+                      chapterNeedsBodyHydrate(ch) &&
+                      !bodyHydratePendingRef.current.has(ch.id)
+                    ) {
+                      bodyHydratePendingRef.current.add(ch.id);
+                      void listChapters(id)
+                        .then((full) => {
+                          setChapters((prev) => mergeChapterBodies(prev, full.chapters));
+                          bodyHydratePendingRef.current.delete(ch.id);
+                        })
+                        .catch(() => {
+                          bodyHydratePendingRef.current.delete(ch.id);
+                        });
+                    }
+                  },
                   onOpenSettings: (nodeId) => {
                     setSettingsMode('edit');
                     setSettingsNodeId(nodeId);
@@ -845,7 +1005,7 @@ export function WritingWritePage() {
                   onMoveUp: (nodeId) => onMoveSibling(nodeId, 'up'),
                   onMoveDown: (nodeId) => onMoveSibling(nodeId, 'down'),
                   onDeleteNode,
-                  writing: writing || knowledgePolicyBusy || settingsSaving,
+                  writing: writing || stopping || knowledgePolicyBusy || settingsSaving,
                 }}
               />
             </div>
@@ -857,7 +1017,8 @@ export function WritingWritePage() {
             scoreItems={drawerScores}
             knowledgeIds={knowledgeIds}
             knowledgeOptions={knowledgeOptions}
-            writing={writing}
+            // 仅当前段 generating 时标「生成中」；批写中已完成段应可立即查看正文
+            writing={drawerChapter?.status === 'generating' || stopping}
             onClose={() => setDrawerNodeId(null)}
             onSaved={(updated) => {
               setChapters((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));

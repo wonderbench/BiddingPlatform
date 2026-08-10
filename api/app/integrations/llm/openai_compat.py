@@ -11,6 +11,7 @@ import httpx
 
 from app.integrations.llm.base import ChatMessage, LlmCancelled, LlmError, LlmResult, LlmUsage
 from app.integrations.llm.http_pool import get_http_client
+from app.integrations.net import describe_connect_error
 
 # DeepSeek V4 等：结构化任务默认关闭 thinking，避免推理耗尽 max_tokens
 THINKING_DISABLED: dict[str, str] = {"type": "disabled"}
@@ -127,7 +128,7 @@ def chat(
                 continue
             break
     except httpx.HTTPError as exc:
-        raise LlmError(f"模型网络错误：{type(exc).__name__}") from exc
+        raise LlmError(f"模型网络错误：{describe_connect_error(exc)}") from exc
 
     assert response is not None
     duration_ms = (time.monotonic() - t0) * 1000
@@ -208,71 +209,109 @@ def chat_stream(
     finish_reason: str | None = None
     ttft_ms: float | None = None
     t0 = time.monotonic()
+    retries = 0
+    saw_done = False
+    got_content_delta = False
 
+    client = get_http_client()
     try:
-        client = get_http_client()
-        with client.stream("POST", url, headers=headers, json=body, timeout=timeout_sec) as response:
-            if response.status_code == 401 or response.status_code == 403:
-                raise LlmError(
-                    "模型鉴权失败，请到「AI 设置」检查 API Key",
-                    status=response.status_code,
-                )
-            if response.status_code >= 400:
-                body = response.read().decode("utf-8", errors="replace")
-                raise _llm_http_error(response.status_code, body)
+        for attempt in range(3):
+            try:
+                with client.stream(
+                    "POST", url, headers=headers, json=body, timeout=timeout_sec
+                ) as response:
+                    if response.status_code == 401 or response.status_code == 403:
+                        raise LlmError(
+                            "模型鉴权失败，请到「AI 设置」检查 API Key",
+                            status=response.status_code,
+                        )
+                    # 首包前对 429/5xx 有限退避；已收到正文 delta 后不再重试
+                    if response.status_code in (429,) or response.status_code >= 500:
+                        err_text = response.read().decode("utf-8", errors="replace")
+                        if got_content_delta or attempt >= 2:
+                            raise _llm_http_error(response.status_code, err_text)
+                        retries += 1
+                        delay = min(2**attempt, 8)
+                        ra = response.headers.get("Retry-After")
+                        if ra:
+                            try:
+                                delay = min(float(ra), 30.0)
+                            except ValueError:
+                                pass
+                        time.sleep(delay)
+                        continue
+                    if response.status_code >= 400:
+                        err_text = response.read().decode("utf-8", errors="replace")
+                        raise _llm_http_error(response.status_code, err_text)
 
-            for line in response.iter_lines():
-                if should_abort is not None and should_abort():
-                    response.close()
-                    raise LlmCancelled()
-                if not line:
-                    continue
-                if not line.startswith("data:"):
-                    continue
-                payload = line[5:].strip()
-                if payload == "[DONE]":
-                    break
-                try:
-                    data = json.loads(payload)
-                except json.JSONDecodeError as exc:
-                    raise LlmError("模型响应格式异常，无法解析正文") from exc
-                if not isinstance(data, dict):
-                    raise LlmError("模型响应格式异常，无法解析正文")
+                    for line in response.iter_lines():
+                        if should_abort is not None and should_abort():
+                            response.close()
+                            raise LlmCancelled()
+                        if not line:
+                            continue
+                        if not line.startswith("data:"):
+                            continue
+                        payload = line[5:].strip()
+                        if payload == "[DONE]":
+                            saw_done = True
+                            break
+                        try:
+                            data = json.loads(payload)
+                        except json.JSONDecodeError as exc:
+                            raise LlmError("模型响应格式异常，无法解析正文") from exc
+                        if not isinstance(data, dict):
+                            raise LlmError("模型响应格式异常，无法解析正文")
 
-                usage_raw = data.get("usage")
-                if isinstance(usage_raw, dict):
-                    usage = _usage_from_raw(usage_raw)
+                        usage_raw = data.get("usage")
+                        if isinstance(usage_raw, dict):
+                            usage = _usage_from_raw(usage_raw)
 
-                choices = data.get("choices")
-                if not isinstance(choices, list) or not choices:
-                    continue
-                choice0 = choices[0] if isinstance(choices[0], dict) else {}
-                if isinstance(choice0, dict) and choice0.get("finish_reason"):
-                    finish_reason = str(choice0.get("finish_reason"))
-                delta = choice0.get("delta") if isinstance(choice0, dict) else None
-                if not isinstance(delta, dict):
-                    continue
-                # 只取最终正文增量，忽略 reasoning_content
-                piece = delta.get("content")
-                if piece is None or piece == "":
-                    continue
-                if ttft_ms is None:
-                    ttft_ms = (time.monotonic() - t0) * 1000
-                accumulated += str(piece)
-                if on_delta is not None:
-                    try:
-                        on_delta(accumulated)
-                    except LlmCancelled:
-                        response.close()
-                        raise
+                        choices = data.get("choices")
+                        if not isinstance(choices, list) or not choices:
+                            continue
+                        choice0 = choices[0] if isinstance(choices[0], dict) else {}
+                        if isinstance(choice0, dict) and choice0.get("finish_reason"):
+                            finish_reason = str(choice0.get("finish_reason"))
+                        delta = choice0.get("delta") if isinstance(choice0, dict) else None
+                        if not isinstance(delta, dict):
+                            continue
+                        # 只取最终正文增量，忽略 reasoning_content
+                        piece = delta.get("content")
+                        if piece is None or piece == "":
+                            continue
+                        got_content_delta = True
+                        if ttft_ms is None:
+                            ttft_ms = (time.monotonic() - t0) * 1000
+                        accumulated += str(piece)
+                        if on_delta is not None:
+                            try:
+                                on_delta(accumulated)
+                            except LlmCancelled:
+                                response.close()
+                                raise
+                break
+            except LlmCancelled:
+                raise
+            except LlmError:
+                raise
+            except httpx.HTTPError as exc:
+                # 连接类错误仅在首包前重试，与 429/5xx 同为 3 次退避
+                if got_content_delta or attempt >= 2:
+                    raise LlmError(f"模型网络错误：{describe_connect_error(exc)}") from exc
+                retries += 1
+                time.sleep(min(2**attempt, 8))
+                continue
     except LlmCancelled:
         raise
     except LlmError:
         raise
-    except httpx.HTTPError as exc:
-        raise LlmError(f"模型网络错误：{type(exc).__name__}") from exc
     except (KeyError, IndexError, TypeError, ValueError) as exc:
         raise LlmError("模型响应格式异常，无法解析正文") from exc
+
+    # 流无 [DONE] 且无 finish_reason：标记不完整，不伪造正文
+    if not saw_done and finish_reason is None:
+        finish_reason = "incomplete_stream"
 
     duration_ms = (time.monotonic() - t0) * 1000
     return LlmResult(
@@ -281,5 +320,5 @@ def chat_stream(
         ttft_ms=round(ttft_ms, 1) if ttft_ms is not None else None,
         duration_ms=round(duration_ms, 1),
         finish_reason=finish_reason,
-        retries=0,
+        retries=retries,
     )

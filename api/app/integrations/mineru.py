@@ -15,6 +15,8 @@ from urllib.parse import quote
 
 import httpx
 
+from app.integrations.net import describe_connect_error
+
 logger = logging.getLogger(__name__)
 
 MINERU_API_ROOT = "https://mineru.net/api/v4"
@@ -134,7 +136,7 @@ async def test_mineru_token(token: str, timeout_sec: float = 10.0) -> tuple[bool
     start = time.perf_counter()
     headers = {"Authorization": f"Bearer {token}"}
     try:
-        async with httpx.AsyncClient(timeout=timeout_sec) as client:
+        async with httpx.AsyncClient(timeout=timeout_sec, trust_env=False) as client:
             # 轻量探测：无业务 payload 时通常 4xx，可区分网络与鉴权
             response = await client.post(
                 f"{MINERU_API_ROOT}/file-urls/batch",
@@ -142,7 +144,7 @@ async def test_mineru_token(token: str, timeout_sec: float = 10.0) -> tuple[bool
                 json={},
             )
     except httpx.HTTPError as exc:
-        return False, f"网络错误: {type(exc).__name__}", None
+        return False, f"网络错误: {describe_connect_error(exc)}", None
 
     latency_ms = int((time.perf_counter() - start) * 1000)
     if response.status_code in (200, 400, 401, 403, 422):
@@ -178,7 +180,7 @@ def parse_document_to_markdown(
     headers = _auth_headers(token)
 
     timeout = httpx.Timeout(request_timeout_sec)
-    client_kwargs: dict[str, Any] = {"timeout": timeout}
+    client_kwargs: dict[str, Any] = {"timeout": timeout, "trust_env": False}
     if _transport is not None:
         client_kwargs["transport"] = _transport
 
@@ -305,7 +307,7 @@ def parse_document_to_markdown(
                     time.sleep(_HTTP_RETRY_BACKOFF_SEC * (attempt + 1))
             if zip_resp is None:
                 raise MineruError(
-                    f"MinerU 结果下载网络错误（{type(last_http_err).__name__ if last_http_err else 'unknown'}）。"
+                    f"MinerU 结果下载网络错误（{describe_connect_error(last_http_err) if last_http_err else 'unknown'}）。"
                     "可改用 Markdown 上传或手动补录。"
                 ) from last_http_err
             if zip_resp.status_code >= 400:
@@ -324,5 +326,5 @@ def parse_document_to_markdown(
         raise
     except httpx.HTTPError as exc:
         raise MineruError(
-            f"MinerU 网络错误（{type(exc).__name__}）。可改用 Markdown 上传或手动补录。"
+            f"MinerU 网络错误（{describe_connect_error(exc)}）。可改用 Markdown 上传或手动补录。"
         ) from exc

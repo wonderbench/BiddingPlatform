@@ -15,7 +15,7 @@ export type NodeWriteMeta = {
 };
 
 export const SEGMENT_WORD_OPTIONS = [
-  300, 600, 900, 1200, 1800, 2700, 3600, 4500, 5400, 6300, 7200, 8100, 9000, 9900,
+  300, 600, 900, 1200, 1800, 2700, 3600,
 ] as const;
 
 export const DEFAULT_NODE_WRITE_META: NodeWriteMeta = {

@@ -24,6 +24,8 @@ def get_http_client() -> httpx.Client:
             _client = httpx.Client(
                 timeout=httpx.Timeout(120.0, connect=30.0),
                 limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+                # 不隐式继承 shell 的 HTTP(S)_PROXY，避免代理退出后全部请求瞬间失败
+                trust_env=False,
             )
         return _client
 

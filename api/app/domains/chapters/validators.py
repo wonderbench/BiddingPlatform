@@ -202,8 +202,9 @@ def validate_chapter_markdown(
     chars = count_content_chars(body)
 
     reason = (finish_reason or "").strip().lower()
-    if reason == "length":
-        errors.append("finish_reason=length，正文不完整不得发布")
+    # incomplete_stream 与 length 同属截断/不完整，复用 finish_reason_length（fatal）
+    if reason in {"length", "incomplete_stream"}:
+        errors.append(f"finish_reason={reason}，正文不完整不得发布")
         flags.append("finish_reason_length")
 
     if not body:

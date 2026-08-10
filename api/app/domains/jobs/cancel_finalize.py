@@ -159,7 +159,10 @@ def _finalize_parse_knowledge(db: Session, job: Job) -> None:
 
 
 def _finalize_write_or_rewrite(db: Session, job: Job) -> None:
-    """pending 通常无 generating；强制取消 running 时回退 generating。"""
+    """pending 通常无 generating；强制取消 running 时回退 generating。
+
+    write_chapters 仅清理本 Job payload.node_ids 覆盖的章节，避免误清并存 Job。
+    """
     from app.domains.chapters.enums import ChapterStatus
     from app.domains.chapters.models import Chapter
 
@@ -169,10 +172,17 @@ def _finalize_write_or_rewrite(db: Session, job: Job) -> None:
         Chapter.project_id == job.project_id,
         Chapter.status == ChapterStatus.GENERATING.value,
     )
+    payload = _payload(job)
     if job.type == JobType.REWRITE_CHAPTER.value:
-        chapter_id = _payload(job).get("chapter_id")
+        chapter_id = payload.get("chapter_id")
         if chapter_id:
             stmt = stmt.where(Chapter.id == chapter_id)
+    elif job.type == JobType.WRITE_CHAPTERS.value:
+        node_ids = payload.get("node_ids")
+        if isinstance(node_ids, list) and node_ids:
+            ids = [str(x) for x in node_ids if str(x).strip()]
+            if ids:
+                stmt = stmt.where(Chapter.outline_node_id.in_(ids))
     for ch in db.scalars(stmt).all():
         ch.status = (
             ChapterStatus.DRAFT.value

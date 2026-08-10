@@ -24,17 +24,16 @@ SEGMENT_WORD_GEARS: tuple[int, ...] = (
     9900,
 )
 
-# 智能分配 / LLM 选档上限：UI 仍可列更大档，但智能路径不得分配 >3600
+# 智能分配 / LLM / 写章单次上限：UI 与写入口均钳制 ≤3600；表内大档仅兼容旧数据 snap
 CHAPTER_LEAF_GEAR_CAP = 3600
 SMART_SEGMENT_WORD_GEARS: tuple[int, ...] = tuple(
     g for g in SEGMENT_WORD_GEARS if g <= CHAPTER_LEAF_GEAR_CAP
 )
 
-# 固定档区间步进：小 100 / 中 200 / 大 300（不做会员锁）
+# 固定档区间步进：与单叶写章上限对齐（大稿请拆叶子）
 SEGMENT_WORD_BANDS: tuple[tuple[int, int, int], ...] = (
     (300, 900, 100),
-    (1200, 4500, 200),
-    (5400, 9900, 300),
+    (1200, 3600, 200),
 )
 DEFAULT_SEGMENT_WORDS = 1200
 PAGE_WORDS = 625
@@ -43,10 +42,12 @@ GEAR_CAP_BASIS_NOTE = f"智能分配已钳制至单叶上限 {CHAPTER_LEAF_GEAR_
 
 
 def normalize_segment_words(segment_word_count: int | None) -> int:
-    """将字数约束到合法区间并按步进对齐（半分向上）。"""
+    """将字数约束到合法区间并按步进对齐（半分向上）；硬钳 ≤CHAPTER_LEAF_GEAR_CAP。"""
     if not segment_word_count or segment_word_count <= 0:
         return DEFAULT_SEGMENT_WORDS
     seg = int(segment_word_count)
+    if seg > CHAPTER_LEAF_GEAR_CAP:
+        seg = CHAPTER_LEAF_GEAR_CAP
     for lo, hi, step in SEGMENT_WORD_BANDS:
         if lo <= seg <= hi:
             snapped = lo + int((seg - lo + step // 2) // step) * step

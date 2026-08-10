@@ -274,6 +274,17 @@ def list_chunks_for_items(db: Session, item_ids: list[str]) -> list[KnowledgeChu
     return list(db.scalars(stmt).all())
 
 
+def list_chunks_by_ids(db: Session, chunk_ids: list[str]) -> list[KnowledgeChunk]:
+    """按传入 chunk_ids 顺序稳定返回（去重后仍保序）。"""
+    if not chunk_ids:
+        return []
+    # 保序去重，避免 IN 查询打乱 FTS 召回顺序
+    ordered_ids: list[str] = list(dict.fromkeys(chunk_ids))
+    stmt = select(KnowledgeChunk).where(KnowledgeChunk.id.in_(ordered_ids))
+    by_id = {c.id: c for c in db.scalars(stmt).all()}
+    return [by_id[cid] for cid in ordered_ids if cid in by_id]
+
+
 def index_item_text(
     db: Session,
     item: KnowledgeItem,

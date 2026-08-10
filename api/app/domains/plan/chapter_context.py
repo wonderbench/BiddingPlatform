@@ -858,7 +858,7 @@ def assemble_chapter_context(
         if line not in facts:
             facts.append(line)
     facts = facts[:28]
-    hard = format_hard_facts_block(facts)
+    hard = format_hard_facts_block(facts, purpose="chapter")
 
     named, _truncated = assemble_named_blocks(
         [

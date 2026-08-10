@@ -338,6 +338,10 @@ class JobRepository:
             if result.rowcount != 1:
                 self._db.rollback()
                 return
+            # 终态再清一次 busy：覆盖 running 取消后 Worker 又置 generating 的窗口
+            from app.domains.jobs.cancel_finalize import finalize_cancelled_job
+
+            finalize_cancelled_job(self._db, job)
             self._release_outline_lock(job)
             self._db.commit()
             self._db.refresh(job)
@@ -348,6 +352,9 @@ class JobRepository:
         job.lease_owner = None
         job.lease_until = None
         job.updated_at = now
+        from app.domains.jobs.cancel_finalize import finalize_cancelled_job
+
+        finalize_cancelled_job(self._db, job)
         self._release_outline_lock(job)
         self._db.commit()
 

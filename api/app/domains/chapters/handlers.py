@@ -58,7 +58,6 @@ from app.integrations.llm.prompts.chapter import (
     rewrite_char_bounds_from_prior,
     target_char_bounds,
 )
-from app.integrations.llm.prompts.fence import fence_untrusted
 from app.domains.outline.score_coverage import compute_score_coverage
 from app.domains.chapters.validators import (
     collect_fact_allowlist,
@@ -70,12 +69,13 @@ from app.domains.chapters.validators import (
 
 logger = logging.getLogger(__name__)
 
-PLAN_EXCERPT_LIMIT = 1600
 PLAN_SLICE_LIMIT = 1200
 PARSE_SNIPPET_LIMIT = 3000
 SCORE_SECTION_LIMIT = 2500
 KNOWLEDGE_CONTEXT_LIMIT = 2400
 REWRITE_PRIOR_LIMIT = 6000
+# 工程上下文 + 一级方向合入 plan 围栏前的总预算
+ENG_PLAN_PREFIX_LIMIT = 4200
 # 流式撰写：正文增量落库阈值（字数或时间）— 优先可见进度
 STREAM_COMMIT_MIN_CHARS = 120
 STREAM_COMMIT_MIN_SEC = 0.35
@@ -111,9 +111,16 @@ USER_CANCEL_MESSAGE = "用户取消"
 
 
 class ChapterJobError(Exception):
-    def __init__(self, message: str) -> None:
+    """章节 Job 业务失败。retryable=False 表示确定性错误，勿原样重试。"""
+
+    def __init__(self, message: str, *, retryable: bool = True) -> None:
         self.message = message
+        self.retryable = retryable
         super().__init__(message)
+
+
+def _is_cancel_message(message: str) -> bool:
+    return USER_CANCEL_MESSAGE in (message or "") or "用户取消" in (message or "")
 
 
 def _load_plan_md(db: Session, project_id: str) -> str:
@@ -144,22 +151,21 @@ def _effective_score_refs(
     node: OutlineNode,
     nodes_map: dict[str, OutlineNode],
 ) -> list[str]:
-    """叶子自身 score_refs 优先，再并入祖先 refs（去重保序）。"""
-    seen: set[str] = set()
-    out: list[str] = []
-    cur: OutlineNode | None = node
+    """叶子自身 score_refs 优先；有则只用叶子，无则取最近祖先（不整链合并）。"""
+    own = OutlineRepository.loads_score_refs(node.score_refs_json) or []
+    own_out = [str(r).strip() for r in own if str(r).strip()]
+    if own_out:
+        return own_out
+    cur: OutlineNode | None = nodes_map.get(node.parent_id) if node.parent_id else None
     guard = 0
     while cur is not None and guard < 16:
         refs = OutlineRepository.loads_score_refs(cur.score_refs_json) or []
-        for ref in refs:
-            key = str(ref).strip()
-            if not key or key in seen:
-                continue
-            seen.add(key)
-            out.append(key)
+        out = [str(r).strip() for r in refs if str(r).strip()]
+        if out:
+            return out
         cur = nodes_map.get(cur.parent_id) if cur.parent_id else None
         guard += 1
-    return out
+    return []
 
 
 def _l1_outline_node(
@@ -212,7 +218,7 @@ def _load_l1_direction_content(
 
 
 def _slice_plan_for_chapter(plan_md: str, title: str, path: str) -> str:
-    """优先截取与本章标题/路径末段相关的规划段落，否则退回规划开头。"""
+    """截取与本章标题/路径末段相关的规划段落；无命中返回空（不回退文首）。"""
     text = (plan_md or "").strip()
     if not text:
         return text
@@ -229,9 +235,7 @@ def _slice_plan_for_chapter(plan_md: str, title: str, path: str) -> str:
             if len(chunk) > PLAN_SLICE_LIMIT:
                 return chunk[:PLAN_SLICE_LIMIT] + "\n…（规划已截断）"
             return chunk
-    if len(text) > PLAN_EXCERPT_LIMIT:
-        return text[:PLAN_EXCERPT_LIMIT] + "\n…（规划已截断）"
-    return text
+    return ""
 
 
 def _chapter_quality_flags(
@@ -284,10 +288,11 @@ def _attempt_markdown_repair(
     max_tokens: int,
     target_words: int = 0,
     hard_max_chars: int = 0,
-) -> str:
+) -> LlmResult:
     """对可修复标志做一次定向 Markdown 修复（不走完整 rewrite 注册表）。
 
     超硬上限时走压缩指令，避免同 prompt 整章重写仍超限。
+    返回完整 LlmResult，由调用方记用量。
     """
     flag_set = set(flags or [])
     flag_text = "、".join(flags) if flags else "格式问题"
@@ -324,6 +329,8 @@ def _attempt_markdown_repair(
             ),
         ),
     ]
+    # 按 token 预算放宽超时：约 30 token/s 下限 + 缓冲，避免修复把整章打死
+    timeout_sec = min(180.0, max(90.0, repair_max / 25.0 + 30.0))
     llm_out = openai_compat.chat(
         messages=messages,
         model=resolved.model_id,
@@ -331,11 +338,60 @@ def _attempt_markdown_repair(
         api_key=resolved.api_key,
         temperature=0.1,
         max_tokens=repair_max,
-        timeout_sec=90.0,
+        timeout_sec=timeout_sec,
     )
     if (llm_out.finish_reason or "").strip().lower() == "length":
         raise LlmError("定向修复输出被截断，正文未发布")
-    return (llm_out.content or "").strip()
+    return llm_out
+
+
+def _record_chapter_usage(
+    db: Session,
+    prepared: _ChapterPrepared,
+    llm_out: LlmResult,
+    *,
+    status: str,
+    operation: str | None = None,
+    error_code: str | None = None,
+) -> None:
+    actor = db.get(User, prepared.user_id)
+    rendered = prepared.rendered
+    resolved = prepared.resolved
+    record_usage(
+        db,
+        user_id=prepared.user_id,
+        username=actor.username if actor else None,
+        project_id=prepared.project_id,
+        job_id=prepared.job_id,
+        provider=resolved.model_ref,
+        model=resolved.model_id,
+        operation=operation or prepared.operation,
+        prompt_tokens=llm_out.usage.prompt_tokens,
+        completion_tokens=llm_out.usage.completion_tokens,
+        total_tokens=llm_out.usage.total_tokens,
+        reasoning_tokens=llm_out.usage.reasoning_tokens,
+        status=status,
+        error_code=error_code,
+        duration_ms=llm_out.duration_ms,
+        ttft_ms=llm_out.ttft_ms,
+        est_cost_cny=estimate_cost_cny(
+            model=resolved.model_id,
+            prompt_tokens=llm_out.usage.prompt_tokens,
+            completion_tokens=llm_out.usage.completion_tokens,
+        )
+        if status == "succeeded"
+        else None,
+        prompt_key=rendered.key,
+        prompt_version=rendered.version,
+        retries=llm_out.retries,
+        rendered_prompt_hash=rendered.prompt_hash,
+        input_chars=rendered.input_chars,
+        output_chars=len(llm_out.content or ""),
+        requested_max_tokens=rendered.max_tokens,
+        finish_reason=llm_out.finish_reason,
+        context_truncated=rendered.context_truncated,
+        industry_profile=rendered.industry_profile_version,
+    )
 
 
 def _node_title(nodes: dict[str, OutlineNode], node_id: str) -> str:
@@ -667,11 +723,11 @@ def _prepare_chapter_generation(
             target_words = int(outline_node.target_words or 0)
             write_meta = _load_write_meta(outline_node.write_meta_json)
 
-    # 单次目标超过 3600：拒绝一次超长请求
+    # 单次目标超过 3600：确定性拒绝，勿重试整 Job
     try:
         assert_single_request_target(target_words)
     except ValueError as exc:
-        raise ChapterJobError(str(exc)) from exc
+        raise ChapterJobError(str(exc), retryable=False) from exc
 
     project = db.get(Project, project_id)
     biz_role = None
@@ -718,7 +774,7 @@ def _prepare_chapter_generation(
         nodes_map=nodes_map,
     )
     pack_plan = str(ctx_pack.get("plan_section") or "").strip()
-    # pack 已匹配到规划节则用之；否则才回退标题切片 / 文首
+    # pack 已匹配到规划节则用之；否则标题切片；仍无命中则空（不回退文首）
     if pack_plan:
         plan_ctx = pack_plan
     else:
@@ -726,8 +782,10 @@ def _prepare_chapter_generation(
     if len(plan_ctx) > PLAN_SLICE_LIMIT:
         plan_ctx = plan_ctx[:PLAN_SLICE_LIMIT] + "\n…（规划已截断）"
 
-    # 【本章工程上下文】不含规划节（规划节已作 plan_excerpt）；另附一级章编写方向
-    eng_compact = format_chapter_context_compact(ctx_pack, include_plan_section=False)
+    # 【本章工程上下文】不含规划节与一级方向（方向另附，避免 compact 内重复）
+    eng_compact = format_chapter_context_compact(
+        ctx_pack, include_plan_section=False, include_l1_direction=False
+    )
     if not l1_direction:
         l1_direction = str(ctx_pack.get("l1_direction_md") or "").strip()
     eng_blocks: list[str] = []
@@ -738,6 +796,8 @@ def _prepare_chapter_generation(
         eng_blocks.append(f"【一级章编写方向】\n{clipped}")
     if eng_blocks:
         eng_prefix = "\n\n".join(eng_blocks)
+        if len(eng_prefix) > ENG_PLAN_PREFIX_LIMIT:
+            eng_prefix = eng_prefix[:ENG_PLAN_PREFIX_LIMIT] + "\n…（工程上下文已截断）"
         plan_ctx = f"{eng_prefix}\n\n{plan_ctx}" if plan_ctx else eng_prefix
 
     score_section = _chapter_score_prompt_section(db, project_id, score_refs)
@@ -782,7 +842,8 @@ def _prepare_chapter_generation(
     # 原文或目标超过上限时：要求按小节拆分，不发超长一次请求
     if rewrite and count_content_chars(prior_text or prior_content) > 4500:
         raise ChapterJobError(
-            "原文章节超过 4500 字，请按已有小节拆分后重写，勿一次整章超长请求"
+            "原文章节超过 4500 字，请按已有小节拆分后重写，勿一次整章超长请求",
+            retryable=False,
         )
 
     biz_type = getattr(project, "biz_type", None) if project else None
@@ -937,46 +998,21 @@ def _finalize_chapter_generation(
 ) -> ChapterGenerateResult:
     rendered = prepared.rendered
     resolved = prepared.resolved
-    actor = db.get(User, prepared.user_id)
-    record_usage(
-        db,
-        user_id=prepared.user_id,
-        username=actor.username if actor else None,
-        project_id=prepared.project_id,
-        job_id=prepared.job_id,
-        provider=resolved.model_ref,
-        model=resolved.model_id,
-        operation=prepared.operation,
-        prompt_tokens=llm_out.usage.prompt_tokens,
-        completion_tokens=llm_out.usage.completion_tokens,
-        total_tokens=llm_out.usage.total_tokens,
-        reasoning_tokens=llm_out.usage.reasoning_tokens,
-        status="succeeded",
-        duration_ms=llm_out.duration_ms,
-        ttft_ms=llm_out.ttft_ms,
-        est_cost_cny=estimate_cost_cny(
-            model=resolved.model_id,
-            prompt_tokens=llm_out.usage.prompt_tokens,
-            completion_tokens=llm_out.usage.completion_tokens,
-        ),
-        prompt_key=rendered.key,
-        prompt_version=rendered.version,
-        retries=llm_out.retries,
-        rendered_prompt_hash=rendered.prompt_hash,
-        input_chars=rendered.input_chars,
-        output_chars=len(llm_out.content or ""),
-        requested_max_tokens=rendered.max_tokens,
-        finish_reason=llm_out.finish_reason,
-        context_truncated=rendered.context_truncated,
-        industry_profile=rendered.industry_profile_version,
-    )
 
-    # finish_reason=length 不得发布正式正文
-    if (llm_out.finish_reason or "").strip().lower() == "length":
-        raise LlmError("模型输出被截断（finish_reason=length），正文未发布")
+    # finish_reason=length / incomplete_stream 不得发布；用量记失败
+    finish = (llm_out.finish_reason or "").strip().lower()
+    if finish in ("length", "incomplete_stream"):
+        _record_chapter_usage(
+            db, prepared, llm_out, status="failed", error_code="finish_length"
+        )
+        raise LlmError(
+            "模型输出不完整（finish_reason="
+            f"{llm_out.finish_reason}），正文未发布"
+        )
 
     content = llm_out.content or ""
     repair_count = 0
+    repair_metrics: dict = {}
     quality = _chapter_quality_flags(
         content,
         prepared.node_title,
@@ -1000,7 +1036,7 @@ def _finalize_chapter_generation(
         if is_repairable_only(probe):
             try:
                 _lo, _hi, hard_cap = target_char_bounds(int(prepared.target_words or 0))
-                content = _attempt_markdown_repair(
+                repair_out = _attempt_markdown_repair(
                     resolved=resolved,
                     content=content,
                     flags=list(quality.get("flags") or []),
@@ -1009,7 +1045,21 @@ def _finalize_chapter_generation(
                     target_words=int(prepared.target_words or 0),
                     hard_max_chars=hard_cap,
                 )
+                content = (repair_out.content or "").strip()
                 repair_count = 1
+                _record_chapter_usage(
+                    db,
+                    prepared,
+                    repair_out,
+                    status="succeeded",
+                    operation="repair_chapter",
+                )
+                repair_metrics = {
+                    "repair_prompt_tokens": repair_out.usage.prompt_tokens,
+                    "repair_completion_tokens": repair_out.usage.completion_tokens,
+                    "repair_total_tokens": repair_out.usage.total_tokens,
+                    "repair_duration_ms": repair_out.duration_ms,
+                }
                 quality = _chapter_quality_flags(
                     content,
                     prepared.node_title,
@@ -1022,14 +1072,25 @@ def _finalize_chapter_generation(
                     repair_count=repair_count,
                 )
             except LlmError:
+                _record_chapter_usage(
+                    db, prepared, llm_out, status="failed", error_code="repair_failed"
+                )
                 raise
             except Exception as exc:  # noqa: BLE001
+                _record_chapter_usage(
+                    db, prepared, llm_out, status="failed", error_code="repair_failed"
+                )
                 raise LlmError(f"定向修复失败：{exc}") from exc
 
     if quality.get("status") == "failed":
+        _record_chapter_usage(
+            db, prepared, llm_out, status="failed", error_code="quality_failed"
+        )
         raise LlmError(
             "正文校验未通过：" + "；".join(quality.get("flags") or ["unknown"])
         )
+
+    _record_chapter_usage(db, prepared, llm_out, status="succeeded")
 
     metrics = {
         "model_ref": resolved.model_ref,
@@ -1052,6 +1113,7 @@ def _finalize_chapter_generation(
         "quality": quality,
         "industry_profile_version": rendered.industry_profile_version,
         "repair_count": repair_count,
+        **repair_metrics,
     }
     return ChapterGenerateResult(
         content=content,
@@ -1088,6 +1150,7 @@ def _generate_chapter_content(
     snapshot_biz_subtype: str | None = None,
     snapshot_biz_detail: str | None = None,
     use_snapshot_biz: bool = False,
+    should_abort=None,
 ) -> ChapterGenerateResult:
     prepared = _prepare_chapter_generation(
         db,
@@ -1138,12 +1201,20 @@ def _generate_chapter_content(
                     claim=claim,
                 )
 
+    abort_fn = should_abort
+    if abort_fn is None and job_id:
+        abort_fn = _make_job_id_abort(job_id)
+
     try:
         llm_out = _invoke_chapter_llm(
             rendered=prepared.rendered,
             resolved=prepared.resolved,
             on_delta=_commit_partial,
+            should_abort=abort_fn,
         )
+    except LlmCancelled as exc:
+        _record_chapter_invoke_failure(db, prepared)
+        raise ChapterJobError(USER_CANCEL_MESSAGE) from exc
     except LlmError:
         _record_chapter_invoke_failure(db, prepared)
         raise
@@ -1365,6 +1436,11 @@ def handle_write_chapters(db: Session, job: Job, claim: ExecutionClaim) -> dict:
         )
         return True
 
+    def _fail_chapter_isolated(node, chapter, message: str) -> None:
+        chapter.status = ChapterStatus.FAILED.value
+        db.commit()
+        errors.append(f"「{node.title}」：{message}")
+
     def _run_serial_item(node, chapter) -> None:
         if _job_cancel_requested(db, job.id):
             _revert_generating_chapters()
@@ -1395,17 +1471,21 @@ def handle_write_chapters(db: Session, job: Job, claim: ExecutionClaim) -> dict:
                 use_snapshot_biz=not snapshot.resolved_at_execution,
             )
             _persist_generated(node, chapter, gen, expected_version)
-        except ChapterJobError:
+        except ChapterJobError as exc:
+            if _is_cancel_message(exc.message):
+                _revert_generating_chapters()
+                raise
+            # 确定性错误按章隔离，避免整 Job 重试且章节卡在 generating
+            if exc.retryable is False:
+                _fail_chapter_isolated(node, chapter, exc.message)
+                return
+            _revert_generating_chapters()
             raise
         except LlmError as exc:
-            chapter.status = ChapterStatus.FAILED.value
-            db.commit()
-            errors.append(f"「{node.title}」：{exc.message}")
+            _fail_chapter_isolated(node, chapter, exc.message)
         except Exception:  # noqa: BLE001
             logger.exception("write chapter failed node=%s", node.id)
-            chapter.status = ChapterStatus.FAILED.value
-            db.commit()
-            errors.append(f"「{node.title}」：生成失败")
+            _fail_chapter_isolated(node, chapter, "生成失败")
 
     # 有界批处理：批内 parallelism>1 时主线程装配、线程池仅 HTTP、主线程落库
     idx = 0
@@ -1430,30 +1510,43 @@ def handle_write_chapters(db: Session, job: Job, claim: ExecutionClaim) -> dict:
         prepared_batch: list[tuple] = []
         for node, chapter in batch:
             node_path = _node_path_titles(node, nodes_map)
-            prepared = _prepare_chapter_generation(
-                db,
-                user_id=user_id,
-                project_id=project_id,
-                chapter=chapter,
-                node_title=node.title,
-                model_ref_override=model_ref_override,
-                rewrite=False,
-                job_id=job.id,
-                outline_node_id=node.id,
-                node_path=node_path,
-                nodes_map=nodes_map,
-                shared_resolved=shared_resolved,
-                shared_parse_ctx=shared_parse_ctx,
-                shared_plan_ctx=shared_plan_ctx,
-                prompt_version=snapshot.version,
-                snapshot_biz_type=snapshot.biz_type,
-                snapshot_biz_subtype=snapshot.biz_subtype,
-                snapshot_biz_detail=snapshot.biz_detail,
-                use_snapshot_biz=not snapshot.resolved_at_execution,
-            )
+            try:
+                prepared = _prepare_chapter_generation(
+                    db,
+                    user_id=user_id,
+                    project_id=project_id,
+                    chapter=chapter,
+                    node_title=node.title,
+                    model_ref_override=model_ref_override,
+                    rewrite=False,
+                    job_id=job.id,
+                    outline_node_id=node.id,
+                    node_path=node_path,
+                    nodes_map=nodes_map,
+                    shared_resolved=shared_resolved,
+                    shared_parse_ctx=shared_parse_ctx,
+                    shared_plan_ctx=shared_plan_ctx,
+                    prompt_version=snapshot.version,
+                    snapshot_biz_type=snapshot.biz_type,
+                    snapshot_biz_subtype=snapshot.biz_subtype,
+                    snapshot_biz_detail=snapshot.biz_detail,
+                    use_snapshot_biz=not snapshot.resolved_at_execution,
+                )
+            except ChapterJobError as exc:
+                if _is_cancel_message(exc.message):
+                    _revert_generating_chapters()
+                    raise
+                if exc.retryable is False:
+                    _fail_chapter_isolated(node, chapter, exc.message)
+                    continue
+                _revert_generating_chapters()
+                raise
             prepared_batch.append(
                 (node, chapter, prepared, int(chapter.version or 1))
             )
+
+        if not prepared_batch:
+            continue
 
         logger.info(
             "write_chapters parallel batch=%s workers=%s project=%s",
@@ -1486,30 +1579,29 @@ def handle_write_chapters(db: Session, job: Job, claim: ExecutionClaim) -> dict:
                     raise ChapterJobError(USER_CANCEL_MESSAGE) from exc
                 except LlmError as exc:
                     _record_chapter_invoke_failure(db, prepared)
-                    chapter.status = ChapterStatus.FAILED.value
-                    db.commit()
-                    errors.append(f"「{node.title}」：{exc.message}")
+                    _fail_chapter_isolated(node, chapter, exc.message)
                     continue
                 except Exception:  # noqa: BLE001
                     logger.exception("write chapter failed node=%s", node.id)
-                    chapter.status = ChapterStatus.FAILED.value
-                    db.commit()
-                    errors.append(f"「{node.title}」：生成失败")
+                    _fail_chapter_isolated(node, chapter, "生成失败")
                     continue
                 try:
                     gen = _finalize_chapter_generation(db, prepared, llm_out)
                     _persist_generated(node, chapter, gen, expected_version)
-                except ChapterJobError:
+                except ChapterJobError as exc:
+                    if _is_cancel_message(exc.message):
+                        _revert_generating_chapters()
+                        raise
+                    if exc.retryable is False:
+                        _fail_chapter_isolated(node, chapter, exc.message)
+                        continue
+                    _revert_generating_chapters()
                     raise
                 except LlmError as exc:
-                    chapter.status = ChapterStatus.FAILED.value
-                    db.commit()
-                    errors.append(f"「{node.title}」：{exc.message}")
+                    _fail_chapter_isolated(node, chapter, exc.message)
                 except Exception:  # noqa: BLE001
                     logger.exception("write chapter failed node=%s", node.id)
-                    chapter.status = ChapterStatus.FAILED.value
-                    db.commit()
-                    errors.append(f"「{node.title}」：生成失败")
+                    _fail_chapter_isolated(node, chapter, "生成失败")
         finally:
             # 取消尚未开始的 HTTP，避免用户取消后仍烧付费额度
             pool.shutdown(wait=True, cancel_futures=True)
@@ -1519,7 +1611,10 @@ def handle_write_chapters(db: Session, job: Job, claim: ExecutionClaim) -> dict:
         raise ChapterJobError(USER_CANCEL_MESSAGE)
 
     if errors and written == 0:
-        raise ChapterJobError("章节编写失败：" + "；".join(errors))
+        raise ChapterJobError(
+            "章节编写失败：" + "；".join(errors),
+            retryable=False,
+        )
 
     coverage = compute_score_coverage(db, project_id)
     length_stats = _chapter_length_stats(db, project_id, [n.id for n in target_nodes])
@@ -1636,9 +1731,13 @@ def handle_rewrite_chapter(db: Session, job: Job, claim: ExecutionClaim) -> dict
             raise ChapterJobError(exc.message) from exc
         db.refresh(chapter)
         if int(chapter.version or 1) != expected_version:
-            chapter.status = ChapterStatus.DRAFT.value
+            chapter.status = (
+                ChapterStatus.DRAFT.value
+                if (chapter.content_md or "").strip()
+                else ChapterStatus.EMPTY.value
+            )
             db.commit()
-            raise ChapterJobError("正文版本已变更，已取消发布")
+            raise ChapterJobError("正文版本已变更，已取消发布", retryable=False)
         chapter.content_md = content
         chapter.model_used = str(metrics.get("model_ref") or "") or None
         chapter.knowledge_hits_json = (
@@ -1665,8 +1764,17 @@ def handle_rewrite_chapter(db: Session, job: Job, claim: ExecutionClaim) -> dict
         # 正式稿未在流式中改写
         chapter.status = ChapterStatus.FAILED.value
         db.commit()
-        raise ChapterJobError(exc.message) from exc
-    except ChapterJobError:
+        raise ChapterJobError(exc.message, retryable=False) from exc
+    except ChapterJobError as exc:
+        # 取消路径已回退；确定性错误置 failed，避免卡在 generating
+        if chapter.status == ChapterStatus.GENERATING.value:
+            if _is_cancel_message(exc.message):
+                _revert_rewrite_generating()
+            elif exc.retryable is False:
+                chapter.status = ChapterStatus.FAILED.value
+                db.commit()
+            else:
+                _revert_rewrite_generating()
         raise
     except Exception as exc:
         chapter.status = ChapterStatus.FAILED.value

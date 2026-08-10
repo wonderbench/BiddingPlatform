@@ -674,13 +674,13 @@ def test_slice_plan_for_chapter_prefers_heading() -> None:
     assert "质量闭环" in sliced
     assert not sliced.startswith("# 总规划")
 
+    # 无命中不回退规划文首，与 match_plan_section 纪律一致
     head = _slice_plan_for_chapter("无匹配标题的规划正文" + ("甲" * 2000), "无关章", "无关章")
-    assert len(head) <= 1600 + len("\n…（规划已截断）")
-    assert head.startswith("无匹配标题")
+    assert head == ""
 
 
-def test_effective_score_refs_includes_parent_then_self_order() -> None:
-    """叶子自身 refs 优先，再并入祖先；去重保序。"""
+def test_effective_score_refs_leaf_own_then_nearest_ancestor() -> None:
+    """叶子有自身 refs 时只用叶子；无则取最近祖先，不整链合并。"""
     parent = OutlineNode(
         id="p",
         project_id="proj",
@@ -703,4 +703,17 @@ def test_effective_score_refs_includes_parent_then_self_order() -> None:
     )
     nodes_map = {"p": parent, "c": child}
     refs = _effective_score_refs(child, nodes_map)
-    assert refs == ["s_child", "s_shared", "s_parent"]
+    assert refs == ["s_child", "s_shared"]
+
+    bare = OutlineNode(
+        id="b",
+        project_id="proj",
+        parent_id="p",
+        title="无评分叶子",
+        level=2,
+        target_words=0,
+        sort=1,
+        score_refs_json="[]",
+    )
+    nodes_map["b"] = bare
+    assert _effective_score_refs(bare, nodes_map) == ["s_parent", "s_shared"]

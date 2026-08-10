@@ -301,13 +301,22 @@ def match_knowledge_excerpts(
             limit=max(FTS_RECALL_LIMIT, limit * CHUNKS_PER_ITEM * 4),
         )
         candidate_ids = [cid for cid, _iid, _rank in fts_hits]
-        all_chunks = chunking.list_chunks_for_items(db, scope_ids)
-        by_chunk = {c.id: c for c in all_chunks}
-        candidates = [by_chunk[cid] for cid in candidate_ids if cid in by_chunk]
+        # 主路径按 FTS chunk id 取块，避免拉全量 scope chunks
+        candidates = chunking.list_chunks_by_ids(db, candidate_ids)
         if standards:
+            # 标准编号二次扫描：仅扩到 FTS 命中条目，不扫全库
+            hit_item_ids = list(
+                dict.fromkeys(
+                    [iid for _cid, iid, _rank in fts_hits]
+                    + [c.knowledge_item_id for c in candidates]
+                )
+            )
+            std_chunks = (
+                chunking.list_chunks_for_items(db, hit_item_ids) if hit_item_ids else []
+            )
             std_lower = [s.lower() for s in standards]
             seen = {c.id for c in candidates}
-            for chunk in all_chunks:
+            for chunk in std_chunks:
                 if chunk.id in seen:
                     continue
                 hay = f"{chunk.heading_path}\n{chunk.body_text}".lower()

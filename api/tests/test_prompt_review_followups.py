@@ -76,7 +76,8 @@ def test_unsupported_number_detects_new_jtg() -> None:
 def test_smart_gear_clamped_to_3600() -> None:
     assert CHAPTER_LEAF_GEAR_CAP == 3600
     assert max(SMART_SEGMENT_WORD_GEARS) == 3600
-    assert 4500 in SEGMENT_WORD_GEARS  # UI 大档仍保留
+    # 表内可保留历史大档供 snap_gear；智能路径与写章入口均钳制 ≤3600
+    assert 4500 in SEGMENT_WORD_GEARS
     gear, clamped = clamp_smart_gear(7200)
     assert gear == 3600 and clamped
 
