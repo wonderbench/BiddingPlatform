@@ -625,7 +625,8 @@ def test_list_chapters_summary_omits_content_body(client: TestClient) -> None:
 
 def test_chapter_quality_flags_soft_markers() -> None:
     title = "质量保障措施"
-    overshoot = "字" * 130
+    # target=100 → hard=max(120,400)=400；须超过硬上限才打 overshoot_gt_120
+    overshoot = "字" * 450
     result = _chapter_quality_flags(
         f"# {title}\n\n含若干承诺，并按相关规定执行。\n\n{overshoot}",
         title,
@@ -644,6 +645,21 @@ def test_chapter_quality_flags_soft_markers() -> None:
     # 无目标过短可能 warning，但不应 failed
     assert clean["status"] in ("pass", "warning")
     assert "leading_heading_eq_title" not in clean["flags"]
+
+
+def test_overshoot_gt_120_is_repairable_only() -> None:
+    """硬超限可走一次压缩修复；不得与不可修复 fatal 并存时仍开修。"""
+    from app.domains.chapters.validators import (
+        ChapterMarkdownValidation,
+        is_repairable_only,
+    )
+
+    only = ChapterMarkdownValidation(status="failed", flags=["overshoot_gt_120"])
+    assert is_repairable_only(only) is True
+    mixed = ChapterMarkdownValidation(
+        status="failed", flags=["overshoot_gt_120", "unsupported_number"]
+    )
+    assert is_repairable_only(mixed) is False
 
 
 def test_slice_plan_for_chapter_prefers_heading() -> None:

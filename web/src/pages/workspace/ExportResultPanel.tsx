@@ -11,6 +11,9 @@ type Props = {
 
 export function ExportResultPanel({ history, preflight, onDownload }: Props) {
   const imageBlocked = Boolean(preflight?.image_issues?.length);
+  const emptyChaptersHint = preflight?.checks?.find(
+    (c) => c.id === 'empty_chapters' && c.message.includes('无正文'),
+  );
   return (
     <div className={`card panel ${styles.resultPanel}`}>
       {preflight && !preflight.can_export ? (
@@ -23,6 +26,15 @@ export function ExportResultPanel({ history, preflight, onDownload }: Props) {
               ? '存在失效图片，默认不可导出；可在左侧确认后以占位符导出'
               : '暂不可导出，请先完成目录与正文'
           }
+        />
+      ) : null}
+
+      {emptyChaptersHint ? (
+        <Alert
+          style={{ marginBottom: 12 }}
+          type="warning"
+          showIcon
+          message={emptyChaptersHint.message}
         />
       ) : null}
 

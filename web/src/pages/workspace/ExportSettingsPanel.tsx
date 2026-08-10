@@ -126,6 +126,9 @@ export function ExportSettingsPanel({
   const ts = options.table_style;
   const blindHits = preflight?.blind_hits ?? [];
   const scoreCoverageWarn = preflight?.checks?.find((c) => c.id === 'score_coverage' && !c.ok);
+  const emptyChaptersHint = preflight?.checks?.find(
+    (c) => c.id === 'empty_chapters' && c.message.includes('无正文'),
+  );
   const imagesCheck = preflight?.checks?.find((c) => c.id === 'images' && !c.ok);
 
   const patchHeading = (key: 'h1' | 'h2' | 'h3', next: HeadingStyleOptions) => {
@@ -182,6 +185,15 @@ export function ExportSettingsPanel({
             type="warning"
             showIcon
             message={scoreCoverageWarn.message}
+          />
+        ) : null}
+
+        {emptyChaptersHint ? (
+          <Alert
+            className={styles.gateAlert}
+            type="warning"
+            showIcon
+            message={emptyChaptersHint.message}
           />
         ) : null}
 

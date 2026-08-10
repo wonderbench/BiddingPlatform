@@ -120,6 +120,9 @@ def test_export_options_prefs_list_and_preflight(client: TestClient) -> None:
     pre_data = pre.json()["data"]
     assert pre_data["can_export"] is True
     assert any(c["id"] == "content" and c["ok"] for c in pre_data["checks"])
+    empty_chk = next(c for c in pre_data["checks"] if c["id"] == "empty_chapters")
+    assert empty_chk["ok"] is True
+    assert "均有正文" in empty_chk["message"]
     assert any("有限公司" in h for h in pre_data["blind_hits"])
 
     prefs = client.put(

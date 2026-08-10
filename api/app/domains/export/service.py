@@ -248,6 +248,33 @@ class ExportService:
                 message=f"正文含表格行约 {table_count} 行（将尝试转为可编辑表）",
             ),
         ]
+        # 叶子无正文：不阻断导出（可编辑 DOCX 可手补），但须明示避免假绿灯
+        parent_ids = {n.parent_id for n in flat if n.parent_id}
+        leaves = [n for n in flat if n.id not in parent_ids]
+        content_by_node = {
+            c.outline_node_id: (c.content_md or "").strip() for c in chapters
+        }
+        empty_leaves = [
+            n for n in leaves if not content_by_node.get(n.id, "").strip()
+        ]
+        if empty_leaves:
+            checks.append(
+                ExportCheckItem(
+                    id="empty_chapters",
+                    ok=True,
+                    message=(
+                        f"{len(empty_leaves)} 章无正文（导出仅保留标题，可稍后手补）"
+                    ),
+                )
+            )
+        elif leaves:
+            checks.append(
+                ExportCheckItem(
+                    id="empty_chapters",
+                    ok=True,
+                    message="叶子章均有正文",
+                )
+            )
         coverage = compute_score_coverage(self._db, project_id)
         if coverage.total > 0:
             mat_n = len(coverage.material_unmapped)

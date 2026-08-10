@@ -30,10 +30,11 @@ _PROTECTED_FACT = re.compile(
 )
 _WS = re.compile(r"\s+")
 
-# 可一次定向修复的标志（§7 repairable）；不含 finish_reason/编造/空文等 fatal
+# 可一次定向修复的标志（§7 repairable）；含超硬上限（压缩修复，非整章重写）
 REPAIRABLE_FLAGS = frozenset(
     {
         "overshoot_gt_110",
+        "overshoot_gt_120",
         "undershoot_lt_90",
         "gfm_table_missing_separator",
         "leading_heading_eq_title",
@@ -46,7 +47,6 @@ NON_REPAIRABLE_FATAL_FLAGS = frozenset(
         "unsupported_number",
         "protected_facts_lost",
         "unsupported_mermaid",
-        "overshoot_gt_120",
         "external_image_url",
         "forbidden_h1_or_h2",
     }
@@ -272,14 +272,14 @@ def validate_chapter_markdown(
         # 无配图开关时出现外链：警告
         flags.append("external_url")
 
-    # 篇幅
+    # 篇幅（硬上限与 target_char_bounds 同源：max(1.2×, target+300)）
     lo = min_chars
     hi = max_chars
     hard = hard_max_chars
     if target_words > 0 and lo <= 0 and hi <= 0:
-        lo = int(round(target_words * 0.9))
-        hi = int(round(target_words * 1.1))
-        hard = int(round(target_words * 1.2))
+        from app.integrations.llm.prompts.chapter import target_char_bounds
+
+        lo, hi, hard = target_char_bounds(target_words)
     if hard > 0 and chars > hard:
         flags.append("overshoot_gt_120")
         errors.append(f"篇幅超过硬上限：{chars} > {hard}")

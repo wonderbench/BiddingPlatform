@@ -380,14 +380,17 @@ def format_contract_from_write_meta(meta: dict[str, Any] | None) -> str:
 
 
 def target_char_bounds(target_words: int) -> tuple[int, int, int]:
-    """min=0.9× / max=1.1× / hard_max=1.2×。"""
+    """min=0.9× / max=1.1× / hard_max=max(1.2×, target+300)。
+
+    小目标相对方差大：仅用 1.2× 过紧；绝对余量 300 字降低误杀。
+    """
     tw = max(0, int(target_words or 0))
     if tw <= 0:
         return 0, 0, 0
     return (
         int(round(tw * 0.9)),
         int(round(tw * 1.1)),
-        int(round(tw * 1.2)),
+        max(int(round(tw * 1.2)), tw + 300),
     )
 
 

@@ -16,11 +16,32 @@ _NON_CHAPTER_SCORE_RE = re.compile(r"价格|报价|商务标|商务")
 _QUALIFICATION_SCORE_RE = re.compile(
     r"负责人|技术人员|车辆情况|类似项目|体系认证|业绩|资质|认证|证明|人员证书"
 )
+# 细则以证明材料为主的资信项：不进技术方案正文「须响应」门禁
+_PROOF_MATERIAL_DETAIL_RE = re.compile(
+    r"证书复印件|证明材料|加盖公章|虚假投标|中标（成交）通知书"
+)
 
 
 def is_scheme_score_name(name: str) -> bool:
     """技术方案类评分项（可映射进目录）；材料/资信类返回 False。"""
     return _is_chapter_score_name(name)
+
+
+def score_item_for_tech_body(item: dict) -> bool:
+    """是否进入正文「须响应的评分点」。
+
+    目录仍可映射「项目总监能力」等章名；但其细则若以证书/业绩复印件为主，
+    不得绑架下属技术方案叶（如合同履行）的正文响应。
+    """
+    if not isinstance(item, dict):
+        return False
+    name = str(item.get("name") or "")
+    detail = str(item.get("detail") or "")
+    if not is_scheme_score_name(name):
+        return False
+    if _PROOF_MATERIAL_DETAIL_RE.search(detail):
+        return False
+    return True
 
 
 def _is_chapter_score_name(name: str) -> bool:

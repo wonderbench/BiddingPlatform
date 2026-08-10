@@ -26,6 +26,7 @@ from app.domains.knowledge.matching import (
     KnowledgeMatchResult,
     match_knowledge_excerpts,
 )
+from app.domains.outline.chapter_titles import score_item_for_tech_body
 from app.domains.outline.models import OutlineNode
 from app.domains.outline.repository import OutlineRepository
 from app.domains.parse.models import ParseResult
@@ -281,9 +282,29 @@ def _attempt_markdown_repair(
     flags: list[str],
     node_title: str,
     max_tokens: int,
+    target_words: int = 0,
+    hard_max_chars: int = 0,
 ) -> str:
-    """对可修复标志做一次定向 Markdown 修复（不走完整 rewrite 注册表）。"""
+    """对可修复标志做一次定向 Markdown 修复（不走完整 rewrite 注册表）。
+
+    超硬上限时走压缩指令，避免同 prompt 整章重写仍超限。
+    """
+    flag_set = set(flags or [])
     flag_text = "、".join(flags) if flags else "格式问题"
+    compress_hint = ""
+    repair_max = min(max_tokens, 4800)
+    if flag_set & {"overshoot_gt_120", "overshoot_gt_110"}:
+        limit = int(hard_max_chars or 0)
+        if limit <= 0 and target_words > 0:
+            _lo, _hi, limit = target_char_bounds(target_words)
+        if limit > 0:
+            compress_hint = (
+                f"\n篇幅要求：压缩到不超过 {limit} 个汉字（去空白计字），"
+                "优先删套话与重复展开，保留硬事实、评分响应与可核验动作；"
+                "不得换题或整章重写。"
+            )
+            # 压缩输出远短于原写：收紧 token，约为整章写的 1/3 量级
+            repair_max = min(repair_max, max(800, int(limit * 1.2) + 256))
     messages = [
         ChatMessage(
             role="system",
@@ -297,7 +318,8 @@ def _attempt_markdown_repair(
             role="user",
             content=(
                 f"章节标题：{node_title}\n"
-                f"待修复标志：{flag_text}\n\n"
+                f"待修复标志：{flag_text}"
+                f"{compress_hint}\n\n"
                 f"原文：\n{content}"
             ),
         ),
@@ -308,7 +330,7 @@ def _attempt_markdown_repair(
         base_url=resolved.base_url,
         api_key=resolved.api_key,
         temperature=0.1,
-        max_tokens=min(max_tokens, 4800),
+        max_tokens=repair_max,
         timeout_sec=90.0,
     )
     if (llm_out.finish_reason or "").strip().lower() == "length":
@@ -463,7 +485,11 @@ def _chapter_score_prompt_section(
         raw_scores = json.loads(row.scores_json or "[]")
     except json.JSONDecodeError:
         raw_scores = []
-    matched = resolve_scores_by_refs(raw_scores, score_refs)
+    matched = [
+        item
+        for item in resolve_scores_by_refs(raw_scores, score_refs)
+        if score_item_for_tech_body(item)
+    ]
     if not matched:
         return ""
     lines: list[str] = []
@@ -476,6 +502,26 @@ def _chapter_score_prompt_section(
             clipped = detail if len(detail) <= 500 else detail[:500] + "…"
             lines.append(f"  细则：{clipped}")
     return "## 本章须响应的评分点\n" + "\n".join(lines)
+
+
+def _tech_body_score_refs(
+    db: Session,
+    project_id: str,
+    score_refs: list[str] | None,
+) -> list[str]:
+    """过滤后仅保留适合技术方案正文响应的 score ref（与 prompt 段一致）。"""
+    if not score_refs:
+        return []
+    row = db.get(ParseResult, project_id)
+    if row is None:
+        return list(score_refs)
+    try:
+        raw_scores = json.loads(row.scores_json or "[]")
+    except json.JSONDecodeError:
+        return list(score_refs)
+    matched = resolve_scores_by_refs(raw_scores, score_refs)
+    keep = {str(item.get("id") or "") for item in matched if score_item_for_tech_body(item)}
+    return [r for r in score_refs if str(r).strip() in keep]
 
 
 def _job_cancel_requested(db: Session, job_id: str) -> bool:
@@ -616,6 +662,8 @@ def _prepare_chapter_generation(
                 score_refs = _effective_score_refs(outline_node, nodes_map)
             else:
                 score_refs = OutlineRepository.loads_score_refs(outline_node.score_refs_json)
+            # 资信/证明材料向细则不进正文响应与章级 score 上下文
+            score_refs = _tech_body_score_refs(db, project_id, score_refs)
             target_words = int(outline_node.target_words or 0)
             write_meta = _load_write_meta(outline_node.write_meta_json)
 
@@ -951,12 +999,15 @@ def _finalize_chapter_generation(
         )
         if is_repairable_only(probe):
             try:
+                _lo, _hi, hard_cap = target_char_bounds(int(prepared.target_words or 0))
                 content = _attempt_markdown_repair(
                     resolved=resolved,
                     content=content,
                     flags=list(quality.get("flags") or []),
                     node_title=prepared.node_title,
                     max_tokens=rendered.max_tokens,
+                    target_words=int(prepared.target_words or 0),
+                    hard_max_chars=hard_cap,
                 )
                 repair_count = 1
                 quality = _chapter_quality_flags(

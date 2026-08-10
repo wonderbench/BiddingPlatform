@@ -106,11 +106,31 @@ def test_format_contract_table_chart_image() -> None:
 
 def test_target_bounds_and_single_request_cap() -> None:
     lo, hi, hard = target_char_bounds(1000)
-    assert (lo, hi, hard) == (900, 1100, 1200)
+    assert (lo, hi, hard) == (900, 1100, 1300)  # hard=max(1.2×, +300)
+    lo2, hi2, hard2 = target_char_bounds(1200)
+    assert (lo2, hi2, hard2) == (1080, 1320, 1500)
     tokens = chapter_max_tokens_for_chars(1100)
     assert tokens == min(8192, max(900, int(1100 * 1.3) + 256))
     with pytest.raises(ValueError, match="单次上限"):
         assert_single_request_target(CHAPTER_SINGLE_REQUEST_CHAR_CAP + 1)
+
+
+def test_score_item_for_tech_body_filters_proof_material() -> None:
+    """项目总监能力等证书/业绩细则不进技术方案正文响应。"""
+    from app.domains.outline.chapter_titles import score_item_for_tech_body
+
+    proof = {
+        "id": "8415ccb23ba2",
+        "name": "项目总监能力",
+        "detail": "需提供相关有效证书复印件等证明材料；业绩须提供合同关键页复印件加盖公章。",
+    }
+    scheme = {
+        "id": "safe1",
+        "name": "安全控制",
+        "detail": "针对占道施工、高处作业制定旁站与巡视措施并形成核验记录。",
+    }
+    assert score_item_for_tech_body(proof) is False
+    assert score_item_for_tech_body(scheme) is True
 
 
 def test_finish_reason_length_blocks_publish() -> None:
