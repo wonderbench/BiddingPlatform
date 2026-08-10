@@ -513,11 +513,11 @@ export function WritingOutlinePage() {
           message.error(job.error || '任务失败');
           setPreviewUnpublished(true);
         } else if (active.job.type === 'gen_outline_pipeline') {
+          await loadDirections();
+          await loadOutline();
           setPreviewUnpublished(false);
           setPreviewDirections([]);
           setPreviewTree([]);
-          await loadDirections();
-          await loadOutline();
           const cov = readOutlineRunSnapshot(job.result);
           if (cov.coverage_hint) {
             setCoverageHint(cov.coverage_hint);
@@ -538,6 +538,8 @@ export function WritingOutlinePage() {
           message.success('编写方向已生成');
         } else if (active.phase === 'tree') {
           await loadOutline();
+          setPreviewUnpublished(false);
+          setPreviewTree([]);
           message.success('目录已生成');
         } else if (active.phase === 'alloc') {
           message.success('篇幅已分配');
@@ -553,6 +555,7 @@ export function WritingOutlinePage() {
         if (!keepWatch) {
           activeJobIdRef.current = null;
           setGenPhase('idle');
+          // 成功路径已 load；此处仅兜底刷新，不再先清预览
           await Promise.all([loadOutline(), loadDirections()]);
         }
       }
@@ -863,7 +866,7 @@ export function WritingOutlinePage() {
       : genPhase === 'directions'
       ? '编写方向生成中，请勿离开…'
       : genPhase === 'tree'
-        ? '预览目录生成中，请勿离开…'
+        ? '预览目录生成中（编写方向完成后的第二段）…'
         : genPhase === 'alloc'
           ? '智能分配篇幅中…'
           : null;
@@ -929,13 +932,12 @@ export function WritingOutlinePage() {
         await loadOutline();
         return;
       }
-      setPreviewUnpublished(false);
-      if (usePipeline) {
-        setPreviewDirections([]);
-      }
-      setPreviewTree([]);
+      // 先灌入正式表，再撤预览，避免右栏闪空像「又生成一遍」
       await loadDirections();
       await loadOutline();
+      setPreviewUnpublished(false);
+      setPreviewDirections([]);
+      setPreviewTree([]);
       const cov = readOutlineRunSnapshot(job.result);
       if (cov.coverage_hint) {
         setCoverageHint(cov.coverage_hint);
