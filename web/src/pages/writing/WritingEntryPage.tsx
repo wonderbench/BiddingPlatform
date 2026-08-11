@@ -356,9 +356,11 @@ export function WritingEntryPage() {
     () => parseProcurementScope(overviewExtras.procurement_scope),
     [overviewExtras.procurement_scope],
   );
-  // 服务类无计价清单时，以采购需求为主展示
+  // 服务类以采购需求为主；工程类有清单时优先清单，无清单才展示采购需求
   const showProcurementAsPrimary =
-    !displayedBoqItems.length && !boq.trim() && procurementScope.items.length > 0;
+    bizKey === EngineeringIndustry.监理检测
+      ? procurementScope.items.length > 0 && displayedBoqItems.length === 0
+      : !displayedBoqItems.length && !boq.trim() && procurementScope.items.length > 0;
 
   const basisBody = useMemo(() => {
     switch (basis) {

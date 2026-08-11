@@ -18,9 +18,17 @@ from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.domains.parse.llm_call import parse_llm_json, record_parse_usage
 from app.domains.parse.llm_schemas import ScoreExtractLlmOutput
-from app.domains.parse.region_locate import pick_atx_start, pick_plain_anchor_start
+from app.domains.parse.region_locate import (
+    is_cross_ref_title,
+    pick_atx_start,
+    pick_plain_anchor_start,
+)
 from app.domains.parse.score_items import normalize_score_items
-from app.domains.parse.score_table import classify_score_row, parse_score_tables
+from app.domains.parse.score_table import (
+    classify_score_row,
+    extract_prose_score_items,
+    parse_score_tables,
+)
 from app.domains.parse.veto_extract import extract_veto_rules, merge_veto_lists
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.integrations.llm import openai_compat  # noqa: F401 — 测试 monkeypatch 入口
@@ -70,25 +78,8 @@ def _markdown_window_for_scores(markdown_text: str, limit: int) -> str:
     return region[:limit] + "\n…（后文已截断）"
 
 
-def _score_region_text(markdown_text: str) -> str:
-    """截取评分相关正文：ATX 真章优先，止于下一章或附件。
-
-    丢弃「见第六章《评标标准》」类交叉引用，避免抽成否决项噪声。
-    """
-    text = markdown_text or ""
-    if not text.strip():
-        return ""
-
-    start = pick_atx_start(text, _ATX_SCORE_RE)
-    if start is None:
-        start = pick_plain_anchor_start(text, _SCORE_ANCHORS)
-
-    if start is None:
-        if len(text) <= _CHUNK_LIMIT * 2:
-            return text
-        half = _CHUNK_LIMIT
-        return f"{text[:half]}\n…（中间已省略）\n{text[-half:]}"
-
+def _slice_from_start(text: str, start: int) -> str:
+    """从锚点切到下一真章或附件。"""
     rest = text[start + 1 :]
     end_rel_candidates: list[int] = []
     m_ch = _NEXT_CHAPTER_RE.search(rest)
@@ -101,6 +92,145 @@ def _score_region_text(markdown_text: str) -> str:
     if end <= start + 80:
         end = len(text)
     return text[start:end]
+
+
+def _trim_score_body(body: str) -> str:
+    """评分章正文止于附件/下一真章，避免夹带清单表。"""
+    if not body or len(body) < 2:
+        return body or ""
+    rest = body[1:]
+    end_rel: list[int] = []
+    m_ch = _NEXT_CHAPTER_RE.search(rest)
+    if m_ch:
+        end_rel.append(m_ch.start())
+    m_att = _ATTACH_END_RE.search(rest)
+    if m_att:
+        end_rel.append(m_att.start())
+    if not end_rel:
+        return body
+    cut = 1 + min(end_rel)
+    return body if cut <= 80 else body[:cut]
+
+
+def _score_candidate_regions(markdown_text: str) -> list[str]:
+    """收集多个评分候选区（表密度 + 锚词），避免只吃末个 ATX。
+
+    优先章节地图 score 角色；再扫全部 ATX/纯文本锚，按内容信号排序。
+    """
+    text = markdown_text or ""
+    if not text.strip():
+        return []
+
+    candidates: list[tuple[int, str]] = []
+    seen_starts: set[int] = set()
+
+    # 章节地图：评标/评分角色章（章内仍裁附件）
+    try:
+        from app.domains.parse.chapter_map import chapters_by_role, build_chapter_map
+
+        cmap = build_chapter_map(text)
+        for ch in chapters_by_role(cmap, "score"):
+            body = _trim_score_body((ch.get("text") or "").strip())
+            if len(body) < 80:
+                continue
+            start = int(ch.get("start") or 0)
+            if start in seen_starts:
+                continue
+            seen_starts.add(start)
+            candidates.append((_region_signal(body), body))
+    except Exception:  # noqa: BLE001 — 地图失败时回退锚词
+        logger.debug("score chapter_map unavailable", exc_info=True)
+
+    # 全部 ATX 评分标题（不只取最后一个）
+    for m in _ATX_SCORE_RE.finditer(text):
+        start = m.start()
+        if start in seen_starts:
+            continue
+        title = (m.group("title") or "").strip()
+        if is_cross_ref_title(title):
+            continue
+        seen_starts.add(start)
+        body = _slice_from_start(text, start)
+        if len(body) >= 80:
+            candidates.append((_region_signal(body), body))
+
+    if not candidates:
+        start = pick_atx_start(text, _ATX_SCORE_RE)
+        if start is None:
+            start = pick_plain_anchor_start(text, _SCORE_ANCHORS)
+        if start is not None:
+            body = _slice_from_start(text, start)
+            candidates.append((_region_signal(body), body))
+
+    if not candidates:
+        return []
+
+    candidates.sort(key=lambda x: x[0], reverse=True)
+    # 至多 3 段，去重正文前缀
+    out: list[str] = []
+    seen_prefix: set[str] = set()
+    for _, body in candidates:
+        prefix = body[:120]
+        if prefix in seen_prefix:
+            continue
+        seen_prefix.add(prefix)
+        out.append(body)
+        if len(out) >= 3:
+            break
+    return out
+
+
+def _region_signal(body: str) -> int:
+    """内容信号：表密度、分值字样、因素列表。"""
+    score = 0
+    tables = len(re.findall(r"<table\b", body, flags=re.I))
+    score += tables * 40
+    for kw in ("分值", "评分因素", "评审因素", "最大值", "满分", "详细评审"):
+        if kw in body:
+            score += 8
+    # 「xx分」出现次数
+    score += min(30, len(re.findall(r"\d+(?:\.\d+)?\s*分", body)))
+    score += min(20, body.count("\n") // 20)
+    return score
+
+
+def build_score_evidence_pack(markdown_text: str, *, max_chars: int = 28000) -> str:
+    """拼接评分证据包（多区域），供 LLM / 正文补抽使用。"""
+    regions = _score_candidate_regions(markdown_text)
+    if not regions:
+        text = markdown_text or ""
+        if len(text) <= _CHUNK_LIMIT * 2:
+            return text
+        half = _CHUNK_LIMIT
+        return f"{text[:half]}\n…（中间已省略）\n{text[-half:]}"
+    if len(regions) == 1:
+        return regions[0][:max_chars]
+    # 多区均分截断
+    budget = max_chars // len(regions)
+    parts = [r[:budget] for r in regions]
+    return "\n\n——\n\n".join(parts)
+
+
+def _score_region_text(markdown_text: str) -> str:
+    """截取评分相关正文：多区域证据包优先，兼容旧单窗行为。
+
+    丢弃「见第六章《评标标准》」类交叉引用，避免抽成否决项噪声。
+    """
+    pack = build_score_evidence_pack(markdown_text)
+    if pack.strip():
+        return pack
+    text = markdown_text or ""
+    if not text.strip():
+        return ""
+    start = pick_atx_start(text, _ATX_SCORE_RE)
+    if start is None:
+        start = pick_plain_anchor_start(text, _SCORE_ANCHORS)
+    if start is None:
+        if len(text) <= _CHUNK_LIMIT * 2:
+            return text
+        half = _CHUNK_LIMIT
+        return f"{text[:half]}\n…（中间已省略）\n{text[-half:]}"
+    return _slice_from_start(text, start)
 
 
 def _iter_score_chunks(
@@ -331,6 +461,9 @@ def enrich_structure_with_llm_scores(
 
     # 规则优先：MinerU HTML 评分表拆行 + 四分类（不消耗 token）
     table = parse_score_tables(markdown_text)
+    region_for_prose = build_score_evidence_pack(markdown_text)
+    prose_rows = extract_prose_score_items(region_for_prose)
+
     if table.get("accepted") and table["row_count"] >= 3:
         scores = normalize_score_items(table["rows"], default_source="table")
         # 否决通道独立：表规则成功后仍抽 veto，不短路
@@ -348,6 +481,33 @@ def enrich_structure_with_llm_scores(
         structure["quality"] = quality
         return structure
 
+    # partial：表行或正文补抽已有可用项；落盘前一律 normalize（保证稳定 id）
+    partial_rows = list(table.get("rows") or []) if table.get("accepted_partial") else []
+    if not partial_rows and prose_rows:
+        partial_rows = normalize_score_items(prose_rows, default_source="prose")
+    elif partial_rows and prose_rows:
+        partial_rows = merge_score_item_lists(
+            normalize_score_items(partial_rows, default_source="table"),
+            normalize_score_items(prose_rows, default_source="prose"),
+        )
+    elif partial_rows:
+        partial_rows = normalize_score_items(partial_rows, default_source="table")
+
+    if partial_rows and quality_tier == "light":
+        veto = extract_veto_rules(markdown_text)
+        structure = dict(structure)
+        structure["scores"] = partial_rows
+        structure["veto"] = veto
+        quality = dict(structure.get("quality") or {})
+        quality["score_extract"] = "table_partial"
+        quality["score_count"] = len(partial_rows)
+        quality["score_sum_check"] = table.get("sum_check")
+        quality["score_table_count"] = table.get("table_count") or 0
+        quality["veto_extract"] = "rule" if veto else "rule_empty"
+        quality["veto_count"] = len(veto)
+        structure["quality"] = quality
+        return structure
+
     if quality_tier == "light":
         quality = dict(structure.get("quality") or {})
         quality["score_extract"] = "skipped_light"
@@ -356,6 +516,16 @@ def enrich_structure_with_llm_scores(
         return structure
 
     if not user_id:
+        # 无用户上下文时：有 partial 则落盘，避免静默为空
+        if partial_rows:
+            veto = extract_veto_rules(markdown_text)
+            structure = dict(structure)
+            structure["scores"] = partial_rows
+            structure["veto"] = veto
+            quality = dict(structure.get("quality") or {})
+            quality["score_extract"] = "table_partial"
+            quality["score_count"] = len(partial_rows)
+            structure["quality"] = quality
         return structure
 
     defaults = SettingsAiRepository(db).get_defaults(user_id)
@@ -373,15 +543,31 @@ def enrich_structure_with_llm_scores(
     except LlmError:
         logger.info("跳过 LLM 评分抽取：未配置可用模型 user=%s", user_id)
         quality = dict(structure.get("quality") or {})
-        quality["score_extract"] = "skipped_no_model"
+        if partial_rows:
+            structure = dict(structure)
+            structure["scores"] = partial_rows
+            structure["veto"] = extract_veto_rules(markdown_text)
+            quality["score_extract"] = "table_partial"
+            quality["score_count"] = len(partial_rows)
+        else:
+            quality["score_extract"] = "skipped_no_model"
         structure = dict(structure)
         structure["quality"] = quality
         return structure
 
-    region = _score_region_text(markdown_text)
+    region = region_for_prose or _score_region_text(markdown_text)
     chunks = _iter_score_chunks(region)
     if not chunks:
         quality = dict(structure.get("quality") or {})
+        if partial_rows:
+            structure = dict(structure)
+            structure["scores"] = partial_rows
+            structure["veto"] = extract_veto_rules(markdown_text)
+            quality["score_extract"] = "table_partial"
+            quality["score_count"] = len(partial_rows)
+            quality["score_region_chars"] = len(region)
+            structure["quality"] = quality
+            return structure
         quality["score_extract"] = "failed"
         quality["score_region_chars"] = len(region)
         structure = dict(structure)
@@ -562,9 +748,15 @@ def enrich_structure_with_llm_scores(
                 total_tokens=total_tokens,
             )
         quality = dict(structure.get("quality") or {})
-        quality["score_extract"] = "failed"
-        quality["score_region_chars"] = len(region)
         structure = dict(structure)
+        if partial_rows:
+            structure["scores"] = partial_rows
+            structure["veto"] = extract_veto_rules(markdown_text)
+            quality["score_extract"] = "table_partial"
+            quality["score_count"] = len(partial_rows)
+        else:
+            quality["score_extract"] = "failed"
+        quality["score_region_chars"] = len(region)
         structure["quality"] = quality
         return structure
 
@@ -583,11 +775,17 @@ def enrich_structure_with_llm_scores(
             error_code="llm_error",
         )
         quality = dict(structure.get("quality") or {})
-        quality["score_extract"] = "failed"
+        structure = dict(structure)
+        if partial_rows:
+            structure["scores"] = partial_rows
+            structure["veto"] = extract_veto_rules(markdown_text)
+            quality["score_extract"] = "table_partial"
+            quality["score_count"] = len(partial_rows)
+        else:
+            quality["score_extract"] = "failed"
         quality["score_region_chars"] = len(region)
         quality["score_chunks"] = len(chunks)
         quality["score_chunks_ok"] = 0
-        structure = dict(structure)
         structure["quality"] = quality
         return structure
 
@@ -596,6 +794,9 @@ def enrich_structure_with_llm_scores(
     scores = merge_score_item_lists(
         normalize_score_items(all_scores_raw, default_source="llm")
     )
+    # 表/正文 partial 与 LLM 合并：细则更长者优先，不丢已有表行
+    if partial_rows:
+        scores = merge_score_item_lists(partial_rows, scores)
     veto = merge_score_item_lists(
         normalize_score_items(all_veto_raw, default_source="llm")
     )
@@ -620,12 +821,19 @@ def enrich_structure_with_llm_scores(
     structure["scores"] = scores
     structure["veto"] = veto
     quality = dict(structure.get("quality") or {})
-    quality["score_extract"] = "llm" if scores else "llm_empty"
+    if scores and partial_rows and succeeded_chunks > 0:
+        quality["score_extract"] = "llm+table_partial"
+    elif scores:
+        quality["score_extract"] = "llm"
+    else:
+        quality["score_extract"] = "llm_empty"
     quality["score_count"] = len(scores)
     quality["veto_count"] = len(veto)
     quality["veto_extract"] = "llm+rule" if veto else "llm_empty"
     quality["score_chunks"] = len(chunks)
     quality["score_chunks_ok"] = succeeded_chunks
     quality["score_region_chars"] = len(region)
+    if table.get("sum_check"):
+        quality["score_sum_check"] = table["sum_check"]
     structure["quality"] = quality
     return structure

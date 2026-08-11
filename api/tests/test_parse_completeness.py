@@ -63,6 +63,22 @@ def test_failed_score_extract_marks_empty_scores() -> None:
     assert "empty_scores" in structure["quality"]["completeness_reasons"]
 
 
+def test_missing_primary_scope_for_supervision() -> None:
+    """监理检测类已跑概况但无采购需求 → partial。"""
+    structure = {
+        "detected_biz_type": "监理检测",
+        "overview": {"summary": "ok", "summary_source": "llm"},
+        "scores": [{"name": "方案", "points": 10}],
+        "quality": {
+            "score_extract": "llm",
+            "overview_extract": "llm",
+            "overview_region_chars": 2000,
+        },
+    }
+    assert apply_parse_completeness(structure) == ParseStatus.PARTIAL.value
+    assert "missing_primary_scope" in structure["quality"]["completeness_reasons"]
+
+
 def test_fill_tech_dir_from_scores() -> None:
     structure = {
         "overview": {"tech_dir": []},

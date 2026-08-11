@@ -1,6 +1,6 @@
 """解析完成度：Job 可成功，但项目 parse_status 可为 partial。
 
-门禁保持克制：仅在「已尝试抽取却缺关键评分/概况」时标 partial；
+门禁保持克制：仅在「已尝试抽取却缺关键评分/概况/主栏目」时标 partial；
 清单为空不单独触发（监理等服务类常无 BOQ）。
 """
 
@@ -9,6 +9,33 @@ from __future__ import annotations
 from typing import Any
 
 from app.domains.parse.enums import ParseStatus
+
+# 服务类：主栏目期望为采购需求/服务内容
+_SERVICE_BIZ_TYPES = frozenset({"监理检测"})
+
+
+def _has_procurement_scope(overview: dict[str, Any]) -> bool:
+    scope = overview.get("procurement_scope")
+    if isinstance(scope, dict):
+        items = scope.get("items")
+        if isinstance(items, list) and any(
+            isinstance(x, dict) and str(x.get("title") or "").strip() for x in items
+        ):
+            return True
+        if str(scope.get("summary") or "").strip():
+            return True
+    if isinstance(scope, list) and scope:
+        return True
+    return False
+
+
+def _has_boq(structure: dict[str, Any]) -> bool:
+    items = structure.get("boq_items")
+    if isinstance(items, list) and any(
+        isinstance(x, dict) and str(x.get("name") or "").strip() for x in items
+    ):
+        return True
+    return bool(str(structure.get("boq") or "").strip())
 
 
 def apply_parse_completeness(structure: dict[str, Any]) -> str:
@@ -21,7 +48,11 @@ def apply_parse_completeness(structure: dict[str, Any]) -> str:
     reasons: list[str] = []
     score_extract = quality.get("score_extract")
     # 已跑评分（表规则/LLM/明确失败）但仍无评分项
-    if score_extract in ("llm", "failed", "llm_empty", "table") and len(scores) == 0:
+    if (
+        score_extract
+        in ("llm", "failed", "llm_empty", "table", "table_partial", "llm+table_partial")
+        and len(scores) == 0
+    ):
         reasons.append("empty_scores")
 
     region_chars = quality.get("overview_region_chars")
@@ -53,7 +84,7 @@ def apply_parse_completeness(structure: dict[str, Any]) -> str:
 
     # 表规则已抽评分但否决为空：提示 partial（不阻断确认）
     if (
-        quality.get("score_extract") == "table"
+        quality.get("score_extract") in ("table", "table_partial")
         and quality.get("veto_extract") in ("rule_empty", None)
         and not (
             isinstance(structure.get("veto"), list) and structure.get("veto")
@@ -62,6 +93,27 @@ def apply_parse_completeness(structure: dict[str, Any]) -> str:
         # 仅当明确记了 rule_empty 时提示；None 兼容旧数据不强加
         if quality.get("veto_extract") == "rule_empty":
             reasons.append("empty_veto")
+
+    # 类型期望：已知工程类别时才提示主栏目缺失（未知/其他不强加）
+    biz = str(
+        structure.get("detected_biz_type")
+        or structure.get("biz_type")
+        or (overview.get("biz_type") if isinstance(overview, dict) else "")
+        or ""
+    ).strip()
+    if biz and biz != "其他" and overview_extract in (
+        "llm",
+        "llm_partial",
+        "facts_only",
+        "rule_facts",
+    ):
+        has_proc = _has_procurement_scope(overview if isinstance(overview, dict) else {})
+        has_boq = _has_boq(structure)
+        if biz in _SERVICE_BIZ_TYPES:
+            if not has_proc:
+                reasons.append("missing_primary_scope")
+        elif not has_boq and not has_proc:
+            reasons.append("missing_primary_scope")
 
     if reasons:
         quality["completeness"] = "partial"
