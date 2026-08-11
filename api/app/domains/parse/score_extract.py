@@ -27,6 +27,7 @@ from app.domains.parse.score_items import normalize_score_items
 from app.domains.parse.score_table import (
     classify_score_row,
     extract_prose_score_items,
+    merge_prose_with_table_details,
     parse_score_tables,
     prose_items_look_complete,
 )
@@ -467,6 +468,28 @@ def enrich_structure_with_llm_scores(
         extract_prose_score_items(region_for_prose), default_source="prose"
     )
 
+    # 分值构成正文齐全 → 与表内评审标准合并（优先于残表误 accepted）
+    if prose_items_look_complete(prose_rows):
+        merged = merge_prose_with_table_details(
+            prose_rows,
+            list(table.get("rows") or []),
+        )
+        scores = normalize_score_items(merged, default_source="prose")
+        veto = extract_veto_rules(markdown_text)
+        structure = dict(structure)
+        structure["scores"] = scores
+        structure["veto"] = veto
+        quality = dict(structure.get("quality") or {})
+        quality["score_extract"] = "prose+table" if table.get("row_count") else "prose"
+        quality["score_count"] = len(scores)
+        quality["score_table_count"] = table.get("table_count") or 0
+        quality["score_sum_check"] = table.get("sum_check")
+        quality["veto_extract"] = "rule" if veto else "rule_empty"
+        quality["veto_count"] = len(veto)
+        quality["score_region_chars"] = len(region_for_prose)
+        structure["quality"] = quality
+        return structure
+
     if table.get("accepted") and table["row_count"] >= 3:
         scores = normalize_score_items(table["rows"], default_source="table")
         # 否决通道独立：表规则成功后仍抽 veto，不短路
@@ -484,21 +507,7 @@ def enrich_structure_with_llm_scores(
         structure["quality"] = quality
         return structure
 
-    # 分值构成正文齐全（如「检测实施方案:24分」）→ 直接采用，避免 OCR 坏表 + 空 LLM
-    if prose_items_look_complete(prose_rows):
-        veto = extract_veto_rules(markdown_text)
-        structure = dict(structure)
-        structure["scores"] = prose_rows
-        structure["veto"] = veto
-        quality = dict(structure.get("quality") or {})
-        quality["score_extract"] = "prose"
-        quality["score_count"] = len(prose_rows)
-        quality["score_table_count"] = table.get("table_count") or 0
-        quality["veto_extract"] = "rule" if veto else "rule_empty"
-        quality["veto_count"] = len(veto)
-        quality["score_region_chars"] = len(region_for_prose)
-        structure["quality"] = quality
-        return structure
+    # （旧 prose-only 短路已上移并改为与表细则合并）
 
     # partial：表行或正文补抽已有可用项；落盘前一律 normalize（保证稳定 id）
     partial_rows = list(table.get("rows") or []) if table.get("accepted_partial") else []

@@ -111,6 +111,61 @@ def test_prose_score_items_from_factor_list() -> None:
     assert names.get("进度计划") == 10.0
 
 
+def test_prose_merge_keeps_table_review_standards() -> None:
+    """分值构成 + 表内评审标准合并后细则应保留原文。"""
+    from app.domains.parse.score_table import merge_prose_with_table_details
+
+    prose = [
+        {
+            "name": "检测实施方案",
+            "points": 24.0,
+            "detail": "检测实施方案：24.0分",
+            "category": "tech",
+            "source": "prose",
+        },
+        {
+            "name": "其他因素-业绩",
+            "points": 24.0,
+            "detail": "其他因素-业绩：24.0分",
+            "category": "business",
+            "source": "prose",
+        },
+    ]
+    table_rows = [
+        {
+            "name": "检测工作的程序与方法",
+            "points": 10.0,
+            "detail": "根据检测工作的程序、内容、方法等方面进行评分。",
+            "section": "检测实施方案",
+            "category": "tech",
+            "source": "table",
+        },
+        {
+            "name": "检测工作服务的目标及保证措施",
+            "points": 9.0,
+            "detail": "根据检测工作服务的目标、保证措施等方面进行评分。",
+            "section": "检测实施方案",
+            "category": "tech",
+            "source": "table",
+        },
+        {
+            "name": "企业业绩",
+            "points": 24.0,
+            "detail": "投标人满足资格条件，得基本分20分；每增加1个业绩加4分。",
+            "section": "其他因素-业绩",
+            "category": "business",
+            "source": "table",
+        },
+    ]
+    merged = merge_prose_with_table_details(prose, table_rows)
+    names = {r["name"]: r for r in merged}
+    assert "检测工作的程序与方法" in names
+    assert "根据检测工作的程序" in names["检测工作的程序与方法"]["detail"]
+    assert "企业业绩" in names
+    assert "基本分20分" in names["企业业绩"]["detail"]
+    assert "：24.0分" not in names["企业业绩"]["detail"]
+
+
 def test_prose_score_from_crammed_cell_and_ocr_max() -> None:
     """宿迁类：分值构成挤在单元格；最大值 2400 纠成 24。"""
     from app.domains.parse.score_table import prose_items_look_complete

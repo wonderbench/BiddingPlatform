@@ -101,15 +101,18 @@ def _parse_points(cell: str) -> float | None:
 def _coerce_factor_points(
     raw_cell: str, pts: float | None, *, max_min_layout: bool
 ) -> float | None:
-    """单因素分值纠偏：MinerU 常把 24.00 粘成 2400。
+    """单因素分值纠偏：MinerU 常把 24.00 粘成 2400，把 10.00 粘成 100。
 
-    仅在最大值/最小值布局且分值>100 时按 /100 回退；>100 仍无法纠偏则丢弃。
+    仅在最大值/最小值布局启用；>100 仍无法纠偏则丢弃。
     """
     if pts is None:
         return None
+    raw = (raw_cell or "").strip()
+    if max_min_layout and pts == 100 and re.fullmatch(r"100(?:\.0+)?", raw):
+        # 「10.00」失小数点 → 100
+        return 10.0
     if 0 < pts <= 100:
         return pts
-    raw = (raw_cell or "").strip()
     if max_min_layout and pts > 100 and pts <= 10000:
         # 2400 / 2000 / 2700 → 24 / 20 / 27
         if re.fullmatch(r"\d+", raw) or re.fullmatch(r"\d+\.", raw):
@@ -125,15 +128,17 @@ def _coerce_factor_points(
 
 _BAD_NAME_RE = re.compile(
     r"^(?:评\s*审\s*因素|评分因素|评审标准|评审项目|序号|最大值|最小值|满分|"
-    r"分值|人|项目|最最|小\s*值值)$"
+    r"分值|人|最最|小\s*值值|因素|值值)$"
 )
 
 def _header_flags(head: str) -> dict[str, bool]:
     """表头语义标志，便于单测与别名扩展。"""
+    # 去空白后再匹配，兼容「评 审 因素」「最 大 值」
+    compact = re.sub(r"\s+", "", head or "")
     return {
-        "factor": any(h in head for h in _FACTOR_HINTS),
-        "points": any(h in head for h in _POINTS_HINTS),
-        "detail": any(h in head for h in _DETAIL_HINTS),
+        "factor": any(h in head or h in compact for h in _FACTOR_HINTS),
+        "points": any(h in head or h in compact for h in _POINTS_HINTS),
+        "detail": any(h in head or h in compact for h in _DETAIL_HINTS),
     }
 
 
@@ -174,6 +179,11 @@ def _is_score_table_block(block: str) -> bool:
         return True
     if flags["factor"] and _structural_score_signal(block):
         return True
+    # 破损短表：检测设备 / 信用等级（避免把评标办法前附表长文误收）
+    if len(block) <= 900:
+        body = _strip_md_noise(block[:1200])
+        if any(k in body for k in ("检测设备", "信用等级", "信用分")) and "分" in body:
+            return True
     return False
 
 
@@ -225,12 +235,56 @@ def parse_score_tables(markdown_text: str) -> dict[str, Any]:
             if not cells:
                 continue
             texts = [_cell_text(c) for c in cells]
-            joined = " ".join(texts)
+            joined = " ".join(texts).strip()
+            # 表首大类标题（整表名）：检测实施方案 / 主要人员 / 其他因素-业绩
+            compact_join = re.sub(r"\s+", "", joined)
+            if (
+                (
+                    len(texts) == 1
+                    or (
+                        len(joined) <= 48
+                        and not _parse_points(joined)
+                        and not _is_header_row(texts)
+                        and any(
+                            k in compact_join
+                            for k in (
+                                "实施方案",
+                                "主要人员",
+                                "业绩",
+                                "履约信誉",
+                                "财务能力",
+                                "技术能力",
+                                "投标报价",
+                                "评标价",
+                                "检测设备",
+                            )
+                        )
+                    )
+                )
+                and "评审标准" not in compact_join
+                and "最大值" not in compact_join
+            ):
+                if len(joined) >= 2:
+                    # 「其他因素-履约信誉 最最」→ 取信誉段
+                    section = re.split(r"最最|最大值", joined)[0].strip() or joined
+                    section = re.sub(r"\s+", "", section)
+                    if "最最" in joined or "最大值" in joined:
+                        max_min_layout = True
+                    continue
             if _is_header_row(texts):
                 # 仅表头显式「最大值/最小值」时启用区间列布局
+                compact_h = re.sub(r"\s+", "", joined)
                 if "最大值" in joined and "最小值" in joined:
                     max_min_layout = True
+                # 破损表头「最最 / 小 值值」也按最大值布局
+                elif ("最" in compact_h and "值" in compact_h) or (
+                    "小值" in compact_h and ("评审" in compact_h or "因素" in compact_h)
+                ):
+                    max_min_layout = True
                 continue
+            if section and ("最最" in section or section.endswith("信誉")):
+                # 信誉破损表无标准最大值表头时仍按区间列解析
+                pass
             if "分值构成" in joined or (
                 "商务技术部分" in joined and "报价" in joined and len(texts) <= 3
             ):
@@ -247,9 +301,11 @@ def parse_score_tables(markdown_text: str) -> dict[str, Any]:
                 detail = texts[2]
                 pts_raw = texts[3]
                 points = _parse_points(pts_raw)
-                pts_min = _parse_points(texts[4])
-                if points is not None and pts_min is not None:
-                    detail = (detail or f"评分区间 {pts_min}–{points}")[:4000]
+                # 保留评审标准正文；仅标准为空时用区间占位
+                if not detail.strip():
+                    pts_min = _parse_points(texts[4])
+                    if points is not None and pts_min is not None:
+                        detail = f"评分区间 {pts_min}–{points}"
             elif len(texts) >= 4:
                 maybe_section, name, pts_cell, detail = (
                     texts[0],
@@ -266,33 +322,49 @@ def parse_score_tables(markdown_text: str) -> dict[str, Any]:
                     name, detail, pts_raw = texts[0], texts[1], texts[2]
                     points = _parse_points(pts_raw)
             elif len(texts) == 3:
-                name, pts_cell, detail = texts[0], texts[1], texts[2]
-                pts_a = _parse_points(pts_cell)
-                pts_b = _parse_points(detail)
-                # 名称 | 最大值 | 最小值 → 取最大值作满分（须表头确认）
+                # 破损最大值表：空|评审标准长文|10 10
                 if (
                     max_min_layout
-                    and pts_a is not None
-                    and pts_b is not None
-                    and len(pts_cell.strip()) <= 12
-                    and len(detail.strip()) <= 12
+                    and not texts[0].strip()
+                    and len(texts[1].strip()) >= 40
                 ):
-                    points = pts_a
-                    pts_raw = pts_cell
-                    detail = f"评分区间 {pts_b}–{pts_a}"
-                elif pts_a is not None:
-                    points = pts_a
-                    pts_raw = pts_cell
-                elif _parse_points(name) is None:
-                    # 名称 | 细则（无独立分值列）
-                    detail = f"{pts_cell} {detail}".strip()
-                    points = None
+                    name = section or "评分项"
+                    detail = texts[1]
+                    pts_raw = texts[2]
+                    points = _parse_points(pts_raw)
                 else:
-                    points = _parse_points(name) or pts_b
+                    name, pts_cell, detail = texts[0], texts[1], texts[2]
+                    pts_a = _parse_points(pts_cell)
+                    pts_b = _parse_points(detail)
+                    # 名称 | 最大值 | 最小值 → 取最大值作满分（须表头确认）
+                    if (
+                        max_min_layout
+                        and pts_a is not None
+                        and pts_b is not None
+                        and len(pts_cell.strip()) <= 12
+                        and len(detail.strip()) <= 12
+                    ):
+                        points = pts_a
+                        pts_raw = pts_cell
+                        detail = f"评分区间 {pts_b}–{pts_a}"
+                    elif pts_a is not None:
+                        points = pts_a
+                        pts_raw = pts_cell
+                    elif _parse_points(name) is None:
+                        # 名称 | 细则（无独立分值列）
+                        detail = f"{pts_cell} {detail}".strip()
+                        points = None
+                    else:
+                        points = _parse_points(name) or pts_b
             elif len(texts) == 2:
                 name, detail = texts[0], texts[1]
-                points = _parse_points(name) or _parse_points(detail)
-                pts_raw = name if _parse_points(name) is not None else detail
+                # 长细则里常夹「90」「8分」等，勿当因素满分
+                points = _parse_points(name)
+                if points is None and len(detail.strip()) <= 12:
+                    points = _parse_points(detail)
+                    pts_raw = detail
+                else:
+                    pts_raw = name if points is not None else ""
             else:
                 continue
 
@@ -303,9 +375,33 @@ def parse_score_tables(markdown_text: str) -> dict[str, Any]:
                 prev = rows[-1]
                 prev["detail"] = f"{prev.get('detail') or ''}{detail}"[:4000]
                 continue
+            # 空名但有长评审标准：挂到当前大类（履约信誉破损表）
+            if not name and detail and len(detail) >= 40 and section:
+                name = section
+            # 「项目」+「人」拆行 → 项目负责人
+            if rows and name in ("人",) and str(rows[-1].get("name") or "") in (
+                "项目",
+                "项目负",
+            ):
+                prev = rows[-1]
+                prev["name"] = "项目负责人"
+                if detail and not str(detail).startswith("评分区间"):
+                    prev["detail"] = f"{prev.get('detail') or ''}{detail}"[:4000]
+                # 续行分值常为 OCR 残片 00，不得覆盖已解析的满分
+                if points is not None and points > 0:
+                    if prev.get("points") is None or float(prev.get("points") or 0) <= 0:
+                        prev["points"] = _coerce_factor_points(
+                            pts_raw, points, max_min_layout=max_min_layout
+                        )
+                continue
+            name = re.sub(r"\s+", "", name)  # 「检 测设备」→「检测设备」
             if not name or name in _HEADER_NOISE or _BAD_NAME_RE.match(name):
                 continue
+            if name == "项目" and len(detail) < 20:
+                continue
             if "分值构成" in name:
+                continue
+            if re.search(r"办法|条款号|不足\s*3\s*家|款号名称", name):
                 continue
             # 大类行：仅「报价部分（10分）」等
             if _QUOTE_RE.search(name) and points is None:
@@ -314,9 +410,13 @@ def parse_score_tables(markdown_text: str) -> dict[str, Any]:
                     detail = name
             if points is None:
                 points = _parse_points(detail[:40])
-            points = _coerce_factor_points(pts_raw, points, max_min_layout=max_min_layout)            # 有名无分：仍保留为 partial 行（后续 prose/LLM 可补分）
+            points = _coerce_factor_points(pts_raw, points, max_min_layout=max_min_layout)
+            # 有名无分：仍保留为 partial 行（后续 prose/LLM 可补分）
             if points is None:
                 if len(name) < 2 or len(name) > 80:
+                    continue
+                # 无分但细则够长：仍保留（用大类 prose 分回填）
+                if len(detail) < 40 and name == section:
                     continue
                 category = classify_score_row(name, detail, section)
                 rows.append(
@@ -494,3 +594,155 @@ def prose_items_look_complete(rows: list[dict[str, Any]]) -> bool:
         except (TypeError, ValueError):
             return False
     return 50.0 <= total <= 120.0
+
+
+def _row_detail_quality(row: dict[str, Any]) -> int:
+    d = str(row.get("detail") or "").strip()
+    if len(d) < 20:
+        return 0
+    # 排除仅「名称：N分」或「评分区间」占位
+    if re.fullmatch(r".{1,40}：\d+(?:\.\d+)?分", d):
+        return 0
+    if d.startswith("评分区间"):
+        return 1
+    return len(d)
+
+
+def _section_match(section_name: str, row: dict[str, Any]) -> bool:
+    """判断表行是否属于某分值构成大类。"""
+    sec = str(section_name or "").strip()
+    if not sec:
+        return False
+    row_sec = str(row.get("section") or "").strip()
+    name = str(row.get("name") or "").strip()
+    if row_sec and (sec in row_sec or row_sec in sec):
+        return True
+    if name and (sec in name or name in sec):
+        return True
+    # 子因素关键词
+    aliases: list[tuple[str, tuple[str, ...]]] = [
+        ("检测实施方案", ("检测工作", "程序与方法", "重点和难点", "保证措施")),
+        ("主要人员", ("项目负责人", "项目经理", "主要人员")),
+        ("业绩", ("企业业绩", "业绩")),
+        ("履约信誉", ("信誉", "信用等级", "履约")),
+        ("技术能力", ("检测设备", "技术能力")),
+        ("财务能力", ("财务",)),
+        ("评标价", ("评标价", "投标报价")),
+    ]
+    for key, words in aliases:
+        if key in sec:
+            return any(w in name or w in row_sec for w in words)
+    return False
+
+
+def merge_prose_with_table_details(
+    prose_rows: list[dict[str, Any]],
+    table_rows: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """正文定大类分值，表内评审标准补细则；有细则的子因素优先展开。
+
+    - 某大类下表行细则够长 → 输出子因素（带评审标准），分值尽量沿用表内纠偏值
+    - 否则保留大类 prose 项，若表有同名/同大类长细则则替换 detail
+    """
+    if not prose_rows:
+        return list(table_rows or [])
+    if not table_rows:
+        return list(prose_rows)
+
+    used: set[int] = set()
+    out: list[dict[str, Any]] = []
+
+    for prose in prose_rows:
+        sec_name = str(prose.get("name") or "").strip()
+        try:
+            sec_pts = float(prose["points"]) if prose.get("points") is not None else None
+        except (TypeError, ValueError):
+            sec_pts = None
+
+        matched: list[tuple[int, dict[str, Any]]] = []
+        for i, row in enumerate(table_rows):
+            if i in used:
+                continue
+            if _section_match(sec_name, row) and _row_detail_quality(row) >= 20:
+                matched.append((i, row))
+
+        # 多子因素：展开；单行且名称≈大类：合成一条
+        rich = [m for m in matched if _row_detail_quality(m[1]) >= 20]
+        if len(rich) >= 2 or (
+            len(rich) == 1
+            and str(rich[0][1].get("name") or "") not in ("", sec_name)
+            and sec_name not in str(rich[0][1].get("name") or "")
+        ):
+            # 子因素分值和与大类差太多时，仍保留表内分值（已 OCR 纠偏）；无分则摊大类分
+            for i, row in rich:
+                used.add(i)
+                neu = dict(row)
+                neu["section"] = sec_name
+                if neu.get("points") is None and sec_pts is not None and len(rich) == 1:
+                    neu["points"] = sec_pts
+                neu["source"] = "table+prose"
+                neu["confidence"] = max(float(neu.get("confidence") or 0), 0.75)
+                neu["category"] = neu.get("category") or classify_score_row(
+                    str(neu.get("name") or ""),
+                    str(neu.get("detail") or ""),
+                    sec_name,
+                )
+                out.append(neu)
+            continue
+
+        if len(rich) == 1:
+            i, row = rich[0]
+            used.add(i)
+            neu = dict(prose)
+            neu["detail"] = str(row.get("detail") or neu.get("detail") or "")[:4000]
+            if row.get("name") and _row_detail_quality(row) >= 40:
+                # 大类仅一条细则时，名称可用更具体的因素名
+                factor_name = str(row.get("name") or "").strip()
+                if factor_name and factor_name != sec_name and len(factor_name) >= 2:
+                    neu["name"] = factor_name
+            neu["section"] = sec_name
+            neu["source"] = "prose+table"
+            neu["confidence"] = 0.8
+            out.append(neu)
+            continue
+
+        # 无表细则：尝试把同名表行的短 detail 换掉
+        neu = dict(prose)
+        for i, row in enumerate(table_rows):
+            if i in used:
+                continue
+            if _section_match(sec_name, row) and _row_detail_quality(row) > _row_detail_quality(neu):
+                neu["detail"] = str(row.get("detail") or "")[:4000]
+                used.add(i)
+                neu["source"] = "prose+table"
+                break
+        out.append(neu)
+
+    # 尚未归入大类、但细则很长的表行：追加，避免丢细则
+    for i, row in enumerate(table_rows):
+        if i in used:
+            continue
+        if _row_detail_quality(row) < 80:
+            continue
+        name = str(row.get("name") or "").strip()
+        if not name or _BAD_NAME_RE.match(name):
+            continue
+        if re.search(r"办法|条款号|不足\s*3\s*家|款号|评审因素与评审标准", name):
+            continue
+        if any(str(x.get("name") or "") == name for x in out):
+            continue
+        # 检测设备归入技术能力若尚未有细则
+        if "检测设备" in name:
+            for j, item in enumerate(out):
+                if "技术能力" in str(item.get("name") or "") and _row_detail_quality(item) < 40:
+                    neu = dict(item)
+                    neu["detail"] = str(row.get("detail") or "")[:4000]
+                    # 技术能力满分用 prose，不采用 OCR 误读的 90
+                    neu["source"] = "prose+table"
+                    out[j] = neu
+                    used.add(i)
+                    break
+            if i in used:
+                continue
+        out.append(dict(row))
+    return out
