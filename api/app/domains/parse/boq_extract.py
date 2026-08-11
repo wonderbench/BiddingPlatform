@@ -114,13 +114,26 @@ def _parse_table(html: str) -> list[list[tuple[str, int]]]:
 
 
 def _is_boq_table(rows: list[list[tuple[str, int]]]) -> bool:
+    """清单表判定：关键词 或 结构信号（名称列 + 数量/单位/限价列）。"""
     if len(rows) < 2:
         return False
     # 前三行拼接头，判断是否像清单表
     head = " ".join(" ".join(_cell_text(c) for c in r) for r in rows[:3])
-    if "项目名称" not in head:
+    if "项目名称" in head and any(
+        h in head for h in ("工程量", "最高限价", "限价", "计量单位", "项目特征", "数量", "单位")
+    ):
+        return True
+    # 结构兜底：有「项目名称」列，且后续行存在短数字单元格（工程量/限价）
+    if "项目名称" not in head and "工程或服务名称" not in head and "服务名称" not in head:
         return False
-    return any(h in head for h in ("工程量", "最高限价", "限价", "计量单位", "项目特征"))
+    numeric_hits = 0
+    for row in rows[1:8]:
+        for cell in row:
+            t = _cell_text(cell).strip()
+            if re.fullmatch(r"\d+(?:\.\d+)?", t):
+                numeric_hits += 1
+                break
+    return numeric_hits >= 2
 
 
 def _md_cell(raw: str) -> str:

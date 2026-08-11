@@ -204,7 +204,11 @@ def _find_procurement_region_start(text: str) -> int | None:
 
 
 def collect_evidence_regions(markdown_text: str) -> list[dict[str, Any]]:
-    """返回 [{key, label, text, chars}]，缺区跳过。"""
+    """返回 [{key, label, text, chars}]，缺区跳过。
+
+    采购区仍走强/弱锚定位（须知「项目概况」套话过滤）；
+    章节地图仅供评分等模块按角色取章，避免误标合同章覆盖需求章。
+    """
     text = markdown_text or ""
     labels = {
         "cover": "文首封面",

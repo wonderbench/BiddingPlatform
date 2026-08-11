@@ -24,6 +24,7 @@ from app.domains.parse.service import upsert_parse_result
 from app.domains.parse.structure import extract_structure_from_markdown
 from app.domains.parse.score_extract import enrich_structure_with_llm_scores
 from app.domains.parse.overview_extract import enrich_structure_with_llm_overview
+from app.domains.parse.tech_dir_extract import enrich_structure_with_llm_tech_dir
 from app.domains.parse.score_items import normalize_score_items
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.admin.logging import record_usage
@@ -183,6 +184,34 @@ def _fill_tech_dir_from_scores(structure: dict) -> dict:
     return structure
 
 
+def _maybe_tech_dir_llm_fallback(
+    db: Session,
+    *,
+    job: Job,
+    text: str,
+    structure: dict,
+    quality_tier: str,
+    model_ref: str | None,
+) -> dict:
+    """启发式与评分派生皆空时，quality 档才 LLM 兑底（非盲抽）。"""
+    structure = _fill_tech_dir_from_scores(structure)
+    overview = structure.get("overview") if isinstance(structure.get("overview"), dict) else {}
+    existing = overview.get("tech_dir") if isinstance(overview, dict) else None
+    if isinstance(existing, list) and any(str(x).strip() for x in existing):
+        return structure
+    if quality_tier == "light":
+        return structure
+    return enrich_structure_with_llm_tech_dir(
+        db,
+        user_id=job.user_id,
+        markdown_text=text,
+        structure=structure,
+        job_id=job.id,
+        project_id=job.project_id,
+        quality_tier=quality_tier,
+        model_ref=model_ref,
+    )
+
 def _preserve_prior_scores_on_failure(
     db: Session,
     project_id: str,
@@ -194,7 +223,14 @@ def _preserve_prior_scores_on_failure(
         return structure
     quality = dict(structure.get("quality") or {})
     extract = quality.get("score_extract")
-    if extract in ("skipped_light", "preserved", "table", "llm"):
+    if extract in (
+        "skipped_light",
+        "preserved",
+        "table",
+        "table_partial",
+        "llm",
+        "llm+table_partial",
+    ):
         return structure
     row = db.get(ParseResult, project_id) if project_id else None
     if row is None:
@@ -410,6 +446,14 @@ def _enrich_after_heuristic(
             # 取消尚未开始的 HTTP，避免用户取消后仍烧付费额度
             pool.shutdown(wait=True, cancel_futures=True)
         structure = _merge_overview_scores_structures(ov_struct, sc_struct)
+        structure = _maybe_tech_dir_llm_fallback(
+            db,
+            job=job,
+            text=text,
+            structure=structure,
+            quality_tier=quality_tier,
+            model_ref=model_ref,
+        )
         out = _preserve_user_overview_fields(structure, existing)
         _checkpoint(
             db,
@@ -463,7 +507,7 @@ def _enrich_after_heuristic(
             markdown_path=markdown_path,
             stage="overview",
         )
-        # P6：不再盲抽 tech_dir LLM；目录由评分 tech 分类项派生（见 _fill_tech_dir_from_scores）
+        # 技术标目录：评分派生优先；皆空时再 LLM 兑底（见 _maybe_tech_dir_llm_fallback）
 
     if preserve_scores and existing is not None:
         try:
@@ -489,7 +533,14 @@ def _enrich_after_heuristic(
                 model_ref=model_ref,
             )
         quality = dict(structure.get("quality") or {})
-        if quality.get("score_extract") not in ("table", "llm", "llm_empty", "failed"):
+        if quality.get("score_extract") not in (
+            "table",
+            "table_partial",
+            "llm",
+            "llm+table_partial",
+            "llm_empty",
+            "failed",
+        ):
             quality["score_extract"] = "preserved"
         quality["re_extract"] = True
         quality["quality_tier"] = quality_tier
@@ -569,6 +620,14 @@ def _enrich_after_heuristic(
         quality["re_extract"] = True
         quality["scores_refreshed"] = True
         structure["quality"] = quality
+    structure = _maybe_tech_dir_llm_fallback(
+        db,
+        job=job,
+        text=text,
+        structure=structure,
+        quality_tier=quality_tier,
+        model_ref=model_ref,
+    )
     out = _preserve_user_overview_fields(structure, existing)
     _checkpoint(
         db,
