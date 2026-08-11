@@ -109,3 +109,34 @@ def test_prose_score_items_from_factor_list() -> None:
     assert names.get("检测实施方案") == 24.0
     assert names.get("质量保证措施") == 18.0
     assert names.get("进度计划") == 10.0
+
+
+def test_prose_score_from_crammed_cell_and_ocr_max() -> None:
+    """宿迁类：分值构成挤在单元格；最大值 2400 纠成 24。"""
+    from app.domains.parse.score_table import prose_items_look_complete
+
+    md = """
+## 评标办法前附表
+
+<table>
+<tr><td>检测实施方案:24.00分 主要人员：27.00分 其他因素-技术能力:9.00分</td>
+<td>第一个信封评分分值构成： 其他因素-业绩:24.00分 其他因素-履约信誉:6.00分</td></tr>
+<tr><td>第二个信封评分分值构成： 评标价：10.00分</td><td></td></tr>
+</table>
+
+<table>
+<tr><td>序号</td><td>评审因素</td><td>评审标准</td><td>最大值</td><td>最小值</td></tr>
+<tr><td>1</td><td>企业业绩</td><td>基本分20分</td><td>2400</td><td>2000</td></tr>
+<tr><td>2</td><td>评标价</td><td></td><td>10.00</td><td>0.00</td></tr>
+</table>
+"""
+    prose = extract_prose_score_items(md)
+    assert prose_items_look_complete(prose)
+    names = {r["name"]: r["points"] for r in prose}
+    assert names.get("检测实施方案") == 24.0
+    assert names.get("主要人员") == 27.0
+    assert names.get("评标价") == 10.0
+
+    table = parse_score_tables(md)
+    by_name = {r["name"]: r for r in table["rows"]}
+    assert by_name["企业业绩"]["points"] == 24.0
