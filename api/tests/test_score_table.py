@@ -166,6 +166,97 @@ def test_prose_merge_keeps_table_review_standards() -> None:
     assert "：24.0分" not in names["企业业绩"]["detail"]
 
 
+def test_section_backfill_ocr_zero_child_points() -> None:
+    """大类 24、子项 10/9/OCR丢分 → 回补 5。"""
+    from app.domains.parse.score_table import merge_prose_with_table_details
+
+    prose = [
+        {
+            "name": "检测实施方案",
+            "points": 24.0,
+            "detail": "检测实施方案：24分",
+            "category": "tech",
+            "source": "prose",
+        }
+    ]
+    table_rows = [
+        {
+            "name": "检测工作的程序与方法",
+            "points": 10.0,
+            "detail": "根据检测工作的程序、内容、方法等方面进行综合评分。",
+            "section": "检测实施方案",
+            "category": "tech",
+            "source": "table",
+        },
+        {
+            "name": "检测工作服务的目标及保证措施",
+            "points": 9.0,
+            "detail": "根据检测工作服务的目标、保证措施等方面进行综合评分。",
+            "section": "检测实施方案",
+            "category": "tech",
+            "source": "table",
+        },
+        {
+            "name": "对本项目重点和难点的分析",
+            "points": None,  # OCR「000」纠偏后丢失
+            "detail": "根据对本项目重点和难点的分析深度进行综合评分。",
+            "section": "检测实施方案",
+            "category": "tech",
+            "source": "table",
+        },
+    ]
+    merged = merge_prose_with_table_details(prose, table_rows)
+    by_name = {r["name"]: r for r in merged}
+    assert by_name["对本项目重点和难点的分析"]["points"] == 5.0
+    assert sum(float(r["points"]) for r in merged) == 24.0
+
+
+def test_polish_attaches_quote_formula_and_stitches_detail() -> None:
+    """评标价挂接（1）（2）公式；半截细则仅在证据区有续写时拼接。"""
+    from app.domains.parse.score_table import polish_score_rows_from_markdown
+
+    md = """
+评标价确定：
+（1）投标人的评标价低于评标价平均值的，且报价在评标价平均值的80%—100%之间的，评标价得分为满分；
+（2）投标人的评标价低于评标价平均值的80%，评标价得分=A×投标人的评标价/（评标价平均值×80%）；
+
+| 项目负责人 | 投标人拟委任的项目负责人具有相关专业高 级工程师职称的，加2分。 |
+| 履约信誉 | 信用分计算。 |
+依据苏交规〔2019〕3号文有关规定执行。
+"""
+    rows = [
+        {
+            "name": "评标价",
+            "points": 10.0,
+            "detail": "评标价：10分",
+            "category": "quote",
+            "source": "prose",
+        },
+        {
+            "name": "项目负责人",
+            "points": 27.0,
+            "detail": "投标人拟委任的项目负责人具有相关专业高",
+            "category": "business",
+            "source": "table",
+            "section": "主要人员",
+        },
+        {
+            "name": "履约信誉",
+            "points": 6.0,
+            "detail": "信用等级按公式计分。",
+            "category": "business",
+            "source": "table",
+        },
+    ]
+    polished = polish_score_rows_from_markdown(md, rows)
+    by_name = {r["name"]: r for r in polished}
+    assert "评标价平均值" in by_name["评标价"]["detail"]
+    assert "（1）" in by_name["评标价"]["detail"] or "(1)" in by_name["评标价"]["detail"]
+    assert "级工程师" in by_name["项目负责人"]["detail"]
+    assert "加2分" in by_name["项目负责人"]["detail"]
+    assert "苏交规" in by_name["履约信誉"]["detail"]
+
+
 def test_prose_score_from_crammed_cell_and_ocr_max() -> None:
     """宿迁类：分值构成挤在单元格；最大值 2400 纠成 24。"""
     from app.domains.parse.score_table import prose_items_look_complete

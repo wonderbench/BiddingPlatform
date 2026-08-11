@@ -122,8 +122,39 @@ def _coerce_factor_points(
     if pts > 100:
         return None
     if pts <= 0:
+        # 「000」「00」为 OCR 丢分，不当真实 0（留给大类余量回补）
+        if max_min_layout and re.fullmatch(r"0{2,3}(?:\.0+)?", raw):
+            return None
         return 0.0 if max_min_layout else None
     return pts
+
+
+def _backfill_section_child_points(
+    children: list[dict[str, Any]], sec_pts: float | None
+) -> None:
+    """大类满分已知时，对唯一丢分（None/0）子项回补余量。
+
+    例：实施方案 24 = 程序方法 10 + 保证措施 9 + 重点难点(OCR 000) → 回补 5。
+    """
+    if sec_pts is None or sec_pts <= 0 or len(children) < 2:
+        return
+    missing: list[dict[str, Any]] = []
+    known_sum = 0.0
+    for child in children:
+        try:
+            pts = float(child["points"]) if child.get("points") is not None else None
+        except (TypeError, ValueError):
+            pts = None
+        if pts is None or pts == 0:
+            missing.append(child)
+        else:
+            known_sum += pts
+    if len(missing) != 1:
+        return
+    rem = round(float(sec_pts) - known_sum, 2)
+    if 0.5 <= rem <= 100 and rem <= float(sec_pts) + 1e-6:
+        missing[0]["points"] = rem
+        missing[0]["confidence"] = min(float(missing[0].get("confidence") or 0.7), 0.72)
 
 
 _BAD_NAME_RE = re.compile(
@@ -635,6 +666,102 @@ def _section_match(section_name: str, row: dict[str, Any]) -> bool:
     return False
 
 
+def _markdown_plain_for_score(markdown: str) -> str:
+    text = _TAG_RE.sub(" ", markdown or "")
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text
+
+
+def _find_quote_formula_fragment(plain: str) -> str | None:
+    """从前附表邻区抓取评标价（1）（2）计分条文（不臆造缺失的（3））。"""
+    m = re.search(
+        r"[（(]\s*1\s*[）)][^（(]{8,220}?"
+        r"[（(]\s*2\s*[）)][^（(]{8,380}?(?:80\s*%|评标价平均值|投标人的评标价)",
+        plain,
+        re.S,
+    )
+    if m:
+        return re.sub(r"\s+", " ", m.group(0)).strip()[:1500]
+    m = re.search(
+        r"投标人的评标价低于评标价平均值[^。]{0,100}。(?:[^。]{0,140}。){0,3}",
+        plain,
+    )
+    if m:
+        return re.sub(r"\s+", " ", m.group(0)).strip()[:1500]
+    return None
+
+
+def _extend_truncated_detail(plain: str, detail: str) -> str:
+    """细则末尾像半截时，仅在证据区能定位到续写时拼接（不补造 OCR 缺失字）。"""
+    d = (detail or "").strip()
+    # 半截细则通常已有一定长度；过短则不猜续写
+    if len(d) < 16 or re.search(r"[。；;！!]$", d):
+        return d
+    if not re.search(r"(?:专业高|加\s*\d|基本分\s*\d+|得\s*\d+\s*分)$", d):
+        return d
+    tail = d[-min(16, len(d)) :]
+    idx = plain.find(tail)
+    if idx < 0:
+        tail = d[-8:]
+        idx = plain.find(tail)
+    if idx < 0:
+        return d
+    rest = plain[idx + len(tail) : idx + len(tail) + 180]
+    m = re.match(r"\s*([^。\n]{1,120}(?:。|分[；;。]|最多加\s*\d+\s*分))", rest)
+    if not m:
+        return d
+    add = m.group(1).strip()
+    if not add or add in d:
+        return d
+    return (d + add)[:4000]
+
+
+def polish_score_rows_from_markdown(
+    markdown: str, rows: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """证据区补挂：评标价公式、截断细则续写、履约信誉续表。"""
+    if not rows:
+        return list(rows or [])
+    plain = _markdown_plain_for_score(markdown)
+    quote_frag = _find_quote_formula_fragment(plain)
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        neu = dict(row)
+        name = str(neu.get("name") or "")
+        detail = str(neu.get("detail") or "").strip()
+
+        if "评标价" in name and quote_frag:
+            if not re.search(r"评标价平均值|低于评标价|评标价得分", detail):
+                if _row_detail_quality(neu) >= 40:
+                    neu["detail"] = f"{detail}\n{quote_frag}"[:4000]
+                else:
+                    neu["detail"] = quote_frag[:4000]
+                src = str(neu.get("source") or "table")
+                if "quote_formula" not in src:
+                    neu["source"] = f"{src}+quote_formula"
+
+        extended = _extend_truncated_detail(plain, str(neu.get("detail") or ""))
+        if extended != str(neu.get("detail") or ""):
+            neu["detail"] = extended
+
+        if ("履约" in name or "信誉" in name) and "苏交规" not in str(
+            neu.get("detail") or ""
+        ):
+            m = re.search(r"依据苏交规[^。]{8,220}。?", plain)
+            if m:
+                base = str(neu.get("detail") or "").strip()
+                neu["detail"] = (f"{base}\n{m.group(0)}" if base else m.group(0))[:4000]
+
+        neu["category"] = classify_score_row(
+            str(neu.get("name") or ""),
+            str(neu.get("detail") or ""),
+            str(neu.get("section") or ""),
+        )
+        out.append(neu)
+    return out
+
+
 def merge_prose_with_table_details(
     prose_rows: list[dict[str, Any]],
     table_rows: list[dict[str, Any]],
@@ -642,6 +769,7 @@ def merge_prose_with_table_details(
     """正文定大类分值，表内评审标准补细则；有细则的子因素优先展开。
 
     - 某大类下表行细则够长 → 输出子因素（带评审标准），分值尽量沿用表内纠偏值
+    - 子项 OCR 丢分时用大类满分回补余量
     - 否则保留大类 prose 项，若表有同名/同大类长细则则替换 detail
     """
     if not prose_rows:
@@ -673,21 +801,37 @@ def merge_prose_with_table_details(
             and str(rich[0][1].get("name") or "") not in ("", sec_name)
             and sec_name not in str(rich[0][1].get("name") or "")
         ):
-            # 子因素分值和与大类差太多时，仍保留表内分值（已 OCR 纠偏）；无分则摊大类分
+            children: list[dict[str, Any]] = []
             for i, row in rich:
                 used.add(i)
                 neu = dict(row)
                 neu["section"] = sec_name
-                if neu.get("points") is None and sec_pts is not None and len(rich) == 1:
+                try:
+                    child_pts = float(neu["points"]) if neu.get("points") is not None else None
+                except (TypeError, ValueError):
+                    child_pts = None
+                # 子项分远超大类满分 → OCR 噪声（如技术能力 9 下的 90）
+                if (
+                    sec_pts is not None
+                    and child_pts is not None
+                    and child_pts > sec_pts
+                    and child_pts >= 50
+                ):
+                    neu["points"] = None
+                    child_pts = None
+                if child_pts is None and sec_pts is not None and len(rich) == 1:
                     neu["points"] = sec_pts
                 neu["source"] = "table+prose"
                 neu["confidence"] = max(float(neu.get("confidence") or 0), 0.75)
-                neu["category"] = neu.get("category") or classify_score_row(
+                # 展开后按子因素名重分类（如 项目负责人 → business）
+                neu["category"] = classify_score_row(
                     str(neu.get("name") or ""),
                     str(neu.get("detail") or ""),
                     sec_name,
                 )
-                out.append(neu)
+                children.append(neu)
+            _backfill_section_child_points(children, sec_pts)
+            out.extend(children)
             continue
 
         if len(rich) == 1:
@@ -703,6 +847,11 @@ def merge_prose_with_table_details(
             neu["section"] = sec_name
             neu["source"] = "prose+table"
             neu["confidence"] = 0.8
+            neu["category"] = classify_score_row(
+                str(neu.get("name") or ""),
+                str(neu.get("detail") or ""),
+                sec_name,
+            )
             out.append(neu)
             continue
 
