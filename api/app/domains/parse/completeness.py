@@ -58,6 +58,7 @@ def apply_parse_completeness(structure: dict[str, Any]) -> str:
             "table_partial",
             "llm+table_partial",
             "prose",
+            "prose+table",
         )
         and len(scores) == 0
     ):
