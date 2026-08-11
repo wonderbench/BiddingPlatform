@@ -29,6 +29,7 @@ from app.domains.parse.score_table import (
     extract_prose_score_items,
     merge_prose_with_table_details,
     parse_score_tables,
+    polish_score_rows_from_markdown,
     prose_items_look_complete,
 )
 from app.domains.parse.veto_extract import extract_veto_rules, merge_veto_lists
@@ -474,6 +475,7 @@ def enrich_structure_with_llm_scores(
             prose_rows,
             list(table.get("rows") or []),
         )
+        merged = polish_score_rows_from_markdown(markdown_text, merged)
         scores = normalize_score_items(merged, default_source="prose")
         veto = extract_veto_rules(markdown_text)
         structure = dict(structure)
