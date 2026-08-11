@@ -50,7 +50,15 @@ def apply_parse_completeness(structure: dict[str, Any]) -> str:
     # 已跑评分（表规则/LLM/明确失败）但仍无评分项
     if (
         score_extract
-        in ("llm", "failed", "llm_empty", "table", "table_partial", "llm+table_partial")
+        in (
+            "llm",
+            "failed",
+            "llm_empty",
+            "table",
+            "table_partial",
+            "llm+table_partial",
+            "prose",
+        )
         and len(scores) == 0
     ):
         reasons.append("empty_scores")

@@ -28,6 +28,7 @@ from app.domains.parse.score_table import (
     classify_score_row,
     extract_prose_score_items,
     parse_score_tables,
+    prose_items_look_complete,
 )
 from app.domains.parse.veto_extract import extract_veto_rules, merge_veto_lists
 from app.domains.settings_ai.repository import SettingsAiRepository
@@ -462,7 +463,9 @@ def enrich_structure_with_llm_scores(
     # 规则优先：MinerU HTML 评分表拆行 + 四分类（不消耗 token）
     table = parse_score_tables(markdown_text)
     region_for_prose = build_score_evidence_pack(markdown_text)
-    prose_rows = extract_prose_score_items(region_for_prose)
+    prose_rows = normalize_score_items(
+        extract_prose_score_items(region_for_prose), default_source="prose"
+    )
 
     if table.get("accepted") and table["row_count"] >= 3:
         scores = normalize_score_items(table["rows"], default_source="table")
@@ -481,14 +484,30 @@ def enrich_structure_with_llm_scores(
         structure["quality"] = quality
         return structure
 
+    # 分值构成正文齐全（如「检测实施方案:24分」）→ 直接采用，避免 OCR 坏表 + 空 LLM
+    if prose_items_look_complete(prose_rows):
+        veto = extract_veto_rules(markdown_text)
+        structure = dict(structure)
+        structure["scores"] = prose_rows
+        structure["veto"] = veto
+        quality = dict(structure.get("quality") or {})
+        quality["score_extract"] = "prose"
+        quality["score_count"] = len(prose_rows)
+        quality["score_table_count"] = table.get("table_count") or 0
+        quality["veto_extract"] = "rule" if veto else "rule_empty"
+        quality["veto_count"] = len(veto)
+        quality["score_region_chars"] = len(region_for_prose)
+        structure["quality"] = quality
+        return structure
+
     # partial：表行或正文补抽已有可用项；落盘前一律 normalize（保证稳定 id）
     partial_rows = list(table.get("rows") or []) if table.get("accepted_partial") else []
     if not partial_rows and prose_rows:
-        partial_rows = normalize_score_items(prose_rows, default_source="prose")
+        partial_rows = prose_rows
     elif partial_rows and prose_rows:
         partial_rows = merge_score_item_lists(
             normalize_score_items(partial_rows, default_source="table"),
-            normalize_score_items(prose_rows, default_source="prose"),
+            prose_rows,
         )
     elif partial_rows:
         partial_rows = normalize_score_items(partial_rows, default_source="table")

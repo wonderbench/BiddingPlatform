@@ -29,6 +29,7 @@ _FACTOR_HINTS = (
     "评审项目",
     "评分项目",
     "评审内容",
+    "评序审因素",  # MinerU 粘连「评审因素」
 )
 _POINTS_HINTS = (
     "分值",
@@ -50,14 +51,14 @@ _DETAIL_HINTS = (
 
 # 商务客观常见项（业绩/人员/证书类）
 _BUSINESS_RE = re.compile(
-    r"业绩|总监|项目经理|人员配置|人员配备|职称|注册|资格|类似项目|从业"
+    r"业绩|总监|项目经理|人员配置|人员配备|主要人员|项目负责人|职称|注册|资格|类似项目|从业"
 )
 # 技术方案主观项
 _TECH_RE = re.compile(
     r"方案|进度|成本|质量|安全|组织协调|风险|关键点|措施|技术标|服务方案|"
     r"监理服务|控制策略|检测方法|实施方案|工作大纲"
 )
-_QUOTE_RE = re.compile(r"报价|投标报价|价格分|价格得分")
+_QUOTE_RE = re.compile(r"报价|投标报价|价格分|价格得分|评标价")
 _HEADER_NOISE = ("评分因素", "分值", "评分细则", "评审因素", "最大值", "最小值", "满分")
 
 
@@ -96,6 +97,36 @@ def _parse_points(cell: str) -> float | None:
     num = m.group(1)
     return float(num) if "." in num else float(int(num))
 
+
+def _coerce_factor_points(
+    raw_cell: str, pts: float | None, *, max_min_layout: bool
+) -> float | None:
+    """单因素分值纠偏：MinerU 常把 24.00 粘成 2400。
+
+    仅在最大值/最小值布局且分值>100 时按 /100 回退；>100 仍无法纠偏则丢弃。
+    """
+    if pts is None:
+        return None
+    if 0 < pts <= 100:
+        return pts
+    raw = (raw_cell or "").strip()
+    if max_min_layout and pts > 100 and pts <= 10000:
+        # 2400 / 2000 / 2700 → 24 / 20 / 27
+        if re.fullmatch(r"\d+", raw) or re.fullmatch(r"\d+\.", raw):
+            scaled = pts / 100.0
+            if 0.5 <= scaled <= 100:
+                return scaled
+    if pts > 100:
+        return None
+    if pts <= 0:
+        return 0.0 if max_min_layout else None
+    return pts
+
+
+_BAD_NAME_RE = re.compile(
+    r"^(?:评\s*审\s*因素|评分因素|评审标准|评审项目|序号|最大值|最小值|满分|"
+    r"分值|人|项目|最最|小\s*值值)$"
+)
 
 def _header_flags(head: str) -> dict[str, bool]:
     """表头语义标志，便于单测与别名扩展。"""
@@ -206,19 +237,34 @@ def parse_score_tables(markdown_text: str) -> dict[str, Any]:
                 continue
 
             # 常见：合并单元格 → 左侧大类 | 名称 | 分值 | 细则
+            # 最大值布局：序号 | 因素 | 标准 | 最大值 | 最小值
             points: float | None = None
             name = ""
             detail = ""
-            if len(texts) >= 4:
+            pts_raw = ""
+            if max_min_layout and len(texts) >= 5:
+                name = texts[1]
+                detail = texts[2]
+                pts_raw = texts[3]
+                points = _parse_points(pts_raw)
+                pts_min = _parse_points(texts[4])
+                if points is not None and pts_min is not None:
+                    detail = (detail or f"评分区间 {pts_min}–{points}")[:4000]
+            elif len(texts) >= 4:
                 maybe_section, name, pts_cell, detail = (
                     texts[0],
                     texts[1],
                     texts[2],
                     texts[3],
                 )
-                if maybe_section and len(maybe_section) <= 40:
+                if maybe_section and len(maybe_section) <= 40 and not max_min_layout:
                     section = maybe_section
+                pts_raw = pts_cell
                 points = _parse_points(pts_cell)
+                # 4 列最大值布局：因素 | 标准 | 最大 | 最小
+                if max_min_layout and len(texts) == 4:
+                    name, detail, pts_raw = texts[0], texts[1], texts[2]
+                    points = _parse_points(pts_raw)
             elif len(texts) == 3:
                 name, pts_cell, detail = texts[0], texts[1], texts[2]
                 pts_a = _parse_points(pts_cell)
@@ -232,9 +278,11 @@ def parse_score_tables(markdown_text: str) -> dict[str, Any]:
                     and len(detail.strip()) <= 12
                 ):
                     points = pts_a
+                    pts_raw = pts_cell
                     detail = f"评分区间 {pts_b}–{pts_a}"
                 elif pts_a is not None:
                     points = pts_a
+                    pts_raw = pts_cell
                 elif _parse_points(name) is None:
                     # 名称 | 细则（无独立分值列）
                     detail = f"{pts_cell} {detail}".strip()
@@ -244,6 +292,7 @@ def parse_score_tables(markdown_text: str) -> dict[str, Any]:
             elif len(texts) == 2:
                 name, detail = texts[0], texts[1]
                 points = _parse_points(name) or _parse_points(detail)
+                pts_raw = name if _parse_points(name) is not None else detail
             else:
                 continue
 
@@ -254,7 +303,7 @@ def parse_score_tables(markdown_text: str) -> dict[str, Any]:
                 prev = rows[-1]
                 prev["detail"] = f"{prev.get('detail') or ''}{detail}"[:4000]
                 continue
-            if not name or name in _HEADER_NOISE:
+            if not name or name in _HEADER_NOISE or _BAD_NAME_RE.match(name):
                 continue
             if "分值构成" in name:
                 continue
@@ -265,8 +314,7 @@ def parse_score_tables(markdown_text: str) -> dict[str, Any]:
                     detail = name
             if points is None:
                 points = _parse_points(detail[:40])
-
-            # 有名无分：仍保留为 partial 行（后续 prose/LLM 可补分）
+            points = _coerce_factor_points(pts_raw, points, max_min_layout=max_min_layout)            # 有名无分：仍保留为 partial 行（后续 prose/LLM 可补分）
             if points is None:
                 if len(name) < 2 or len(name) > 80:
                     continue
@@ -373,50 +421,76 @@ def tech_titles_from_rows(rows: list[dict[str, Any]]) -> list[str]:
 
 
 def extract_prose_score_items(markdown_text: str, *, limit: int = 40) -> list[dict[str, Any]]:
-    """从评分章正文补抽「名称：N分 / 名称（N分）」行，不依赖 HTML 表。
+    """从评分证据区补抽「名称：N分」，不依赖整洁换行。
 
-    仅作表规则不足时的补充；调用方应限定在评分证据区内。
+    MinerU 常把分值构成挤在同一单元格：`检测实施方案:24.00分 主要人员：27.00分`。
     """
-    text = markdown_text or ""
-    if not text.strip():
+    raw = markdown_text or ""
+    if not raw.strip():
         return []
-    # 名称：24.00分 / 名称（24分）/ 名称 24分
+    # 去标签后压空白，便于跨单元格匹配
+    text = _TAG_RE.sub(" ", raw)
+    text = re.sub(r"\s+", " ", text)
     patterns = (
         re.compile(
-            r"(?m)^\s*(?:\d+[\.、．]\s*)?(?P<name>[\u4e00-\u9fffA-Za-z0-9（）()、/]{2,40})"
-            r"[：:\s]+(?P<pts>\d+(?:\.\d+)?)\s*分"
+            r"(?P<name>[\u4e00-\u9fffA-Za-z0-9（）()\-、/]{2,40}?)"
+            r"\s*[：:]\s*(?P<pts>\d+(?:\.\d+)?)\s*分"
         ),
         re.compile(
-            r"(?m)^\s*(?:\d+[\.、．]\s*)?(?P<name>[\u4e00-\u9fffA-Za-z0-9（）()、/]{2,40})"
-            r"[（(]\s*(?P<pts>\d+(?:\.\d+)?)\s*分\s*[）)]"
+            r"(?P<name>[\u4e00-\u9fffA-Za-z0-9（）()\-、/]{2,40}?)"
+            r"\s*[（(]\s*(?P<pts>\d+(?:\.\d+)?)\s*分\s*[）)]"
         ),
     )
     noise = re.compile(
-        r"总分|满分合计|商务技术部分|报价部分|分值构成|共计|合计"
+        r"总分|满分合计|商务技术部分|报价部分|分值构成|共计|合计|条款|办法|"
+        r"不得|应当|否则|评分分值构成"
     )
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
     for pat in patterns:
         for m in pat.finditer(text):
-            name = (m.group("name") or "").strip()
-            if not name or noise.search(name) or name in seen:
+            name = (m.group("name") or "").strip(" ，,;；、")
+            # 截掉前缀噪声（如「……构成 其他因素-业绩」/「分100其他因素-财务能力」）
+            name = re.split(r"\s+", name)[-1] if name else ""
+            name = re.sub(r"^分\d+(?:\.\d+)?", "", name).strip("-—_ ")
+            if not name or len(name) < 2 or noise.search(name) or _BAD_NAME_RE.match(name):
+                continue
+            if name in seen:
+                continue
+            # 名称须以汉字/字母起笔，避免「分100其他因素」残留
+            if not re.match(r"^[\u4e00-\u9fffA-Za-z]", name):
                 continue
             pts = _parse_points(m.group("pts"))
-            if pts is None or pts <= 0 or pts > 100:
+            if pts is None or pts < 0 or pts > 100:
                 continue
+            # 0 分项保留（如财务能力:0分），但跳过纯噪声
             seen.add(name)
             category = classify_score_row(name)
             rows.append(
                 {
                     "name": name[:200],
                     "points": pts,
-                    "detail": name,
+                    "detail": f"{name}：{pts}分",
                     "section": None,
                     "category": category,
                     "source": "prose",
-                    "confidence": 0.65,
+                    "confidence": 0.7,
                 }
             )
             if len(rows) >= limit:
                 return rows
     return rows
+
+
+def prose_items_look_complete(rows: list[dict[str, Any]]) -> bool:
+    """分值构成正文项是否可当作强结果（免 LLM）。"""
+    scored = [r for r in rows if r.get("points") is not None]
+    if len(scored) < 3:
+        return False
+    total = 0.0
+    for r in scored:
+        try:
+            total += float(r["points"])
+        except (TypeError, ValueError):
+            return False
+    return 50.0 <= total <= 120.0
