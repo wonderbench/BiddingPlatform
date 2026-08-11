@@ -30,7 +30,41 @@ _KIND_META: dict[str, tuple[str, str]] = {
     "scope_object": ("scope", "services"),
     "standard": ("standard", "services"),
     "acceptance": ("acceptance", "services"),
+    "resource": ("resource", "services"),
+    "commercial": ("commercial", "services"),
 }
+
+# 磋商/服务类「第N章 项目需求」常见小节：None=只进摘要，不单列为空壳工作任务
+_SECTION_KIND: dict[str, str | None] = {
+    "项目背景": None,
+    "项目概况": None,
+    "项目内容": "work_task",
+    "检查对象": "scope_object",
+    "检查内容": "work_task",
+    "检查方式": "work_task",
+    "项目团队要求": "resource",
+    "团队要求": "resource",
+    "服务期限": "commercial",
+    "项目成果": "deliverable",
+    "成果要求": "deliverable",
+    "付款方式": "commercial",
+    "采购内容": "work_task",
+    "服务内容": "work_task",
+    "工作内容": "work_task",
+}
+
+# 标题含这些词且有正文 → 按工作任务展示正文（公告「招标范围」等）
+_SCOPE_BODY_TITLE_HINTS = ("招标范围", "工作内容", "服务内容", "采购内容", "检测内容")
+# 公告尾部商务/资格段：不再当作服务内容条目
+_SCOPE_STOP_TITLE_HINTS = (
+    "资格要求",
+    "投标人资格",
+    "招标文件的获取",
+    "投标文件的递交",
+    "发布公告",
+    "联系方式",
+    "异议投诉",
+)
 
 _CATEGORY_LABEL: dict[str, str] = {
     "scope": "服务对象",
@@ -166,6 +200,180 @@ def normalize_scope_items(scope: dict[str, Any] | None) -> list[dict[str, Any]]:
     return out
 
 
+def _infer_line_kind(title: str) -> str:
+    if title.startswith("《") or any(
+        k in title for k in ("报告", "大纲", "总结", "竣工", "证书", "档案", "资料", "清单")
+    ):
+        return "deliverable"
+    if any(k in title for k in ("标准", "规范", "规程")):
+        return "standard"
+    if any(k in title for k in ("验收", "考核")):
+        return "acceptance"
+    if any(k in title for k in ("社保", "项目组成", "不得更换", "人员变更", "承诺函")):
+        return "resource"
+    if re.search(r"20\d{2}\s*年", title) and ("月" in title or "开展" in title or "汇总" in title):
+        return "commercial"
+    return "work_task"
+
+
+def _clip_title(text: str, limit: int = 160) -> str:
+    t = _clean(text)
+    if len(t) <= limit:
+        return t
+    return t[: limit - 1] + "…"
+
+
+def _make_req_item(
+    *,
+    kind: str,
+    title: str,
+    detail: str,
+    evidence_hint: str,
+) -> dict[str, Any] | None:
+    title = _clean(title)
+    if len(title) < 4:
+        return None
+    if title.startswith("序号") or "偏离" in title[:10]:
+        return None
+    # 空壳小节标题（无正文）不进清单
+    if title in _SECTION_KIND and not _clean(detail):
+        return None
+    detail_text = _clean(detail) or title
+    return normalize_requirement_item(
+        {
+            "kind": kind,
+            "title": title[:200],
+            "detail": detail_text[:800],
+            "source": "rule_procurement",
+            "confidence": 0.7,
+            "evidence": (title[:80] if evidence_hint == "procurement" else evidence_hint),
+        }
+    )
+
+
+def _split_heading_blocks(text: str) -> list[dict[str, str]]:
+    """按「1、/一、」标题切开，收集每节正文（供服务类项目需求章）。"""
+    blocks: list[dict[str, str]] = []
+    cur: dict[str, Any] | None = None
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        m = _NUM_ITEM_RE.match(line)
+        if m:
+            if cur is not None:
+                cur["body"] = _clean("\n".join(cur.pop("body_lines")))
+                blocks.append(cur)  # type: ignore[arg-type]
+            cur = {
+                "title": _clean(m.group(2)).rstrip("：:"),
+                "body_lines": [],
+            }
+            continue
+        if cur is not None:
+            cur["body_lines"].append(raw_line)
+    if cur is not None:
+        cur["body"] = _clean("\n".join(cur.pop("body_lines")))
+        blocks.append(cur)  # type: ignore[arg-type]
+    return blocks  # type: ignore[return-value]
+
+
+def _extract_numbered_items(text: str, *, evidence_hint: str) -> list[dict[str, Any]]:
+    """监理「具体要求」路径：逐行编号条款。"""
+    items: list[dict[str, Any]] = []
+    for line in (text or "").splitlines():
+        m = _NUM_ITEM_RE.match(line.strip())
+        if not m:
+            continue
+        title = _clean(m.group(2))
+        # 跳过「二、具体要求」这类小节头
+        if title.rstrip("：:") in _SECTION_KIND or title.rstrip("：:") == "具体要求":
+            continue
+        item = _make_req_item(
+            kind=_infer_line_kind(title),
+            title=title,
+            detail=title,
+            evidence_hint=evidence_hint,
+        )
+        if item:
+            items.append(item)
+        if len(items) >= 40:
+            break
+    return items
+
+
+def _extract_section_aware_items(
+    text: str, *, evidence_hint: str
+) -> tuple[list[dict[str, Any]], str]:
+    """无「具体要求」时：小节标题挂正文，避免「工作任务 项目背景」空壳。"""
+    items: list[dict[str, Any]] = []
+    summary_bits: list[str] = []
+    for block in _split_heading_blocks(text):
+        title = (block.get("title") or "").strip()
+        body = (block.get("body") or "").strip()
+        if any(h in title for h in _SCOPE_STOP_TITLE_HINTS):
+            break
+        if title in _SECTION_KIND:
+            kind = _SECTION_KIND[title]
+            if kind is None:
+                if body:
+                    summary_bits.append(body[:800])
+                continue
+            if not body:
+                continue
+            # UI 只展示 title：用正文首段作可见标题，小节名保留在 detail 前缀
+            item = _make_req_item(
+                kind=kind,
+                title=_clip_title(body),
+                detail=f"{title}：{body}",
+                evidence_hint=evidence_hint,
+            )
+            if item:
+                # scope_object 的 title 若是长段落，改用小节名+短摘要更稳
+                if kind == "scope_object":
+                    item["title"] = _clip_title(f"{title}：{body}", 180)
+                    item["work_object"] = title
+                items.append(item)
+            if len(items) >= 40:
+                break
+            continue
+
+        # 「2.2招标范围及标段划分」等：有正文则用正文作可见标题
+        if body and any(h in title for h in _SCOPE_BODY_TITLE_HINTS):
+            item = _make_req_item(
+                kind="work_task",
+                title=_clip_title(body),
+                detail=f"{title}：{body}",
+                evidence_hint=evidence_hint,
+            )
+            if item:
+                items.append(item)
+            if len(items) >= 40:
+                break
+            continue
+
+        # 「服务期」短商务事实
+        if body and ("服务期" in title or title in ("服务期限", "工期")):
+            item = _make_req_item(
+                kind="commercial",
+                title=_clip_title(f"{title}：{body}", 180),
+                detail=body,
+                evidence_hint=evidence_hint,
+            )
+            if item:
+                items.append(item)
+            continue
+
+        item = _make_req_item(
+            kind=_infer_line_kind(title),
+            title=title,
+            detail=body or title,
+            evidence_hint=evidence_hint,
+        )
+        if item:
+            items.append(item)
+        if len(items) >= 40:
+            break
+    return items, " ".join(summary_bits).strip()
+
+
 def extract_procurement_scope(markdown_text: str) -> dict[str, Any]:
     """从采购需求区域规则抽取 procurement_scope。"""
     regions = collect_evidence_regions(markdown_text or "")
@@ -179,39 +387,17 @@ def extract_procurement_scope(markdown_text: str) -> dict[str, Any]:
     if m:
         summary = _clean(m.group(1))[:2000]
 
-    items: list[dict[str, Any]] = []
+    # 有「具体要求」：沿用监理清单逐条路径；否则按项目需求小节挂正文
     req_idx = plain.find("具体要求")
-    req_body = plain[req_idx:] if req_idx >= 0 else plain
-    for line in req_body.splitlines():
-        m = _NUM_ITEM_RE.match(line.strip())
-        if not m:
-            continue
-        title = _clean(m.group(2))
-        if len(title) < 4:
-            continue
-        if title.startswith("序号") or "偏离" in title[:10]:
-            continue
-        kind = "work_task"
-        if any(k in title for k in ("报告", "大纲", "总结", "竣工", "证书", "档案", "资料")):
-            kind = "deliverable"
-        elif any(k in title for k in ("标准", "规范", "规程")):
-            kind = "standard"
-        elif any(k in title for k in ("验收", "考核")):
-            kind = "acceptance"
-        raw = {
-            "kind": kind,
-            "title": title[:200],
-            "detail": title[:800],
-            "source": "rule_procurement",
-            "confidence": 0.7,
-            # 无更细 span 时用标题前 80 字作证据提示，避免一律 "procurement"
-            "evidence": (title[:80] if evidence_hint == "procurement" else evidence_hint),
-        }
-        item = normalize_requirement_item(raw)
-        if item:
-            items.append(item)
-        if len(items) >= 40:
-            break
+    extra_summary = ""
+    if req_idx >= 0:
+        items = _extract_numbered_items(plain[req_idx:], evidence_hint=evidence_hint)
+    else:
+        items, extra_summary = _extract_section_aware_items(
+            plain, evidence_hint=evidence_hint
+        )
+        if not summary and extra_summary:
+            summary = extra_summary[:2000]
 
     objects: list[str] = []
     if summary:

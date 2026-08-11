@@ -387,13 +387,20 @@ def handle_gen_plan(db: Session, job: Job, claim: ExecutionClaim) -> dict:
             )
             plan_sections_meta = [s.to_dict() for s in sections]
         except LlmError as exc:
+            msg = exc.message or ""
+            # 区分 JSON/结构失败与篇幅校正/渲染失败，便于前端提示与排障
+            fail_reason = (
+                "sections_length_failed"
+                if ("渲染长度" in msg or "正文合计" in msg)
+                else "sections_parse_failed"
+            )
             _mark_generation_failed(
                 db,
                 project_id,
-                fail_reason="sections_parse_failed",
+                fail_reason=fail_reason,
                 draft_raw=llm_out.content,
             )
-            _usage_failed(error_code="sections_parse_failed")
+            _usage_failed(error_code=fail_reason)
             raise PlanJobError(exc.message, retryable=False) from exc
 
     content, truncated = truncate_plan_markdown(content)

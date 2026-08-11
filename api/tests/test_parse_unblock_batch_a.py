@@ -83,3 +83,62 @@ def test_procurement_scope_extracts_work_items() -> None:
     assert extract_veto_rules("供应商弄虚作假的，按废标处理。")
     # 政府采购磋商常见「无效响应」
     assert extract_veto_rules("不提供承诺函按无效响应处理。")
+
+
+def test_procurement_scope_section_body_not_shell_headings() -> None:
+    """磋商「项目需求」章：小节标题须挂正文，禁止空壳「工作任务 项目背景」。"""
+    md = """
+## 第四章 项目需求
+
+## 一、项目背景
+
+背景说明：落实安全生产治本攻坚。
+
+## 二、项目内容
+
+分包一：对南京、无锡实施检查；分包二：对徐州、连云港实施检查。
+
+## 1、检查对象
+
+各设区市管养普通国省道不少于10%里程路段。
+
+## 2、检查内容
+
+1.公路管理部门安全监管责任与管理体系建设
+
+2.现场实体安全管理情况
+
+## 3、检查方式
+
+1.第一轮全面检查：全覆盖内业核查+现场实地检查；
+
+2.第二轮整改“回头看”：抽查整改落实情况。
+
+## 五、项目成果
+
+1、《全省安全监督检查工作报告》
+
+2、《风险和隐患清单及整改建议》
+
+## 六、付款方式
+
+（1）合同签订后支付50%；
+（2）第一轮检查后支付30%；
+（3）验收后支付20%。
+"""
+    scope = extract_procurement_scope(md)
+    titles = [i["title"] for i in scope["items"]]
+    cats = {i["title"][:20]: i["category"] for i in scope["items"]}
+    # 空壳小节名不得单独成条
+    assert "项目背景" not in titles
+    assert "项目内容" not in titles
+    assert "检查对象" not in titles
+    assert "付款方式" not in titles
+    # 正文进入可见 title / summary
+    assert scope.get("summary") and "治本攻坚" in (scope.get("summary") or "")
+    assert any("南京" in t or "分包" in t for t in titles)
+    assert any("10%" in t or "检查对象" in t for t in titles)
+    assert any("第一轮全面检查" in t for t in titles)
+    assert any("工作报告" in t for t in titles)
+    assert any(i["category"] == "deliverable" for i in scope["items"])
+    assert any(i["category"] == "commercial" and "50%" in (i.get("detail") or i["title"]) for i in scope["items"])

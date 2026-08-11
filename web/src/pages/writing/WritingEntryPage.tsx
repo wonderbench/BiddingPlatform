@@ -43,6 +43,7 @@ import {
   coerceSubtype,
   EngineeringIndustry,
   guessBiz,
+  guessSubtype,
   subtypeOptions,
   type EngineeringIndustryType,
   type SupervisionTestingSubtypeType,
@@ -351,6 +352,14 @@ export function WritingEntryPage() {
     return filtered.length ? filtered : boqItems;
   }, [boqItems, selectedLot, lots.length]);
 
+  const procurementScope = useMemo(
+    () => parseProcurementScope(overviewExtras.procurement_scope),
+    [overviewExtras.procurement_scope],
+  );
+  // 服务类无计价清单时，以采购需求为主展示
+  const showProcurementAsPrimary =
+    !displayedBoqItems.length && !boq.trim() && procurementScope.items.length > 0;
+
   const basisBody = useMemo(() => {
     switch (basis) {
       case '按技术评分项':
@@ -413,12 +422,14 @@ export function WritingEntryPage() {
 
   const editorTitle = useMemo(() => {
     if (editing === 'overview') return '工程概况';
-    if (editing === 'boq') return '工程量清单';
+    if (editing === 'boq') {
+      return showProcurementAsPrimary ? '采购需求 / 服务内容' : '工程量清单';
+    }
     if (editing === 'basis') return basis;
     if (editing === 'darkCreate') return '暗标创作要求';
     if (editing === 'darkLayout') return '暗标排版要求';
     return '';
-  }, [editing, basis]);
+  }, [editing, basis, showProcurementAsPrimary]);
 
   const editingScoreTable = editing === 'basis' && basis === '按技术评分项';
 
@@ -491,16 +502,21 @@ export function WritingEntryPage() {
     }
 
     const fromApi = coerceScoreItems(result.scores);
-    const guessed = apiBiz || guessBiz(`${name}\n${summary}\n${resultTitle}`);
+    const hint = `${name}\n${summary}\n${resultTitle}`;
+    const guessed = apiBiz || guessBiz(hint);
+    const guessedSubtype =
+      guessed === EngineeringIndustry.监理检测
+        ? apiSubtype || guessSubtype(hint)
+        : null;
     setDetectedBiz(guessed);
-    setDetectedSubtype(apiSubtype);
+    setDetectedSubtype(guessedSubtype);
 
     if (opts?.preferExistingBiz && opts.existingBiz) {
       setBizKey(opts.existingBiz);
     } else if (bizAutoRecognize) {
       setBizKey(guessed);
-      if (guessed === EngineeringIndustry.监理检测 && apiSubtype) {
-        setBizSubtype(apiSubtype);
+      if (guessed === EngineeringIndustry.监理检测 && guessedSubtype) {
+        setBizSubtype(guessedSubtype);
       }
     } else {
       // 关闭智能识别时：仅在空/「其他」时回填，不覆盖手选
@@ -814,20 +830,29 @@ export function WritingEntryPage() {
       message.warning('请先上传招标文件或完成解析');
       return;
     }
-    const guessed = guessBiz(`${fileName}\n${overview}\n${title}`);
+    const hint = `${fileName}\n${overview}\n${title}`;
+    const guessed = guessBiz(hint);
+    const nextSubtype =
+      guessed === EngineeringIndustry.监理检测 ? guessSubtype(hint) : '';
     setDetectedBiz(guessed);
+    setDetectedSubtype(nextSubtype || null);
     setBizKey(guessed);
+    setBizSubtype(nextSubtype);
     const id = projectId || routeId;
     if (id) {
       void updateProject(id, {
         biz_type: guessed,
-        biz_subtype: guessed === EngineeringIndustry.监理检测 ? bizSubtype || null : null,
+        biz_subtype: guessed === EngineeringIndustry.监理检测 ? nextSubtype || null : null,
         biz_detail: guessed === EngineeringIndustry.其他 ? bizDetail.trim() || null : null,
       }).catch(() => {
         /* 非阻断：本地已切换 */
       });
     }
-    message.success(`已识别为「${guessed}」（系统建议，可改选）`);
+    message.success(
+      guessed === EngineeringIndustry.监理检测 && nextSubtype
+        ? `已识别为「${guessed} / ${nextSubtype}」（系统建议，可改选）`
+        : `已识别为「${guessed}」（系统建议，可改选）`,
+    );
   };
 
   const selectBiz = (key: EngineeringIndustryType) => {
@@ -908,12 +933,6 @@ export function WritingEntryPage() {
     parseError,
   });
   const boqRequired = bizKey !== EngineeringIndustry.监理检测;
-  const procurementScope = useMemo(
-    () => parseProcurementScope(overviewExtras.procurement_scope),
-    [overviewExtras.procurement_scope],
-  );
-  const showProcurementAsPrimary =
-    !displayedBoqItems.length && !boq.trim() && procurementScope.items.length > 0;
 
   const buildOverviewPayload = () => {
     const docToc = tocText
@@ -1534,7 +1553,7 @@ export function WritingEntryPage() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="请输入方案名称"
-              maxLength={50}
+              maxLength={100}
               showCount
             />
             {lots.length >= 2 ? (
@@ -1851,6 +1870,8 @@ export function WritingEntryPage() {
                   >
                     新增评分项
                   </Button>
+                ) : editing === 'boq' && showProcurementAsPrimary ? (
+                  <span className="meta">{procurementScope.items.length} 项</span>
                 ) : editing === 'boq' && displayedBoqItems.length ? (
                   <span className="meta">{displayedBoqItems.length} 条</span>
                 ) : null}
@@ -1967,6 +1988,13 @@ export function WritingEntryPage() {
                     setScoreItems(parseScoreTextToItems(v));
                     e.target.value = '';
                   }}
+                />
+              </div>
+            ) : editing === 'boq' && showProcurementAsPrimary ? (
+              <div className="aside-editor-body" style={{ padding: 12, overflow: 'auto' }}>
+                <ProcurementScopeList
+                  scope={overviewExtras.procurement_scope}
+                  variant="aside"
                 />
               </div>
             ) : editing === 'boq' && displayedBoqItems.length ? (

@@ -32,8 +32,9 @@ def test_parse_and_render_plan_sections_roundtrip() -> None:
     }}"""
     sections = parse_plan_sections(raw)
     assert [s.key for s in sections] == ["overall", "path", "org", "catalog_quality"]
-    assert sections[0].target_chars == 700
-    assert sum(s.target_chars for s in sections) == 2200
+    # 解析后按实际 body 校正 target_chars（申报 2200 仅作额度合同校验）
+    assert sections[0].target_chars == body_len
+    assert sum(s.target_chars for s in sections) == body_len * 4
 
     md = render_plan_sections_md(sections, project_title="样例养护工程")
     assert md.startswith("# 样例养护工程项目规划方案\n")
@@ -42,7 +43,8 @@ def test_parse_and_render_plan_sections_roundtrip() -> None:
     assert "## 三、组织与职责" in md
     assert "## 四、质量与验收控制" in md
     n = len(md.strip())
-    assert int(2200 * 0.85) <= n <= int(2200 * 1.15)
+    target_sum = body_len * 4
+    assert int(target_sum * 0.85) <= n <= int(target_sum * 1.15)
 
     validation = validate_plan_markdown(md, require_length=False)
     assert validation.ok, validation.errors
@@ -83,6 +85,53 @@ def test_parse_plan_sections_rejects_empty_extra_section_body() -> None:
     }"""
     with pytest.raises(LlmError, match="规划章节第 4 项无效"):
         parse_plan_sections(raw)
+
+
+def test_parse_plan_sections_reconciles_optimistic_targets() -> None:
+    """申报 target 偏高、正文偏短（宁短勿注水）时，校正后仍可渲染发布。"""
+    bodies = [
+        _pad_body("本方案响应江苏省普通国省道安全监督检查范围与期限。", 371),
+        _pad_body("分两轮监督检查推进现场核查与问题闭环。", 336),
+        _pad_body("项目负责人统筹各组检查与报告编制。", 247),
+        _pad_body("对照招文目录组织安全生产形势研判。", 251),
+        _pad_body("按节点编制工作组织与进度计划。", 219),
+        _pad_body("识别重点难点并给出对策措施。", 224),
+        _pad_body("明确服务目标与保障措施。", 214),
+    ]
+    # 申报合计 2700（合同内），正文合计约 1862
+    declared = [500, 450, 350, 350, 350, 350, 350]
+    titles = [
+        "一、项目总体认知与响应",
+        "二、总体实施或服务路径",
+        "三、组织与职责",
+        "四、对我省普通公路安全生产形势以及安全检查重点的理解",
+        "五、对项目实施的工作组织和进度计划方案",
+        "六、对本项目实施的重点和难点分析及对策措施",
+        "七、服务的目标及保障措施",
+    ]
+    keys = [
+        "overall",
+        "path",
+        "org",
+        "catalog_understanding",
+        "catalog_org_plan",
+        "catalog_difficulty",
+        "catalog_service",
+    ]
+    items = []
+    for key, title, body, tc in zip(keys, titles, bodies, declared, strict=True):
+        items.append(
+            f'{{"key": "{key}", "title": "{title}", "body": "{body}", "target_chars": {tc}}}'
+        )
+    raw = '{"sections": [' + ", ".join(items) + "]}"
+    sections = parse_plan_sections(raw)
+    assert sum(s.target_chars for s in sections) == sum(len(b) for b in bodies)
+    md = render_plan_sections_md(
+        sections,
+        project_title="2026年江苏省普通国省道基础设施安全第三方监督检查项目",
+    )
+    assert "## 一、项目总体认知与响应" in md
+    assert "监督检查" in md
 
 
 def test_parse_plan_sections_rejects_duplicate_keys() -> None:

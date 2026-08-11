@@ -55,6 +55,46 @@ def test_tech_dir_empty_when_no_requirement_block() -> None:
     assert result["overview"]["tech_dir"] == []
 
 
+def test_tech_dir_prefers_work_outline_over_report_clause() -> None:
+    """合同「报告应包括以下内容」不得盖过投标文件「检测工作大纲」。"""
+    from app.domains.parse.tech_dir_extract import extract_tech_dir_heuristic
+
+    md = """# 技术标准和要求
+
+## 三、技术要求
+
+4、试验检测报告中至少应包括以下内容：
+
+试验检测概况：检测项目、检测频率；
+
+试验检测结果：合格率；
+
+5、工作报告中至少应包括对本次检测实施手段的总结。
+
+# 投 标 文 件
+
+## 检测工作大纲
+
+一、检测工作的程序与方法
+
+二、检测工作服务的目标及保证措施
+
+三、本项目的重点和难点分析及对策措施
+
+## 检测设备承诺函
+
+承诺正文。
+"""
+    titles, meta = extract_tech_dir_heuristic(md)
+    assert meta.get("tech_dir_source") == "heuristic"
+    assert titles == [
+        "检测工作的程序与方法",
+        "检测工作服务的目标及保证措施",
+        "本项目的重点和难点分析及对策措施",
+    ]
+    assert not any("报告" in t for t in titles)
+
+
 def test_format_existing_toc_heuristic_strips_pages() -> None:
     pasted = """第一章 工程概况及编制依据\t1
   第一节 工程概况\t2

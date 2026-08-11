@@ -44,17 +44,61 @@ _LABEL_PROJECT_NAME_RE = re.compile(
 _LABEL_BIZ_RE = re.compile(r"采购类别\s*[：:]\s*([^\n]{2,20})")
 # 工程类别启发式（细类优先；裸「施工/工程」不足以判道路工程）
 _MAINTENANCE_HINT_RE = re.compile(r"养护")
-_BRIDGE_TUNNEL_HINT_RE = re.compile(r"桥梁|隧道")
-_MUNICIPAL_HINT_RE = re.compile(r"市政|管网|排水|环卫|绿化|给水|污水")
-_BUILDING_HINT_RE = re.compile(r"房建|建筑|装修|房屋|住宅|办公楼")
-_ROAD_HINT_RE = re.compile(r"公路|道路|路面|路基")
+# 桥隧：强词任意处；裸「桥梁|隧道」仅标题且非道路主标题（避免道路标正文顺带提桥）
+_BRIDGE_TUNNEL_STRONG_RE = re.compile(
+    r"桥梁工程|隧道工程|桥隧|大桥|特大桥|公路隧道|城市隧道"
+)
+_BRIDGE_TUNNEL_WEAK_RE = re.compile(r"桥梁|隧道")
+# 市政：去掉裸「排水|绿化」（道路标常顺带出现）
+_MUNICIPAL_HINT_RE = re.compile(
+    r"市政|管网|环卫|给水|污水|综合管廊|雨污水|排水管网|给排水工程|园林绿化|绿化工程"
+)
+# 房建：去掉裸「建筑」（避免「建筑安装费」等造价用语误伤）
+_BUILDING_HINT_RE = re.compile(
+    r"房建|装修|房屋|住宅|办公楼|教学楼|宿舍楼|综合楼|楼宇|建筑工程|房屋建筑"
+)
+_ROAD_HINT_RE = re.compile(r"公路|道路|路面|路基|国省道|快速路|高架|匝道")
+# 采购人/主管单位名常含「公路」，不得单独据此判道路工程
+_ROAD_ORG_NOISE_RE = re.compile(
+    r"公路事业发展中心|公路管理局|公路管理处|公路分局|公路局|"
+    r"交通运输厅公路|交通厅公路"
+)
 _SUPERVISION_HINT_RE = re.compile(r"工程监理|监理服务|监理项目|招标代理监理")
-_TESTING_HINT_RE = re.compile(r"检测|试验检测")
-_MONITORING_HINT_RE = re.compile(r"监测")
+# 第三方安全监督检查：服务形态，归监理检测/检测（先于道路弱匹配）
+# 不用裸「安全检查」——施工标安全专篇易误伤
+_INSPECTION_SERVICE_RE = re.compile(
+    r"监督检查|第三方检查|安全监督检查|监督检查服务|第三方监督检查"
+)
+# 标题明示试验检测/监测服务：先于养护与桥隧/道路（仅看标题，避免正文顺带「需做检测」）
+_TITLE_TESTING_SERVICE_RE = re.compile(r"试验检测|检测服务|检验检测")
+_TITLE_MONITORING_SERVICE_RE = re.compile(r"监测服务|健康监测|在线监测|安全监测")
 # 子型判定用「服务形态」短语，避免采购人名「监测中心」或排斥条款「检测等服务」误触发
-_TESTING_SERVICE_RE = re.compile(r"试验检测|检测服务|检测项目|检测工程")
+_TESTING_SERVICE_RE = re.compile(
+    r"试验检测|检测服务|检测项目|检测工程|"
+    r"监督检查|第三方检查|安全监督检查|监督检查服务|第三方监督检查"
+)
 _MONITORING_SERVICE_RE = re.compile(r"监测服务|监测项目|监测工程")
 _SUPERVISION_SERVICE_RE = re.compile(r"监理服务|工程监理|监理项目")
+
+
+def _sample_has_road_object(sample: str) -> bool:
+    """正文含公路/道路等对象词，排除「公路事业发展中心」类单位名误伤。"""
+    cleaned = _ROAD_ORG_NOISE_RE.sub(" ", sample or "")
+    return bool(_ROAD_HINT_RE.search(cleaned))
+
+
+def _title_has_road_object(title: str) -> bool:
+    cleaned = _ROAD_ORG_NOISE_RE.sub(" ", title or "")
+    return bool(_ROAD_HINT_RE.search(cleaned))
+
+
+def _bridge_tunnel_hit(title: str, sample: str) -> bool:
+    """桥隧主对象：强词任意处；弱词仅标题且非道路主标题。"""
+    if _BRIDGE_TUNNEL_STRONG_RE.search(title) or _BRIDGE_TUNNEL_STRONG_RE.search(sample):
+        return True
+    if _BRIDGE_TUNNEL_WEAK_RE.search(title) and not _title_has_road_object(title):
+        return True
+    return False
 
 
 def extract_structure_from_markdown(text: str, source_name: str | None = None) -> dict[str, Any]:
@@ -163,6 +207,7 @@ def _guess_supervision_subtype(sample: str, title: str) -> str:
 
     标题已是监理服务时默认「监理」；仅当正文出现明确的检测/监测「服务形态」
     短语才升为组合或单子型，避免采购人「监测中心」等误伤。
+    「监督检查 / 第三方检查」视为检测类服务形态。
     """
     title_s = title or ""
     body = sample or ""
@@ -199,6 +244,21 @@ def _guess_biz_type(text: str, title: str) -> dict[str, Any]:
             "confidence": 0.9,
             "evidence": [f"项目名称含监理（子型建议：{subtype}）"],
         }
+    # 标题明示试验检测 / 监测服务 → 先于养护与桥隧/道路
+    if _TITLE_TESTING_SERVICE_RE.search(title):
+        return {
+            "biz_type": "监理检测",
+            "biz_subtype": "检测",
+            "confidence": 0.9,
+            "evidence": ["项目名称含试验检测/检测服务"],
+        }
+    if _TITLE_MONITORING_SERVICE_RE.search(title):
+        return {
+            "biz_type": "监理检测",
+            "biz_subtype": "监测",
+            "confidence": 0.9,
+            "evidence": ["项目名称含监测服务"],
+        }
     if _MAINTENANCE_HINT_RE.search(sample):
         return {
             "biz_type": "道路养护",
@@ -206,12 +266,22 @@ def _guess_biz_type(text: str, title: str) -> dict[str, Any]:
             "confidence": 0.86,
             "evidence": ["正文或标题含养护"],
         }
-    if _BRIDGE_TUNNEL_HINT_RE.search(sample):
+    # 第三方监督检查：先于桥隧/道路弱词，避免「路桥隧检查对象」或采购人名「公路…」误伤
+    if _INSPECTION_SERVICE_RE.search(title) or _INSPECTION_SERVICE_RE.search(sample):
+        subtype = _guess_supervision_subtype(sample, title)
+        where = "项目名称" if _INSPECTION_SERVICE_RE.search(title) else "正文"
+        return {
+            "biz_type": "监理检测",
+            "biz_subtype": subtype,
+            "confidence": 0.88 if _INSPECTION_SERVICE_RE.search(title) else 0.82,
+            "evidence": [f"{where}含监督检查/第三方检查类表述（子型建议：{subtype}）"],
+        }
+    if _bridge_tunnel_hit(title, sample):
         return {
             "biz_type": "桥梁隧道",
             "biz_subtype": None,
             "confidence": 0.84,
-            "evidence": ["正文或标题含桥梁/隧道"],
+            "evidence": ["标题或正文含桥隧主对象词"],
         }
     if _MUNICIPAL_HINT_RE.search(sample):
         return {
@@ -225,7 +295,7 @@ def _guess_biz_type(text: str, title: str) -> dict[str, Any]:
             "biz_type": "房建工程",
             "biz_subtype": None,
             "confidence": 0.82,
-            "evidence": ["正文或标题含房建/建筑等关键词"],
+            "evidence": ["正文或标题含房建/楼宇等关键词"],
         }
     if _SUPERVISION_HINT_RE.search(sample):
         subtype = _guess_supervision_subtype(sample, title)
@@ -235,12 +305,12 @@ def _guess_biz_type(text: str, title: str) -> dict[str, Any]:
             "confidence": 0.8,
             "evidence": [f"正文含监理服务类表述（子型建议：{subtype}）"],
         }
-    if _ROAD_HINT_RE.search(sample):
+    if _sample_has_road_object(sample):
         return {
             "biz_type": "道路工程",
             "biz_subtype": None,
             "confidence": 0.78,
-            "evidence": ["正文或标题含公路/道路/路面/路基"],
+            "evidence": ["正文或标题含公路/道路/国省道等对象词"],
         }
     m = _LABEL_BIZ_RE.search(sample)
     if m:

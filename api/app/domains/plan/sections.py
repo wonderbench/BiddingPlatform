@@ -104,6 +104,24 @@ def validate_rendered_plan_length(md: str, *, target_sum: int | None = None) -> 
         raise LlmError(f"规划渲染长度 {n} 字超出允许范围 {lo}–{hi}")
 
 
+def reconcile_plan_section_targets(sections: list[PlanSection]) -> list[PlanSection]:
+    """用实际 body 长度校正 target_chars。
+
+    模型常按建议额度填高 target_chars，正文却「宁短勿注水」写短，
+    若仍按申报合计做渲染 ±15% 会误杀可用稿。校正后下游目录/篇幅也更诚实。
+    """
+    out = [
+        s.model_copy(update={"target_chars": len((s.body or "").strip())})
+        for s in sections
+    ]
+    actual = sum(s.target_chars for s in out)
+    if actual < RENDER_CHARS_MIN or actual > RENDER_CHARS_MAX:
+        raise LlmError(
+            f"规划正文合计 {actual} 字超出允许范围 {RENDER_CHARS_MIN}–{RENDER_CHARS_MAX}"
+        )
+    return out
+
+
 def parse_plan_sections(text: str) -> list[PlanSection]:
     """从 LLM 输出解析 PlanSection；优先 {\"sections\":[...]}，兼容裸数组。"""
     raw_items: list[dict[str, Any]] | None = None
@@ -124,8 +142,9 @@ def parse_plan_sections(text: str) -> list[PlanSection]:
     if not raw_items:
         raise LlmError("规划章节为空")
     sections = [_coerce_section(item, index=i) for i, item in enumerate(raw_items)]
+    # 先按申报值校验结构与额度合同，再校正为实际正文长度供渲染/落库
     validate_plan_sections(sections)
-    return sections
+    return reconcile_plan_section_targets(sections)
 
 
 def render_plan_sections_md(

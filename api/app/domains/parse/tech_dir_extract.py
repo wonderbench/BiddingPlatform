@@ -23,24 +23,41 @@ from app.integrations.llm.prompts.parse import render_tech_dir_extract
 logger = logging.getLogger(__name__)
 
 _CHUNK_LIMIT = 20000
+_OUTLINE_REGION_LIMIT = 2500
 
-# 定位「应编目录/技术标组成」类段落（非招文总目录、非投标文件组成清单）
-_ANCHOR_RE = re.compile(
+# 强锚：技术标目录 / 工作大纲 / 实施方案（优先于「应包括以下内容」泛匹配）
+_STRONG_ANCHOR_RE = re.compile(
     r"(?:"
     r"技术标(?:目录|编制|应|需|须)|"
+    r"(?:检测|监理|咨询|服务)?工作大纲|"
+    r"检测实施方案|"
     r"服务方案(?:应|需|须|编制|目录)|"
     r"技术方案(?:应|需|须|编制|目录)|"
-    r"施工组织设计(?:应|需|须)|"
+    r"施工组织设计(?:应|需|须|目录|编制)|"
     r"目录(?:模板|格式|要求)|"
-    r"编写内容|"
-    r"应(?:包括|包含|具备)以下(?:内容|章节|目录)"
+    r"编写内容"
     r")"
+)
+# 弱锚：易误命中合同「报告应包括以下内容」等交付物条款
+_WEAK_ANCHOR_RE = re.compile(
+    r"应(?:包括|包含|具备)以下(?:内容|章节|目录)"
+)
+# 弱锚所在行若像交付物/报告要求则丢弃
+_WEAK_REJECT_LINE_RE = re.compile(
+    r"报告|交付物|成果文件|提交材料|检测结果|试验检测概况"
+)
+# 抽出的标题噪声
+_TITLE_NOISE_RE = re.compile(
+    r"授权委托|资格审查|资格证明|符合性|保证金|开标一览|报价明细|法人|"
+    r"营业执照|社保|纳税|身份证|封面|基本情况表|声明函|投标函|格式见|"
+    r"报告中至少|应包括以下内容|试验检测概况|试验检测结果|试验检测结论"
 )
 
 _ATX_HEADING_RE = re.compile(r"(?m)^(#{1,3})\s+(.+)$")
 _NEXT_CHAPTER_RE = re.compile(
     r"(?m)^#{1,3}\s+(?:\*\*|<strong>)?第[一二三四五六七八九十百千零〇两\d]+[章节篇]"
 )
+_NEXT_ATX_RE = re.compile(r"(?m)^#{1,3}\s+")
 _LIST_ITEM_RE = re.compile(
     r"^(?:"
     r"[-*•]\s+|"
@@ -49,6 +66,9 @@ _LIST_ITEM_RE = re.compile(
     r"(?P<title>\S.+)$"
 )
 _PAGE_TAIL_RE = re.compile(r"(?:\s{2,}|\t+)\d+\s*$")
+_OUTLINE_HEADING_RE = re.compile(
+    r"(?:工作大纲|实施方案|技术标目录|目录要求|目录模板)"
+)
 
 
 def extract_tech_dir_heuristic(markdown_text: str) -> tuple[list[str], dict[str, Any]]:
@@ -187,16 +207,78 @@ def enrich_structure_with_llm_tech_dir(
     return structure
 
 
+def _line_at(text: str, pos: int) -> str:
+    line_start = text.rfind("\n", 0, pos) + 1
+    line_end = text.find("\n", pos)
+    if line_end < 0:
+        line_end = len(text)
+    return text[line_start:line_end]
+
+
+def _collect_anchor_starts(text: str) -> list[tuple[int, str]]:
+    """返回 [(start, kind)]，kind=strong|weak；强锚优先由调用方选用。"""
+    raw = text or ""
+    strong: list[int] = []
+    weak: list[int] = []
+    for m in _STRONG_ANCHOR_RE.finditer(raw):
+        strong.append(m.start())
+    for m in _WEAK_ANCHOR_RE.finditer(raw):
+        line = _line_at(raw, m.start())
+        # 合同「试验检测报告中至少应包括以下内容」等交付物条款
+        if _WEAK_REJECT_LINE_RE.search(line):
+            continue
+        # 已被强锚覆盖的同行不再作弱命中
+        if _STRONG_ANCHOR_RE.search(line):
+            continue
+        weak.append(m.start())
+    out: list[tuple[int, str]] = [(p, "strong") for p in strong]
+    out.extend((p, "weak") for p in weak)
+    out.sort(key=lambda x: x[0])
+    return out
+
+
+def _pick_anchor_start(text: str) -> tuple[int, str] | None:
+    hits = _collect_anchor_starts(text)
+    if not hits:
+        return None
+    strong_positions = [p for p, k in hits if k == "strong"]
+    # 优先「## 检测工作大纲」类真标题（取最后一次，避开目录/评分表引用）
+    atx_outline = [
+        p
+        for p in strong_positions
+        if _ATX_HEADING_RE.match(_line_at(text, p).strip())
+        and _OUTLINE_HEADING_RE.search(_line_at(text, p))
+    ]
+    if atx_outline:
+        return atx_outline[-1], "strong"
+    outline_lines = [
+        p for p in strong_positions if _OUTLINE_HEADING_RE.search(_line_at(text, p))
+    ]
+    if outline_lines:
+        return outline_lines[-1], "strong"
+
+    floor = min(len(text) // 15, 6000)
+    strong_late = [p for p in strong_positions if p >= floor]
+    if strong_late:
+        return strong_late[0], "strong"
+    if strong_positions:
+        return strong_positions[-1], "strong"
+
+    weak_late = [p for p, k in hits if k == "weak" and p >= floor]
+    if weak_late:
+        return weak_late[0], "weak"
+    weak_all = [p for p, k in hits if k == "weak"]
+    if weak_all:
+        return weak_all[-1], "weak"
+    return None
+
+
 def _tech_dir_region_text(markdown_text: str) -> str:
     text = markdown_text or ""
-    hits = list(_ANCHOR_RE.finditer(text))
-    if not hits:
+    picked = _pick_anchor_start(text)
+    if picked is None:
         return ""
-    # 偏后的锚点优先（避开封面/总目录里的「目录」字样）
-    floor = min(len(text) // 15, 6000)
-    late = [m for m in hits if m.start() >= floor]
-    chosen = late[0] if late else hits[-1]
-    start = chosen.start()
+    start, kind = picked
     nl = text.rfind("\n", max(0, start - 160), start)
     if nl >= 0:
         start = nl + 1
@@ -206,8 +288,16 @@ def _tech_dir_region_text(markdown_text: str) -> str:
     m_next = _NEXT_CHAPTER_RE.search(rest, 80)
     if m_next:
         end_rel = min(end_rel, m_next.start())
-    # 截断到合理窗口，避免吞进整份附件
-    end_rel = min(end_rel, _CHUNK_LIMIT)
+
+    head_line = rest.split("\n", 1)[0]
+    # 工作大纲 / 实施方案：短窗 + 下一 ATX 即停，避免吞进表格与承诺函
+    if kind == "strong" and _OUTLINE_HEADING_RE.search(head_line):
+        m_atx = _NEXT_ATX_RE.search(rest, len(head_line) + 1)
+        if m_atx:
+            end_rel = min(end_rel, m_atx.start())
+        end_rel = min(end_rel, _OUTLINE_REGION_LIMIT)
+    else:
+        end_rel = min(end_rel, _CHUNK_LIMIT)
     return rest[:end_rel]
 
 
@@ -218,8 +308,12 @@ def _titles_from_region(region: str) -> list[str]:
         line = _clean_line(raw)
         if not line or len(line) < 2:
             continue
-        # 跳过锚点自身长句
-        if _ANCHOR_RE.search(line) and len(line) > 40:
+        # 跳过锚点自身长句 / 大纲标题行
+        if (
+            _STRONG_ANCHOR_RE.search(line) or _WEAK_ANCHOR_RE.search(line)
+        ) and len(line) > 40:
+            continue
+        if _OUTLINE_HEADING_RE.search(line) and len(line) <= 40:
             continue
         title = None
         m = _LIST_ITEM_RE.match(line)
@@ -232,12 +326,10 @@ def _titles_from_region(region: str) -> list[str]:
             continue
         if title in seen:
             continue
-        # 过滤商务/资格类噪声
-        if re.search(
-            r"授权委托|资格审查|资格证明|符合性|保证金|开标一览|报价明细|法人|"
-            r"营业执照|社保|纳税|身份证|封面|基本情况表|声明函|投标函|格式见",
-            title,
-        ):
+        if _TITLE_NOISE_RE.search(title):
+            continue
+        # 句末冒号的引导语（非章名）
+        if title.endswith(("：", ":")) and len(title) > 16:
             continue
         seen.add(title)
         out.append(title)

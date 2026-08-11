@@ -95,6 +95,30 @@ _PROJECT_REQ_FIXTURE = """## 第一章 竞争性磋商公告
 评分表略。
 """
 
+# 公路检测标：无「采购需求」章；真范围在公告「招标范围」，须知另有「1.1 项目概况」套话
+_BID_SCOPE_VS_NOTICE_FIXTURE = """## 招标公告
+
+## 2．项目概况与招标范围
+
+## 2.1工程概况
+
+本次招标共涉及界龙线等8条道路。
+
+## 2.2招标范围及标段划分
+
+具体工作内容（包括但不限于）：对项目涉及到的各类标准试验进行标准试验验证，验证频率100%；对原材料进行抽检试验，检测频率不低于5%。
+
+## 投标人须知前附表
+
+条款略。
+
+## 1.1 项目概况
+
+1.1.1根据《中华人民共和国招标投标法》等有关法律、法规和规章的规定，本招标项目已具备招标条件，现对本标段试验检测进行招标。
+
+1.1.2 本招标项目招标人：见投标人须知前附表。
+"""
+
 
 def test_cross_ref_title_detection() -> None:
     assert is_cross_ref_title("8.2 对应第五章《采购需求》所列内容投标")
@@ -144,6 +168,34 @@ def test_project_requirement_chapter_preferred_over_mid_sentence() -> None:
     assert "第四章 项目需求" in proc["text"][:40]
     assert "建设地点：南京市" in proc["text"]
     assert "提交最后报价" not in proc["text"]
+
+
+def test_procurement_region_prefers_bid_scope_over_notice_overview() -> None:
+    """无采购需求章时，应用公告招标范围，而非须知「1.1 项目概况」套话。"""
+    from app.domains.parse.procurement_scope import extract_procurement_scope
+
+    proc = next(
+        (
+            r
+            for r in collect_evidence_regions(_BID_SCOPE_VS_NOTICE_FIXTURE)
+            if r["key"] == "procurement"
+        ),
+        None,
+    )
+    assert proc is not None
+    assert "标准试验验证" in proc["text"]
+    assert "招标投标法" not in proc["text"]
+    assert proc["text"].lstrip().startswith("## 2")
+
+    scope = extract_procurement_scope(_BID_SCOPE_VS_NOTICE_FIXTURE)
+    titles = [str(i.get("title") or "") for i in (scope.get("items") or [])]
+    blob = " ".join(
+        f"{i.get('title') or ''} {i.get('detail') or ''}" for i in (scope.get("items") or [])
+    )
+    assert any("标准试验验证" in t for t in titles)
+    assert "招标投标法" not in blob
+    assert "见投标人须知前附表" not in blob
+    assert not any(t.startswith("1.1") for t in titles)
 
 
 def test_score_region_skips_cross_ref_to_chapter_six() -> None:
