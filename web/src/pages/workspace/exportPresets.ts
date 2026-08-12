@@ -9,6 +9,13 @@ const DEFAULT_HEADING_STYLES: HeadingStylesOptions = {
   h3: { font_cn: '黑体', size_pt: 12, align: 'left' },
 };
 
+/** 自定义配置：节三号居中 / 条四号居左 / 三级小四 */
+const CUSTOM_HEADING_STYLES: HeadingStylesOptions = {
+  h1: { font_cn: '宋体', size_pt: 16, align: 'center' },
+  h2: { font_cn: '宋体', size_pt: 14, align: 'left' },
+  h3: { font_cn: '宋体', size_pt: 12, align: 'left' },
+};
+
 const NEUTRAL_TABLE_STYLE: TableStyleOptions = {
   outer_border_pt: 0.5,
   inner_border_pt: 0.5,
@@ -23,6 +30,14 @@ const TABLE_PROFILE_STYLE: TableStyleOptions = {
   header_fill: 'D9E2F3',
   odd_row_fill: null,
   even_row_fill: null,
+};
+
+const CUSTOM_TABLE_STYLE: TableStyleOptions = {
+  outer_border_pt: 0.5,
+  inner_border_pt: 0.5,
+  header_fill: '91ACE0',
+  odd_row_fill: 'EDF1FA',
+  even_row_fill: 'FFFFFF',
 };
 
 function baseOptions(
@@ -79,20 +94,27 @@ export const PROFILE_META: Record<
       table_style: { ...TABLE_PROFILE_STYLE },
     }),
   },
+  // wire 值仍为 blind；产品文案改为「自定义配置」
   blind: {
-    title: '暗标',
-    desc: '去企业称谓、清空页眉、统一字体',
+    title: '自定义配置',
+    desc: '异边距参考版式、宋体标题与表格配色，可继续微调',
     defaults: baseOptions('blind', {
-      blind_mode: true,
-      header_text: null,
-      chapter_section_break: false,
-      table_style: { ...NEUTRAL_TABLE_STYLE },
+      blind_mode: false,
+      line_height: 1.5,
+      margin_mm: null,
+      margin_top_mm: 25.4,
+      margin_bottom_mm: 25.4,
+      margin_left_mm: 31.75,
+      margin_right_mm: 31.75,
+      chapter_section_break: true,
+      heading_styles: { ...CUSTOM_HEADING_STYLES },
+      table_style: { ...CUSTOM_TABLE_STYLE },
     }),
   },
 };
 
 export function profileLabel(profile?: string | null, blind?: boolean): string {
-  if (profile === 'blind' || blind) return '暗标';
+  if (profile === 'blind' || blind) return '自定义配置';
   if (profile === 'table') return '表格强化';
   return '普通明标';
 }

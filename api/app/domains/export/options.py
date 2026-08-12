@@ -1,4 +1,8 @@
-"""导出配置解析与暗标预检（纯函数，无 IO）。"""
+"""导出配置解析与盲评风险预检（纯函数，无 IO）。
+
+profile=blind 表示「自定义配置」预设；仅当请求显式 blind_mode=True 时
+才走遗留匿名化（清页眉/清填色/统一字体等），以兼容旧 API。
+"""
 
 from __future__ import annotations
 
@@ -14,13 +18,18 @@ from app.domains.export.schemas import (
     TableStyleOptions,
 )
 
-# 暗标扫描：企业称谓与常见标识片段
+# 盲评扫描：企业称谓与常见标识片段（供预检提示；与 profile 解耦）
 _ORG_RE = re.compile(
     r"[\u4e00-\u9fff]{2,20}(?:有限公司|股份有限公司|有限责任公司|集团公司|集团)"
 )
 _BLIND_HINT_RE = re.compile(
     r"(投标人|我公司|本公司|我单位|联系人|电话|手机|邮箱|地址|统一社会信用代码)"
 )
+
+# 自定义配置（profile=blind）缺省表色，与前端 exportPresets 对齐
+_CUSTOM_HEADER_FILL = "91ACE0"
+_CUSTOM_ODD_ROW_FILL = "EDF1FA"
+_CUSTOM_EVEN_ROW_FILL = "FFFFFF"
 
 
 def _default_heading_styles() -> HeadingStylesOptions:
@@ -43,34 +52,53 @@ def _fill_heading_defaults(options: ExportOptions) -> None:
             cur.size_pt = fallback.size_pt
 
 
+def _apply_legacy_anonymize(base: ExportOptions) -> None:
+    """显式 blind_mode：遗留匿名化（清页眉/清填色/统一字体）。"""
+    base.profile = ExportProfile.BLIND
+    base.blind_mode = True
+    base.header_text = None
+    base.header_background_key = None
+    base.font_cn = "宋体"
+    if base.body_font_size_pt > 12:
+        base.body_font_size_pt = 12
+    base.table_style = TableStyleOptions(
+        outer_border_pt=base.table_style.outer_border_pt,
+        inner_border_pt=base.table_style.inner_border_pt,
+        header_fill=None,
+        odd_row_fill=None,
+        even_row_fill=None,
+    )
+    base.heading_styles = HeadingStylesOptions(
+        h1=HeadingStyleOptions(font_cn="黑体", size_pt=14, align="left"),
+        h2=HeadingStyleOptions(font_cn="黑体", size_pt=12, align="left"),
+        h3=HeadingStyleOptions(font_cn="黑体", size_pt=12, align="left"),
+    )
+    # 匿名化：关闭按章分节页眉，避免章名暴露
+    base.chapter_section_break = False
+
+
+def _apply_custom_profile_defaults(base: ExportOptions) -> None:
+    """profile=blind 且未开 blind_mode：自定义配置，保留页眉/颜色/标题覆盖。"""
+    base.blind_mode = False
+    ts = base.table_style
+    if ts.header_fill is None:
+        ts.header_fill = _CUSTOM_HEADER_FILL
+    if ts.odd_row_fill is None:
+        ts.odd_row_fill = _CUSTOM_ODD_ROW_FILL
+    if ts.even_row_fill is None:
+        ts.even_row_fill = _CUSTOM_EVEN_ROW_FILL
+
+
 def resolve_export_options(body: ExportStartRequest | None) -> ExportOptions:
     """合并请求体、预设与兼容字段 blind_mode。"""
     req = body or ExportStartRequest()
     base = req.options.model_copy(deep=True) if req.options else ExportOptions()
 
-    if req.blind_mode or base.profile == ExportProfile.BLIND:
-        base.profile = ExportProfile.BLIND
-        base.blind_mode = True
-        # 暗标：去掉可识别页眉，统一宋体小字号，禁止彩色表头
-        base.header_text = None
-        base.header_background_key = None
-        base.font_cn = "宋体"
-        if base.body_font_size_pt > 12:
-            base.body_font_size_pt = 12
-        base.table_style = TableStyleOptions(
-            outer_border_pt=base.table_style.outer_border_pt,
-            inner_border_pt=base.table_style.inner_border_pt,
-            header_fill=None,
-            odd_row_fill=None,
-            even_row_fill=None,
-        )
-        base.heading_styles = HeadingStylesOptions(
-            h1=HeadingStyleOptions(font_cn="黑体", size_pt=14, align="left"),
-            h2=HeadingStyleOptions(font_cn="黑体", size_pt=12, align="left"),
-            h3=HeadingStyleOptions(font_cn="黑体", size_pt=12, align="left"),
-        )
-        # 暗标：不分章页眉（避免暴露结构外的标识时仍保留分节但不写章名）
-        base.chapter_section_break = False
+    # 仅显式 blind_mode（顶层或 options 内）触发遗留匿名化；profile=blind 单独不再强制
+    if req.blind_mode or base.blind_mode:
+        _apply_legacy_anonymize(base)
+    elif base.profile == ExportProfile.BLIND:
+        _apply_custom_profile_defaults(base)
     elif base.profile == ExportProfile.TABLE:
         base.include_static_toc = True
         if base.body_font_size_pt == 12:

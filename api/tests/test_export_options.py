@@ -21,23 +21,33 @@ def test_resolve_formal_defaults() -> None:
     assert opts.heading_styles.h1.align == "center"
 
 
-def test_resolve_forces_blind_when_profile_blind() -> None:
+def test_resolve_custom_profile_keeps_header_and_fills() -> None:
+    """profile=blind 且 blind_mode=false：自定义配置，不清页眉/表色。"""
     opts = resolve_export_options(
         ExportStartRequest(
             blind_mode=False,
-            options=ExportOptions(profile="blind", blind_mode=False, header_text="公司页眉"),
+            options=ExportOptions(
+                profile="blind",
+                blind_mode=False,
+                header_text="公司页眉",
+                table_style={
+                    "header_fill": "91ACE0",
+                    "odd_row_fill": "EDF1FA",
+                    "even_row_fill": "FFFFFF",
+                },
+            ),
         )
     )
-    assert opts.blind_mode is True
+    assert opts.blind_mode is False
     assert opts.profile == "blind"
-    assert opts.header_text is None
-    assert opts.table_style.header_fill is None
-    assert opts.table_style.odd_row_fill is None
-    assert opts.table_style.even_row_fill is None
+    assert opts.header_text == "公司页眉"
+    assert opts.table_style.header_fill == "91ACE0"
+    assert opts.table_style.odd_row_fill == "EDF1FA"
+    assert opts.table_style.even_row_fill == "FFFFFF"
 
 
-def test_options_from_payload_resolves_inconsistent_blind_flags() -> None:
-    # Worker 侧：options 写了 profile=blind 但 blind_mode=false 时仍应按暗标处理
+def test_options_from_payload_profile_blind_alone_not_anonymize() -> None:
+    # profile=blind 单独不再强制匿名化；缺省表色可补齐
     opts = options_from_payload(
         {
             "blind_mode": False,
@@ -45,22 +55,26 @@ def test_options_from_payload_resolves_inconsistent_blind_flags() -> None:
                 "profile": "blind",
                 "blind_mode": False,
                 "font_cn": "黑体",
-                "header_text": "应清除",
+                "header_text": "应保留",
                 "table_style": {"header_fill": "D9E2F3"},
             },
         }
     )
-    assert opts.blind_mode is True
+    assert opts.blind_mode is False
     assert opts.profile == "blind"
-    assert opts.font_cn == "宋体"
-    assert opts.header_text is None
-    assert opts.table_style.header_fill is None
+    assert opts.font_cn == "黑体"
+    assert opts.header_text == "应保留"
+    assert opts.table_style.header_fill == "D9E2F3"
+    assert opts.table_style.odd_row_fill == "EDF1FA"
+    assert opts.table_style.even_row_fill == "FFFFFF"
 
 
 def test_options_from_payload_top_level_blind_mode() -> None:
     opts = options_from_payload({"blind_mode": True})
     assert opts.blind_mode is True
     assert opts.profile == "blind"
+    assert opts.header_text is None
+    assert opts.table_style.header_fill is None
 
 
 def test_resolve_table_profile_sets_header_fill() -> None:

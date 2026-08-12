@@ -11,7 +11,7 @@ class ExportStatus(StrEnum):
 
 
 class ExportProfile(StrEnum):
-    """导出样式预设：普通明标 / 表格强化 / 暗标。"""
+    """导出样式预设：普通明标 / 表格强化 / 自定义配置（wire 值 blind）。"""
 
     NORMAL = "normal"
     TABLE = "table"

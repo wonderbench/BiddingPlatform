@@ -173,7 +173,7 @@ class ExportService:
     def get_prefs(self, user: User, project_id: str) -> ExportPrefsPublic:
         project = assert_project_access(self._db, user, project_id, write=False)
         stored = self._parse_options_json(project.export_prefs_json) or ExportOptions()
-        # 读出时再 resolve，保证暗标清色、标题缺省与导出路径一致
+        # 读出时再 resolve，保证 blind_mode 匿名化、标题缺省与导出路径一致
         options = resolve_export_options(
             ExportStartRequest(options=stored, blind_mode=stored.blind_mode)
         )

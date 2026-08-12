@@ -216,6 +216,7 @@ def _apply_body_paragraph_format(para, options: DocxExportOptions) -> None:
     pf.line_spacing = options.line_height
     pf.space_before = Pt(0)
     pf.space_after = Pt(0)
+    # 2 字符首行缩进：中文排版惯例约为字号×2（无独立 API 字段）
     pf.first_line_indent = Pt(options.body_font_size_pt * 2)
 
 
