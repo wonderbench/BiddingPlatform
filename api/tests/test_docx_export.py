@@ -510,6 +510,46 @@ def test_docx_table_cells_single_spacing_and_header_height() -> None:
     assert indent is None or float(indent.pt) == 0
 
 
+def test_docx_heading_styles_use_body_line_height() -> None:
+    """Heading1–3 与分册章题行距跟随 options.line_height（如 1.5）。"""
+    from docx.enum.text import WD_LINE_SPACING
+    from docx.oxml.ns import qn
+
+    from app.domains.export.split import promote_outline_levels
+    from app.integrations.docx_export import DocxExportOptions
+
+    sections = promote_outline_levels(
+        [
+            (1, "第一章", "章正文", "l1"),
+            (2, "第一节", "节正文", "l2"),
+            (3, "1.1 条目", "条正文", "l3"),
+        ]
+    )
+    doc = build_project_docx(
+        "测试项目",
+        sections,
+        options=DocxExportOptions(
+            include_static_toc=False,
+            cover_enabled=False,
+            chapter_section_break=False,
+            line_height=1.5,
+            heading_h1=("宋体", 16.0, "center"),
+            heading_h2=("宋体", 14.0, "left"),
+        ),
+    )
+    for name in ("Heading 1", "Heading 2", "Heading 3"):
+        st = doc.styles[name]
+        assert st.paragraph_format.line_spacing_rule == WD_LINE_SPACING.MULTIPLE
+        assert abs(float(st.paragraph_format.line_spacing) - 1.5) < 0.01
+        sp = st.element.find(qn("w:pPr")).find(qn("w:spacing"))
+        assert sp.get(qn("w:lineRule")) == "auto"
+        assert sp.get(qn("w:line")) == "360"  # 1.5 × 240
+
+    chapter = next(p for p in doc.paragraphs if p.text.strip() == "第一章")
+    assert chapter.paragraph_format.line_spacing_rule == WD_LINE_SPACING.MULTIPLE
+    assert abs(float(chapter.paragraph_format.line_spacing) - 1.5) < 0.01
+
+
 def test_docx_promoted_levels_l1_not_heading1() -> None:
     """分册提升后：原 L1→无大纲章题；原 L2→Heading1；原 L3→Heading2。"""
     from app.domains.export.split import promote_outline_levels
