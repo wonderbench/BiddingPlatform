@@ -539,6 +539,9 @@ def _add_md_heading(doc: Document, title: str, level: int, *, options: DocxExpor
     pf.alignment = _ALIGN_MAP.get(align, WD_ALIGN_PARAGRAPH.LEFT)
     if level >= 4:
         _apply_indented_block_format(para, options)
+    else:
+        pf.line_spacing_rule = WD_LINE_SPACING.MULTIPLE
+        pf.line_spacing = options.line_height
     _ensure_heading_keep(para)
 
 
@@ -718,11 +721,15 @@ def _apply_heading_level_style(
     font_en: str,
     size_pt: float,
     align: str,
+    *,
+    line_height: float = 1.5,
 ) -> None:
     _set_style_fonts(style, font_cn, font_en, size_pt, color_black=True)
     style.font.bold = True
     style.paragraph_format.alignment = _ALIGN_MAP.get(align, WD_ALIGN_PARAGRAPH.LEFT)
-    style.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
+    # 与参考稿一致：标题多倍行距跟随正文 line_height（自定义配置为 1.5）
+    style.paragraph_format.line_spacing_rule = WD_LINE_SPACING.MULTIPLE
+    style.paragraph_format.line_spacing = line_height
     # 段前/段后各 0.5 行 ≈ 0.5 × 字号
     half = Pt(size_pt * 0.5)
     style.paragraph_format.space_before = half
@@ -809,7 +816,12 @@ def _apply_document_styles(doc: Document, options: DocxExportOptions) -> None:
     ):
         if style_name in doc.styles:
             _apply_heading_level_style(
-                doc.styles[style_name], heading[0], font_en, heading[1], heading[2]
+                doc.styles[style_name],
+                heading[0],
+                font_en,
+                heading[1],
+                heading[2],
+                line_height=options.line_height,
             )
 
     # Title / H4+：黑色正式样式，避免主题蓝
@@ -841,7 +853,8 @@ def _add_front_matter_title(
     _set_run_fonts(run, font_cn, options.font_en, size_pt)
     pf = para.paragraph_format
     pf.alignment = _ALIGN_MAP.get(align, WD_ALIGN_PARAGRAPH.CENTER)
-    pf.line_spacing_rule = WD_LINE_SPACING.SINGLE
+    pf.line_spacing_rule = WD_LINE_SPACING.MULTIPLE
+    pf.line_spacing = options.line_height
     half = Pt(size_pt * 0.5)
     pf.space_before = half
     pf.space_after = half
@@ -982,7 +995,8 @@ def _add_document_chapter_title(
     _set_run_fonts(run, font_cn or options.font_cn, options.font_en, size_pt or 16.0)
     pf = para.paragraph_format
     pf.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    pf.line_spacing_rule = WD_LINE_SPACING.SINGLE
+    pf.line_spacing_rule = WD_LINE_SPACING.MULTIPLE
+    pf.line_spacing = options.line_height
     half = Pt((size_pt or 16.0) * 0.5)
     pf.space_before = half
     pf.space_after = half
