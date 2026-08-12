@@ -305,12 +305,14 @@ export function ExportSettingsPanel({
               >
                 <Switch
                   checked={options.include_static_toc !== false}
+                  disabled={options.split_by_l1 === true}
                   onChange={(include_static_toc) => onPatchOptions({ include_static_toc })}
                 />
               </Form.Item>
               <Form.Item label="评分响应索引">
                 <Switch
                   checked={options.include_score_index !== false}
+                  disabled={options.split_by_l1 === true}
                   onChange={(include_score_index) => onPatchOptions({ include_score_index })}
                 />
               </Form.Item>
@@ -355,8 +357,28 @@ export function ExportSettingsPanel({
                 <Form.Item label="按章分节">
                   <Switch
                     checked={options.chapter_section_break !== false}
-                    disabled={blind}
+                    disabled={blind || options.split_by_l1 === true}
                     onChange={(chapter_section_break) => onPatchOptions({ chapter_section_break })}
+                  />
+                </Form.Item>
+                <Form.Item
+                  label="按一级章分册"
+                  extra="每个一级章单独一本 DOCX；开启后关闭目录与评分索引"
+                >
+                  <Switch
+                    checked={options.split_by_l1 === true}
+                    onChange={(split_by_l1) =>
+                      onPatchOptions(
+                        split_by_l1
+                          ? {
+                              split_by_l1: true,
+                              include_static_toc: false,
+                              include_score_index: false,
+                              chapter_section_break: false,
+                            }
+                          : { split_by_l1: false },
+                      )
+                    }
                   />
                 </Form.Item>
                 <Form.Item label="页眉距边(mm)">

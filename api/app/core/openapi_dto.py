@@ -30,6 +30,7 @@ from app.domains.export.schemas import (
     ExportPrefsPublic,
     ExportPreflightPublic,
     ExportPublic,
+    ExportStartResponse,
 )
 from app.domains.images.schemas import (
     GalleryImagePublic,
@@ -95,6 +96,7 @@ PUBLIC_DTO_MODELS: tuple[type[BaseModel], ...] = (
     ExportListPublic,
     ExportPrefsPublic,
     ExportPreflightPublic,
+    ExportStartResponse,
     SourceFilePublic,
 )
 

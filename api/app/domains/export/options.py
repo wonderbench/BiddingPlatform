@@ -87,6 +87,9 @@ def _apply_custom_profile_defaults(base: ExportOptions) -> None:
         ts.odd_row_fill = _CUSTOM_ODD_ROW_FILL
     if ts.even_row_fill is None:
         ts.even_row_fill = _CUSTOM_EVEN_ROW_FILL
+    # 未显式指定时默认按一级章分册（与前端自定义预设对齐）
+    if "split_by_l1" not in base.model_fields_set:
+        base.split_by_l1 = True
 
 
 def resolve_export_options(body: ExportStartRequest | None) -> ExportOptions:
@@ -113,6 +116,11 @@ def resolve_export_options(body: ExportStartRequest | None) -> ExportOptions:
         base.blind_mode = False
 
     _fill_heading_defaults(base)
+    # 分册导出：强制关闭目录、评分索引与按章分节
+    if base.split_by_l1:
+        base.include_static_toc = False
+        base.include_score_index = False
+        base.chapter_section_break = False
     # 四边相等时回填兼容字段；不等则清空，避免再校验时用 margin_mm 覆盖异边距
     if (
         base.margin_top_mm

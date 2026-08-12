@@ -75,6 +75,8 @@ export interface ExportOptions {
   page_numbers?: boolean;
   paper_size?: ExportOptionsPaperSize;
   profile?: ExportProfile;
+  split_by_l1?: boolean;
+  split_chapter_title?: string | null;
   table_style?: TableStyleOptions;
   toc_leader?: ExportOptionsTocLeader;
   /**

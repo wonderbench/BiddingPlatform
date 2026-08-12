@@ -123,6 +123,71 @@ class ExportService:
         if image_issues and not allow_placeholder:
             raise ExportImageInvalidError(issues=image_issues)
 
+        if body and body.save_as_prefs:
+            self._save_project_prefs(project, options)
+
+        l1_nodes = [n for n in flat if int(n.level) == 1]
+        # 分册：每个 L1 一条 Export；无 L1 时回退单文件
+        if options.split_by_l1 and l1_nodes:
+            export_items: list[dict] = []
+            export_ids: list[str] = []
+            for l1 in l1_nodes:
+                export_id = str(uuid4())
+                per_opts = options.model_copy(deep=True)
+                per_opts.split_by_l1 = True
+                per_opts.split_chapter_title = (l1.title or "").strip() or None
+                self._exports.add(
+                    Export(
+                        id=export_id,
+                        project_id=project_id,
+                        status=ExportStatus.PENDING.value,
+                        options_json=json.dumps(
+                            per_opts.model_dump(mode="json"), ensure_ascii=False
+                        ),
+                    )
+                )
+                export_ids.append(export_id)
+                export_items.append(
+                    {
+                        "export_id": export_id,
+                        "l1_node_id": l1.id,
+                        "title": l1.title,
+                    }
+                )
+            first_id = export_ids[0]
+            job = self._jobs.create_job(
+                JobCreateInput(
+                    type=JobType.EXPORT_DOCX.value,
+                    project_id=project_id,
+                    user_id=user.id,
+                    payload={
+                        "export_id": first_id,
+                        "export_ids": export_items,
+                        "blind_mode": options.blind_mode,
+                        "options": options_to_payload(options),
+                        "allow_image_placeholder": allow_placeholder,
+                    },
+                )
+            )
+            self._db.commit()
+            from app.domains.admin.logging import record_activity
+
+            record_activity(
+                self._db,
+                action="export.start",
+                summary="启动 DOCX 分册导出",
+                actor_user_id=user.id,
+                actor_username=user.username,
+                resource_type="export",
+                resource_id=first_id,
+                project_id=project_id,
+                detail={"job_id": job.id, "export_ids": export_ids},
+            )
+            self._db.commit()
+            return ExportStartResponse(
+                job_id=job.id, export_id=first_id, export_ids=export_ids
+            )
+
         export_id = str(uuid4())
         export_row = Export(
             id=export_id,
@@ -132,9 +197,6 @@ class ExportService:
         )
         self._exports.add(export_row)
 
-        if body and body.save_as_prefs:
-            self._save_project_prefs(project, options)
-
         job = self._jobs.create_job(
             JobCreateInput(
                 type=JobType.EXPORT_DOCX.value,
@@ -142,6 +204,9 @@ class ExportService:
                 user_id=user.id,
                 payload={
                     "export_id": export_id,
+                    "export_ids": [
+                        {"export_id": export_id, "l1_node_id": None, "title": None}
+                    ],
                     "blind_mode": options.blind_mode,
                     "options": options_to_payload(options),
                     "allow_image_placeholder": allow_placeholder,
@@ -163,7 +228,9 @@ class ExportService:
             detail={"job_id": job.id},
         )
         self._db.commit()
-        return ExportStartResponse(job_id=job.id, export_id=export_id)
+        return ExportStartResponse(
+            job_id=job.id, export_id=export_id, export_ids=[export_id]
+        )
 
     def list_exports(self, user: User, project_id: str) -> ExportListPublic:
         assert_project_access(self._db, user, project_id, write=False)
@@ -337,7 +404,11 @@ class ExportService:
         path = Path(row.path)
         if not path.is_file():
             raise ExportNotReadyError("导出文件缺失，请重新导出")
-        filename = f"{project.title or '投标文件'}.docx"
+        options = self._parse_options_json(row.options_json)
+        if options and (options.split_chapter_title or "").strip():
+            filename = f"{options.split_chapter_title.strip()}.docx"
+        else:
+            filename = f"{project.title or '投标文件'}.docx"
         safe_name = "".join(c if c not in '\\/:*?"<>|' else "_" for c in filename)
         if not safe_name.lower().endswith(".docx"):
             safe_name += ".docx"

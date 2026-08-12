@@ -73,6 +73,8 @@ function baseOptions(
     image_frame_enabled: false,
     header_background_key: null,
     blind_mode: false,
+    split_by_l1: false,
+    split_chapter_title: null,
     ...extras,
   };
 }
@@ -97,7 +99,7 @@ export const PROFILE_META: Record<
   // wire 值仍为 blind；产品文案改为「自定义配置」
   blind: {
     title: '自定义配置',
-    desc: '异边距参考版式、宋体标题与表格配色，可继续微调',
+    desc: '异边距参考版式、按一级章分册、宋体标题与表格配色',
     defaults: baseOptions('blind', {
       blind_mode: false,
       line_height: 1.5,
@@ -106,7 +108,10 @@ export const PROFILE_META: Record<
       margin_bottom_mm: 25.4,
       margin_left_mm: 31.75,
       margin_right_mm: 31.75,
-      chapter_section_break: true,
+      split_by_l1: true,
+      include_static_toc: false,
+      include_score_index: false,
+      chapter_section_break: false,
       heading_styles: { ...CUSTOM_HEADING_STYLES },
       table_style: { ...CUSTOM_TABLE_STYLE },
     }),

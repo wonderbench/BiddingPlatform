@@ -102,3 +102,45 @@ def test_resolve_keeps_asymmetric_margins() -> None:
     assert opts.margin_top_mm == 20
     assert opts.margin_bottom_mm == 30
     assert opts.margin_mm is None
+
+
+def test_split_by_l1_forces_toc_score_and_section_off() -> None:
+    opts = resolve_export_options(
+        ExportStartRequest(
+            options=ExportOptions(
+                split_by_l1=True,
+                include_static_toc=True,
+                include_score_index=True,
+                chapter_section_break=True,
+            )
+        )
+    )
+    assert opts.split_by_l1 is True
+    assert opts.include_static_toc is False
+    assert opts.include_score_index is False
+    assert opts.chapter_section_break is False
+
+
+def test_custom_profile_defaults_split_by_l1() -> None:
+    opts = resolve_export_options(
+        ExportStartRequest(options=ExportOptions(profile="blind", blind_mode=False))
+    )
+    assert opts.split_by_l1 is True
+    assert opts.include_static_toc is False
+    assert opts.include_score_index is False
+    assert opts.chapter_section_break is False
+
+
+def test_custom_profile_can_disable_split_by_l1() -> None:
+    opts = resolve_export_options(
+        ExportStartRequest(
+            options=ExportOptions(
+                profile="blind",
+                blind_mode=False,
+                split_by_l1=False,
+                include_static_toc=True,
+            )
+        )
+    )
+    assert opts.split_by_l1 is False
+    assert opts.include_static_toc is True
