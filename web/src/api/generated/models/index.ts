@@ -82,6 +82,7 @@ export * from './exportPrefsUpdateRequest';
 export * from './exportProfile';
 export * from './exportPublic';
 export * from './exportStartRequest';
+export * from './exportStartResponse';
 export * from './formatExistingTocApiV1ProjectsProjectIdParseResultFormatExistingTocPost200';
 export * from './formatExistingTocRequest';
 export * from './galleryCreateRequest';

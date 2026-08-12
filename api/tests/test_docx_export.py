@@ -508,3 +508,69 @@ def test_docx_table_cells_single_spacing_and_header_height() -> None:
     assert cell_para.paragraph_format.line_spacing_rule == WD_LINE_SPACING.SINGLE
     indent = cell_para.paragraph_format.first_line_indent
     assert indent is None or float(indent.pt) == 0
+
+
+def test_docx_promoted_levels_l1_not_heading1() -> None:
+    """分册提升后：原 L1→无大纲章题；原 L2→Heading1；原 L3→Heading2。"""
+    from app.domains.export.split import promote_outline_levels
+    from app.integrations.docx_export import DocxExportOptions
+
+    sections = promote_outline_levels(
+        [
+            (1, "施工组织设计", "章正文", "l1"),
+            (2, "总体部署", "节正文", "l2"),
+            (3, "人员配置", "条正文", "l3"),
+        ]
+    )
+    doc = build_project_docx(
+        "测试项目",
+        sections,
+        options=DocxExportOptions(
+            include_static_toc=False,
+            cover_enabled=False,
+            chapter_section_break=False,
+            heading_h1=("宋体", 16.0, "center"),
+        ),
+    )
+    buf = BytesIO()
+    doc.save(buf)
+    with zipfile.ZipFile(buf) as zf:
+        xml = zf.read("word/document.xml").decode("utf-8")
+    assert xml.count('w:val="Heading1"') == 1
+    assert xml.count('w:val="Heading2"') == 1
+    assert "施工组织设计" in xml
+    assert "总体部署" in xml
+    # 章题居中段落，不应写成 Heading1
+    texts = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+    assert texts[0] == "施工组织设计"
+    assert doc.paragraphs[0].style.name not in ("Heading 1", "Heading1")
+
+
+def test_docx_body_subtitle_keeps_left_indent_not_caption() -> None:
+    """短行整段加粗按正文小标题：左对齐+首行缩进，非表题居中。"""
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Pt
+
+    from app.integrations.docx_export import DocxExportOptions
+
+    doc = build_project_docx(
+        "测试项目",
+        [
+            (
+                1,
+                "第一章",
+                "**质量目标**\n\n正文段落。\n\n**表 1 材料一览**\n\n| A | B |\n| --- | --- |\n| 1 | 2 |",
+                "n1",
+            )
+        ],
+        options=DocxExportOptions(include_static_toc=False, cover_enabled=False),
+    )
+    subtitle = next(p for p in doc.paragraphs if p.text.strip() == "质量目标")
+    assert subtitle.alignment in (None, WD_ALIGN_PARAGRAPH.LEFT, WD_ALIGN_PARAGRAPH.JUSTIFY)
+    assert subtitle.paragraph_format.first_line_indent == Pt(24)  # 12pt * 2
+    assert all(run.bold for run in subtitle.runs if run.text.strip())
+
+    caption = next(p for p in doc.paragraphs if "表 1 材料一览" in p.text)
+    assert caption.alignment == WD_ALIGN_PARAGRAPH.CENTER
+    indent = caption.paragraph_format.first_line_indent
+    assert indent is None or float(indent.pt) == 0

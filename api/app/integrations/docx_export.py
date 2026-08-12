@@ -247,6 +247,25 @@ def _is_table_caption_line(text: str) -> bool:
     return len(plain) <= 80
 
 
+def _is_body_subtitle_line(text: str) -> bool:
+    """短行整段加粗（**短标题**）：正文小标题，左对齐+首行缩进，非表题居中。"""
+    stripped = text.strip()
+    if (
+        not stripped.startswith("**")
+        or not stripped.endswith("**")
+        or len(stripped) <= 4
+        or stripped.count("**") != 2
+    ):
+        return False
+    plain = stripped[2:-2].strip()
+    if not plain or len(plain) > 40:
+        return False
+    # 表题走居中样式，不按正文小标题处理
+    if _is_table_caption_line(stripped):
+        return False
+    return True
+
+
 def _apply_table_caption_format(para, options: DocxExportOptions) -> None:
     """表题：居中、无缩进、正文行距（对齐参考格式1）。"""
     pf = para.paragraph_format
@@ -611,15 +630,23 @@ def _add_body_block(
 
         para = doc.add_paragraph()
         is_caption = len(para_lines) == 1 and _is_table_caption_line(para_lines[0])
+        is_subtitle = (
+            len(para_lines) == 1
+            and not is_caption
+            and _is_body_subtitle_line(para_lines[0])
+        )
         if is_caption:
             _apply_table_caption_format(para, options)
         else:
+            # 正文小标题与普通段：左对齐 + 首行缩进 2 字
             _apply_body_paragraph_format(para, options)
         for idx, pline in enumerate(para_lines):
             if idx > 0:
                 para.add_run().add_break(WD_BREAK.LINE)
-            # 表题：去掉外层 ** 后整段加粗，避免首行缩进+左对齐
-            line_text = _strip_outer_md_bold(pline) if is_caption else pline
+            # 表题/正文小标题：去掉外层 ** 后整段加粗
+            line_text = (
+                _strip_outer_md_bold(pline) if (is_caption or is_subtitle) else pline
+            )
             _add_inline_runs(
                 para,
                 line_text,
@@ -627,7 +654,7 @@ def _add_body_block(
                 font_en=options.font_en,
                 size_pt=options.body_font_size_pt,
             )
-        if is_caption:
+        if is_caption or is_subtitle:
             for run in para.runs:
                 run.bold = True
 
@@ -940,6 +967,30 @@ def _unpack_section(entry: tuple[Any, ...]) -> tuple[int, str, str | None, str |
     return int(level), str(title), content_md, None
 
 
+def _add_document_chapter_title(
+    doc: Document,
+    title: str,
+    *,
+    options: DocxExportOptions,
+):
+    """分册章题：居中加粗段落，使用 H1 字号/字体，但不设 Word 大纲级别。"""
+    para = doc.add_paragraph()
+    run = para.add_run(title)
+    run.bold = True
+    font_cn, size_pt, _align = options.heading_h1
+    # 章题固定居中；字号/字体跟随 heading_h1（自定义预设多为宋体 16）
+    _set_run_fonts(run, font_cn or options.font_cn, options.font_en, size_pt or 16.0)
+    pf = para.paragraph_format
+    pf.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    pf.line_spacing_rule = WD_LINE_SPACING.SINGLE
+    half = Pt((size_pt or 16.0) * 0.5)
+    pf.space_before = half
+    pf.space_after = half
+    pf.first_line_indent = Pt(0)
+    _ensure_heading_keep(para)
+    return para
+
+
 def _start_chapter_section(doc: Document, chapter_title: str, options: DocxExportOptions) -> None:
     """一级章另起一节：页眉=章名（暗标空），页脚链接前节以续页码。"""
     section = doc.add_section(WD_SECTION.NEW_PAGE)
@@ -1026,31 +1077,39 @@ def build_project_docx(
     started_body_section = False
     for entry in sections:
         level, title, content_md, node_id = _unpack_section(entry)
-        heading_level = min(max(level, 1), 9)
         heading_text = title.strip() or "未命名"
         if opts.blind_mode:
             heading_text = _sanitize_blind_text(heading_text)
 
-        if opts.chapter_section_break and heading_level == 1:
-            if started_body_section or front_matter:
-                _start_chapter_section(doc, heading_text, opts)
-            else:
-                _write_section_header(
-                    doc.sections[0], heading_text, opts, link_previous=False
-                )
+        # level==0：分册提升后的原 L1，写文档章题（无大纲）；其余按提升后级别写 Heading
+        if level <= 0:
+            heading_para = _add_document_chapter_title(
+                doc, heading_text, options=opts
+            )
             started_body_section = True
-        elif heading_level == 1:
-            started_body_section = True
-
-        if heading_level <= 3:
-            heading_para = doc.add_heading(heading_text, level=heading_level)
         else:
-            heading_para = doc.add_paragraph()
-            run = heading_para.add_run(heading_text)
-            run.bold = True
-            _set_run_fonts(run, "黑体", opts.font_en, opts.body_font_size_pt)
+            heading_level = min(max(level, 1), 9)
+            if opts.chapter_section_break and heading_level == 1:
+                if started_body_section or front_matter:
+                    _start_chapter_section(doc, heading_text, opts)
+                else:
+                    _write_section_header(
+                        doc.sections[0], heading_text, opts, link_previous=False
+                    )
+                started_body_section = True
+            elif heading_level == 1:
+                started_body_section = True
+
+            if heading_level <= 3:
+                heading_para = doc.add_heading(heading_text, level=heading_level)
+            else:
+                heading_para = doc.add_paragraph()
+                run = heading_para.add_run(heading_text)
+                run.bold = True
+                _set_run_fonts(run, "黑体", opts.font_en, opts.body_font_size_pt)
+                _ensure_heading_keep(heading_para)
             _ensure_heading_keep(heading_para)
-        _ensure_heading_keep(heading_para)
+
         if node_id:
             _add_bookmark_to_paragraph(heading_para, _outline_bookmark_name(node_id))
         if content_md:

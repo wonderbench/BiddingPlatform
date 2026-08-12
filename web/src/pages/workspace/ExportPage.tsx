@@ -171,7 +171,11 @@ export function ExportPage() {
           throw err;
         }
       }
-      const { export_id: exportId, job_id: jobId } = await startProjectExport(id, {
+      const {
+        export_id: exportId,
+        job_id: jobId,
+        export_ids: exportIds,
+      } = await startProjectExport(id, {
         options,
         blind_mode: Boolean(options.blind_mode),
         save_as_prefs: saveAsPrefs,
@@ -188,7 +192,12 @@ export function ExportPage() {
         message.error(result.error || '导出失败');
         return;
       }
-      message.success('导出完成，可点击下载');
+      const fileCount = exportIds && exportIds.length > 1 ? exportIds.length : 1;
+      message.success(
+        fileCount > 1
+          ? `导出完成，共 ${fileCount} 个分册，可在历史中分别下载`
+          : '导出完成，可点击下载',
+      );
       const list = await listProjectExports(id);
       setHistory(list.items);
       const gate = await getExportPreflight(id);

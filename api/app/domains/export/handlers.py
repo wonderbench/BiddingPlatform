@@ -16,6 +16,11 @@ from app.domains.export.models import Export
 from app.domains.export.options import options_from_payload
 from app.domains.export.score_index import build_score_index_rows, load_scores_from_parse_row
 from app.domains.export.service import ExportService
+from app.domains.export.split import (
+    Section,
+    filter_sections_for_l1,
+    promote_outline_levels,
+)
 from app.domains.images.access import assert_gallery_image_access
 from app.domains.images.errors import GalleryImageNotFoundError, GalleryNotFoundError
 from app.domains.images.refs import GALLERY_FILE_RE
@@ -110,6 +115,24 @@ def _to_docx_options(payload: dict) -> DocxExportOptions:
     )
 
 
+def _parse_export_items(payload: dict) -> list[dict]:
+    """兼容旧 Job（仅 export_id）与新分册 payload（export_ids 列表）。"""
+    raw = payload.get("export_ids")
+    if isinstance(raw, list) and raw:
+        items: list[dict] = []
+        for entry in raw:
+            if isinstance(entry, dict) and entry.get("export_id"):
+                items.append(entry)
+            elif isinstance(entry, str) and entry:
+                items.append({"export_id": entry, "l1_node_id": None, "title": None})
+        if items:
+            return items
+    export_id = payload.get("export_id")
+    if not export_id:
+        return []
+    return [{"export_id": export_id, "l1_node_id": None, "title": None}]
+
+
 def handle_export_docx(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     from app.domains.jobs.fencing import resume_formal_result
 
@@ -125,28 +148,33 @@ def handle_export_docx(db: Session, job: Job, claim: ExecutionClaim) -> dict:
         raise ExportJobError("Job 缺少 user_id")
 
     payload = json.loads(job.payload_json or "{}")
-    export_id = payload.get("export_id")
-    if not export_id:
+    export_items = _parse_export_items(payload)
+    if not export_items:
         raise ExportJobError("Job 缺少 export_id")
 
-    export_row = db.get(Export, export_id)
-    if export_row is None:
-        raise ExportJobError("导出记录不存在")
-
-    export_row.status = ExportStatus.RUNNING.value
-    export_row.error = None
+    export_rows: list[Export] = []
+    for item in export_items:
+        row = db.get(Export, item["export_id"])
+        if row is None:
+            raise ExportJobError("导出记录不存在")
+        row.status = ExportStatus.RUNNING.value
+        row.error = None
+        export_rows.append(row)
     db.commit()
 
+    primary = export_rows[0]
     try:
         project = db.get(Project, project_id)
         if project is None:
-            _fail_export(export_row, "项目不存在")
+            for row in export_rows:
+                _fail_export(row, "项目不存在")
             db.commit()
             raise ExportJobError("项目不存在")
 
         flat = OutlineRepository(db).list_flat(project_id)
         if not flat:
-            _fail_export(export_row, "目录为空，无法导出")
+            for row in export_rows:
+                _fail_export(row, "目录为空，无法导出")
             db.commit()
             raise ExportJobError("目录为空，无法导出")
 
@@ -154,13 +182,15 @@ def handle_export_docx(db: Session, job: Job, claim: ExecutionClaim) -> dict:
         by_outline = {c.outline_node_id: c for c in chapters}
         has_content = any((c.content_md or "").strip() for c in chapters)
         if not has_content:
-            _fail_export(export_row, "没有可导出的章节正文")
+            for row in export_rows:
+                _fail_export(row, "没有可导出的章节正文")
             db.commit()
             raise ExportJobError("没有可导出的章节正文")
 
+        resolved = options_from_payload(payload)
         docx_options = _to_docx_options(payload)
 
-        sections: list[tuple[int, str, str | None, str]] = []
+        sections: list[Section] = []
         for node in flat:
             chapter = by_outline.get(node.id)
             content: str | None = None
@@ -182,21 +212,45 @@ def handle_export_docx(db: Session, job: Job, claim: ExecutionClaim) -> dict:
 
         actor = db.get(User, user_id)
         if actor is None:
-            _fail_export(export_row, "导出用户不存在")
+            for row in export_rows:
+                _fail_export(row, "导出用户不存在")
             db.commit()
             raise ExportJobError("导出用户不存在")
 
         files_root = Path(get_settings().FILES_ROOT)
-        doc = build_project_docx(
-            project.title,
-            sections,
-            blind_mode=docx_options.blind_mode,
-            score_index_rows=score_index_rows,
-            resolve_image=_make_gallery_image_resolver(db, files_root, actor),
-            options=docx_options,
+        resolve_image = _make_gallery_image_resolver(db, files_root, actor)
+        split_mode = bool(resolved.split_by_l1) and any(
+            item.get("l1_node_id") for item in export_items
         )
-        out_path = ExportService.export_file_path(project_id, export_id)
-        save_docx(doc, out_path)
+
+        paths: list[str] = []
+        for item, export_row in zip(export_items, export_rows, strict=True):
+            l1_id = item.get("l1_node_id")
+            if split_mode and l1_id:
+                sub = filter_sections_for_l1(sections, str(l1_id))
+                if not sub:
+                    _fail_export(export_row, f"未找到一级章节点 {l1_id}")
+                    db.commit()
+                    raise ExportJobError(f"未找到一级章节点 {l1_id}")
+                use_sections = promote_outline_levels(sub)
+                # 分册：关闭评分索引（resolve 已关；双保险）
+                score_rows = None
+            else:
+                use_sections = sections
+                score_rows = score_index_rows
+
+            doc = build_project_docx(
+                project.title,
+                use_sections,
+                blind_mode=docx_options.blind_mode,
+                score_index_rows=score_rows,
+                resolve_image=resolve_image,
+                options=docx_options,
+            )
+            out_path = ExportService.export_file_path(project_id, export_row.id)
+            save_docx(doc, out_path)
+            paths.append(str(out_path))
+            export_row.path = str(out_path)
 
         # 文件落盘后、正式 Export 写回前 CAS；失败不改共享 Export 记录
         try:
@@ -205,27 +259,44 @@ def handle_export_docx(db: Session, job: Job, claim: ExecutionClaim) -> dict:
             db.rollback()
             raise ExportJobError(exc.message) from exc
 
-        export_row.path = str(out_path)
-        export_row.status = ExportStatus.SUCCEEDED.value
-        # 回写规范化后的 options，便于历史列表展示
-        export_row.options_json = json.dumps(
-            options_from_payload(payload).model_dump(mode="json"),
-            ensure_ascii=False,
-        )
+        for item, export_row in zip(export_items, export_rows, strict=True):
+            export_row.status = ExportStatus.SUCCEEDED.value
+            per_opts = resolved.model_copy(deep=True)
+            if item.get("title"):
+                per_opts.split_chapter_title = str(item["title"])
+            if item.get("l1_node_id"):
+                per_opts.split_by_l1 = True
+            export_row.options_json = json.dumps(
+                per_opts.model_dump(mode="json"),
+                ensure_ascii=False,
+            )
+
         from app.domains.jobs.fencing import write_publication_receipt
 
         write_publication_receipt(
             job,
             claim,
             phase="export_committed",
-            extra={"export_id": export_id, "path": str(out_path)},
+            extra={
+                "export_id": primary.id,
+                "export_ids": [r.id for r in export_rows],
+                "path": paths[0] if paths else None,
+                "paths": paths,
+            },
         )
         db.commit()
 
-        logger.info("export_docx succeeded project=%s export=%s path=%s", project_id, export_id, out_path)
+        logger.info(
+            "export_docx succeeded project=%s exports=%s paths=%s",
+            project_id,
+            [r.id for r in export_rows],
+            paths,
+        )
         return {
-            "export_id": export_id,
-            "path": str(out_path),
+            "export_id": primary.id,
+            "export_ids": [r.id for r in export_rows],
+            "path": paths[0] if paths else None,
+            "paths": paths,
             "formal_published": True,
             "publish_phase": "export_committed",
         }
@@ -239,7 +310,8 @@ def handle_export_docx(db: Session, job: Job, claim: ExecutionClaim) -> dict:
         msg = f"{type(exc).__name__}: {exc}"
         try:
             require_publish(db, job, claim)
-            _fail_export(export_row, msg)
+            for row in export_rows:
+                _fail_export(row, msg)
             db.commit()
         except LeaseLostError:
             db.rollback()

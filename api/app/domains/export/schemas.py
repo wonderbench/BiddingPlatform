@@ -93,6 +93,10 @@ class ExportOptions(BaseModel):
     cover_enabled: bool = False
     # 后置：图片画框（本期引擎忽略）
     image_frame_enabled: bool = False
+    # 按平台 level=1 章各出一本 DOCX；开启时 resolve 会关闭目录/评分索引/按章分节
+    split_by_l1: bool = False
+    # 分册下载文件名标签（单册 L1 标题）；仅分册写入 options_json
+    split_chapter_title: str | None = Field(default=None, max_length=200)
 
     @model_validator(mode="after")
     def _expand_legacy_margin(self) -> "ExportOptions":
@@ -119,7 +123,10 @@ class ExportStartRequest(BaseModel):
 
 class ExportStartResponse(BaseModel):
     job_id: str
+    # 兼容：单文件或分册时的第一本
     export_id: str
+    # 本次创建的全部导出记录（分册时多本）
+    export_ids: list[str] = Field(default_factory=list)
 
 
 class ExportPublic(BaseModel):

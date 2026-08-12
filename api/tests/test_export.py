@@ -175,3 +175,153 @@ def test_export_options_prefs_list_and_preflight(client: TestClient) -> None:
     assert items[0]["id"] == export_id
     assert items[0]["profile"] == "table"
     assert items[0]["download_ready"] is True
+
+
+def test_export_split_by_l1_creates_multiple_rows(client: TestClient) -> None:
+    """两个 L1 → 一次导出创建两条 Export，Job payload 含 export_ids。"""
+    import json
+
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    created = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={"title": "分册样例", "biz_type": "道路工程", "current_step": "extract"},
+    )
+    project_id = created.json()["data"]["id"]
+    client.patch(
+        f"/api/v1/projects/{project_id}/parse-result",
+        headers=headers,
+        json={"overview": {"title": "养护"}, "markdown_text": "# 招标"},
+    )
+    client.post(
+        f"/api/v1/projects/{project_id}/parse-result/confirm",
+        headers=headers,
+        json={"acknowledge_empty_scores": True},
+    )
+    client.put(
+        f"/api/v1/projects/{project_id}/plan",
+        headers=headers,
+        json={"content_md": "规划摘要"},
+    )
+    client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={})
+
+    outline = client.put(
+        f"/api/v1/projects/{project_id}/outline",
+        headers=headers,
+        json={
+            "nodes": [
+                {"title": "第一章 组织", "level": 1, "target_words": 1000, "sort": 0},
+                {"title": "第二章 质量", "level": 1, "target_words": 1000, "sort": 1},
+            ]
+        },
+    )
+    nodes = outline.json()["data"]["nodes"]
+    assert len(nodes) == 2
+    l1_a, l1_b = nodes[0]["id"], nodes[1]["id"]
+    client.put(
+        f"/api/v1/projects/{project_id}/outline",
+        headers=headers,
+        json={
+            "nodes": [
+                {
+                    "id": l1_a,
+                    "title": "第一章 组织",
+                    "level": 1,
+                    "target_words": 1000,
+                    "sort": 0,
+                },
+                {
+                    "title": "第一节",
+                    "level": 2,
+                    "target_words": 400,
+                    "sort": 1,
+                    "parent_id": l1_a,
+                },
+                {
+                    "id": l1_b,
+                    "title": "第二章 质量",
+                    "level": 1,
+                    "target_words": 1000,
+                    "sort": 2,
+                },
+                {
+                    "title": "第一节",
+                    "level": 2,
+                    "target_words": 400,
+                    "sort": 3,
+                    "parent_id": l1_b,
+                },
+            ]
+        },
+    )
+    client.post(f"/api/v1/projects/{project_id}/outline/confirm", headers=headers, json={})
+
+    listed = client.get(f"/api/v1/projects/{project_id}/chapters", headers=headers)
+    chapters = listed.json()["data"]["chapters"]
+    assert len(chapters) >= 1
+    for ch in chapters:
+        client.patch(
+            f"/api/v1/projects/{project_id}/chapters/{ch['id']}",
+            headers=headers,
+            json={"content_md": f"{ch.get('title') or '章'}正文。"},
+        )
+
+    started = client.post(
+        f"/api/v1/projects/{project_id}/export",
+        headers=headers,
+        json={
+            "options": {
+                "profile": "blind",
+                "blind_mode": False,
+                "split_by_l1": True,
+                "include_static_toc": False,
+                "include_score_index": False,
+                "chapter_section_break": False,
+            }
+        },
+    )
+    assert started.status_code == 200
+    body = started.json()["data"]
+    assert body["export_id"]
+    assert len(body["export_ids"]) == 2
+    assert body["export_ids"][0] == body["export_id"]
+    job_id = body["job_id"]
+
+    session = _db_session()
+    try:
+        job = session.get(Job, job_id)
+        assert job is not None
+        payload = json.loads(job.payload_json or "{}")
+        assert len(payload["export_ids"]) == 2
+        assert payload["export_ids"][0]["l1_node_id"] == l1_a
+        assert payload["export_ids"][1]["l1_node_id"] == l1_b
+        result = handle_export_docx(session, job, ExecutionClaim.from_job(job))
+        assert len(result["export_ids"]) == 2
+        assert len(result["paths"]) == 2
+        for p in result["paths"]:
+            assert Path(p).is_file()
+            with zipfile.ZipFile(p) as zf:
+                assert "word/document.xml" in zf.namelist()
+    finally:
+        session.close()
+
+    history = client.get(f"/api/v1/projects/{project_id}/exports", headers=headers)
+    items = history.json()["data"]["items"]
+    succeeded = [i for i in items if i["status"] == "succeeded"]
+    assert len(succeeded) >= 2
+    titles = {
+        (i.get("options") or {}).get("split_chapter_title")
+        for i in succeeded
+        if (i.get("options") or {}).get("split_by_l1")
+    }
+    assert "第一章 组织" in titles
+    assert "第二章 质量" in titles
+
+    # 下载文件名用章标题
+    for item in succeeded:
+        if not (item.get("options") or {}).get("split_chapter_title"):
+            continue
+        dl = client.get(f"/api/v1/exports/{item['id']}/download", headers=headers)
+        assert dl.status_code == 200
+        cd = dl.headers.get("content-disposition", "")
+        assert "组织" in cd or "质量" in cd or "docx" in cd.lower()

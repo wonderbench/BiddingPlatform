@@ -1296,6 +1296,7 @@ export type { ExportProfile };
 export type ExportStartResult = {
   job_id: string;
   export_id: string;
+  export_ids?: string[];
 };
 
 export function startProjectExport(

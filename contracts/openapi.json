@@ -1336,6 +1336,23 @@
             "$ref": "#/components/schemas/ExportProfile",
             "default": "normal"
           },
+          "split_by_l1": {
+            "default": false,
+            "title": "Split By L1",
+            "type": "boolean"
+          },
+          "split_chapter_title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split Chapter Title"
+          },
           "table_style": {
             "$ref": "#/components/schemas/TableStyleOptions"
           },
@@ -1546,6 +1563,31 @@
           }
         },
         "title": "ExportStartRequest",
+        "type": "object"
+      },
+      "ExportStartResponse": {
+        "properties": {
+          "export_id": {
+            "title": "Export Id",
+            "type": "string"
+          },
+          "export_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Export Ids",
+            "type": "array"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "export_id"
+        ],
+        "title": "ExportStartResponse",
         "type": "object"
       },
       "FormatExistingTocRequest": {
