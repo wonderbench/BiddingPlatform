@@ -70,23 +70,13 @@ export function ExportPage() {
       const defaults = PROFILE_META[next].defaults;
       return {
         ...defaults,
-        // 切换预设时保留用户已调的边距/行距/页码/目录等
-        margin_top_mm: prev.margin_top_mm ?? defaults.margin_top_mm,
-        margin_bottom_mm: prev.margin_bottom_mm ?? defaults.margin_bottom_mm,
-        margin_left_mm: prev.margin_left_mm ?? defaults.margin_left_mm,
-        margin_right_mm: prev.margin_right_mm ?? defaults.margin_right_mm,
-        margin_mm: prev.margin_mm ?? defaults.margin_mm,
-        line_height: prev.line_height ?? defaults.line_height,
+        // 边距/行距/标题/表色跟预设走；仅保留页码与目录类偏好
         page_numbers: prev.page_numbers ?? true,
         page_number_align: prev.page_number_align ?? defaults.page_number_align,
         page_number_format: prev.page_number_format ?? defaults.page_number_format,
         toc_max_level: prev.toc_max_level ?? defaults.toc_max_level,
         toc_leader: prev.toc_leader ?? defaults.toc_leader,
-        include_static_toc:
-          next === 'blind'
-            ? PROFILE_META.blind.defaults.include_static_toc
-            : (prev.include_static_toc ?? true),
-        header_text: next === 'blind' ? null : prev.header_text,
+        include_static_toc: prev.include_static_toc ?? defaults.include_static_toc,
       };
     });
   }, []);
@@ -183,7 +173,7 @@ export function ExportPage() {
       }
       const { export_id: exportId, job_id: jobId } = await startProjectExport(id, {
         options,
-        blind_mode: Boolean(options.blind_mode || options.profile === 'blind'),
+        blind_mode: Boolean(options.blind_mode),
         save_as_prefs: saveAsPrefs,
         allow_image_placeholder: allowImagePlaceholder && hasImageIssues,
       });

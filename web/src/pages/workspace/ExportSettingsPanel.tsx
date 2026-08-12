@@ -107,7 +107,8 @@ export function ExportSettingsPanel({
   onRetryPreflight,
 }: Props) {
   const [segment, setSegment] = useState<SegmentKey>('body');
-  const blind = profile === 'blind';
+  // 仅显式盲评/匿名化开关锁定字段；profile=blind 现为「自定义配置」可编辑
+  const blind = options.blind_mode === true;
   const imageIssues = preflight?.image_issues ?? [];
   const hasImageIssues = imageIssues.length > 0;
   const baseReady =
