@@ -11,10 +11,11 @@ from typing import Any
 
 from docx import Document
 from docx.enum.section import WD_SECTION
+from docx.enum.table import WD_ROW_HEIGHT_RULE, WD_CELL_VERTICAL_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK, WD_LINE_SPACING
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Inches, Mm, Pt, RGBColor, Twips
+from docx.shared import Cm, Inches, Mm, Pt, RGBColor, Twips
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +26,10 @@ _INLINE_RE = re.compile(r"(\*\*[^*]+\*\*|\*[^*]+\*)")
 _IMAGE_LINE_RE = re.compile(r"^!\[([^\]]*)\]\(([^)\s]+)\)\s*$")
 _TABLE_ROW_RE = re.compile(r"^\|(.+)\|\s*$")
 _TABLE_SEP_RE = re.compile(r"^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$")
+# 表题：表1 / 表 1 后接空格与标题；可带外层 **加粗**
+_TABLE_CAPTION_RE = re.compile(r"^表\s*\d+\s+\S")
+# 参考格式：表头行高至少 1.0cm
+_TABLE_HEADER_ROW_HEIGHT_CM = 1.0
 _BLIND_ORG_RE = re.compile(
     r"[\u4e00-\u9fff]{2,20}(?:有限公司|股份有限公司|有限责任公司|集团公司|集团)"
 )
@@ -220,6 +225,57 @@ def _apply_body_paragraph_format(para, options: DocxExportOptions) -> None:
     pf.first_line_indent = Pt(options.body_font_size_pt * 2)
 
 
+def _strip_outer_md_bold(text: str) -> str:
+    """去掉整段外层 **…**，便于识别表题。"""
+    stripped = text.strip()
+    if (
+        stripped.startswith("**")
+        and stripped.endswith("**")
+        and len(stripped) > 4
+        and stripped.count("**") == 2
+    ):
+        return stripped[2:-2].strip()
+    return stripped
+
+
+def _is_table_caption_line(text: str) -> bool:
+    """是否为表题行（表N + 标题）；排除正文里顺带提到「表1」的长句。"""
+    plain = _strip_outer_md_bold(text)
+    if not _TABLE_CAPTION_RE.match(plain):
+        return False
+    # 表题通常较短；过长更像正文叙述
+    return len(plain) <= 80
+
+
+def _apply_table_caption_format(para, options: DocxExportOptions) -> None:
+    """表题：居中、无缩进、正文行距（对齐参考格式1）。"""
+    pf = para.paragraph_format
+    pf.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    pf.line_spacing_rule = WD_LINE_SPACING.MULTIPLE
+    pf.line_spacing = options.line_height
+    pf.space_before = Pt(0)
+    pf.space_after = Pt(0)
+    pf.first_line_indent = Pt(0)
+    pf.left_indent = Pt(0)
+
+
+def _apply_table_cell_paragraph_format(para) -> None:
+    """表格单元格：居中、单倍行距、无缩进。"""
+    pf = para.paragraph_format
+    pf.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    pf.line_spacing_rule = WD_LINE_SPACING.SINGLE
+    pf.space_before = Pt(0)
+    pf.space_after = Pt(0)
+    pf.first_line_indent = Pt(0)
+    pf.left_indent = Pt(0)
+
+
+def _set_header_row_height(row, height_cm: float = _TABLE_HEADER_ROW_HEIGHT_CM) -> None:
+    """表头行高：至少 height_cm（参考格式默认 1.0cm）。"""
+    row.height = Cm(height_cm)
+    row.height_rule = WD_ROW_HEIGHT_RULE.AT_LEAST
+
+
 def _apply_indented_block_format(para, options: DocxExportOptions) -> None:
     """列表项与四级以下小标题共用：左缩进、无首行缩进、正文行距。"""
     pf = para.paragraph_format
@@ -405,7 +461,9 @@ def _add_markdown_table(
             text = row[c_idx] if c_idx < len(row) else ""
             cell = table.rows[r_idx].cells[c_idx]
             cell.text = ""
+            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
             para = cell.paragraphs[0]
+            _apply_table_cell_paragraph_format(para)
             _add_inline_runs(
                 para,
                 text,
@@ -426,6 +484,7 @@ def _add_markdown_table(
             if r_idx == 0:
                 for run in para.runs:
                     run.bold = True
+    _set_header_row_height(table.rows[0])
     _set_repeat_header_row(table.rows[0])
 
 
@@ -551,17 +610,26 @@ def _add_body_block(
             i += 1
 
         para = doc.add_paragraph()
-        _apply_body_paragraph_format(para, options)
+        is_caption = len(para_lines) == 1 and _is_table_caption_line(para_lines[0])
+        if is_caption:
+            _apply_table_caption_format(para, options)
+        else:
+            _apply_body_paragraph_format(para, options)
         for idx, pline in enumerate(para_lines):
             if idx > 0:
                 para.add_run().add_break(WD_BREAK.LINE)
+            # 表题：去掉外层 ** 后整段加粗，避免首行缩进+左对齐
+            line_text = _strip_outer_md_bold(pline) if is_caption else pline
             _add_inline_runs(
                 para,
-                pline,
+                line_text,
                 font_cn=options.font_cn,
                 font_en=options.font_en,
                 size_pt=options.body_font_size_pt,
             )
+        if is_caption:
+            for run in para.runs:
+                run.bold = True
 
 
 def _add_body_paragraphs(
