@@ -453,3 +453,58 @@ def test_docx_markdown_table_writes_tbl_grid() -> None:
         xml = zf.read("word/document.xml").decode("utf-8")
     assert "w:tblGrid" in xml
     assert 'w:type="fixed"' in xml or "w:tblLayout" in xml
+
+
+def test_docx_table_caption_centered_no_indent() -> None:
+    """表题居中、无首行缩进；正文提及「表1」不误判。"""
+    from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
+
+    from app.integrations.docx_export import DocxExportOptions
+
+    body = (
+        "正文说明见表1相关要求。\n\n"
+        "**表1 道路检测范围一览**\n\n"
+        "| 列A | 列B |\n| --- | --- |\n| 甲 | 乙 |"
+    )
+    doc = build_project_docx(
+        "测试项目",
+        [(1, "第一章", body, "n1")],
+        options=DocxExportOptions(include_static_toc=False, cover_enabled=False),
+    )
+    caption = next(p for p in doc.paragraphs if "表1 道路检测范围一览" in p.text)
+    assert caption.alignment == WD_ALIGN_PARAGRAPH.CENTER
+    assert caption.paragraph_format.first_line_indent == 0 or (
+        caption.paragraph_format.first_line_indent is not None
+        and float(caption.paragraph_format.first_line_indent.pt) == 0
+    )
+    assert all(run.bold for run in caption.runs if run.text.strip())
+
+    narrative = next(p for p in doc.paragraphs if "正文说明见表1" in p.text)
+    assert narrative.alignment != WD_ALIGN_PARAGRAPH.CENTER
+    assert narrative.paragraph_format.line_spacing_rule == WD_LINE_SPACING.MULTIPLE
+
+
+def test_docx_table_cells_single_spacing_and_header_height() -> None:
+    """表格单元格居中单倍无缩进；表头行高至少 1.0cm。"""
+    from docx.enum.table import WD_ROW_HEIGHT_RULE
+    from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
+
+    from app.integrations.docx_export import DocxExportOptions
+
+    body = "| 列A | 列B |\n| --- | --- |\n| 甲 | 乙 |"
+    doc = build_project_docx(
+        "测试项目",
+        [(1, "第一章", body, "n1")],
+        options=DocxExportOptions(include_static_toc=False, cover_enabled=False),
+    )
+    assert len(doc.tables) >= 1
+    table = doc.tables[-1]
+    header = table.rows[0]
+    assert abs(float(header.height.cm) - 1.0) < 0.05
+    assert header.height_rule == WD_ROW_HEIGHT_RULE.AT_LEAST
+
+    cell_para = table.rows[1].cells[0].paragraphs[0]
+    assert cell_para.alignment == WD_ALIGN_PARAGRAPH.CENTER
+    assert cell_para.paragraph_format.line_spacing_rule == WD_LINE_SPACING.SINGLE
+    indent = cell_para.paragraph_format.first_line_indent
+    assert indent is None or float(indent.pt) == 0
