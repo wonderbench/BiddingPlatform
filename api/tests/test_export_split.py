@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from app.domains.export.split import (
+    apply_promoted_heading_numbers,
+    cn_numeral,
     filter_sections_for_l1,
     promote_outline_levels,
     split_sections_by_l1,
+    strip_heading_number_prefix,
 )
 
 
@@ -38,3 +41,34 @@ def test_filter_and_promote_levels() -> None:
     assert [s[0] for s in promoted] == [0, 1, 2, 3]
     assert promoted[0][1] == "章甲"
     assert filter_sections_for_l1(sections, "missing") == []
+
+
+def test_cn_numeral_and_strip_prefix() -> None:
+    assert cn_numeral(1) == "一"
+    assert cn_numeral(10) == "十"
+    assert cn_numeral(12) == "十二"
+    assert cn_numeral(20) == "二十"
+    assert strip_heading_number_prefix("（一）检测工作程序") == "检测工作程序"
+    assert strip_heading_number_prefix("1. 检测范围界定") == "检测范围界定"
+    assert strip_heading_number_prefix("检测范围界定") == "检测范围界定"
+
+
+def test_apply_promoted_heading_numbers() -> None:
+    promoted = promote_outline_levels(
+        [
+            (1, "一、检测工作的程序与方法", None, "l1"),
+            (2, "（一）检测工作程序", None, "l2a"),
+            (3, "检测范围界定与各方工作界面划分", None, "l3a"),
+            (3, "检测依据梳理与技术标准适用确认", None, "l3b"),
+            (2, "（二）检测工作方法", None, "l2b"),
+            (3, "现场检测组织", None, "l3c"),
+        ]
+    )
+    numbered = apply_promoted_heading_numbers(promoted)
+    titles = [s[1] for s in numbered]
+    assert titles[0] == "一、检测工作的程序与方法"
+    assert titles[1] == "第一节 检测工作程序"
+    assert titles[2] == "一、 检测范围界定与各方工作界面划分"
+    assert titles[3] == "二、 检测依据梳理与技术标准适用确认"
+    assert titles[4] == "第二节 检测工作方法"
+    assert titles[5] == "一、 现场检测组织"

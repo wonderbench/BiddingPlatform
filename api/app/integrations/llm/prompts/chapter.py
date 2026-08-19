@@ -24,7 +24,9 @@ from app.integrations.llm.prompts.industry import (
 
 # 单次正文目标硬上限（字符）；更高档位应拆分叶子，禁止一次超长请求
 CHAPTER_SINGLE_REQUEST_CHAR_CAP = 3600
-CHAPTER_PROVIDER_MAX_TOKENS = 8192
+# 推理模型（如 deepseek-v4-flash）reasoning_tokens 也消耗 max_tokens，
+# 需预留推理空间；非推理模型不受影响（输出不超过 content 所需）
+CHAPTER_PROVIDER_MAX_TOKENS = 16384
 
 WriteAssistField = Literal["direction", "require"]
 TextTransformAction = Literal["expand", "shrink", "rewrite", "summarize_table"]
@@ -401,23 +403,168 @@ CHAPTER_IMAGE_KEYWORDS_V2 = PromptSpec(
     industry_mode="none",
 )
 
+
+
+# ─── chapter.write v7 / chapter.rewrite v6（写作模型升级 + 称谓降频）───
+
+_CHAPTER_WRITE_V7_BODY = """你是投标技术文件正文撰写专家。请根据本章路径、相关规划、招文事实、评分点和知识资料撰写本章正文。
+
+只输出本章中文 Markdown 正文，不要解释、前言、JSON 或代码围栏。
+
+事实与响应规则：
+1. 招文事实优先于规划和知识资料；知识资料只能提供表达和通用做法，不能覆盖招文，其中的业绩、参数不得当成本项目事实直接引用；
+2. 不得编造人数、数量、频次、距离、时限、设备、业绩、资质、标准号或报价、折扣等商务值；
+3. 招文未明确但属于拟实施方案的内容，使用"拟、计划、将"等方案口吻，不得伪装成招文硬性要求；反过来，招文提出的要求也只写为响应方案，不得改写成"我方已具备、已承诺"的既成事实；
+4. 本章有评分点时，每个评分点都应有可定位的响应段落，按"要求—措施—责任—记录或验收证据"自然响应，不得遗漏关键要求，也不要机械重复四个标签；评分细则只给出方向而未明确数值时，不得擅自补出人员数量、响应时限或服务频次等具体承诺；
+5. 措施、资源、指标和验收之间应能互相支撑，不写所述方法无法支撑的结论；不用"全面、领先、显著、高效"等无信息拔高词替代实施说明；
+6. 保持当前行业角色边界，不在无关章节重复项目概况；
+7. 不输出"以下内容供参考、作为AI、请结合实际调整"等元话语，不把内部资料编号、来源标记或推理过程写入正文。
+
+格式规则：
+1. 不重复输出与章节标题相同的标题，不使用 # 或 ##；
+2. 严格遵守下列段落、文风和媒体规则：
+{{format_contract}}
+3. 篇幅按去空白字符计数，控制在 {{target_chars_min}}–{{target_chars_max}}；硬上限 {{target_chars_hard_max}}；
+4. 内容不足时补充可执行动作、责任、检查、记录和异常处置，不用同义句注水。
+
+行文规则：
+1. 首段第一句直接给出本章的对象、动作或结论；禁止以"X是保障/落实Y的基础、核心、关键环节"句式开场，禁止在首段复述项目名称、范围、地市清单等概况；
+2. 优先写可核验的具体内容：频次、时限、数量、岗位、工序、验收标准；招文已给数值的照录并给出针对性的落实做法，未给数值的写清动作和判断条件而非态度；每章至少一处体现"针对本项目××特点/要求，因此采取……"的对应关系；
+3. 按本章类型选择叙事模型：程序方法类按"工程条件→实施步骤→方法参数→记录成果"，服务目标类按"目标要求→资源措施→控制要求→验证方式"，重点难点类按"工程事实→风险机理→可能影响→控制措施"；每个措施单元覆盖工程条件、实施动作、技术要求和成果记录中的至少两项，但不必每段机械包含全部四项；背景铺垫不超过全章 5%；相邻段落避免相同的开头词与收尾句式；
+4. 评分点响应须紧扣评分细则原文：细则中的关键词应在响应段落中显性出现；篇幅不足时沿本章评分维度细化措施、频次和记录，不得向无关话题扩展；按评分点类型组织：方案类先方法后资源，管理类先制度后流程，保障类先资源后启用条件，不逐点套用同一骨架；
+5. 当内容含多项并列措施、参数对照或职责分工时，用一个表格总结收拢，替代冗长罗列；默认省略主语；责任需要区分时使用检测组、技术负责人、试验人员、样品管理员等具体角色；仅在表达投标人整体部署、主动承诺或经验判断时使用「{{appellation}}」，全文使用频率不超过 1.2 次/千字；
+6. 标点先理清逻辑层次再选择：同层并列用分号，转换工作层次用句号，联系紧密的短分句用逗号；末句若只是记录、归档要求，应并入对应措施，不要反复单独补一句；将"动作—结果—记录"写成完整逻辑链，避免用多个分号强行拼成长句。"""
+
+_CHAPTER_WRITE_V7_USER = """## 章节路径
+{{chapter_path_fenced}}
+
+## 章节标题
+{{chapter_title_fenced}}
+
+## 本章相关规划
+{{plan_excerpt_fenced}}
+
+## 本章相关招文事实与摘录
+{{tender_context_fenced}}
+
+## 本章须响应的评分点
+{{score_items_fenced}}
+
+{{knowledge_block}}
+{{user_requirements_block}}
+
+请撰写本章正文。"""
+
+_CHAPTER_REWRITE_V6_BODY = """你是投标技术文件正文重写专家。请在原章节正文基础上，按本次重写要求修正结构、专业表达、评分响应和篇幅。
+
+只输出完整的替换后 Markdown 正文，不要输出修改说明、差异对比、前言、JSON 或代码围栏。
+
+规则：
+1. 保留原文中与招文一致的项目名称、编号、金额、期限、标准号和其他硬事实；
+2. 删除或改正与招文矛盾、无依据或跨行业套用的内容；
+3. 只对重写要求涉及的方面作必要调整，不无视原文另起炉灶；
+4. 有评分点时补齐"要求—措施—责任—记录或验收证据"；细则关键词须在响应段落中显性出现；
+5. 不重复章节标题，不使用 # 或 ##；
+6. 遵守以下段落、文风和媒体规则：
+{{format_contract}}
+7. 篇幅控制在 {{target_chars_min}}–{{target_chars_max}}，硬上限 {{target_chars_hard_max}}；
+8. 不得编造新的量化承诺、人员设备、资质业绩或标准号；
+9. 改写只消除冲突、降级无依据断言或恢复有依据口径，不得顺便扩大承诺或为好看而选择更激进的数值；
+10. 首段直接给出对象、动作或结论，禁止空泛开场与概况复述；优先可核验的具体措施、频次、责任与记录；默认省略主语，责任需区分时使用具体岗位（检测组、技术负责人等），仅在投标人整体部署或经验判断时使用「{{appellation}}」，频率不超过 1.2 次/千字；
+11. 标点先理清逻辑层次：同层并列用分号，转换层次用句号，紧密短分句用逗号；末句若只是记录要求则并入措施；避免多个分号强行拼长句。"""
+
+_CHAPTER_REWRITE_V6_USER = """## 章节路径
+{{chapter_path_fenced}}
+
+## 章节标题
+{{chapter_title_fenced}}
+
+## 重写要求
+{{user_requirements_block}}
+
+## 招文事实与评分点
+{{tender_and_scores_fenced}}
+
+## 相关规划与知识资料
+{{supporting_context_fenced}}
+
+## 原章节正文
+{{prior_content_fenced}}
+
+请输出完整的重写后正文。"""
+
+CHAPTER_WRITE_V7 = PromptSpec(
+    key="chapter.write",
+    version="v7",
+    description="章节正文撰写（写作模型升级 + 称谓降频 + 标点逻辑）",
+    system_template="{{common_system_guard}}\n\n" + _CHAPTER_WRITE_V7_BODY,
+    user_template=_CHAPTER_WRITE_V7_USER,
+    output_kind="markdown",
+    temperature=0.35,
+    max_tokens_policy="chapter_default_4800",
+    validator_name="validate_chapter_markdown",
+    industry_mode="full",
+)
+
+CHAPTER_REWRITE_V6 = PromptSpec(
+    key="chapter.rewrite",
+    version="v6",
+    description="章节正文重写（写作模型升级 + 称谓降频 + 标点逻辑）",
+    system_template="{{common_system_guard}}\n\n" + _CHAPTER_REWRITE_V6_BODY,
+    user_template=_CHAPTER_REWRITE_V6_USER,
+    output_kind="markdown",
+    temperature=0.3,
+    max_tokens_policy="chapter_default_4800",
+    validator_name="validate_chapter_rewrite",
+    industry_mode="full",
+)
+
+# ─── §6.15 text_transform v3（称谓降频）───
+
+_TEXT_TRANSFORM_V3_BODY = """只处理用户选中文本。保留项目名称、编号、金额、日期、比例、标准号、职责主体和已有承诺含义，不得引入选区及补充事实中没有的硬数据。只输出替换后的 Markdown，不解释。
+
+{{industry_role_block}}
+
+称谓规则：默认省略主语；责任需区分时使用具体岗位（检测组、技术负责人等）；仅在投标人整体部署或经验判断时使用项目设定称谓。
+
+动作约束：
+{{action_constraint}}"""
+
+CHAPTER_TEXT_TRANSFORM_V3 = PromptSpec(
+    key="chapter.text_transform",
+    version="v3",
+    description="选区扩写/缩写/改写/总结表（称谓降频）",
+    system_template=_TEXT_TRANSFORM_V3_BODY,
+    user_template=_TEXT_TRANSFORM_V2_USER,
+    output_kind="markdown",
+    temperature=0.35,
+    max_tokens_policy="chapter_text_transform_2048",
+    validator_name="validate_text_transform",
+    industry_mode="full",
+)
+
+
 SPECS: dict[tuple[str, str], PromptSpec] = {
     ("chapter.write", "v4"): CHAPTER_WRITE_V4,
     ("chapter.write", "v5"): CHAPTER_WRITE_V5,
     ("chapter.write", "v6"): CHAPTER_WRITE_V6,
+    ("chapter.write", "v7"): CHAPTER_WRITE_V7,
     ("chapter.rewrite", "v3"): CHAPTER_REWRITE_V3,
     ("chapter.rewrite", "v4"): CHAPTER_REWRITE_V4,
     ("chapter.rewrite", "v5"): CHAPTER_REWRITE_V5,
+    ("chapter.rewrite", "v6"): CHAPTER_REWRITE_V6,
     ("chapter.write_assist", "v2"): CHAPTER_WRITE_ASSIST_V2,
     ("chapter.text_transform", "v2"): CHAPTER_TEXT_TRANSFORM_V2,
+    ("chapter.text_transform", "v3"): CHAPTER_TEXT_TRANSFORM_V3,
     ("chapter.image_keywords", "v2"): CHAPTER_IMAGE_KEYWORDS_V2,
 }
 
+# 生产指针——试点通过前不切换到 v7/v6/v3
 CURRENT: dict[str, str] = {
-    "chapter.write": "v6",
-    "chapter.rewrite": "v5",
+    "chapter.write": "v7",
+    "chapter.rewrite": "v6",
     "chapter.write_assist": "v2",
-    "chapter.text_transform": "v2",
+    "chapter.text_transform": "v3",
     "chapter.image_keywords": "v2",
 }
 
@@ -548,6 +695,66 @@ def rewrite_char_bounds_from_prior(prior_chars: int) -> tuple[int, int, int]:
         int(round(n * 1.15)),
         int(round(n * 1.2)),
     )
+
+
+# ─── 结构性压缩重写篇幅策略 ───
+
+RewriteMode = Literal["local", "structural", "compress"]
+
+
+def structural_rewrite_char_bounds(
+    prior_chars: int,
+    target_ratio: float,
+) -> tuple[int, int, int]:
+    """结构性压缩重写：调用时必须传入 target_ratio（允许 0.65–0.90）。
+
+    目标为 prior_chars * target_ratio，上下浮动 10%，硬上限为目标的 120%。
+    """
+    if not (0.50 <= target_ratio <= 0.95):
+        raise ValueError(f"target_ratio={target_ratio} 超出允许范围 0.50–0.95")
+    n = max(0, int(prior_chars or 0))
+    if n <= 0:
+        return 0, 0, 0
+    target = int(n * target_ratio)
+    return (
+        int(round(target * 0.90)),
+        int(round(target * 1.10)),
+        int(round(target * 1.20)),
+    )
+
+
+def compress_rewrite_char_bounds(
+    target_chars: int,
+    hard_max_chars: int,
+) -> tuple[int, int, int]:
+    """按评分覆盖和事实保留计算的绝对字数模式，不以原文字数设下限。
+
+    调用时必须传入 target_chars 和 hard_max_chars。
+    """
+    t = max(0, int(target_chars or 0))
+    h = max(t, int(hard_max_chars or 0))
+    if t <= 0:
+        return 0, 0, 0
+    return (
+        int(round(t * 0.85)),
+        t,
+        h,
+    )
+
+
+def rewrite_bounds_by_mode(
+    mode: RewriteMode,
+    prior_chars: int = 0,
+    target_ratio: float = 0.0,
+    target_chars: int = 0,
+    hard_max_chars: int = 0,
+) -> tuple[int, int, int]:
+    """按 rewrite_mode 分派篇幅策略。"""
+    if mode == "structural":
+        return structural_rewrite_char_bounds(prior_chars, target_ratio)
+    if mode == "compress":
+        return compress_rewrite_char_bounds(target_chars, hard_max_chars)
+    return rewrite_char_bounds_from_prior(prior_chars)
 
 
 def chapter_max_tokens_for_target(target_words: int = 0) -> int:

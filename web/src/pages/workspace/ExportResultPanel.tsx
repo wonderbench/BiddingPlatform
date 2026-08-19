@@ -63,6 +63,16 @@ export function ExportResultPanel({ history, preflight, onDownload }: Props) {
                 profileLabel(row.profile, row.blind_mode),
             },
             {
+              title: '文件',
+              ellipsis: true,
+              render: (_: unknown, row: ExportPublic) => {
+                const chapter = row.options?.split_chapter_title?.trim();
+                if (chapter) return chapter;
+                if (row.options?.split_by_l1) return '分册';
+                return '全文';
+              },
+            },
+            {
               title: '状态',
               dataIndex: 'status',
               width: 90,

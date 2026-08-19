@@ -66,10 +66,10 @@ def test_format_chapter_context_compact_skips_hard_facts() -> None:
 
 
 def test_current_versions_after_slice_e() -> None:
-    assert CURRENT["chapter.write"] == "v6"
-    assert CURRENT["chapter.rewrite"] == "v5"
+    assert CURRENT["chapter.write"] == "v7"
+    assert CURRENT["chapter.rewrite"] == "v6"
     assert CURRENT["chapter.write_assist"] == "v2"
-    assert CURRENT["chapter.text_transform"] == "v2"
+    assert CURRENT["chapter.text_transform"] == "v3"
     assert CURRENT["chapter.image_keywords"] == "v2"
     assert CURRENT["knowledge.enrich"] == "v2"
     assert CURRENT["outline.ai_edit"] == "v2"
@@ -105,7 +105,7 @@ def test_seven_industry_profiles_in_chapter_write() -> None:
         )
         assert profile is not None
         assert profile.split("\n")[0][:16] in system
-        assert rendered.version == "v6"
+        assert rendered.version == "v7"
         assert rendered.temperature == 0.35
         # 跨行业禁词：非养护 system 不应注入养护专属 Profile 长句
         if industry != EngineeringIndustry.ROAD_MAINTENANCE:
@@ -144,7 +144,7 @@ def test_format_contract_table_chart_image() -> None:
     assert "table=true" in resolve_table_policy({"table": "on"})[0]
 
 
-def test_chapter_write_v6_appellation_drops_write_settings_fence() -> None:
+def test_chapter_write_v7_appellation_drops_write_settings_fence() -> None:
     rendered = render_chapter_write(
         chapter_path="第一章 / 质量",
         chapter_title="质量保障",
@@ -157,7 +157,7 @@ def test_chapter_write_v6_appellation_drops_write_settings_fence() -> None:
     )
     system = rendered.messages[0].content
     user = rendered.messages[1].content
-    assert rendered.version == "v6"
+    assert rendered.version == "v7"
     assert "监理机构" in system
     assert "行文规则" in system
     assert "## 写作设置" not in user

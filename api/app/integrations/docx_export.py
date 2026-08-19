@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable
+from difflib import SequenceMatcher
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,8 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK, WD_LINE_SPACING
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Inches, Mm, Pt, RGBColor, Twips
+
+from app.domains.export.split import strip_heading_number_prefix
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +94,8 @@ class DocxExportOptions:
     include_score_index: bool = True
     chapter_section_break: bool = True
     cover_enabled: bool = False
+    # 分册升格后：正文短行加粗小标题按所属二级目录编「1、 2、」
+    number_body_subtitles: bool = False
 
 
 def _outline_bookmark_name(node_id: str) -> str:
@@ -551,6 +556,8 @@ def _add_body_block(
     *,
     resolve_image: ImagePathResolver | None = None,
     options: DocxExportOptions,
+    subtitle_seq: list[int] | None = None,
+    section_title: str | None = None,
 ) -> None:
     if _is_table_block(block):
         _add_markdown_table(doc, block, options=options)
@@ -569,6 +576,9 @@ def _add_body_block(
         if heading:
             level = min(len(heading.group(1)), 9)
             title = heading.group(2).strip()
+            if section_title and _headings_are_duplicate(section_title, title):
+                i += 1
+                continue
             _add_md_heading(doc, title, level, options=options)
             i += 1
             continue
@@ -631,13 +641,21 @@ def _add_body_block(
             para_lines.append(nxt)
             i += 1
 
-        para = doc.add_paragraph()
         is_caption = len(para_lines) == 1 and _is_table_caption_line(para_lines[0])
         is_subtitle = (
             len(para_lines) == 1
             and not is_caption
             and _is_body_subtitle_line(para_lines[0])
         )
+        if (
+            is_subtitle
+            and section_title
+            and _headings_are_duplicate(
+                section_title, _strip_outer_md_bold(para_lines[0])
+            )
+        ):
+            continue
+        para = doc.add_paragraph()
         if is_caption:
             _apply_table_caption_format(para, options)
         else:
@@ -650,6 +668,16 @@ def _add_body_block(
             line_text = (
                 _strip_outer_md_bold(pline) if (is_caption or is_subtitle) else pline
             )
+            if (
+                is_subtitle
+                and options.number_body_subtitles
+                and subtitle_seq is not None
+            ):
+                bare = strip_heading_number_prefix(line_text)
+                # 稿内已有（一）/1. 等序号时保留，避免自定义分册把「（一）项目概况」改成「1、」
+                if bare == line_text.strip():
+                    subtitle_seq[0] += 1
+                    line_text = f"{subtitle_seq[0]}、 {bare}"
             _add_inline_runs(
                 para,
                 line_text,
@@ -668,6 +696,8 @@ def _add_body_paragraphs(
     *,
     resolve_image: ImagePathResolver | None = None,
     options: DocxExportOptions,
+    subtitle_seq: list[int] | None = None,
+    section_title: str | None = None,
 ) -> None:
     text = content_md.strip()
     if not text:
@@ -676,32 +706,103 @@ def _add_body_paragraphs(
         paragraph = block.strip()
         if paragraph:
             _add_body_block(
-                doc, paragraph, resolve_image=resolve_image, options=options
+                doc,
+                paragraph,
+                resolve_image=resolve_image,
+                options=options,
+                subtitle_seq=subtitle_seq,
+                section_title=section_title,
             )
 
 
 def _normalize_heading_compare(text: str) -> str:
-    """标题比对：去空白与常见序号前缀。"""
+    """标题比对：去空白、序号前缀与冒号等标点（目录「第三阶段：…」对正文「第三阶段 …」）。"""
     s = re.sub(r"\s+", "", (text or "").strip())
-    s = re.sub(r"^[0-9]+(\.[0-9]+)*[\.、．]?", "", s)
-    s = re.sub(r"^[（(]?[一二三四五六七八九十百千]+[)）]?[、．.]?", "", s)
-    s = re.sub(r"^第[一二三四五六七八九十百千0-9]+[章节条款项][、．.]?", "", s)
-    return s
+    s = s.replace("日历天", "天")
+    while True:
+        nxt = re.sub(r"^[0-9]+(\.[0-9]+)*[\.、．]?", "", s)
+        nxt = re.sub(r"^[（(]?[一二三四五六七八九十百千]+[)）]?[、．.]?", "", nxt)
+        nxt = re.sub(r"^第[一二三四五六七八九十百千0-9]+[章节条款项][、．.]?", "", nxt)
+        if nxt == s:
+            break
+        s = nxt
+    return re.sub(r"[：:、，,。.；;！!？?（）()\[\]【】“”\"']", "", s)
+
+
+def _heading_number_key(text: str) -> str | None:
+    s = (text or "").strip()
+    m = re.match(r"^(\d+)[\\.、．]", s)
+    if m:
+        return f"n:{m.group(1)}"
+    m = re.match(r"^[（(]([一二三四五六七八九十百千0-9]+)[)）]", s)
+    if m:
+        return f"cn:{m.group(1)}"
+    return None
+
+
+def _heading_slot_key(text: str) -> str | None:
+    """同一槽位的近义改写（难点三 / 重点二 / 第三阶段）视为重题。"""
+    s = text or ""
+    m = re.search(r"难点([一二三四五六七八九十0-9]+)", s)
+    if m:
+        return f"hard:{m.group(1)}"
+    m = re.search(r"重点([一二三四五六七八九十0-9]+)", s)
+    if m:
+        return f"focus:{m.group(1)}"
+    m = re.search(r"第([一二三四五六七八九十0-9]+)阶段", s)
+    if m:
+        return f"stage:{m.group(1)}"
+    return None
+
+
+def _headings_are_duplicate(section_title: str, body_title: str) -> bool:
+    """目录标题与正文小标题是否同题或近义重题（如混杂/并存）。"""
+    a = _normalize_heading_compare(section_title)
+    b = _normalize_heading_compare(body_title)
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    if min(len(a), len(b)) >= 8 and (a in b or b in a):
+        return True
+    sa, sb = _heading_slot_key(section_title), _heading_slot_key(body_title)
+    if sa and sb and sa == sb:
+        return True
+    ka, kb = _heading_number_key(section_title), _heading_number_key(body_title)
+    # 短标题（路基工程/路面工程）同序号仍可能只是相邻条目，不按近义折叠
+    if ka and kb and ka == kb and min(len(a), len(b)) >= 10:
+        return SequenceMatcher(None, a, b).ratio() >= 0.58
+    return False
+
+
+def _first_line_heading_title(first_line: str) -> str | None:
+    """正文首行若是 ATX 或整行 **小标题**，返回标题文案。"""
+    stripped = first_line.strip()
+    match = _HEADING_RE.match(stripped)
+    if match:
+        return match.group(2).strip()
+    if (
+        stripped.startswith("**")
+        and stripped.endswith("**")
+        and stripped.count("**") == 2
+        and 4 < len(stripped) <= 80
+    ):
+        return stripped[2:-2].strip() or None
+    return None
 
 
 def _strip_leading_duplicate_heading(content_md: str, section_title: str) -> str:
-    """若正文首个 ATX 标题与目录节点标题同文，则剥掉，避免 DOCX 双标题。"""
-    text = (content_md or "").lstrip()
+    """剥掉正文开头与目录节点同文的 ATX / **标题**（可连续多行）。"""
+    text = (content_md or "").lstrip("\ufeff").lstrip()
     if not text or not (section_title or "").strip():
         return content_md or ""
-    match = _HEADING_RE.match(text.split("\n", 1)[0].strip())
-    if not match:
-        return content_md or ""
-    body_title = match.group(2).strip()
-    if _normalize_heading_compare(body_title) != _normalize_heading_compare(section_title):
-        return content_md or ""
-    rest = text.split("\n", 1)[1] if "\n" in text else ""
-    return rest.lstrip("\n")
+    while text:
+        first = text.split("\n", 1)[0]
+        body_title = _first_line_heading_title(first)
+        if not body_title or not _headings_are_duplicate(section_title, body_title):
+            break
+        text = text.split("\n", 1)[1].lstrip("\n") if "\n" in text else ""
+    return text
 
 
 def _sanitize_blind_text(text: str) -> str:
@@ -1058,6 +1159,7 @@ def build_project_docx(
             include_score_index=opts.include_score_index,
             chapter_section_break=False,
             cover_enabled=opts.cover_enabled,
+            number_body_subtitles=opts.number_body_subtitles,
         )
 
     _reset_bookmark_ids()
@@ -1089,11 +1191,14 @@ def build_project_docx(
         doc.add_page_break()
 
     started_body_section = False
+    subtitle_seq = [0]
     for entry in sections:
         level, title, content_md, node_id = _unpack_section(entry)
         heading_text = title.strip() or "未命名"
         if opts.blind_mode:
             heading_text = _sanitize_blind_text(heading_text)
+        if opts.number_body_subtitles and level <= 2:
+            subtitle_seq[0] = 0
 
         # level==0：分册提升后的原 L1，写文档章题（无大纲）；其余按提升后级别写 Heading
         if level <= 0:
@@ -1130,7 +1235,12 @@ def build_project_docx(
             deduped = _strip_leading_duplicate_heading(content_md, heading_text)
             body = _sanitize_blind_text(deduped) if opts.blind_mode else deduped
             _add_body_paragraphs(
-                doc, body, resolve_image=resolve_image, options=opts
+                doc,
+                body,
+                resolve_image=resolve_image,
+                options=opts,
+                subtitle_seq=subtitle_seq if opts.number_body_subtitles else None,
+                section_title=heading_text,
             )
     return doc
 

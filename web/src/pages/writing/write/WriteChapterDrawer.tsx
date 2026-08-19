@@ -264,8 +264,14 @@ export function WriteChapterDrawer({
   };
 
   const insertImage = (img: GalleryImagePublic) => {
-    applyContent(`${content.trimEnd()}\n![${img.name}](${img.url})\n`);
-    message.success('已插入图片');
+    const snippet = `\n![${img.name}](${img.url})\n`;
+    const editor = editorRef.current;
+    if (editor) {
+      editor.replaceSelection(snippet);
+    } else {
+      applyContent(`${content.trimEnd()}${snippet}`);
+    }
+    message.success('已在光标处插入图片');
   };
 
   const clearSelectionBubble = () => setSelectionBubble(null);

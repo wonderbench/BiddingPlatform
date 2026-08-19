@@ -21,10 +21,11 @@ import {
 import { CatalogConfigModal } from '../../components/CatalogConfigModal';
 import { ModelSelect } from '../../components/ModelSelect';
 import { PlanMarkdownPreview } from '../../components/PlanMarkdownPreview';
-import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
+import { WritingFooterBar, WritingShell, type WritingStep } from '../../layouts/WritingShell';
 import { confirmProjectRollback } from './confirmProjectRollback';
 import { JobProgressHint } from './JobProgressHint';
 import { clearJob, rememberJob } from './jobSession';
+import { resolveReachedWritingStep } from './resolveReachedWritingStep';
 import { PlanKnowledgeReadonly } from './plan/PlanKnowledgeReadonly';
 import { resolveCatalogChapters } from '../../utils/catalogChapters';
 import { extractPlanOutline } from '../../utils/planOutline';
@@ -49,6 +50,7 @@ function isSubstantialPlanContent(text: string): boolean {
 
 type CtxKey = 'score' | 'overview' | 'boq';
 type ViewMode = 'preview' | 'edit';
+
 /** 进页加载三态：仅 not_found 允许自动开流，failed 禁止误触发付费生成 */
 type PlanLoadResult =
   | { status: 'loaded'; plan: PlanPublic }
@@ -116,6 +118,7 @@ export function WritingPlanPage() {
   const [truncated, setTruncated] = useState(false);
   const [projectTitle, setProjectTitle] = useState('');
   const [knowledgeIds, setKnowledgeIds] = useState<string[]>([]);
+  const [reachedStep, setReachedStep] = useState<WritingStep>('plan');
   const [ctxOpen, setCtxOpen] = useState<CtxKey | null>(null);
   const [overview, setOverview] = useState('');
   const [scoreItems, setScoreItems] = useState<ScoreItem[]>([]);
@@ -214,6 +217,7 @@ export function WritingPlanPage() {
       if (project) {
         setProjectTitle(project.title || '');
         setKnowledgeIds(project.knowledge_ids ?? []);
+        setReachedStep(resolveReachedWritingStep(project.current_step));
       }
       if (plan) {
         applyPlan(plan);
@@ -453,6 +457,17 @@ export function WritingPlanPage() {
 
   const onConfirmNext = async () => {
     if (!id) return;
+    // 目录可能已由服务端任务生成；以最新项目进度为准，避免重复弹出旧配置。
+    const project = await fetchProject(id).catch(() => null);
+    const latestReached = project
+      ? resolveReachedWritingStep(project.current_step)
+      : reachedStep;
+    if (project) setReachedStep(latestReached);
+    if (latestReached === 'outline' || latestReached === 'write') {
+      setCatalogOpen(false);
+      navigate(`/bids/${id}/outline`);
+      return;
+    }
     if (!content.trim()) {
       message.warning('请先编写或生成规划内容');
       return;
@@ -533,12 +548,13 @@ export function WritingPlanPage() {
         : generating
           ? '项目规划生成中，请勿离开…'
           : null;
+  const canBrowseOutline = reachedStep === 'outline' || reachedStep === 'write';
 
   return (
     <WritingShell
       step="plan"
       bidId={id}
-      reached="plan"
+      reached={reachedStep}
       footer={
         <WritingFooterBar
           left={
@@ -613,13 +629,14 @@ export function WritingPlanPage() {
                   loading={saving}
                   disabled={
                     generating ||
-                    loadFailed ||
-                    ((Boolean(failReason) || unpublishedDraft) &&
-                      !isSubstantialPlanContent(content))
+                    (!canBrowseOutline &&
+                      (loadFailed ||
+                        ((Boolean(failReason) || unpublishedDraft) &&
+                          !isSubstantialPlanContent(content))))
                   }
                   onClick={() => void onConfirmNext()}
                 >
-                  生成方案目录
+                  {canBrowseOutline ? '查看方案目录' : '生成方案目录'}
                 </Button>
               </Space>
             )
@@ -805,7 +822,7 @@ export function WritingPlanPage() {
       </Spin>
 
       <CatalogConfigModal
-        open={catalogOpen}
+        open={catalogOpen && !canBrowseOutline}
         confirmLoading={saving}
         chapters={catalogChapters}
         initialStyle={catalogStyle}

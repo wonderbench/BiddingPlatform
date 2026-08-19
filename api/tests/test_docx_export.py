@@ -537,16 +537,18 @@ def test_docx_heading_styles_use_body_line_height() -> None:
             heading_h2=("宋体", 14.0, "left"),
         ),
     )
+    # python-docx 会把 1.5 倍行距收成 ONE_POINT_FIVE，Word 里仍是 1.5。
+    ok_rules = {WD_LINE_SPACING.MULTIPLE, WD_LINE_SPACING.ONE_POINT_FIVE}
     for name in ("Heading 1", "Heading 2", "Heading 3"):
         st = doc.styles[name]
-        assert st.paragraph_format.line_spacing_rule == WD_LINE_SPACING.MULTIPLE
+        assert st.paragraph_format.line_spacing_rule in ok_rules
         assert abs(float(st.paragraph_format.line_spacing) - 1.5) < 0.01
         sp = st.element.find(qn("w:pPr")).find(qn("w:spacing"))
         assert sp.get(qn("w:lineRule")) == "auto"
         assert sp.get(qn("w:line")) == "360"  # 1.5 × 240
 
     chapter = next(p for p in doc.paragraphs if p.text.strip() == "第一章")
-    assert chapter.paragraph_format.line_spacing_rule == WD_LINE_SPACING.MULTIPLE
+    assert chapter.paragraph_format.line_spacing_rule in ok_rules
     assert abs(float(chapter.paragraph_format.line_spacing) - 1.5) < 0.01
 
 
@@ -614,3 +616,199 @@ def test_docx_body_subtitle_keeps_left_indent_not_caption() -> None:
     assert caption.alignment == WD_ALIGN_PARAGRAPH.CENTER
     indent = caption.paragraph_format.first_line_indent
     assert indent is None or float(indent.pt) == 0
+
+
+def test_docx_numbers_promoted_headings_and_body_subtitles() -> None:
+    """分册升格后 H1/H2 带第x节/一、；正文小标题在二级目录内编 1、。"""
+    from app.domains.export.split import apply_promoted_heading_numbers, promote_outline_levels
+    from app.integrations.docx_export import DocxExportOptions
+
+    sections = apply_promoted_heading_numbers(
+        promote_outline_levels(
+            [
+                (1, "一、检测章", None, "l1"),
+                (2, "（一）检测程序", None, "l2"),
+                (
+                    3,
+                    "检测范围界定",
+                    "**八路边界一表锁定**\n\n说明段。\n\n**独立性控制原则**\n\n再说明。",
+                    "l3a",
+                ),
+                (
+                    3,
+                    "检测依据梳理",
+                    "**先锁定标尺再判定结果**\n\n条目正文。",
+                    "l3b",
+                ),
+            ]
+        )
+    )
+    doc = build_project_docx(
+        "测试项目",
+        sections,
+        options=DocxExportOptions(
+            include_static_toc=False,
+            cover_enabled=False,
+            chapter_section_break=False,
+            number_body_subtitles=True,
+        ),
+    )
+    texts = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+    assert "第一节 检测程序" in texts
+    assert "一、 检测范围界定" in texts
+    assert "二、 检测依据梳理" in texts
+    assert "1、 八路边界一表锁定" in texts
+    assert "2、 独立性控制原则" in texts
+    # 下一二级目录内小标题重新从 1 起编
+    assert "1、 先锁定标尺再判定结果" in texts
+    assert "八路边界一表锁定" not in [t for t in texts if not t.startswith("1、")]
+
+
+def test_docx_custom_keeps_numbered_body_subtitles_and_strips_dup_bold() -> None:
+    """自定义分册：已有（一）的正文小标题不改号；与目录同名的 **标题** 剥掉以免盖住开篇。"""
+    from app.integrations.docx_export import DocxExportOptions
+
+    doc = build_project_docx(
+        "测试项目",
+        [
+            (
+                2,
+                "一、 项目总体概况",
+                "**（一）项目总体概况**\n\n宿迁市农村公路开篇。\n\n**（二）八条道路工程特征与检测重点**\n\n表1说明。",
+                "n-overview",
+            ),
+        ],
+        options=DocxExportOptions(
+            include_static_toc=False,
+            cover_enabled=False,
+            chapter_section_break=False,
+            number_body_subtitles=True,
+        ),
+    )
+    texts = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+    assert "宿迁市农村公路开篇。" in texts
+    assert "（二）八条道路工程特征与检测重点" in texts
+    assert "1、 项目总体概况" not in texts
+    assert texts.count("一、 项目总体概况") == 1
+
+
+def test_docx_strips_promoted_and_l4_duplicate_bold_titles() -> None:
+    """分册升格后：三、/1. 目录题下不再重复 1、 同文小标题。"""
+    from app.integrations.docx_export import DocxExportOptions
+
+    doc = build_project_docx(
+        "测试项目",
+        [
+            (2, "三、 检测工作范围与内容理解", "**（三）检测工作范围与内容理解**\n", "n-p"),
+            (
+                3,
+                "1. 核心检测服务内容",
+                "**1. 核心检测服务内容**\n\n本标段检测范围覆盖材料进场。",
+                "n-c",
+            ),
+        ],
+        options=DocxExportOptions(
+            include_static_toc=False,
+            cover_enabled=False,
+            chapter_section_break=False,
+            number_body_subtitles=True,
+        ),
+    )
+    texts = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+    assert texts == [
+        "三、 检测工作范围与内容理解",
+        "1. 核心检测服务内容",
+        "本标段检测范围覆盖材料进场。",
+    ]
+
+
+def test_docx_strips_heading_when_colon_differs() -> None:
+    """目录带冒号、正文无冒号时仍视为同题，不重复输出。"""
+    from app.integrations.docx_export import DocxExportOptions
+
+    doc = build_project_docx(
+        "测试项目",
+        [
+            (
+                3,
+                "3. 第三阶段：数据分析与评价",
+                "**3. 第三阶段 数据分析与评价**\n\n数据分析按路线进行。",
+                "n-stage",
+            ),
+            (
+                3,
+                "4. 第四阶段：报告出具",
+                "**4. 第四阶段 报告出具**\n\n报告按授权签发。",
+                "n-report",
+            ),
+        ],
+        options=DocxExportOptions(
+            include_static_toc=False,
+            cover_enabled=False,
+            chapter_section_break=False,
+            number_body_subtitles=True,
+        ),
+    )
+    texts = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+    assert texts == [
+        "3. 第三阶段：数据分析与评价",
+        "数据分析按路线进行。",
+        "4. 第四阶段：报告出具",
+        "报告按授权签发。",
+    ]
+
+
+def test_docx_strips_near_duplicate_numbered_headings() -> None:
+    """同序号近义标题（混杂 vs 并存）只保留目录行。"""
+    from app.integrations.docx_export import DocxExportOptions
+
+    doc = build_project_docx(
+        "测试项目",
+        [
+            (
+                3,
+                "2. 多等级公路混杂的差异化检测要求",
+                "**2. 多技术等级并存的检测要求**\n\n按等级分段判定。",
+                "n-mix",
+            ),
+        ],
+        options=DocxExportOptions(
+            include_static_toc=False,
+            cover_enabled=False,
+            chapter_section_break=False,
+            number_body_subtitles=True,
+        ),
+    )
+    texts = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+    assert texts == [
+        "2. 多等级公路混杂的差异化检测要求",
+        "按等级分段判定。",
+    ]
+    assert "多技术等级并存的检测要求" not in "".join(texts)
+
+
+def test_docx_keeps_distinct_short_numbered_titles() -> None:
+    """同序号但含义不同的短标题不得当作近义重题删掉。"""
+    from app.integrations.docx_export import DocxExportOptions
+
+    doc = build_project_docx(
+        "测试项目",
+        [
+            (
+                3,
+                "1. 路基工程",
+                "**1. 路面工程**\n\n压实度按区段统计。",
+                "n-road",
+            ),
+        ],
+        options=DocxExportOptions(
+            include_static_toc=False,
+            cover_enabled=False,
+            chapter_section_break=False,
+            number_body_subtitles=False,
+        ),
+    )
+    texts = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+    assert "1. 路基工程" in texts
+    assert "1. 路面工程" in texts
+    assert "压实度按区段统计。" in texts

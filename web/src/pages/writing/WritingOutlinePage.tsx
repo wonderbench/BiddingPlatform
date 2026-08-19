@@ -48,11 +48,12 @@ import {
   type OutlineTreePublic,
   type ProviderPublic,
 } from '../../api/client';
-import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
+import { WritingFooterBar, WritingShell, type WritingStep } from '../../layouts/WritingShell';
 import { ModelSelect } from '../../components/ModelSelect';
 import { confirmProjectRollback } from './confirmProjectRollback';
 import { JobProgressHint } from './JobProgressHint';
 import { clearJob, rememberJob } from './jobSession';
+import { resolveReachedWritingStep } from './resolveReachedWritingStep';
 import {
   attachOutlineJob,
   OUTLINE_JOB_WATCH_MS,
@@ -296,6 +297,7 @@ export function WritingOutlinePage() {
   const [unmappedScoreIds, setUnmappedScoreIds] = useState<string[] | null>(null);
   const [previewUnpublished, setPreviewUnpublished] = useState(false);
   const [projectTitle, setProjectTitle] = useState('');
+  const [reachedStep, setReachedStep] = useState<WritingStep>('outline');
   const [loading, setLoading] = useState(true);
   const [genPhase, setGenPhase] = useState<GenPhase>('idle');
   const [modelRef, setModelRef] = useState<string | undefined>();
@@ -497,6 +499,7 @@ export function WritingOutlinePage() {
       try {
         const p = await fetchProject(id);
         setProjectTitle(p.title || '');
+        setReachedStep(resolveReachedWritingStep(p.current_step));
       } catch {
         /* 标题可选 */
       }
@@ -1063,8 +1066,21 @@ export function WritingOutlinePage() {
     }
   };
 
-  const onConfirmNext = () => {
+  const canBrowseWrite = reachedStep === 'write';
+
+  const onConfirmNext = async () => {
     if (!id) return;
+    // 正文阶段可能已到达；以最新项目进度为准，避免重复弹篇幅配置。
+    const project = await fetchProject(id).catch(() => null);
+    const latestReached = project
+      ? resolveReachedWritingStep(project.current_step)
+      : reachedStep;
+    if (project) setReachedStep(latestReached);
+    if (latestReached === 'write') {
+      setLengthOpen(false);
+      navigate(`/bids/${id}/write`);
+      return;
+    }
     if (nodeCount === 0) {
       message.warning('请先生成或编写目录');
       return;
@@ -1124,7 +1140,7 @@ export function WritingOutlinePage() {
     <WritingShell
       step="outline"
       bidId={id}
-      reached="outline"
+      reached={reachedStep}
       footer={
         <WritingFooterBar
           left={
@@ -1205,7 +1221,7 @@ export function WritingOutlinePage() {
                     一键差异化
                   </Button>
                   <Button type="primary" loading={saving} onClick={() => void onConfirmNext()}>
-                    下一步：生成方案正文
+                    {canBrowseWrite ? '查看方案正文' : '下一步：生成方案正文'}
                   </Button>
                   <Button onClick={() => void onSave()} loading={saving} disabled={generating}>
                     保存
@@ -1514,7 +1530,7 @@ export function WritingOutlinePage() {
         onApply={onAiApply}
       />
       <LengthPresetModal
-        open={lengthOpen}
+        open={lengthOpen && !canBrowseWrite}
         confirmLoading={saving}
         leafCount={leafCount}
         initialMode={wordLengthMode}

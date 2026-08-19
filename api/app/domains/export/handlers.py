@@ -18,6 +18,7 @@ from app.domains.export.score_index import build_score_index_rows, load_scores_f
 from app.domains.export.service import ExportService
 from app.domains.export.split import (
     Section,
+    apply_promoted_heading_numbers,
     filter_sections_for_l1,
     promote_outline_levels,
 )
@@ -112,6 +113,7 @@ def _to_docx_options(payload: dict) -> DocxExportOptions:
         include_score_index=options.include_score_index,
         chapter_section_break=options.chapter_section_break,
         cover_enabled=options.cover_enabled,
+        number_body_subtitles=bool(options.split_by_l1),
     )
 
 
@@ -232,7 +234,9 @@ def handle_export_docx(db: Session, job: Job, claim: ExecutionClaim) -> dict:
                     _fail_export(export_row, f"未找到一级章节点 {l1_id}")
                     db.commit()
                     raise ExportJobError(f"未找到一级章节点 {l1_id}")
-                use_sections = promote_outline_levels(sub)
+                use_sections = apply_promoted_heading_numbers(
+                    promote_outline_levels(sub)
+                )
                 # 分册：关闭评分索引（resolve 已关；双保险）
                 score_rows = None
             else:
