@@ -108,6 +108,11 @@ export function WorkspaceHeader({ bidId, extra }: WorkspaceHeaderProps) {
                   label: '模型设置',
                   onClick: () => navigate('/settings/ai'),
                 },
+                {
+                  key: 'integrations',
+                  label: '外部集成',
+                  onClick: () => navigate(`/bids/${bidId}/integrations`),
+                },
                 { type: 'divider' },
                 {
                   key: 'delete',

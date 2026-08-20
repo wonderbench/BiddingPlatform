@@ -95,6 +95,7 @@ def test_patch_text_blob_enters_parse_context(client: TestClient) -> None:
             "overview": {"title": "养护", "summary": "一年期"},
             # 旧前端形态：整段 text blob
             "scores": [{"text": "质量保证措施（6分）\n方案完整得 6 分"}],
+            "expected_revision": 1,
         },
     )
     assert patched.status_code == 200
@@ -217,7 +218,8 @@ def test_parse_markdown_llm_score_extract(client: TestClient, monkeypatch: pytes
     scores = pr.json()["data"]["scores"]
     assert isinstance(scores, list) and scores
     assert any("质量保证" in str(s.get("name", "")) for s in scores)
-    assert pr.json()["data"]["quality"].get("score_extract") == "llm"
+    # 规则先从正文识别到部分评分项，LLM 再补全，保留组合来源状态。
+    assert pr.json()["data"]["quality"].get("score_extract") == "llm+table_partial"
 
 
 def test_confirm_empty_scores_requires_ack(client: TestClient) -> None:
@@ -240,7 +242,11 @@ def test_confirm_empty_scores_requires_ack(client: TestClient) -> None:
     client.patch(
         f"/api/v1/projects/{project_id}/parse-result",
         headers=headers,
-        json={"overview": {"title": "养护", "summary": "概况"}, "scores": []},
+        json={
+            "overview": {"title": "养护", "summary": "概况"},
+            "scores": [],
+            "expected_revision": 1,
+        },
     )
 
     blocked = client.post(

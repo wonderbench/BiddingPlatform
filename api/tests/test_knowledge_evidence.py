@@ -90,7 +90,11 @@ def _seed_outline_leaves(client: TestClient, headers: dict[str, str]) -> tuple[s
     client.patch(
         f"/api/v1/projects/{project_id}/parse-result",
         headers=headers,
-        json={"overview": {"title": "养护"}, "markdown_text": "# 招标"},
+        json={
+            "overview": {"title": "养护"},
+            "markdown_text": "# 招标",
+            "expected_revision": 1,
+        },
     )
     client.post(
         f"/api/v1/projects/{project_id}/parse-result/confirm",
@@ -100,14 +104,17 @@ def _seed_outline_leaves(client: TestClient, headers: dict[str, str]) -> tuple[s
     client.put(
         f"/api/v1/projects/{project_id}/plan",
         headers=headers,
-        json={"content_md": "规划摘要"},
+        json={"content_md": "规划摘要", "expected_revision": 1},
     )
     client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={})
 
     parent = client.put(
         f"/api/v1/projects/{project_id}/outline",
         headers=headers,
-        json={"nodes": [{"title": "第一章", "level": 1, "target_words": 2000, "sort": 0}]},
+        json={
+            "nodes": [{"title": "第一章", "level": 1, "target_words": 2000, "sort": 0}],
+            "expected_revision": 1,
+        },
     )
     parent_id = parent.json()["data"]["nodes"][0]["id"]
     with_child = client.put(
@@ -123,7 +130,8 @@ def _seed_outline_leaves(client: TestClient, headers: dict[str, str]) -> tuple[s
                     "sort": 1,
                     "parent_id": parent_id,
                 },
-            ]
+            ],
+            "expected_revision": 2,
         },
     )
     leaf_id = with_child.json()["data"]["nodes"][0]["children"][0]["id"]

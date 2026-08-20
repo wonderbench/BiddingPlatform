@@ -13,6 +13,7 @@ from app.domains.chapters.schemas import (
     ChapterWriteRequest,
     ImageKeywordsRequest,
     TextTransformRequest,
+    TerminologyCheckRequest,
     WriteAssistRequest,
 )
 from app.domains.chapters.service import ChapterService
@@ -43,6 +44,17 @@ def patch_chapter(
     return success(data=data.model_dump(mode="json"))
 
 
+@router.get("/{project_id}/chapters/{chapter_id}")
+def get_chapter(
+    project_id: str,
+    chapter_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ChapterService(db).get_chapter(user, project_id, chapter_id)
+    return success(data=data.model_dump(mode="json"))
+
+
 @router.get("/{project_id}/chapters/{chapter_id}/knowledge-evidence")
 def list_chapter_knowledge_evidence(
     project_id: str,
@@ -51,6 +63,17 @@ def list_chapter_knowledge_evidence(
     db: Session = Depends(get_db),
 ) -> dict:
     data = ChapterService(db).list_knowledge_evidence(user, project_id, chapter_id)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/{project_id}/chapters/terminology-check")
+def terminology_check(
+    project_id: str,
+    payload: TerminologyCheckRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ChapterService(db).terminology_check(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
 
 

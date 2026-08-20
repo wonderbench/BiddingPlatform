@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from hashlib import sha256
 
 from sqlalchemy.orm import Session
 
 from app.domains.admin.logging import record_activity, record_usage
 from app.domains.auth.models import User
+from app.domains.auth.integration_tokens import integration_activity_detail
 from app.domains.chapters.enums import ChapterStatus
 from app.domains.chapters.errors import (
     ChapterBlockedError,
@@ -42,6 +44,9 @@ from app.domains.chapters.schemas import (
     ImageKeywordsResponse,
     TextTransformRequest,
     TextTransformResponse,
+    TerminologyCheckPublic,
+    TerminologyCheckRequest,
+    TerminologyFindingPublic,
     WriteAssistRequest,
     WriteAssistResponse,
 )
@@ -65,10 +70,12 @@ from app.domains.outline.models import OutlineNode
 from app.domains.outline.repository import OutlineRepository
 from app.domains.projects.access import assert_project_access
 from app.domains.projects.enums import ProjectStep, advance_project_step
+from app.domains.projects.enums import EngineeringIndustry, industry_needs_confirmation
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.integrations.llm import openai_compat
 from app.integrations.llm.base import LlmError
 from app.integrations.llm.credentials import resolve_llm_for_user
+from app.domains.chapters.terminology import DEFAULT_TERMINOLOGY_PACK, scan_text
 
 
 def _parse_knowledge_hits(raw: str | None) -> list[KnowledgeHitRef]:
@@ -206,6 +213,75 @@ class ChapterService:
             summary=summary,
         )
 
+    def get_chapter(self, user: User, project_id: str, chapter_id: str) -> ChapterPublic:
+        assert_project_access(self._db, user, project_id, write=False)
+        chapter = self._chapters.get_for_project(project_id, chapter_id)
+        if chapter is None:
+            raise ChapterNotFoundError()
+        titles = {n.id: n.title for n in self._outline.list_flat(project_id)}
+        return self._to_public(chapter, titles)
+
+    def terminology_check(
+        self,
+        user: User,
+        project_id: str,
+        payload: TerminologyCheckRequest,
+    ) -> TerminologyCheckPublic:
+        project = assert_project_access(self._db, user, project_id, write=False)
+        applicable = not industry_needs_confirmation(project.biz_type) and project.biz_type != EngineeringIndustry.OTHER.value
+        rows = self._chapters.list_for_project(project_id)
+        if payload.chapter_id:
+            rows = [row for row in rows if row.id == payload.chapter_id]
+            if not rows:
+                raise ChapterNotFoundError()
+        titles = {node.id: node.title for node in self._outline.list_flat(project_id)}
+        findings: list[TerminologyFindingPublic] = []
+        scanned_chars = 0
+        if applicable:
+            for chapter in rows:
+                content = chapter.content_md or ""
+                scanned_chars += len(content)
+                for item in scan_text(content, DEFAULT_TERMINOLOGY_PACK):
+                    findings.append(
+                        TerminologyFindingPublic(
+                            **item,
+                            chapter_id=chapter.id,
+                            outline_node_id=chapter.outline_node_id,
+                            chapter_title=titles.get(chapter.outline_node_id, "未命名章节"),
+                            chapter_version=int(chapter.version or 1),
+                        )
+                    )
+        result = TerminologyCheckPublic(
+            project_id=project_id,
+            applicable=applicable,
+            pack_id=DEFAULT_TERMINOLOGY_PACK.pack_id,
+            pack_version=DEFAULT_TERMINOLOGY_PACK.version,
+            scanned_chapter_count=len(rows) if applicable else 0,
+            scanned_chars=scanned_chars,
+            hit_count=len(findings),
+            items=findings,
+        )
+        record_activity(
+            self._db,
+            action="chapter.terminology_check",
+            summary="检查正文术语",
+            actor_user_id=user.id,
+            actor_username=user.username,
+            resource_type="chapter",
+            resource_id=payload.chapter_id,
+            project_id=project_id,
+            detail={
+                "scope": "chapter" if payload.chapter_id else "project",
+                "applicable": applicable,
+                "pack_version": DEFAULT_TERMINOLOGY_PACK.version,
+                "chapter_versions": {row.id: int(row.version or 1) for row in rows},
+                "scanned_chars": scanned_chars,
+                "hit_count": len(findings),
+            },
+        )
+        self._db.commit()
+        return result
+
     def list_knowledge_evidence(
         self,
         user: User,
@@ -319,25 +395,50 @@ class ChapterService:
         chapter = self._chapters.get_for_project(project_id, chapter_id)
         if chapter is None:
             raise ChapterNotFoundError()
-        if payload.expected_version is not None and chapter.version != payload.expected_version:
+        if chapter.version != payload.expected_version:
             raise ChapterVersionConflictError()
+        old_version = int(chapter.version or 1)
         # 生成中禁止人工覆盖，避免与 AI 发布竞态
         if chapter.status == ChapterStatus.GENERATING.value:
             raise ChapterBusyError()
+        changed = False
         if payload.content_md is not None:
             self._assert_nodes_idle(project_id, {chapter.outline_node_id})
+            changed = (chapter.content_md or "") != payload.content_md
             chapter.content_md = payload.content_md
-            chapter.version += 1
             if payload.status is None and chapter.status in (
                 ChapterStatus.EMPTY.value,
                 ChapterStatus.FAILED.value,
             ):
                 chapter.status = ChapterStatus.DRAFT.value
+                changed = True
             from app.domains.images.refs import sync_chapter_image_refs
 
             sync_chapter_image_refs(self._db, chapter.id, chapter.content_md or "")
         if payload.status is not None:
+            changed = changed or chapter.status != payload.status.value
             chapter.status = payload.status.value
+        if changed:
+            chapter.version += 1
+        self._db.commit()
+        content_hash = sha256((chapter.content_md or "").encode("utf-8")).hexdigest()
+        record_activity(
+            self._db,
+            action="chapter.patch",
+            summary="保存章节草稿",
+            actor_user_id=user.id,
+            actor_username=user.username,
+            resource_type="chapter",
+            resource_id=chapter.id,
+            project_id=project_id,
+            detail={
+                **integration_activity_detail(user),
+                "old_version": old_version,
+                "new_version": int(chapter.version or 1),
+                "content_hash": content_hash,
+                "content_chars": len(chapter.content_md or ""),
+            },
+        )
         self._db.commit()
         flat = self._outline.list_flat(project_id)
         titles = {n.id: n.title for n in flat}

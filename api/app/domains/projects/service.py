@@ -22,6 +22,9 @@ from app.domains.projects.schemas import (
     ProjectCreateRequest,
     ProjectPublic,
     ProjectUpdateRequest,
+    WritingChapterManifestItem,
+    WritingManifestItem,
+    WritingManifestPublic,
 )
 
 logger = logging.getLogger(__name__)
@@ -104,6 +107,70 @@ class ProjectService:
     def get_project(self, user: User, project_id: str) -> ProjectPublic:
         project = assert_project_access(self._db, user, project_id, write=False)
         return self._to_public(project)
+
+    def get_writing_manifest(self, user: User, project_id: str) -> WritingManifestPublic:
+        """返回受项目权限保护的版本索引，供网页和外部客户端先判定读写门禁。"""
+        project = assert_project_access(self._db, user, project_id, write=False)
+        from app.domains.chapters.models import Chapter
+        from app.domains.outline.repository import OutlineRepository
+        from app.domains.parse.models import ParseResult
+        from app.domains.plan.models import WritingPlan
+
+        parse = self._db.get(ParseResult, project_id)
+        plan = self._db.get(WritingPlan, project_id)
+        chapters = (
+            self._db.query(Chapter)
+            .filter(Chapter.project_id == project_id)
+            .order_by(Chapter.updated_at.asc(), Chapter.id.asc())
+            .all()
+        )
+        outline_exists = bool(OutlineRepository(self._db).list_flat(project_id))
+        actions = ["project:read", "parse:read", "outline:read", "chapter:read"]
+        if user.role != UserRole.VIEWER.value:
+            actions.extend(["parse:write", "plan:write", "outline:write", "chapter:write"])
+        return WritingManifestPublic(
+            project_id=project_id,
+            current_step=project.current_step,
+            parse_status=project.parse_status,
+            parse=(
+                WritingManifestItem(
+                    id=project_id,
+                    revision=int(getattr(parse, "revision", 1) or 1),
+                    updated_at=parse.updated_at,
+                    status=project.parse_status,
+                )
+                if parse is not None
+                else None
+            ),
+            plan=(
+                WritingManifestItem(
+                    id=project_id,
+                    revision=int(getattr(plan, "revision", 1) or 1),
+                    updated_at=plan.updated_at,
+                    status="confirmed" if plan.confirmed else "draft",
+                )
+                if plan is not None
+                else None
+            ),
+            outline=WritingManifestItem(
+                id=project_id,
+                revision=int(getattr(project, "outline_revision", 1) or 1),
+                updated_at=project.updated_at,
+                status="present" if outline_exists else "empty",
+            ),
+            chapters=[
+                WritingChapterManifestItem(
+                    id=chapter.id,
+                    outline_node_id=chapter.outline_node_id,
+                    title=chapter.title,
+                    revision=int(chapter.version or 1),
+                    updated_at=chapter.updated_at,
+                    status=chapter.status,
+                )
+                for chapter in chapters
+            ],
+            available_actions=actions,
+        )
 
     def update_project(
         self,

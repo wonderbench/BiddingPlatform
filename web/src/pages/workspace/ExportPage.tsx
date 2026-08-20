@@ -223,6 +223,9 @@ export function ExportPage() {
     try {
       const saved = await updateExportPrefs(id, options);
       setOptions(deepMergeOptions(PROFILE_META.normal.defaults, saved.options ?? {}));
+      const gate = await getExportPreflight(id);
+      setPreflight(gate);
+      setPreflightFailed(false);
       message.success('已保存导出偏好');
     } catch (err) {
       message.error(err instanceof ApiError ? err.message : '保存失败');

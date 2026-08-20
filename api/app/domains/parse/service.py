@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.domains.auth.models import User
+from app.domains.auth.integration_tokens import integration_activity_detail
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
@@ -29,6 +31,7 @@ from app.domains.parse.errors import (
     MarkdownOverwriteRejectedError,
     OverviewIncompleteError,
     ParseIndustryIncompleteError,
+    ParseVersionConflictError,
     ParseResultNotFoundError,
     ParseStartError,
 )
@@ -40,6 +43,7 @@ from app.domains.parse.schemas import (
     ParseConfirmRequest,
     ParseResultPatchRequest,
     ParseResultPublic,
+    ParseMarkdownPublic,
     ParseStartRequest,
     ParseStartResponse,
 )
@@ -265,6 +269,10 @@ class ParseService:
                 quality_json="{}",
                 markdown_path=None,
             )
+        elif int(getattr(row, "revision", 1) or 1) != payload.expected_revision:
+            raise ParseVersionConflictError()
+
+        old_revision = int(getattr(row, "revision", 1) or 1)
 
         if "overview" in data:
             ov = data["overview"]
@@ -375,7 +383,55 @@ class ParseService:
         self._db.commit()
         saved = self._parse.get(project_id)
         assert saved is not None
+        content_hash = sha256(
+            json.dumps(data, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
+        ).hexdigest()
+        record_activity(
+            self._db,
+            action="parse.patch",
+            summary="保存解析草稿",
+            actor_user_id=user.id,
+            actor_username=user.username,
+            resource_type="parse_result",
+            resource_id=project_id,
+            project_id=project_id,
+            detail={
+                **integration_activity_detail(user),
+                "old_revision": old_revision,
+                "new_revision": int(getattr(saved, "revision", 1) or 1),
+                "content_hash": content_hash,
+                "fields": sorted(key for key in data if key != "expected_revision"),
+                "markdown_chars": len(str(data.get("markdown_text") or "")),
+            },
+        )
+        self._db.commit()
         return self._to_public(saved)
+
+    def get_markdown(
+        self,
+        user: User,
+        project_id: str,
+        *,
+        cursor: int = 0,
+        max_chars: int = 50_000,
+    ) -> ParseMarkdownPublic:
+        """按项目授权读取当前解析 Markdown；不把文件路径暴露给客户端。"""
+        assert_project_access(self._db, user, project_id, write=False)
+        row = self._parse.get(project_id)
+        if row is None or not row.markdown_path:
+            raise ParseResultNotFoundError()
+        path = self._files_root / row.markdown_path
+        if not path.is_file():
+            raise ParseStartError("解析 Markdown 文件缺失")
+        text = path.read_text(encoding="utf-8", errors="replace")
+        start = max(0, cursor)
+        end = min(len(text), start + max(1, min(max_chars, 200_000)))
+        return ParseMarkdownPublic(
+            project_id=project_id,
+            content_md=text[start:end],
+            next_cursor=end if end < len(text) else None,
+            total_chars=len(text),
+        )
 
     def confirm_result(
         self,
@@ -560,7 +616,7 @@ class ParseService:
             quality=self._loads(row.quality_json, {}),
             boq=row.boq_text,
             boq_items=raw_items,
-            markdown_path=row.markdown_path,
+            revision=int(getattr(row, "revision", 1) or 1),
             updated_at=row.updated_at,
         )
 

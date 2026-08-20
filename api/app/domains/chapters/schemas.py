@@ -34,8 +34,8 @@ class ChapterListPublic(BaseModel):
 class ChapterPatchRequest(BaseModel):
     content_md: str | None = None
     status: ChapterStatus | None = None
-    # 乐观锁：有值时须与当前 version 一致，否则 409
-    expected_version: int | None = Field(default=None, ge=1)
+    # 乐观锁：必须与当前 version 一致，否则 409
+    expected_version: int = Field(..., ge=1)
 
 
 class ChapterWriteRequest(BaseModel):
@@ -86,3 +86,34 @@ class ImageKeywordsRequest(BaseModel):
 
 class ImageKeywordsResponse(BaseModel):
     keywords: list[str] = Field(default_factory=list)
+
+
+class TerminologyCheckRequest(BaseModel):
+    chapter_id: str | None = Field(default=None, min_length=1, max_length=36)
+
+
+class TerminologyFindingPublic(BaseModel):
+    rule_id: str
+    term: str
+    matched_text: str
+    confidence: str
+    chapter_id: str
+    outline_node_id: str
+    chapter_title: str
+    chapter_version: int
+    line: int
+    start_offset: int
+    end_offset: int
+    excerpt: str
+    suggestion: str
+
+
+class TerminologyCheckPublic(BaseModel):
+    project_id: str
+    applicable: bool
+    pack_id: str
+    pack_version: str
+    scanned_chapter_count: int
+    scanned_chars: int
+    hit_count: int
+    items: list[TerminologyFindingPublic] = Field(default_factory=list)

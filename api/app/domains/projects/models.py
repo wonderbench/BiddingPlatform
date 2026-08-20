@@ -33,6 +33,8 @@ class Project(Base):
     knowledge_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="auto")
     # 导出页偏好（ExportOptions JSON），刷新后回填
     export_prefs_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 目录树级乐观锁；不分散写进每一行 outline_nodes。
+    outline_revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

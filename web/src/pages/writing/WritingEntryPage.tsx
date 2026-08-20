@@ -129,6 +129,7 @@ export function WritingEntryPage() {
     overviewRegionChars: null,
   });
   const [projectParseStatus, setProjectParseStatus] = useState<string | null>(null);
+  const [parseRevision, setParseRevision] = useState(1);
   const [lastParseTier, setLastParseTier] = useState<'light' | 'quality' | null>(null);
   const [overviewFacts, setOverviewFacts] = useState<OverviewFacts | null>(null);
   const [overviewExtras, setOverviewExtras] = useState<{
@@ -461,6 +462,7 @@ export function WritingEntryPage() {
       silent?: boolean;
     },
   ) => {
+    setParseRevision(result.revision ?? 1);
     const {
       summary,
       resultTitle,
@@ -1031,14 +1033,16 @@ export function WritingEntryPage() {
     const id = projectId || routeId;
     if (id) {
       try {
-        await patchParseResult(id, {
+        const saved = await patchParseResult(id, {
           overview: {
             ...buildOverviewPayload(),
             selected_lot_id: lotPick,
             lots,
             lot_rules: lotRules || null,
           },
+          expected_revision: parseRevision,
         });
+        setParseRevision(saved.revision ?? parseRevision);
       } catch {
         /* 本地已选，下次保存会带上 */
       }
@@ -1111,7 +1115,7 @@ export function WritingEntryPage() {
           ...(s.section ? { section: s.section } : {}),
           ...(s.confidence != null ? { confidence: s.confidence } : {}),
         }));
-      await patchParseResult(id, {
+      const saved = await patchParseResult(id, {
         overview: buildOverviewPayload(),
         scores: scoresPayload,
         boq: boq.trim() || null,
@@ -1119,7 +1123,9 @@ export function WritingEntryPage() {
         ...((jobStatus === 'manual' || jobStatus === 'failed' || jobStatus == null)
           ? { markdown_text: overview.trim() }
           : {}),
+        expected_revision: parseRevision,
       });
+      setParseRevision(saved.revision ?? parseRevision);
       setExtracted(true);
       setParseError(null);
       if (jobStatus === 'manual' || jobStatus === 'failed' || jobStatus == null) {
@@ -1189,11 +1195,13 @@ export function WritingEntryPage() {
           bizKey === EngineeringIndustry.其他 ? bizDetail.trim() || null : null,
       });
       // 进入下一步前落盘概况/评分/清单；不改 markdown/source（由服务端维护）
-      await patchParseResult(id, {
+      const saved = await patchParseResult(id, {
         overview: buildOverviewPayload(),
         scores: scoresPayload,
         boq: boq.trim() || null,
+        expected_revision: parseRevision,
       });
+      setParseRevision(saved.revision ?? parseRevision);
       try {
         await confirmParseResult(id);
       } catch (err) {

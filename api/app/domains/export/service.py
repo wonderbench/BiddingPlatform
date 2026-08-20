@@ -38,6 +38,9 @@ from app.domains.export.schemas import (
     ExportStartResponse,
 )
 from app.domains.images.refs import scan_export_image_issues
+from app.domains.images.access import assert_gallery_image_access
+from app.domains.images.enums import GalleryImageStatus
+from app.domains.images.errors import GalleryImageNotFoundError, GalleryNotFoundError
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
@@ -96,6 +99,29 @@ class ExportService:
             options.model_dump(mode="json"), ensure_ascii=False
         )
 
+    def _check_header_background(
+        self, user: User, files_root: Path, image_id: str | None
+    ) -> tuple[bool, str]:
+        if not image_id:
+            return True, "未配置正文背景图"
+        try:
+            background = assert_gallery_image_access(
+                self._db, user, image_id, write=False
+            )
+            background_path = files_root / (background.path or "")
+            available = (
+                background.status == GalleryImageStatus.READY.value
+                and bool(background.path)
+                and background_path.is_file()
+            )
+        except (GalleryImageNotFoundError, GalleryNotFoundError):
+            available = False
+        return (
+            (True, "正文背景图可用（仅正文节使用）")
+            if available
+            else (False, "正文背景图不存在、无权访问或文件不可用")
+        )
+
     def start_export(
         self,
         user: User,
@@ -116,6 +142,13 @@ class ExportService:
 
         titles = {n.id: n.title for n in flat}
         files_root = Path(get_settings().FILES_ROOT)
+        background_ok, background_msg = self._check_header_background(
+            user,
+            files_root,
+            None if options.blind_mode else options.header_background_key,
+        )
+        if not background_ok:
+            raise ExportBlockedError(background_msg)
         image_issues = scan_export_image_issues(
             self._db, user, files_root, chapters, titles
         )
@@ -258,7 +291,7 @@ class ExportService:
         return ExportPrefsPublic(options=options)
 
     def preflight(self, user: User, project_id: str) -> ExportPreflightPublic:
-        assert_project_access(self._db, user, project_id, write=False)
+        project = assert_project_access(self._db, user, project_id, write=False)
         flat = self._outline.list_flat(project_id)
         chapters = self._chapters.list_for_project(project_id)
         contents = [(c.content_md or "") for c in chapters]
@@ -293,6 +326,19 @@ class ExportService:
             more = f"等 {len(image_issues)} 处" if len(image_issues) > 3 else f"共 {len(image_issues)} 处"
             images_msg = f"存在失效图片（{more}）：{sample}。默认阻断导出，确认后可以占位符继续"
 
+        stored = self._parse_options_json(project.export_prefs_json) or ExportOptions()
+        export_options = resolve_export_options(
+            ExportStartRequest(options=stored, blind_mode=stored.blind_mode)
+        )
+        background_key = export_options.header_background_key
+        background_ok, background_msg = self._check_header_background(
+            user,
+            files_root,
+            None if export_options.blind_mode else background_key,
+        )
+        if export_options.blind_mode:
+            background_msg = "匿名导出已移除正文背景图"
+
         checks = [
             ExportCheckItem(
                 id="outline",
@@ -308,6 +354,11 @@ class ExportService:
                 id="images",
                 ok=images_ok,
                 message=images_msg,
+            ),
+            ExportCheckItem(
+                id="header_background",
+                ok=background_ok,
+                message=background_msg,
             ),
             ExportCheckItem(
                 id="tables",
@@ -379,7 +430,7 @@ class ExportService:
         blind_hits = scan_blind_risks(
             [*(n.title for n in flat), *contents],
         )
-        can_export = heading_ok and has_content and images_ok
+        can_export = heading_ok and has_content and images_ok and background_ok
         return ExportPreflightPublic(
             checks=checks,
             blind_hits=blind_hits,

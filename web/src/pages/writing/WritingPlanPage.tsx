@@ -137,7 +137,7 @@ export function WritingPlanPage() {
   /** 流式时预览节流，减轻 Markdown 全量重解析卡顿 */
   const [previewContent, setPreviewContent] = useState('');
   /** 乐观锁：保存时带 expected_revision */
-  const [planRevision, setPlanRevision] = useState<number | null>(null);
+  const [planRevision, setPlanRevision] = useState(1);
   const [modelRef, setModelRef] = useState<string | undefined>();
   const [providers, setProviders] = useState<ProviderPublic[]>([]);
   /** 加载失败态：页面内可重试；期间禁用保存/下一步，避免空稿覆盖服务端正式稿 */
@@ -439,7 +439,7 @@ export function WritingPlanPage() {
     try {
       const plan = await savePlan(id, {
         content_md: content,
-        ...(planRevision != null ? { expected_revision: planRevision } : {}),
+        expected_revision: planRevision,
         ...(unpublishedDraft && draftRevision != null
           ? { expected_draft_revision: draftRevision }
           : {}),
@@ -494,7 +494,7 @@ export function WritingPlanPage() {
       setChapterDepths(values.chapter_depths);
       await savePlan(id, {
         content_md: content,
-        ...(planRevision != null ? { expected_revision: planRevision } : {}),
+        expected_revision: planRevision,
         ...(unpublishedDraft && draftRevision != null
           ? { expected_draft_revision: draftRevision }
           : {}),

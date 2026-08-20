@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.core.response import success
-from app.domains.auth.deps import get_current_user
+from app.domains.auth.deps import get_current_user, reject_integration_confirmation
 from app.domains.auth.models import User
 from app.domains.plan.schemas import PlanGenerateRequest, PlanSaveRequest
 from app.domains.plan.service import PlanService
@@ -41,6 +41,7 @@ def put_plan(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
+    reject_integration_confirmation(user, payload.confirmed)
     data = PlanService(db).save_plan(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
 
@@ -52,6 +53,7 @@ def patch_plan(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
+    reject_integration_confirmation(user, payload.confirmed)
     data = PlanService(db).save_plan(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
 

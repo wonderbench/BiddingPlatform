@@ -153,7 +153,7 @@ def test_export_accepts_blind_mode_flag(client: TestClient, db_session: Session)
     client.patch(
         f"/api/v1/projects/{project_id}/chapters/{chapter_id}",
         headers=headers,
-        json={"content_md": "某某有限公司技术方案"},
+        json={"content_md": "某某有限公司技术方案", "expected_version": 1},
     )
     started = client.post(
         f"/api/v1/projects/{project_id}/export",

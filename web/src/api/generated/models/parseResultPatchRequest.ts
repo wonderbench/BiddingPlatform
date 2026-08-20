@@ -13,6 +13,8 @@ import type { ParseResultPatchRequestVeto } from './parseResultPatchRequestVeto'
 export interface ParseResultPatchRequest {
   boq?: string | null;
   boq_items?: ParseResultPatchRequestBoqItems;
+  /** @minimum 1 */
+  expected_revision: number;
   /** 手动补录 Markdown 正文；写入 FILES_ROOT 并更新 markdown_path */
   markdown_text?: string | null;
   overview?: ParseResultPatchRequestOverview;

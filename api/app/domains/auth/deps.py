@@ -11,8 +11,10 @@ from app.domains.auth.errors import (
     AccountDisabledError,
     ForbiddenRoleError,
     MustChangePasswordError,
+    IntegrationTokenScopeError,
     UnauthorizedError,
 )
+from app.domains.auth.integration_tokens import IntegrationTokenService
 from app.domains.auth.models import User
 from app.domains.auth.repository import UserRepository
 from app.domains.auth.security import decode_access_token
@@ -28,6 +30,48 @@ _MUST_CHANGE_PASSWORD_ALLOW = frozenset(
 )
 
 
+def _integration_scope_for_request(request: Request, project_id: str) -> str | None:
+    """集成令牌仅能访问 A1 草稿协同接口；未列入的入口默认拒绝。"""
+    prefix = f"/api/v1/projects/{project_id}"
+    path = request.url.path
+    if path == f"{prefix}/writing-manifest" or path == prefix:
+        return "project:read" if request.method == "GET" else None
+    if path in (f"{prefix}/parse-result", f"{prefix}/parse-result/markdown"):
+        return "parse:read" if request.method == "GET" else "parse:write" if request.method == "PATCH" else None
+    if path == f"{prefix}/plan":
+        return "plan:read" if request.method == "GET" else "plan:write" if request.method in {"PUT", "PATCH"} else None
+    if path == f"{prefix}/outline":
+        return "outline:read" if request.method == "GET" else "outline:write" if request.method == "PUT" else None
+    if path.startswith(f"{prefix}/jobs/") and path.count("/") == prefix.count("/") + 2:
+        return "job:read" if request.method == "GET" else None
+    chapters_prefix = f"{prefix}/chapters"
+    if path == chapters_prefix or (path.startswith(chapters_prefix + "/") and path.count("/") == chapters_prefix.count("/") + 1):
+        return "chapter:read" if request.method == "GET" else "chapter:write" if request.method == "PATCH" else None
+    return None
+
+
+def _enforce_integration_scope(request: Request, user: User, project_id: str, scopes: frozenset[str]) -> None:
+    if request.path_params.get("project_id") not in (None, project_id):
+        from app.domains.projects.errors import ProjectNotFoundError
+
+        raise ProjectNotFoundError()
+    required = _integration_scope_for_request(request, project_id)
+    if required is None or required not in scopes:
+        raise IntegrationTokenScopeError()
+
+
+def _attach_client_context(user: User, request: Request) -> None:
+    client_name = request.headers.get("X-Client-Name", "").strip()[:80]
+    if client_name:
+        setattr(user, "_client_name", client_name)
+
+
+def reject_integration_confirmation(user: User, confirmed: bool | None) -> None:
+    """集成令牌只能保存草稿，不能借保存接口伪造人工确认。"""
+    if confirmed and getattr(user, "_integration_token_id", None):
+        raise IntegrationTokenScopeError()
+
+
 def get_current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
@@ -38,7 +82,16 @@ def get_current_user(
     try:
         user_id, token_version = decode_access_token(credentials.credentials)
     except jwt.PyJWTError:
-        raise UnauthorizedError() from None
+        authenticated = IntegrationTokenService(db).authenticate(credentials.credentials)
+        if authenticated is None:
+            raise UnauthorizedError() from None
+        user, token, scopes = authenticated
+        setattr(user, "_integration_token_id", token.id)
+        setattr(user, "_integration_project_id", token.project_id)
+        setattr(user, "_integration_scopes", scopes)
+        _attach_client_context(user, request)
+        _enforce_integration_scope(request, user, token.project_id, scopes)
+        return user
 
     user = UserRepository(db).get_by_id(user_id)
     if user is None:
@@ -52,6 +105,7 @@ def get_current_user(
         key = (request.method.upper(), request.url.path)
         if key not in _MUST_CHANGE_PASSWORD_ALLOW:
             raise MustChangePasswordError()
+    _attach_client_context(user, request)
     return user
 
 

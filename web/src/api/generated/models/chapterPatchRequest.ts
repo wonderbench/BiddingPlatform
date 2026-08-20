@@ -8,6 +8,7 @@ import type { ChapterStatus } from './chapterStatus';
 
 export interface ChapterPatchRequest {
   content_md?: string | null;
-  expected_version?: number | null;
+  /** @minimum 1 */
+  expected_version: number;
   status?: ChapterStatus | null;
 }

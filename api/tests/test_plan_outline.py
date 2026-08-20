@@ -17,6 +17,7 @@ from app.core.config import get_settings
 from app.core.db import get_db
 from app.domains.jobs.models import Job
 from app.domains.jobs.repository import JobRepository
+from app.domains.projects.models import Project
 from app.domains.outline.handlers import handle_gen_outline
 from app.domains.outline.repository import OutlineRepository
 from app.domains.outline.tree import nodes_from_llm_text
@@ -84,6 +85,7 @@ def _seed_parse(client: TestClient, headers: dict[str, str]) -> str:
         json={
             "overview": {"title": "道路养护", "summary": "一年期养护服务"},
             "markdown_text": "# 招标\n\n## 评分\n质量保证（6分）",
+            "expected_revision": 1,
         },
     )
     client.post(
@@ -109,6 +111,7 @@ def test_plan_save_and_confirm_without_llm(client: TestClient) -> None:
             "catalog_style": "专业",
             "catalog_level": 4,
             "chapter_depths": {"0": 4, "1": 3},
+            "expected_revision": 1,
         },
     )
     assert saved.status_code == 200
@@ -126,13 +129,179 @@ def test_plan_save_and_confirm_without_llm(client: TestClient) -> None:
     assert proj.json()["data"]["current_step"] == "outline"
 
 
+def test_writing_manifest_and_draft_versions_are_contractual(client: TestClient) -> None:
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id = _seed_parse(client, headers)
+
+    manifest = client.get(
+        f"/api/v1/projects/{project_id}/writing-manifest", headers=headers
+    )
+    assert manifest.status_code == 200
+    data = manifest.json()["data"]
+    assert data["project_id"] == project_id
+    assert data["parse"]["id"] == project_id
+    assert data["parse"]["revision"] == 1
+    assert data["outline"]["revision"] == 1
+    assert "parse:write" in data["available_actions"]
+
+    missing_parse_version = client.patch(
+        f"/api/v1/projects/{project_id}/parse-result",
+        headers=headers,
+        json={"overview": {"title": "省略版本"}},
+    )
+    assert missing_parse_version.status_code == 422
+
+    first = client.patch(
+        f"/api/v1/projects/{project_id}/parse-result",
+        headers=headers,
+        json={"overview": {"title": "保存后版本递增"}, "expected_revision": 1},
+    )
+    assert first.status_code == 200
+    assert first.json()["data"]["revision"] == 2
+    stale = client.patch(
+        f"/api/v1/projects/{project_id}/parse-result",
+        headers=headers,
+        json={"overview": {"title": "旧版本"}, "expected_revision": 1},
+    )
+    assert stale.status_code == 409
+    assert stale.json()["code"] == 40946
+
+    missing_plan_version = client.put(
+        f"/api/v1/projects/{project_id}/plan",
+        headers=headers,
+        json={"content_md": "缺少版本"},
+    )
+    assert missing_plan_version.status_code == 422
+    plan = client.put(
+        f"/api/v1/projects/{project_id}/plan",
+        headers=headers,
+        json={"content_md": "带版本保存", "expected_revision": 1},
+    )
+    assert plan.status_code == 200
+    metadata_only = client.put(
+        f"/api/v1/projects/{project_id}/plan",
+        headers=headers,
+        json={
+            "content_md": "带版本保存",
+            "catalog_style": "专业",
+            "expected_revision": plan.json()["data"]["revision"],
+        },
+    )
+    assert metadata_only.status_code == 200
+    assert metadata_only.json()["data"]["revision"] == plan.json()["data"]["revision"] + 1
+
+    missing_outline_version = client.put(
+        f"/api/v1/projects/{project_id}/outline",
+        headers=headers,
+        json={"nodes": []},
+    )
+    assert missing_outline_version.status_code == 422
+
+
+def test_project_integration_token_is_scoped_revocable_and_single_project(client: TestClient) -> None:
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id = _seed_parse(client, headers)
+    invalid_scope = client.post(
+        f"/api/v1/projects/{project_id}/integration-tokens",
+        headers=headers,
+        json={"name": "无效权限", "scopes": ["settings:write"]},
+    )
+    assert invalid_scope.status_code == 400
+    created = client.post(
+        f"/api/v1/projects/{project_id}/integration-tokens",
+        headers=headers,
+        json={
+            "name": "Codex 本地客户端",
+            "scopes": ["project:read", "parse:read", "parse:write"],
+            "expires_in_days": 7,
+        },
+    )
+    assert created.status_code == 200
+    token_data = created.json()["data"]
+    assert token_data["token"].startswith("bp_it_")
+    integration_headers = {"Authorization": f"Bearer {token_data['token']}"}
+
+    manifest = client.get(
+        f"/api/v1/projects/{project_id}/writing-manifest", headers=integration_headers
+    )
+    assert manifest.status_code == 200
+    saved = client.patch(
+        f"/api/v1/projects/{project_id}/parse-result",
+        headers=integration_headers,
+        json={"overview": {"title": "集成草稿"}, "expected_revision": 1},
+    )
+    assert saved.status_code == 200
+    forbidden_confirm = client.post(
+        f"/api/v1/projects/{project_id}/parse-result/confirm",
+        headers=integration_headers,
+        json={},
+    )
+    assert forbidden_confirm.status_code == 403
+    forbidden_save_confirm = client.put(
+        f"/api/v1/projects/{project_id}/plan",
+        headers=integration_headers,
+        json={"content_md": "草稿", "confirmed": True, "expected_revision": 1},
+    )
+    assert forbidden_save_confirm.status_code == 403
+    forbidden_settings = client.get("/api/v1/settings/providers", headers=integration_headers)
+    assert forbidden_settings.status_code == 403
+
+    other = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={"title": "另一项目", "biz_type": "道路工程"},
+    )
+    other_id = other.json()["data"]["id"]
+    hidden = client.get(f"/api/v1/projects/{other_id}", headers=integration_headers)
+    assert hidden.status_code == 404
+
+    revoked = client.delete(
+        f"/api/v1/projects/{project_id}/integration-tokens/{token_data['id']}",
+        headers=headers,
+    )
+    assert revoked.status_code == 200
+    assert client.get(
+        f"/api/v1/projects/{project_id}/writing-manifest", headers=integration_headers
+    ).status_code == 401
+
+
+def test_terminology_check_is_read_only_and_industry_gated(client: TestClient) -> None:
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id = _seed_parse(client, headers)
+    applicable = client.post(
+        f"/api/v1/projects/{project_id}/chapters/terminology-check",
+        headers=headers,
+        json={},
+    )
+    assert applicable.status_code == 200
+    assert applicable.json()["data"]["applicable"] is True
+    assert applicable.json()["data"]["hit_count"] == 0
+
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session = factory()
+    try:
+        project = session.get(Project, project_id)
+        assert project is not None
+        project.biz_type = "其他"
+        session.commit()
+    finally:
+        session.close()
+    not_applicable = client.post(
+        f"/api/v1/projects/{project_id}/chapters/terminology-check",
+        headers=headers,
+        json={},
+    )
+    assert not_applicable.status_code == 200
+    assert not_applicable.json()["data"]["applicable"] is False
+
+
 def test_outline_save_and_confirm_without_llm(client: TestClient) -> None:
     headers = {"Authorization": f"Bearer {_token(client)}"}
     project_id = _seed_parse(client, headers)
     client.put(
         f"/api/v1/projects/{project_id}/plan",
         headers=headers,
-        json={"content_md": "规划摘要"},
+        json={"content_md": "规划摘要", "expected_revision": 1},
     )
     client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={})
 
@@ -149,7 +318,8 @@ def test_outline_save_and_confirm_without_llm(client: TestClient) -> None:
                     "sort": 1,
                     "parent_id": None,
                 },
-            ]
+            ],
+            "expected_revision": 1,
         },
     )
     assert put.status_code == 200
@@ -200,7 +370,7 @@ def test_outline_smart_confirm_job_then_advance(client: TestClient) -> None:
     client.put(
         f"/api/v1/projects/{project_id}/plan",
         headers=headers,
-        json={"content_md": "规划摘要"},
+        json={"content_md": "规划摘要", "expected_revision": 1},
     )
     client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={})
     client.put(
@@ -210,7 +380,8 @@ def test_outline_smart_confirm_job_then_advance(client: TestClient) -> None:
             "nodes": [
                 {"title": "第一章", "level": 1, "target_words": 0, "sort": 0},
                 {"title": "第一节", "level": 2, "target_words": 0, "sort": 1},
-            ]
+            ],
+            "expected_revision": 1,
         },
     )
 
@@ -440,12 +611,13 @@ def test_gen_outline_job_persists_score_refs(
                     "detail": "安全组织与应急",
                 },
             ],
+            "expected_revision": 1,
         },
     )
     client.put(
         f"/api/v1/projects/{project_id}/plan",
         headers=headers,
-        json={"content_md": "按评分项展开目录。"},
+        json={"content_md": "按评分项展开目录。", "expected_revision": 1},
     )
 
     admin_headers = _admin_headers(client)

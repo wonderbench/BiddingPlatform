@@ -9,6 +9,7 @@ import type { ExportOptionsPageNumberAlign } from './exportOptionsPageNumberAlig
 import type { ExportOptionsPageNumberFormat } from './exportOptionsPageNumberFormat';
 import type { ExportOptionsPaperSize } from './exportOptionsPaperSize';
 import type { ExportOptionsTocLeader } from './exportOptionsTocLeader';
+import type { ExportOptionsTocMode } from './exportOptionsTocMode';
 import type { ExportProfile } from './exportProfile';
 import type { HeadingStylesOptions } from './headingStylesOptions';
 import type { TableStyleOptions } from './tableStyleOptions';
@@ -84,4 +85,5 @@ export interface ExportOptions {
      * @maximum 4
      */
   toc_max_level?: number;
+  toc_mode?: ExportOptionsTocMode;
 }

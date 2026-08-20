@@ -84,7 +84,11 @@ def _seed_outline_leaves(client: TestClient, headers: dict[str, str]) -> tuple[s
     client.patch(
         f"/api/v1/projects/{project_id}/parse-result",
         headers=headers,
-        json={"overview": {"title": "养护"}, "markdown_text": "# 招标"},
+        json={
+            "overview": {"title": "养护"},
+            "markdown_text": "# 招标",
+            "expected_revision": 1,
+        },
     )
     client.post(
         f"/api/v1/projects/{project_id}/parse-result/confirm",
@@ -94,7 +98,7 @@ def _seed_outline_leaves(client: TestClient, headers: dict[str, str]) -> tuple[s
     client.put(
         f"/api/v1/projects/{project_id}/plan",
         headers=headers,
-        json={"content_md": "规划摘要"},
+        json={"content_md": "规划摘要", "expected_revision": 1},
     )
     client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={})
 
@@ -104,7 +108,8 @@ def _seed_outline_leaves(client: TestClient, headers: dict[str, str]) -> tuple[s
         json={
             "nodes": [
                 {"title": "第一章", "level": 1, "target_words": 2000, "sort": 0},
-            ]
+            ],
+            "expected_revision": 1,
         },
     )
     parent_id = parent.json()["data"]["nodes"][0]["id"]
@@ -122,7 +127,8 @@ def _seed_outline_leaves(client: TestClient, headers: dict[str, str]) -> tuple[s
                     "sort": 1,
                     "parent_id": parent_id,
                 },
-            ]
+            ],
+            "expected_revision": 2,
         },
     )
     leaf_id = with_child.json()["data"]["nodes"][0]["children"][0]["id"]
@@ -142,10 +148,21 @@ def test_ensure_chapters_and_patch_without_llm(client: TestClient) -> None:
     assert chapters[0]["status"] == "empty"
 
     chapter_id = chapters[0]["id"]
+    detail = client.get(
+        f"/api/v1/projects/{project_id}/chapters/{chapter_id}", headers=headers
+    )
+    assert detail.status_code == 200
+    assert detail.json()["data"]["id"] == chapter_id
+    missing_version = client.patch(
+        f"/api/v1/projects/{project_id}/chapters/{chapter_id}",
+        headers=headers,
+        json={"content_md": "省略版本"},
+    )
+    assert missing_version.status_code == 422
     patched = client.patch(
         f"/api/v1/projects/{project_id}/chapters/{chapter_id}",
         headers=headers,
-        json={"content_md": "## 质量保障\n\n人工撰写段落。"},
+        json={"content_md": "## 质量保障\n\n人工撰写段落。", "expected_version": 1},
     )
     assert patched.status_code == 200
     body = patched.json()["data"]
@@ -211,6 +228,7 @@ def test_generate_chapter_injects_score_section(
                     "detail": "须说明养护质量保障措施",
                 },
             ],
+            "expected_revision": 1,
         },
     )
     listed = client.get(f"/api/v1/projects/{project_id}/outline", headers=headers)
@@ -238,7 +256,8 @@ def test_generate_chapter_injects_score_section(
                     "parent_id": parent["id"],
                     "score_refs": [score_id],
                 },
-            ]
+            ],
+            "expected_revision": 3,
         },
     )
 
@@ -340,7 +359,8 @@ def test_generate_chapter_injects_write_meta(
                     "parent_id": parent_id,
                     "write_meta": write_meta,
                 },
-            ]
+            ],
+            "expected_revision": 3,
         },
     )
 
@@ -630,7 +650,7 @@ def test_list_chapters_summary_omits_content_body(client: TestClient) -> None:
     client.patch(
         f"/api/v1/projects/{project_id}/chapters/{chapter_id}",
         headers=headers,
-        json={"content_md": body},
+        json={"content_md": body, "expected_version": 1},
     )
 
     full = client.get(f"/api/v1/projects/{project_id}/chapters", headers=headers)

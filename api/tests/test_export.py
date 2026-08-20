@@ -67,7 +67,7 @@ def test_export_docx_handler_writes_nonempty_docx(client: TestClient) -> None:
     client.patch(
         f"/api/v1/projects/{project_id}/chapters/{chapter_id}",
         headers=headers,
-        json={"content_md": "第一节正文。\n\n第二段说明。"},
+        json={"content_md": "第一节正文。\n\n第二段说明。", "expected_version": 1},
     )
 
     started = client.post(f"/api/v1/projects/{project_id}/export", headers=headers)
@@ -112,7 +112,10 @@ def test_export_options_prefs_list_and_preflight(client: TestClient) -> None:
     client.patch(
         f"/api/v1/projects/{project_id}/chapters/{chapter_id}",
         headers=headers,
-        json={"content_md": "路润科技有限公司\n\n| A | B |\n| --- | --- |\n| 1 | 2 |"},
+        json={
+            "content_md": "路润科技有限公司\n\n| A | B |\n| --- | --- |\n| 1 | 2 |",
+            "expected_version": 1,
+        },
     )
 
     pre = client.get(f"/api/v1/projects/{project_id}/export/preflight", headers=headers)
@@ -177,6 +180,80 @@ def test_export_options_prefs_list_and_preflight(client: TestClient) -> None:
     assert items[0]["download_ready"] is True
 
 
+def test_export_preflight_validates_body_background_and_blind_mode(
+    client: TestClient,
+) -> None:
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id, _parent_id, _leaf_id = _seed_outline_leaves(client, headers)
+    chapter_id = client.get(
+        f"/api/v1/projects/{project_id}/chapters", headers=headers
+    ).json()["data"]["chapters"][0]["id"]
+    client.patch(
+        f"/api/v1/projects/{project_id}/chapters/{chapter_id}",
+        headers=headers,
+        json={"content_md": "可导出正文。", "expected_version": 1},
+    )
+
+    missing = client.put(
+        f"/api/v1/projects/{project_id}/export/prefs",
+        headers=headers,
+        json={"options": {"header_background_key": "missing-background"}},
+    )
+    assert missing.status_code == 200
+    preflight = client.get(
+        f"/api/v1/projects/{project_id}/export/preflight", headers=headers
+    ).json()["data"]
+    background = next(
+        item for item in preflight["checks"] if item["id"] == "header_background"
+    )
+    assert background["ok"] is False
+    assert preflight["can_export"] is False
+    blocked_start = client.post(
+        f"/api/v1/projects/{project_id}/export",
+        headers=headers,
+        json={"options": {"header_background_key": "missing-background"}},
+    )
+    assert blocked_start.status_code == 400
+    assert "正文背景图" in blocked_start.json()["message"]
+
+    custom_profile = client.put(
+        f"/api/v1/projects/{project_id}/export/prefs",
+        headers=headers,
+        json={
+            "options": {
+                "profile": "blind",
+                "header_background_key": "missing-background",
+            }
+        },
+    )
+    assert custom_profile.status_code == 200
+    assert custom_profile.json()["data"]["options"]["blind_mode"] is False
+    assert client.get(
+        f"/api/v1/projects/{project_id}/export/preflight", headers=headers
+    ).json()["data"]["can_export"] is False
+
+    blind = client.put(
+        f"/api/v1/projects/{project_id}/export/prefs",
+        headers=headers,
+        json={
+            "options": {
+                "blind_mode": True,
+                "header_background_key": "missing-background",
+            }
+        },
+    )
+    assert blind.status_code == 200
+    assert blind.json()["data"]["options"]["header_background_key"] is None
+    preflight = client.get(
+        f"/api/v1/projects/{project_id}/export/preflight", headers=headers
+    ).json()["data"]
+    background = next(
+        item for item in preflight["checks"] if item["id"] == "header_background"
+    )
+    assert background["ok"] is True
+    assert preflight["can_export"] is True
+
+
 def test_export_split_by_l1_creates_multiple_rows(client: TestClient) -> None:
     """两个 L1 → 一次导出创建两条 Export，Job payload 含 export_ids。"""
     import json
@@ -191,7 +268,11 @@ def test_export_split_by_l1_creates_multiple_rows(client: TestClient) -> None:
     client.patch(
         f"/api/v1/projects/{project_id}/parse-result",
         headers=headers,
-        json={"overview": {"title": "养护"}, "markdown_text": "# 招标"},
+        json={
+            "overview": {"title": "养护"},
+            "markdown_text": "# 招标",
+            "expected_revision": 1,
+        },
     )
     client.post(
         f"/api/v1/projects/{project_id}/parse-result/confirm",
@@ -201,7 +282,7 @@ def test_export_split_by_l1_creates_multiple_rows(client: TestClient) -> None:
     client.put(
         f"/api/v1/projects/{project_id}/plan",
         headers=headers,
-        json={"content_md": "规划摘要"},
+        json={"content_md": "规划摘要", "expected_revision": 1},
     )
     client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={})
 
@@ -212,7 +293,8 @@ def test_export_split_by_l1_creates_multiple_rows(client: TestClient) -> None:
             "nodes": [
                 {"title": "第一章 组织", "level": 1, "target_words": 1000, "sort": 0},
                 {"title": "第二章 质量", "level": 1, "target_words": 1000, "sort": 1},
-            ]
+            ],
+            "expected_revision": 1,
         },
     )
     nodes = outline.json()["data"]["nodes"]
@@ -251,7 +333,8 @@ def test_export_split_by_l1_creates_multiple_rows(client: TestClient) -> None:
                     "sort": 3,
                     "parent_id": l1_b,
                 },
-            ]
+            ],
+            "expected_revision": 2,
         },
     )
     client.post(f"/api/v1/projects/{project_id}/outline/confirm", headers=headers, json={})
@@ -263,7 +346,7 @@ def test_export_split_by_l1_creates_multiple_rows(client: TestClient) -> None:
         client.patch(
             f"/api/v1/projects/{project_id}/chapters/{ch['id']}",
             headers=headers,
-            json={"content_md": f"{ch.get('title') or '章'}正文。"},
+            json={"content_md": f"{ch.get('title') or '章'}正文。", "expected_version": ch["version"]},
         )
 
     started = client.post(

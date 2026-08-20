@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+from hashlib import sha256
 from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
 from app.domains.auth.models import User
+from app.domains.auth.integration_tokens import integration_activity_detail
+from app.domains.admin.logging import record_activity
 from app.domains.chapters.service import ChapterService
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
@@ -15,6 +18,7 @@ from app.domains.jobs.service import JobService
 from app.domains.outline.chapter_titles import resolve_outline_chapter_titles
 from app.domains.outline.errors import (
     OutlineBusyError,
+    OutlineVersionConflictError,
     OutlineDirectionNotFoundError,
     OutlineGenerateError,
     OutlineNotFoundError,
@@ -110,7 +114,12 @@ class OutlineService:
             ProjectStep.WRITE.value,
             ProjectStep.EXPORT.value,
         )
-        return OutlineTreePublic(project_id=project_id, nodes=roots, confirmed=confirmed)
+        return OutlineTreePublic(
+            project_id=project_id,
+            nodes=roots,
+            confirmed=confirmed,
+            revision=int(getattr(project, "outline_revision", 1) or 1),
+        )
 
     def _enqueue_mutating_job(self, payload: JobCreateInput) -> object:
         """创建 mutating Job 并同事务占目录写锁；冲突抛 OutlineBusyError。"""
@@ -596,7 +605,12 @@ class OutlineService:
             ProjectStep.WRITE.value,
             ProjectStep.EXPORT.value,
         )
-        return OutlineTreePublic(project_id=project_id, nodes=roots, confirmed=confirmed)
+        return OutlineTreePublic(
+            project_id=project_id,
+            nodes=roots,
+            confirmed=confirmed,
+            revision=int(getattr(project, "outline_revision", 1) or 1),
+        )
 
     def replace_outline(
         self,
@@ -606,10 +620,11 @@ class OutlineService:
     ) -> OutlineTreePublic:
         project = assert_project_access(self._db, user, project_id, write=True)
         with human_outline_write(self._db, project_id, user.id):
-            return self._replace_outline_body(project, project_id, payload)
+            return self._replace_outline_body(user, project, project_id, payload)
 
     def _replace_outline_body(
         self,
+        user: User,
         project,
         project_id: str,
         payload: OutlineReplaceRequest,
@@ -624,6 +639,10 @@ class OutlineService:
         )
         if busy:
             raise OutlineBusyError()
+        if int(getattr(project, "outline_revision", 1) or 1) != payload.expected_revision:
+            raise OutlineVersionConflictError()
+
+        old_revision = int(getattr(project, "outline_revision", 1) or 1)
 
         from app.domains.knowledge.policy import strip_write_meta_knowledge_ids
 
@@ -661,20 +680,51 @@ class OutlineService:
         _validate_outline_parent_refs(resolved_nodes)
 
         self._outline.replace_all(project_id, resolved_nodes)
+        project.outline_revision = int(getattr(project, "outline_revision", 1) or 1) + 1
 
         if project.current_step in (ProjectStep.DRAFT.value, ProjectStep.EXTRACT.value, ProjectStep.PLAN.value):
             project.current_step = ProjectStep.OUTLINE.value
 
         self._db.flush()
+        content_hash = sha256(
+            json.dumps(payload.nodes, default=lambda item: item.model_dump(), ensure_ascii=False, sort_keys=True).encode("utf-8")
+        ).hexdigest()
+        record_activity(
+            self._db,
+            action="outline.replace",
+            summary="保存方案目录草稿",
+            actor_user_id=user.id,
+            actor_username=user.username,
+            resource_type="outline",
+            resource_id=project_id,
+            project_id=project_id,
+            detail={
+                **integration_activity_detail(user),
+                "old_revision": old_revision,
+                "new_revision": int(getattr(project, "outline_revision", 1) or 1),
+                "content_hash": content_hash,
+                "node_count": len(payload.nodes),
+            },
+        )
         flat = self._outline.list_flat(project_id)
         if not flat:
-            return OutlineTreePublic(project_id=project_id, nodes=[], confirmed=False)
+            return OutlineTreePublic(
+                project_id=project_id,
+                nodes=[],
+                confirmed=False,
+                revision=int(getattr(project, "outline_revision", 1) or 1),
+            )
         roots = build_tree(flat, self._outline.loads_score_refs)
         confirmed = project.current_step in (
             ProjectStep.WRITE.value,
             ProjectStep.EXPORT.value,
         )
-        return OutlineTreePublic(project_id=project_id, nodes=roots, confirmed=confirmed)
+        return OutlineTreePublic(
+            project_id=project_id,
+            nodes=roots,
+            confirmed=confirmed,
+            revision=int(getattr(project, "outline_revision", 1) or 1),
+        )
 
     def confirm_outline(
         self,

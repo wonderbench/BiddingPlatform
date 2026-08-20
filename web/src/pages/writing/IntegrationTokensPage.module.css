@@ -1,0 +1,31 @@
+.page {
+  min-height: 100%;
+  background: var(--color-bg-page);
+}
+
+.content {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: var(--space-24);
+}
+
+.titleRow {
+  margin-bottom: var(--space-16);
+}
+
+.titleRow h1 {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
+}
+
+.notice,
+.card {
+  margin-bottom: var(--space-16);
+}
+
+.tokenValue {
+  width: 100%;
+  margin-top: var(--space-8);
+}

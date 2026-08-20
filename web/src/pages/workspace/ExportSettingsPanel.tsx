@@ -300,13 +300,17 @@ export function ExportSettingsPanel({
           {segment === 'toc' ? (
             <>
               <Form.Item
-                label="自动目录"
-                extra="插入 Word TOC 域；正式交稿前请在 Word 中右键更新域"
+                label="目录"
+                extra={options.split_by_l1 === true ? '本册可见目录不含页码' : 'Word 目录需在交稿前更新域'}
               >
-                <Switch
-                  checked={options.include_static_toc !== false}
-                  disabled={options.split_by_l1 === true}
-                  onChange={(include_static_toc) => onPatchOptions({ include_static_toc })}
+                <Select
+                  value={options.toc_mode ?? (options.include_static_toc === false ? 'none' : 'word_field')}
+                  options={[
+                    { value: 'none', label: '不生成目录' },
+                    { value: 'visible_outline', label: '可见目录（无页码）' },
+                    { value: 'word_field', label: 'Word 自动目录' },
+                  ]}
+                  onChange={(toc_mode) => onPatchOptions({ toc_mode, include_static_toc: toc_mode === 'word_field' })}
                 />
               </Form.Item>
               <Form.Item label="评分响应索引">
@@ -319,7 +323,7 @@ export function ExportSettingsPanel({
               <div className={styles.fieldGrid}>
                 <Form.Item label="显示级别">
                   <Select
-                    disabled={options.include_static_toc === false}
+                    disabled={(options.toc_mode ?? (options.include_static_toc === false ? 'none' : 'word_field')) === 'none'}
                     value={options.toc_max_level ?? 3}
                     options={[1, 2, 3].map((v) => ({ value: v, label: `到第 ${v} 级` }))}
                     onChange={(toc_max_level) => onPatchOptions({ toc_max_level })}
@@ -327,7 +331,7 @@ export function ExportSettingsPanel({
                 </Form.Item>
                 <Form.Item label="前导符">
                   <Select
-                    disabled={options.include_static_toc === false}
+                    disabled={(options.toc_mode ?? (options.include_static_toc === false ? 'none' : 'word_field')) === 'none'}
                     value={options.toc_leader ?? 'dots'}
                     options={[
                       { value: 'dots', label: '……' },
@@ -363,7 +367,7 @@ export function ExportSettingsPanel({
                 </Form.Item>
                 <Form.Item
                   label="按一级章分册"
-                  extra="每个一级章单独一本 DOCX；开启后关闭目录与评分索引"
+                  extra="每个一级章单独一本 DOCX；默认附本册可见目录，关闭评分索引"
                 >
                   <Switch
                     checked={options.split_by_l1 === true}
@@ -372,6 +376,7 @@ export function ExportSettingsPanel({
                         split_by_l1
                           ? {
                               split_by_l1: true,
+                              toc_mode: 'visible_outline',
                               include_static_toc: false,
                               include_score_index: false,
                               chapter_section_break: false,
@@ -442,6 +447,17 @@ export function ExportSettingsPanel({
                   disabled={blind}
                   value={options.header_text ?? ''}
                   onChange={(e) => onPatchOptions({ header_text: e.target.value || null })}
+                />
+              </Form.Item>
+              <Form.Item
+                label="正文背景图 ID"
+                extra={blind ? '暗标模式会移除正文背景图' : '填写图片库中的图片 ID；仅覆盖正文页，不覆盖封面和目录。'}
+              >
+                <Input
+                  disabled={blind}
+                  value={options.header_background_key ?? ''}
+                  placeholder="可选"
+                  onChange={(e) => onPatchOptions({ header_background_key: e.target.value.trim() || null })}
                 />
               </Form.Item>
               <div className={styles.fieldGrid}>

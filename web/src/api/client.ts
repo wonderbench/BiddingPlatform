@@ -11,6 +11,8 @@ import type {
   ExportPreflightPublic as ExportPreflightPublicGenerated,
   ExportPublic as ExportPublicGenerated,
   JobPublic as JobPublicGenerated,
+  IntegrationTokenCreatePublic as IntegrationTokenCreatePublicGenerated,
+  IntegrationTokenPublic as IntegrationTokenPublicGenerated,
   KnowledgeEvidenceListPublic as KnowledgeEvidenceListPublicGenerated,
   KnowledgeEvidencePublic as KnowledgeEvidencePublicGenerated,
   KnowledgeItemPublic as KnowledgeItemPublicGenerated,
@@ -18,10 +20,14 @@ import type {
   OutlineNodePublic as OutlineNodePublicGenerated,
   OutlineTreePublic as OutlineTreePublicGenerated,
   ParseResultPublic as ParseResultPublicGenerated,
+  ParseMarkdownPublic as ParseMarkdownPublicGenerated,
   PlanPublic as PlanPublicGenerated,
   ProjectPublic as ProjectPublicGenerated,
+  WritingManifestPublic as WritingManifestPublicGenerated,
   SourceFilePublic as SourceFilePublicGenerated,
   TokenData as TokenDataGenerated,
+  TerminologyCheckPublic as TerminologyCheckPublicGenerated,
+  TerminologyFindingPublic as TerminologyFindingPublicGenerated,
   UserPublic as UserPublicGenerated,
 } from './generated/models';
 import type { ExportProfile } from './generated/models/exportProfile';
@@ -115,6 +121,12 @@ export type UserRole = 'admin' | 'viewer' | 'worker';
 export type UserPublic = UserPublicGenerated;
 export type TokenData = TokenDataGenerated;
 export type ProjectPublic = ProjectPublicGenerated;
+export type WritingManifestPublic = WritingManifestPublicGenerated;
+export type ParseMarkdownPublic = ParseMarkdownPublicGenerated;
+export type TerminologyCheckPublic = TerminologyCheckPublicGenerated;
+export type TerminologyFindingPublic = TerminologyFindingPublicGenerated;
+export type IntegrationTokenPublic = IntegrationTokenPublicGenerated;
+export type IntegrationTokenCreatePublic = IntegrationTokenCreatePublicGenerated;
 
 export function login(payload: { username: string; password: string }): Promise<TokenData> {
   return apiRequest<TokenData>('/auth/login', { method: 'POST', body: payload, auth: false });
@@ -768,6 +780,41 @@ export function getParseResult(projectId: string): Promise<ParseResultPublic> {
   return apiRequest<ParseResultPublic>(`/projects/${projectId}/parse-result`);
 }
 
+export function getParseMarkdown(
+  projectId: string,
+  params?: { cursor?: number; max_chars?: number },
+): Promise<ParseMarkdownPublic> {
+  const query = new URLSearchParams();
+  if (params?.cursor != null) query.set('cursor', String(params.cursor));
+  if (params?.max_chars != null) query.set('max_chars', String(params.max_chars));
+  const suffix = query.size ? `?${query.toString()}` : '';
+  return apiRequest<ParseMarkdownPublic>(`/projects/${projectId}/parse-result/markdown${suffix}`);
+}
+
+export function getWritingManifest(projectId: string): Promise<WritingManifestPublic> {
+  return apiRequest<WritingManifestPublic>(`/projects/${projectId}/writing-manifest`);
+}
+
+export function listIntegrationTokens(projectId: string): Promise<IntegrationTokenPublic[]> {
+  return apiRequest<IntegrationTokenPublic[]>(`/projects/${projectId}/integration-tokens`);
+}
+
+export function createIntegrationToken(
+  projectId: string,
+  payload: { name: string; scopes: string[]; expires_in_days?: number },
+): Promise<IntegrationTokenCreatePublic> {
+  return apiRequest<IntegrationTokenCreatePublic>(`/projects/${projectId}/integration-tokens`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function revokeIntegrationToken(projectId: string, tokenId: string): Promise<null> {
+  return apiRequest<null>(`/projects/${projectId}/integration-tokens/${tokenId}`, {
+    method: 'DELETE',
+  });
+}
+
 export function patchParseResult(
   projectId: string,
   payload: {
@@ -778,6 +825,7 @@ export function patchParseResult(
     boq?: string | null;
     boq_items?: BoqItem[] | null;
     markdown_text?: string;
+    expected_revision: number;
   },
 ): Promise<ParseResultPublic> {
   return apiRequest<ParseResultPublic>(`/projects/${projectId}/parse-result`, {
@@ -877,8 +925,8 @@ export function savePlan(
   payload: {
     content_md: string;
     confirmed?: boolean;
-    /** 已知 revision 时带上，避免覆盖并发写 */
-    expected_revision?: number;
+    /** 当前 revision，避免覆盖并发写 */
+    expected_revision: number;
     /** 失败草稿并发版本 */
     expected_draft_revision?: number;
     catalog_style?: string;
@@ -1113,6 +1161,7 @@ export function saveOutline(
       word_length_basis?: string | null;
       write_meta?: Record<string, unknown> | null;
     }>;
+    expected_revision: number;
   },
 ): Promise<OutlineTreePublic> {
   return apiRequest<OutlineTreePublic>(`/projects/${projectId}/outline`, {
@@ -1213,11 +1262,25 @@ export function listChapterKnowledgeEvidence(
 export function patchChapter(
   projectId: string,
   chapterId: string,
-  payload: { content_md?: string; status?: ChapterStatus; expected_version?: number },
+  payload: { content_md?: string; status?: ChapterStatus; expected_version: number },
 ): Promise<ChapterPublic> {
   return apiRequest<ChapterPublic>(`/projects/${projectId}/chapters/${chapterId}`, {
     method: 'PATCH',
     body: payload,
+  });
+}
+
+export function getChapter(projectId: string, chapterId: string): Promise<ChapterPublic> {
+  return apiRequest<ChapterPublic>(`/projects/${projectId}/chapters/${chapterId}`);
+}
+
+export function checkChapterTerminology(
+  projectId: string,
+  payload?: { chapter_id?: string },
+): Promise<TerminologyCheckPublic> {
+  return apiRequest<TerminologyCheckPublic>(`/projects/${projectId}/chapters/terminology-check`, {
+    method: 'POST',
+    body: payload ?? {},
   });
 }
 

@@ -108,7 +108,7 @@ def test_patch_syncs_image_refs_and_delete_returns_409(client: TestClient) -> No
     patched = client.patch(
         f"/api/v1/projects/{project_id}/chapters/{chapter_id}",
         headers=headers,
-        json={"content_md": md},
+        json={"content_md": md, "expected_version": 1},
     )
     assert patched.status_code == 200
 
@@ -149,7 +149,8 @@ def test_export_preflight_blocks_missing_image_and_placeholder_unlocks(
         f"/api/v1/projects/{project_id}/chapters/{chapter_id}",
         headers=headers,
         json={
-            "content_md": f"![缺失](/api/v1/images/images/{missing_id}/file)\n\n正文。"
+            "content_md": f"![缺失](/api/v1/images/images/{missing_id}/file)\n\n正文。",
+            "expected_version": 1,
         },
     )
 
@@ -185,7 +186,8 @@ def test_export_docx_embeds_gallery_image_when_file_exists(client: TestClient) -
         f"/api/v1/projects/{project_id}/chapters/{chapter_id}",
         headers=headers,
         json={
-            "content_md": f"前言。\n\n![试验](/api/v1/images/images/{image_id}/file)\n\n后文。"
+            "content_md": f"前言。\n\n![试验](/api/v1/images/images/{image_id}/file)\n\n后文。",
+            "expected_version": 1,
         },
     )
 

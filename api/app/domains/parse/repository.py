@@ -25,5 +25,6 @@ class ParseRepository:
         existing.boq_text = row.boq_text
         existing.boq_items_json = row.boq_items_json
         existing.markdown_path = row.markdown_path
+        existing.revision = int(getattr(existing, "revision", 1) or 1) + 1
         self._db.flush()
         return existing

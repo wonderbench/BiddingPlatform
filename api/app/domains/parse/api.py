@@ -143,6 +143,20 @@ def get_parse_result(
     return success(data=data.model_dump(mode="json"))
 
 
+@router.get("/{project_id}/parse-result/markdown")
+def get_parse_markdown(
+    project_id: str,
+    cursor: int = 0,
+    max_chars: int = 50_000,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ParseService(db).get_markdown(
+        user, project_id, cursor=cursor, max_chars=max_chars
+    )
+    return success(data=data.model_dump(mode="json"))
+
+
 @router.patch("/{project_id}/parse-result")
 def patch_parse_result(
     project_id: str,

@@ -18,6 +18,8 @@ from app.domains.jobs.repository import JobRepository
 from app.domains.jobs.service import JobService
 from app.domains.outline.constants import OUTLINE_MUTATING_JOB_TYPES
 from app.domains.projects.access import assert_project_access
+from app.domains.auth.integration_tokens import IntegrationTokenService
+from app.domains.auth.schemas import IntegrationTokenCreateRequest
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -49,6 +51,48 @@ def get_project(
 ) -> dict:
     data = ProjectService(db).get_project(user, project_id)
     return success(data=data.model_dump(mode="json"))
+
+
+@router.get("/{project_id}/writing-manifest")
+def get_writing_manifest(
+    project_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ProjectService(db).get_writing_manifest(user, project_id)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.get("/{project_id}/integration-tokens")
+def list_integration_tokens(
+    project_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = IntegrationTokenService(db).list(user, project_id)
+    return success(data=[item.model_dump(mode="json") for item in data])
+
+
+@router.post("/{project_id}/integration-tokens")
+def create_integration_token(
+    project_id: str,
+    payload: IntegrationTokenCreateRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = IntegrationTokenService(db).create(user, project_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.delete("/{project_id}/integration-tokens/{token_id}")
+def revoke_integration_token(
+    project_id: str,
+    token_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    IntegrationTokenService(db).revoke(user, project_id, token_id)
+    return success(data=None)
 
 
 @router.patch("/{project_id}")
@@ -105,6 +149,17 @@ def list_project_jobs(
     # 属主或同项目只读：过滤非本人 Job 仍可见状态（viewer/admin 可看）
     items = [JobService.to_public(j).model_dump(mode="json") for j in rows]
     return success(data={"items": items})
+
+
+@router.get("/{project_id}/jobs/{job_id}")
+def get_project_job(
+    project_id: str,
+    job_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = JobService(db).get_project_job(user, project_id, job_id)
+    return success(data=data.model_dump(mode="json"))
 
 
 @router.get("/{project_id}/knowledge-policy")

@@ -74,6 +74,7 @@ def _seed_to_outline(client: TestClient, headers: dict[str, str]) -> str:
         json={
             "overview": {"title": "道路养护", "summary": "一年期养护服务"},
             "markdown_text": "# 招标\n\n## 评分\n质量保证（6分）",
+            "expected_revision": 1,
         },
     )
     client.post(
@@ -84,7 +85,7 @@ def _seed_to_outline(client: TestClient, headers: dict[str, str]) -> str:
     client.put(
         f"/api/v1/projects/{project_id}/plan",
         headers=headers,
-        json={"content_md": "规划摘要"},
+        json={"content_md": "规划摘要", "expected_revision": 1},
     )
     client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={})
     return project_id
@@ -169,7 +170,8 @@ def test_outline_write_meta_roundtrip(
                     "sort": 1,
                     "write_meta": write_meta,
                 },
-            ]
+            ],
+            "expected_revision": 1,
         },
     )
     assert put.status_code == 200

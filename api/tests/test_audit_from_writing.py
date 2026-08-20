@@ -96,7 +96,10 @@ def _seed_writing_ready(client: TestClient, headers: dict[str, str]) -> str:
     patched = client.patch(
         f"/api/v1/projects/{project_id}/chapters/{chapter_id}",
         headers=headers,
-        json={"content_md": "## 质量保障\n\n本章写明投标保证金与技术响应。"},
+        json={
+            "content_md": "## 质量保障\n\n本章写明投标保证金与技术响应。",
+            "expected_version": 1,
+        },
     )
     assert patched.status_code == 200
     return project_id

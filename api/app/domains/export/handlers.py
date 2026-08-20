@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import replace
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -66,6 +67,21 @@ def _make_gallery_image_resolver(db: Session, files_root: Path, user: User):
     return resolve
 
 
+def _resolve_header_background(
+    db: Session, files_root: Path, user: User, image_id: str | None
+) -> Path | None:
+    if not image_id:
+        return None
+    try:
+        image = assert_gallery_image_access(db, user, image_id, write=False)
+    except (GalleryImageNotFoundError, GalleryNotFoundError) as exc:
+        raise ExportJobError("正文背景图不存在或无权访问") from exc
+    path = files_root / (image.path or "")
+    if not image.path or not path.is_file():
+        raise ExportJobError("正文背景图文件缺失")
+    return path
+
+
 def _to_docx_options(payload: dict) -> DocxExportOptions:
     options = options_from_payload(payload)
     hs = options.heading_styles
@@ -98,6 +114,7 @@ def _to_docx_options(payload: dict) -> DocxExportOptions:
         page_number_align=options.page_number_align,
         page_number_format=options.page_number_format,
         include_static_toc=options.include_static_toc,
+        toc_mode=options.toc_mode or "none",
         toc_max_level=options.toc_max_level,
         toc_leader=options.toc_leader,
         header_text=options.header_text,
@@ -221,6 +238,13 @@ def handle_export_docx(db: Session, job: Job, claim: ExecutionClaim) -> dict:
 
         files_root = Path(get_settings().FILES_ROOT)
         resolve_image = _make_gallery_image_resolver(db, files_root, actor)
+        header_background = _resolve_header_background(
+            db,
+            files_root,
+            actor,
+            None if docx_options.blind_mode else resolved.header_background_key,
+        )
+        docx_options = replace(docx_options, header_background_path=header_background)
         split_mode = bool(resolved.split_by_l1) and any(
             item.get("l1_node_id") for item in export_items
         )

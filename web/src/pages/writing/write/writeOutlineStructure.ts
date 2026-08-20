@@ -10,10 +10,14 @@ import { moveOutlineNode } from '../../../utils/outlineTreeOps';
 export async function persistOutlineTree(
   projectId: string,
   tree: OutlineNodePublic[],
-): Promise<{ nodes: OutlineNodePublic[]; chapters: ChapterPublic[] }> {
-  const outline = await saveOutline(projectId, { nodes: flattenOutlineNodes(tree) });
+  expectedRevision: number,
+): Promise<{ nodes: OutlineNodePublic[]; chapters: ChapterPublic[]; revision: number }> {
+  const outline = await saveOutline(projectId, {
+    nodes: flattenOutlineNodes(tree),
+    expected_revision: expectedRevision,
+  });
   const data = await listChapters(projectId);
-  return { nodes: outline.nodes, chapters: data.chapters };
+  return { nodes: outline.nodes, chapters: data.chapters, revision: outline.revision ?? expectedRevision };
 }
 
 function findSiblingContext(

@@ -10,6 +10,7 @@ from app.domains.export.enums import ExportProfile
 FontCn = Literal["宋体", "黑体", "仿宋", "楷体"]
 PaperSize = Literal["a4", "letter"]
 TocLeader = Literal["dots", "none", "dash"]
+TocMode = Literal["none", "visible_outline", "word_field"]
 PageAlign = Literal["left", "center", "right"]
 PageFormat = Literal["numeric", "cn_page"]
 HeadingAlign = Literal["left", "center"]
@@ -77,8 +78,10 @@ class ExportOptions(BaseModel):
     page_numbers: bool = True
     page_number_align: PageAlign = "center"
     page_number_format: PageFormat = "numeric"
-    # true：插入可更新 TOC 域（非静态「—」占位）
+    # 兼容旧客户端：true 表示 Word TOC 域；新客户端优先使用 toc_mode。
     include_static_toc: bool = True
+    # none：不生成；visible_outline：无页码目录快照；word_field：可更新 TOC 域。
+    toc_mode: TocMode | None = None
     toc_max_level: int = Field(default=3, ge=1, le=4)
     toc_leader: TocLeader = "dots"
     header_text: str | None = Field(default=None, max_length=200)
@@ -93,7 +96,7 @@ class ExportOptions(BaseModel):
     cover_enabled: bool = False
     # 后置：图片画框（本期引擎忽略）
     image_frame_enabled: bool = False
-    # 按平台 level=1 章各出一本 DOCX；开启时 resolve 会关闭目录/评分索引/按章分节
+    # 按平台 level=1 章各出一本 DOCX；开启时关闭评分索引与按章分节。
     split_by_l1: bool = False
     # 分册下载文件名标签（单册 L1 标题）；仅分册写入 options_json
     split_chapter_title: str | None = Field(default=None, max_length=200)
