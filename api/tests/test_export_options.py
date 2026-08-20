@@ -104,7 +104,7 @@ def test_resolve_keeps_asymmetric_margins() -> None:
     assert opts.margin_mm is None
 
 
-def test_split_by_l1_forces_toc_score_and_section_off() -> None:
+def test_split_by_l1_defaults_to_visible_outline_and_forces_score_and_section_off() -> None:
     opts = resolve_export_options(
         ExportStartRequest(
             options=ExportOptions(
@@ -116,6 +116,7 @@ def test_split_by_l1_forces_toc_score_and_section_off() -> None:
         )
     )
     assert opts.split_by_l1 is True
+    assert opts.toc_mode == "visible_outline"
     assert opts.include_static_toc is False
     assert opts.include_score_index is False
     assert opts.chapter_section_break is False
@@ -126,6 +127,7 @@ def test_custom_profile_defaults_split_by_l1() -> None:
         ExportStartRequest(options=ExportOptions(profile="blind", blind_mode=False))
     )
     assert opts.split_by_l1 is True
+    assert opts.toc_mode == "visible_outline"
     assert opts.include_static_toc is False
     assert opts.include_score_index is False
     assert opts.chapter_section_break is False

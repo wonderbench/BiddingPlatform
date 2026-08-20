@@ -60,6 +60,7 @@ import {
 } from './jobSession';
 import { WriteBodyTree } from './write/WriteBodyTree';
 import { WriteChapterDrawer } from './write/WriteChapterDrawer';
+import { WriteTerminologyPanel } from './write/WriteTerminologyPanel';
 import {
   WriteParagraphSettingsModal,
   type WriteParagraphSettingsSave,
@@ -159,6 +160,7 @@ export function WritingWritePage() {
   const { message, modal } = App.useApp();
   const [projectTitle, setProjectTitle] = useState('');
   const [tree, setTree] = useState<OutlineNodePublic[]>([]);
+  const [outlineRevision, setOutlineRevision] = useState(1);
   const [chapters, setChapters] = useState<ChapterPublic[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -219,6 +221,7 @@ export function WritingWritePage() {
         listKnowledge(),
       ]);
       setTree(outline.nodes);
+      setOutlineRevision(outline.revision ?? 1);
       setChapters(data.chapters);
       setProjectTitle(project.title || '方案正文');
       setKnowledgeIds(project.knowledge_ids ?? []);
@@ -667,11 +670,13 @@ export function WritingWritePage() {
       await saveWriteSettingsAndMaybeRewrite(payload, {
         projectId: id,
         tree,
+        outlineRevision,
         writeMeta,
         chapterByNode,
         settingsMode: mode,
         findOutlineNode,
         setTree,
+        setOutlineRevision,
         setWriteMeta,
         waitWriteJob: waitWriteJobWithPoll,
         runWriteJob,
@@ -705,8 +710,9 @@ export function WritingWritePage() {
 
   const applyPersistedTree = async (nextTree: OutlineNodePublic[]) => {
     if (!id) return;
-    const { nodes, chapters } = await persistOutlineTree(id, nextTree);
+    const { nodes, chapters, revision } = await persistOutlineTree(id, nextTree, outlineRevision);
     setTree(nodes);
+    setOutlineRevision(revision);
     setChapters(chapters);
     setWriteMeta(seedWriteMetaFromTree(nodes, loadWriteMetaMap(id)));
   };
@@ -959,6 +965,7 @@ export function WritingWritePage() {
               <Button size="small" icon={<PictureOutlined />} onClick={onSupplementImages}>
                 补充插图
               </Button>
+              <WriteTerminologyPanel projectId={id} currentChapterId={drawerChapter?.id} />
             </div>
           </div>
           <WriteStatsBar stats={stats} />

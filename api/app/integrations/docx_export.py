@@ -12,11 +12,13 @@ from typing import Any
 
 from docx import Document
 from docx.enum.section import WD_SECTION
+from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.table import WD_ROW_HEIGHT_RULE, WD_CELL_VERTICAL_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK, WD_LINE_SPACING
+from docx.image.image import Image
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Cm, Inches, Mm, Pt, RGBColor, Twips
+from docx.shared import Cm, Mm, Pt, RGBColor, Twips
 
 from app.domains.export.split import strip_heading_number_prefix
 
@@ -77,9 +79,11 @@ class DocxExportOptions:
     page_number_align: str = "center"
     page_number_format: str = "numeric"
     include_static_toc: bool = True
+    toc_mode: str | None = None
     toc_max_level: int = 3
     toc_leader: str = "dots"
     header_text: str | None = None
+    header_background_path: Path | None = None
     blind_mode: bool = False
     # (font_cn, size_pt, align) — h1/h2/h3
     heading_h1: tuple[str, float, str] = ("黑体", 14.0, "center")
@@ -123,6 +127,11 @@ def _set_run_fonts(run, font_cn: str, font_en: str, size_pt: float | None = None
     r_fonts.set(qn("w:ascii"), font_en)
     r_fonts.set(qn("w:hAnsi"), font_en)
     r_fonts.set(qn("w:eastAsia"), font_cn)
+    lang = r_pr.find(qn("w:lang"))
+    if lang is None:
+        lang = OxmlElement("w:lang")
+        r_pr.append(lang)
+    lang.set(qn("w:eastAsia"), "zh-CN")
 
 
 def _set_style_fonts(
@@ -143,6 +152,11 @@ def _set_style_fonts(
     r_fonts.set(qn("w:ascii"), font_en)
     r_fonts.set(qn("w:hAnsi"), font_en)
     r_fonts.set(qn("w:eastAsia"), font_cn)
+    lang = r_pr.find(qn("w:lang"))
+    if lang is None:
+        lang = OxmlElement("w:lang")
+        r_pr.append(lang)
+    lang.set(qn("w:eastAsia"), "zh-CN")
 
 
 def _add_bookmark_to_paragraph(paragraph, bookmark_name: str) -> None:
@@ -228,6 +242,16 @@ def _apply_body_paragraph_format(para, options: DocxExportOptions) -> None:
     pf.space_after = Pt(0)
     # 2 字符首行缩进：中文排版惯例约为字号×2（无独立 API 字段）
     pf.first_line_indent = Pt(options.body_font_size_pt * 2)
+
+
+def _apply_table_following_half_line(para) -> None:
+    """表后首个普通段或列表段段前加 0.5 行，不插入空白段。"""
+    p_pr = para._p.get_or_add_pPr()
+    spacing = p_pr.find(qn("w:spacing"))
+    if spacing is None:
+        spacing = OxmlElement("w:spacing")
+        p_pr.append(spacing)
+    spacing.set(qn("w:beforeLines"), "50")
 
 
 def _strip_outer_md_bold(text: str) -> str:
@@ -324,16 +348,32 @@ def _try_add_picture(
     path = resolve_image(url)
     if path is None or not path.is_file():
         return False
+    picture = None
     try:
-        doc.add_picture(str(path), width=Inches(5.5))
+        picture = doc.add_paragraph()
+        picture.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        picture.paragraph_format.keep_with_next = True
+        max_width = Twips(_usable_width_twips(options))
+        try:
+            width = min(Image.from_file(str(path)).width, max_width)
+        except Exception:  # noqa: BLE001 — 无法读取固有尺寸时以版心上限兜底
+            width = max_width
+        picture.add_run().add_picture(str(path), width=width)
     except Exception:  # noqa: BLE001 — 坏图不阻断导出
+        if picture is not None and picture._element.getparent() is not None:
+            picture._element.getparent().remove(picture._element)
         logger.warning("docx embed image failed path=%s", path, exc_info=True)
         return False
     if alt.strip():
         cap = doc.add_paragraph()
+        cap.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        cap.paragraph_format.first_line_indent = Pt(0)
+        cap.paragraph_format.left_indent = Pt(0)
+        cap.paragraph_format.line_spacing_rule = WD_LINE_SPACING.MULTIPLE
+        cap.paragraph_format.line_spacing = options.line_height
         run = cap.add_run(alt.strip())
-        run.italic = True
-        _set_run_fonts(run, options.font_cn, options.font_en, options.body_font_size_pt)
+        run.italic = False
+        _set_run_fonts(run, "宋体", "Times New Roman", 10.5)
     return True
 
 
@@ -558,6 +598,7 @@ def _add_body_block(
     options: DocxExportOptions,
     subtitle_seq: list[int] | None = None,
     section_title: str | None = None,
+    table_preceding: bool = False,
 ) -> None:
     if _is_table_block(block):
         _add_markdown_table(doc, block, options=options)
@@ -565,6 +606,7 @@ def _add_body_block(
 
     lines = block.split("\n")
     i = 0
+    apply_table_spacing = table_preceding
     while i < len(lines):
         line = lines[i].rstrip()
         stripped = line.strip()
@@ -580,6 +622,7 @@ def _add_body_block(
                 i += 1
                 continue
             _add_md_heading(doc, title, level, options=options)
+            apply_table_spacing = False
             i += 1
             continue
 
@@ -600,6 +643,7 @@ def _add_body_block(
                     font_en=options.font_en,
                     size_pt=options.body_font_size_pt,
                 )
+            apply_table_spacing = False
             i += 1
             continue
 
@@ -607,6 +651,9 @@ def _add_body_block(
         if ul:
             para = doc.add_paragraph()
             _apply_indented_block_format(para, options)
+            if apply_table_spacing:
+                _apply_table_following_half_line(para)
+                apply_table_spacing = False
             _add_inline_runs(
                 para,
                 f"• {ul.group(1).strip()}",
@@ -622,6 +669,9 @@ def _add_body_block(
             # 保留 Markdown 源编号，避免全文共用 List Number 累加
             para = doc.add_paragraph()
             _apply_indented_block_format(para, options)
+            if apply_table_spacing:
+                _apply_table_following_half_line(para)
+                apply_table_spacing = False
             _add_inline_runs(
                 para,
                 f"{ol.group(1)}. {ol.group(2).strip()}",
@@ -661,6 +711,9 @@ def _add_body_block(
         else:
             # 正文小标题与普通段：左对齐 + 首行缩进 2 字
             _apply_body_paragraph_format(para, options)
+            if apply_table_spacing and not is_subtitle:
+                _apply_table_following_half_line(para)
+        apply_table_spacing = False
         for idx, pline in enumerate(para_lines):
             if idx > 0:
                 para.add_run().add_break(WD_BREAK.LINE)
@@ -702,9 +755,11 @@ def _add_body_paragraphs(
     text = content_md.strip()
     if not text:
         return
+    previous_was_table = False
     for block in text.split("\n\n"):
         paragraph = block.strip()
         if paragraph:
+            is_table = _is_table_block(paragraph)
             _add_body_block(
                 doc,
                 paragraph,
@@ -712,7 +767,9 @@ def _add_body_paragraphs(
                 options=options,
                 subtitle_seq=subtitle_seq,
                 section_title=section_title,
+                table_preceding=previous_was_table,
             )
+            previous_was_table = is_table
 
 
 def _normalize_heading_compare(text: str) -> str:
@@ -880,6 +937,7 @@ def _write_section_header(
     options: DocxExportOptions,
     *,
     link_previous: bool,
+    include_background: bool = True,
 ) -> None:
     header = section.header
     header.is_linked_to_previous = link_previous
@@ -897,6 +955,46 @@ def _write_section_header(
         run = header_para.add_run(content)
         # 页眉：宋体小5号
         _set_run_fonts(run, options.font_cn, options.font_en, 9)
+    if include_background and not options.blind_mode and options.header_background_path:
+        background_para = header.add_paragraph()
+        background_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        inline = background_para.add_run().add_picture(
+            str(options.header_background_path),
+            width=section.page_width,
+            height=section.page_height,
+        )._inline
+        anchor = inline
+        anchor.tag = qn("wp:anchor")
+        for name, value in {
+            "distT": "0",
+            "distB": "0",
+            "distL": "0",
+            "distR": "0",
+            "simplePos": "0",
+            "relativeHeight": "0",
+            "behindDoc": "1",
+            "locked": "0",
+            "layoutInCell": "0",
+            "allowOverlap": "1",
+        }.items():
+            anchor.set(name, value)
+        simple_pos = OxmlElement("wp:simplePos")
+        simple_pos.set("x", "0")
+        simple_pos.set("y", "0")
+        pos_h = OxmlElement("wp:positionH")
+        pos_h.set("relativeFrom", "page")
+        align_h = OxmlElement("wp:align")
+        align_h.text = "center"
+        pos_h.append(align_h)
+        pos_v = OxmlElement("wp:positionV")
+        pos_v.set("relativeFrom", "page")
+        align_v = OxmlElement("wp:align")
+        align_v.text = "center"
+        pos_v.append(align_v)
+        anchor.insert(0, simple_pos)
+        anchor.insert(1, pos_h)
+        anchor.insert(2, pos_v)
+        anchor.insert(3, OxmlElement("wp:wrapNone"))
 
 
 def _apply_document_styles(doc: Document, options: DocxExportOptions) -> None:
@@ -933,9 +1031,15 @@ def _apply_document_styles(doc: Document, options: DocxExportOptions) -> None:
         if style_name in doc.styles:
             _set_style_fonts(doc.styles[style_name], "黑体", font_en, size, color_black=True)
 
+    for level in range(1, 10):
+        style_name = f"TOC {level}"
+        if style_name not in doc.styles:
+            doc.styles.add_style(style_name, WD_STYLE_TYPE.PARAGRAPH)
+        _set_style_fonts(doc.styles[style_name], font, font_en, body_pt, color_black=True)
+
     section = doc.sections[0]
     _configure_section_page(section, options)
-    _write_section_header(section, options.header_text, options, link_previous=False)
+    _write_section_header(section, options.header_text, options, link_previous=False, include_background=False)
     _write_footer_page_number(section, options, link_previous=False)
 
 
@@ -1007,6 +1111,28 @@ def _add_toc_field(doc: Document, *, options: DocxExportOptions) -> None:
         "（请在 Word 中右键目录 → 更新域）",
     )
     for run in para.runs:
+        _set_run_fonts(run, options.font_cn, options.font_en, options.body_font_size_pt)
+
+
+def _add_visible_outline(
+    doc: Document,
+    sections: list[tuple[int, str, str | None] | tuple[int, str, str | None, str | None]],
+    *,
+    options: DocxExportOptions,
+) -> None:
+    """写入生成即见的目录快照；不伪造页码，也不收录分册册名。"""
+    _add_front_matter_title(doc, "目录", options=options)
+    max_level = max(1, int(options.toc_max_level or 3))
+    for entry in sections:
+        level, title, _content, _node_id = _unpack_section(entry)
+        if level <= 0 or level > max_level:
+            continue
+        para = doc.add_paragraph()
+        para.paragraph_format.left_indent = Pt((level - 1) * options.body_font_size_pt * 2)
+        para.paragraph_format.first_line_indent = Pt(0)
+        para.paragraph_format.line_spacing_rule = WD_LINE_SPACING.MULTIPLE
+        para.paragraph_format.line_spacing = options.line_height
+        run = para.add_run(title.strip() or "未命名")
         _set_run_fonts(run, options.font_cn, options.font_en, options.body_font_size_pt)
 
 
@@ -1143,9 +1269,11 @@ def build_project_docx(
             page_number_align=opts.page_number_align,
             page_number_format=opts.page_number_format,
             include_static_toc=opts.include_static_toc,
+            toc_mode=opts.toc_mode,
             toc_max_level=opts.toc_max_level,
             toc_leader=opts.toc_leader,
             header_text=None,
+            header_background_path=None,
             blind_mode=True,
             heading_h1=opts.heading_h1,
             heading_h2=opts.heading_h2,
@@ -1165,6 +1293,7 @@ def build_project_docx(
     _reset_bookmark_ids()
     doc = Document()
     _apply_document_styles(doc, opts)
+    toc_mode = opts.toc_mode or ("word_field" if opts.include_static_toc else "none")
 
     if opts.cover_enabled:
         if opts.blind_mode:
@@ -1174,20 +1303,29 @@ def build_project_docx(
         if not opts.chapter_section_break:
             doc.add_page_break()
 
-    if opts.include_static_toc:
+    if toc_mode == "word_field":
         # 封面后若已有 page_break 则目录不需再断；无封面时目录可顶页
         _add_toc_field(doc, options=opts)
+    elif toc_mode == "visible_outline":
+        _add_visible_outline(doc, sections, options=opts)
 
     if score_index_rows:
         # 段前分页 + keep_with_next，避免「标题孤页、表格下页」
-        need_break = bool(opts.include_static_toc or opts.cover_enabled)
+        need_break = bool(toc_mode != "none" or opts.cover_enabled)
         _add_score_index_table(
             doc, score_index_rows, options=opts, page_break_before=need_break
         )
 
-    front_matter = bool(opts.cover_enabled or opts.include_static_toc or score_index_rows)
+    front_matter = bool(opts.cover_enabled or toc_mode != "none" or score_index_rows)
+    if opts.header_background_path and front_matter and not opts.chapter_section_break:
+        body_section = doc.add_section(WD_SECTION.NEW_PAGE)
+        _configure_section_page(body_section, opts)
+        _write_section_header(body_section, opts.header_text, opts, link_previous=False)
+        _write_footer_page_number(body_section, opts, link_previous=True)
+    elif opts.header_background_path and not front_matter:
+        _write_section_header(doc.sections[0], opts.header_text, opts, link_previous=False)
     # 无按章分节时，正文前显式分页，避免与前页索引粘连
-    if front_matter and not opts.chapter_section_break:
+    if front_matter and not opts.chapter_section_break and not opts.header_background_path:
         doc.add_page_break()
 
     started_body_section = False

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.core.response import success
-from app.domains.auth.deps import get_current_user
+from app.domains.auth.deps import get_current_user, reject_integration_confirmation
 from app.domains.auth.models import User
 from app.domains.outline.schemas import (
     OutlineAiDiffRequest,
@@ -55,6 +55,7 @@ def put_outline(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
+    reject_integration_confirmation(user, payload.confirmed)
     data = OutlineService(db).replace_outline(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
 

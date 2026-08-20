@@ -116,11 +116,17 @@ def resolve_export_options(body: ExportStartRequest | None) -> ExportOptions:
         base.blind_mode = False
 
     _fill_heading_defaults(base)
-    # 分册导出：强制关闭目录、评分索引与按章分节
+    toc_mode_explicit = "toc_mode" in base.model_fields_set
+    if base.toc_mode is None:
+        base.toc_mode = "word_field" if base.include_static_toc else "none"
+    # 分册默认输出生成即见的本册目录；显式 toc_mode 保持用户选择。
     if base.split_by_l1:
-        base.include_static_toc = False
+        if not toc_mode_explicit:
+            base.toc_mode = "visible_outline"
         base.include_score_index = False
         base.chapter_section_break = False
+    # 旧字段继续随新语义回写，避免旧调用方误以为可更新 TOC 域仍存在。
+    base.include_static_toc = base.toc_mode == "word_field"
     # 四边相等时回填兼容字段；不等则清空，避免再校验时用 margin_mm 覆盖异边距
     if (
         base.margin_top_mm

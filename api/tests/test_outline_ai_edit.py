@@ -112,7 +112,8 @@ def _seed_outline_project(client: TestClient, headers: dict[str, str]) -> tuple[
                     "sort": 0,
                     "target_words": 0,
                 },
-            ]
+            ],
+            "expected_revision": 1,
         },
     )
     return project_id, root_id

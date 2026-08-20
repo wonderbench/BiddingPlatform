@@ -25,6 +25,64 @@ def _write_tiny_png(path: Path) -> None:
     path.write_bytes(png)
 
 
+def test_docx_visible_outline_excludes_split_volume_title_and_has_no_toc_field() -> None:
+    from app.integrations.docx_export import DocxExportOptions
+
+    doc = build_project_docx(
+        "测试项目",
+        [
+            (0, "第一册 施工组织", "册正文", "l1"),
+            (1, "总体部署", "部署正文", "l2"),
+            (2, "资源配置", "配置正文", "l3"),
+        ],
+        options=DocxExportOptions(
+            cover_enabled=False,
+            toc_mode="visible_outline",
+            toc_max_level=2,
+        ),
+    )
+    texts = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+    assert texts[:3] == ["目录", "总体部署", "资源配置"]
+    assert texts.count("第一册 施工组织") == 1
+
+    buf = BytesIO()
+    doc.save(buf)
+    with zipfile.ZipFile(buf) as zf:
+        xml = zf.read("word/document.xml").decode("utf-8")
+    assert " TOC " not in xml
+
+
+def test_docx_adds_half_line_only_to_first_normal_or_list_after_table() -> None:
+    from docx.oxml.ns import qn
+
+    from app.integrations.docx_export import DocxExportOptions
+
+    body = (
+        "| A | B |\n| --- | --- |\n| 1 | 2 |\n\n"
+        "表后正文。\n\n"
+        "后续正文。\n\n"
+        "| C | D |\n| --- | --- |\n| 3 | 4 |\n\n"
+        "- 表后列表\n\n"
+        "| E | F |\n| --- | --- |\n| 5 | 6 |\n\n"
+        "## 表后标题"
+    )
+    doc = build_project_docx(
+        "测试项目",
+        [(1, "第一章", body, "n1")],
+        options=DocxExportOptions(cover_enabled=False, toc_mode="none"),
+    )
+    by_text = {p.text.strip(): p for p in doc.paragraphs if p.text.strip()}
+
+    def before_lines(text: str) -> str | None:
+        spacing = by_text[text]._p.pPr.find(qn("w:spacing"))
+        return spacing.get(qn("w:beforeLines")) if spacing is not None else None
+
+    assert before_lines("表后正文。") == "50"
+    assert before_lines("后续正文。") is None
+    assert before_lines("• 表后列表") == "50"
+    assert before_lines("表后标题") is None
+
+
 def test_docx_strips_leading_heading_matching_section_title() -> None:
     """目录节点标题已写入 Word 时，剥掉正文开篇同名 ATX，避免双标题。"""
     doc = build_project_docx(
@@ -144,6 +202,12 @@ def test_docx_bookmark_sanitizes_uuid_hyphens() -> None:
 
 
 def test_docx_embeds_markdown_image(tmp_path: Path) -> None:
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.image.image import Image
+    from docx.oxml.ns import qn
+    from docx.shared import Twips
+
+    from app.integrations.docx_export import DocxExportOptions, _usable_width_twips
     img_path = tmp_path / "lab.png"
     _write_tiny_png(img_path)
 
@@ -170,6 +234,44 @@ def test_docx_embeds_markdown_image(tmp_path: Path) -> None:
     assert any(n.startswith("word/media/") for n in names)
     assert "试验设备" in xml
     assert resolved == ["/api/v1/images/images/img-1/file"]
+
+    picture = next(p for p in doc.paragraphs if p._p.xpath(".//w:drawing"))
+    extent = picture._p.xpath(".//wp:inline/wp:extent")[0]
+    caption = next(p for p in doc.paragraphs if p.text.strip() == "试验设备")
+    assert picture.alignment == WD_ALIGN_PARAGRAPH.CENTER
+    assert picture.paragraph_format.keep_with_next is True
+    assert int(extent.get("cx")) == Image.from_file(str(img_path)).width
+    assert int(extent.get("cx")) < int(Twips(_usable_width_twips(DocxExportOptions())))
+    assert caption.alignment == WD_ALIGN_PARAGRAPH.CENTER
+    assert caption.paragraph_format.first_line_indent == 0
+    assert all(not run.italic for run in caption.runs)
+    assert all(float(run.font.size.pt) == 10.5 for run in caption.runs if run.text.strip())
+    fonts = caption.runs[0]._element.rPr.rFonts
+    assert fonts.get(qn("w:eastAsia")) == "宋体"
+    assert fonts.get(qn("w:ascii")) == "Times New Roman"
+    assert 'w:sz w:val="21"' in xml
+
+
+def test_docx_caps_large_markdown_image_at_usable_width() -> None:
+    from docx.image.image import Image
+    from docx.shared import Twips
+
+    from app.integrations.docx_export import DocxExportOptions, _usable_width_twips
+
+    image_path = Path(__file__).resolve().parents[2] / "asset" / "logopure.png"
+    options = DocxExportOptions()
+    doc = build_project_docx(
+        "测试项目",
+        [(1, "第一章", "![项目图](/images/large/file)", "n1")],
+        options=options,
+        resolve_image=lambda _url: image_path,
+    )
+
+    picture = next(p for p in doc.paragraphs if p._p.xpath(".//w:drawing"))
+    extent = picture._p.xpath(".//wp:inline/wp:extent")[0]
+    max_width = int(Twips(_usable_width_twips(options)))
+    assert Image.from_file(str(image_path)).width > max_width
+    assert int(extent.get("cx")) == max_width
 
 
 def test_docx_missing_image_falls_back_to_placeholder() -> None:
@@ -550,6 +652,54 @@ def test_docx_heading_styles_use_body_line_height() -> None:
     chapter = next(p for p in doc.paragraphs if p.text.strip() == "第一章")
     assert chapter.paragraph_format.line_spacing_rule in ok_rules
     assert abs(float(chapter.paragraph_format.line_spacing) - 1.5) < 0.01
+
+
+def test_docx_fonts_include_east_asia_language_for_body_heading_and_toc() -> None:
+    from docx.oxml.ns import qn
+    from app.integrations.docx_export import DocxExportOptions
+
+    doc = build_project_docx(
+        "测试项目",
+        [(1, "第一章", "中英 Mixed body", "l1")],
+        options=DocxExportOptions(include_static_toc=True, toc_mode="word_field", cover_enabled=False),
+    )
+    for style_name, expected_font in (("Normal", "宋体"), ("Heading 1", "黑体"), ("TOC 1", "宋体")):
+        r_pr = doc.styles[style_name].element.get_or_add_rPr()
+        assert r_pr.rFonts.get(qn("w:eastAsia")) == expected_font
+        assert r_pr.find(qn("w:lang")).get(qn("w:eastAsia")) == "zh-CN"
+    body_run = next(run for paragraph in doc.paragraphs for run in paragraph.runs if "Mixed" in run.text)
+    assert body_run._element.rPr.find(qn("w:lang")).get(qn("w:eastAsia")) == "zh-CN"
+
+
+def test_docx_header_background_is_behind_body_not_front_matter() -> None:
+    from pathlib import Path
+    from app.integrations.docx_export import DocxExportOptions
+
+    background = Path(__file__).resolve().parents[2] / "asset" / "logopure.png"
+    doc = build_project_docx(
+        "测试项目",
+        [(1, "第一章", "正文", "l1")],
+        options=DocxExportOptions(
+            toc_mode="visible_outline",
+            include_static_toc=True,
+            cover_enabled=False,
+            chapter_section_break=False,
+            header_background_path=background,
+        ),
+    )
+    assert len(doc.sections) == 2
+    assert "wp:anchor" not in doc.sections[0].header._element.xml
+    body_header_xml = doc.sections[1].header._element.xml
+    assert "wp:anchor" in body_header_xml
+    assert 'behindDoc="1"' in body_header_xml
+    assert "wp:wrapNone" in body_header_xml
+
+    blind = build_project_docx(
+        "测试项目",
+        [(1, "第一章", "正文", "l1")],
+        options=DocxExportOptions(header_background_path=background, blind_mode=True),
+    )
+    assert "wp:anchor" not in blind.sections[0].header._element.xml
 
 
 def test_docx_promoted_levels_l1_not_heading1() -> None:

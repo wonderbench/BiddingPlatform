@@ -58,3 +58,8 @@ class ParseIndustryIncompleteError(AppError):
 
     def __init__(self, message: str = "请先确认工程类别及相关详情后再进入规划") -> None:
         super().__init__(message=message, code=40045, http_status=400)
+
+
+class ParseVersionConflictError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="解析结果已被更新，请重新读取后再保存", code=40946, http_status=409)

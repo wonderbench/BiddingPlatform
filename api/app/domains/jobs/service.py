@@ -11,6 +11,8 @@ from app.domains.jobs.errors import JobCancelError, JobNotFoundError
 from app.domains.jobs.models import Job
 from app.domains.jobs.repository import JobRepository
 from app.domains.jobs.schemas import JobCreateInput, JobPublic
+from app.domains.auth.models import User
+from app.domains.projects.access import assert_project_access
 
 
 class JobService:
@@ -60,6 +62,13 @@ class JobService:
     def get_job_for_user(self, user_id: str, job_id: str) -> JobPublic:
         job = self._jobs.get_by_id_for_user(job_id, user_id)
         if job is None:
+            raise JobNotFoundError()
+        return self.to_public(job)
+
+    def get_project_job(self, user: User, project_id: str, job_id: str) -> JobPublic:
+        assert_project_access(self._db, user, project_id, write=False)
+        job = self._jobs.get_by_id(job_id)
+        if job is None or job.project_id != project_id:
             raise JobNotFoundError()
         return self.to_public(job)
 

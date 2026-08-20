@@ -15,5 +15,6 @@ export interface PlanSaveRequest {
   /** @maxLength 500000 */
   content_md?: string;
   expected_draft_revision?: number | null;
-  expected_revision?: number | null;
+  /** @minimum 1 */
+  expected_revision: number;
 }

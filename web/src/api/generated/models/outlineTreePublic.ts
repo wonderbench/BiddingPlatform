@@ -10,4 +10,5 @@ export interface OutlineTreePublic {
   confirmed?: boolean;
   nodes: OutlineNodePublic[];
   project_id: string;
+  revision?: number;
 }

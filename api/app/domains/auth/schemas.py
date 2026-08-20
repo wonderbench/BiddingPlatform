@@ -47,3 +47,24 @@ class WorkSummaryResponse(BaseModel):
     active_jobs: list[dict]
     failed_jobs: list[dict]
     last_login_at: datetime | None = None
+
+
+class IntegrationTokenCreateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    scopes: list[str] = Field(..., min_length=1, max_length=12)
+    expires_in_days: int = Field(default=30, ge=1, le=90)
+
+
+class IntegrationTokenPublic(BaseModel):
+    id: str
+    project_id: str
+    name: str
+    scopes: list[str]
+    expires_at: datetime
+    revoked_at: datetime | None = None
+    last_used_at: datetime | None = None
+    created_at: datetime
+
+
+class IntegrationTokenCreatePublic(IntegrationTokenPublic):
+    token: str

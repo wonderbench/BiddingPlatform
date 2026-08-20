@@ -17,6 +17,9 @@ def assert_project_access(
     *,
     write: bool,
 ) -> Project:
+    bound_project_id = getattr(user, "_integration_project_id", None)
+    if bound_project_id is not None and bound_project_id != project_id:
+        raise ProjectNotFoundError()
     repo = ProjectRepository(db)
     project = repo.get_by_id(project_id)
     if project is None:

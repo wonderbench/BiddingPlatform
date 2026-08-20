@@ -13,10 +13,10 @@ import type { ParseResultPublicVeto } from './parseResultPublicVeto';
 export interface ParseResultPublic {
   boq?: string | null;
   boq_items?: ParseResultPublicBoqItems;
-  markdown_path?: string | null;
   overview?: ParseResultPublicOverview;
   project_id: string;
   quality?: ParseResultPublicQuality;
+  revision?: number;
   scores?: ParseResultPublicScores;
   updated_at?: string | null;
   veto?: ParseResultPublicVeto;

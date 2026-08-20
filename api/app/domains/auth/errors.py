@@ -46,3 +46,13 @@ class MustChangePasswordError(AppError):
 class TooManyLoginAttemptsError(AppError):
     def __init__(self) -> None:
         super().__init__(message="登录失败次数过多，请稍后再试", code=42901, http_status=429)
+
+
+class IntegrationTokenScopeError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="集成令牌缺少访问该资源的 scope", code=40315, http_status=403)
+
+
+class IntegrationTokenInvalidScopeError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="集成令牌 scope 无效", code=40015, http_status=400)

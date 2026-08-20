@@ -287,6 +287,7 @@ export function WritingOutlinePage() {
   const navigate = useNavigate();
   const { message, modal } = App.useApp();
   const [tree, setTree] = useState<OutlineNodePublic[]>([]);
+  const [outlineRevision, setOutlineRevision] = useState(1);
   const [directions, setDirections] = useState<OutlineDirectionPublic[]>([]);
   /** 生成中未发布预览（来自 Job.result 累计快照） */
   const [previewDirections, setPreviewDirections] = useState<OutlineDirectionPublic[]>([]);
@@ -414,6 +415,7 @@ export function WritingOutlinePage() {
     setDirections((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
     if (outline) {
       setTree(outline.nodes);
+      setOutlineRevision(outline.revision ?? 1);
       setEmpty(outline.nodes.length === 0);
     }
     setEditDir(null);
@@ -440,6 +442,7 @@ export function WritingOutlinePage() {
     try {
       const data = await getOutline(id);
       setTree(data.nodes);
+      setOutlineRevision(data.revision ?? 1);
       setEmpty(data.nodes.length === 0);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
@@ -1055,7 +1058,8 @@ export function WritingOutlinePage() {
     setSaving(true);
     try {
       const nodes = flattenOutlineNodes(tree);
-      await saveOutline(id, { nodes });
+      const saved = await saveOutline(id, { nodes, expected_revision: outlineRevision });
+      setOutlineRevision(saved.revision ?? outlineRevision);
       message.success('已保存');
       setEmpty(nodes.length === 0);
     } catch (err) {
@@ -1092,7 +1096,11 @@ export function WritingOutlinePage() {
     if (!id) return;
     setSaving(true);
     try {
-      await saveOutline(id, { nodes: flattenOutlineNodes(tree) });
+      const saved = await saveOutline(id, {
+        nodes: flattenOutlineNodes(tree),
+        expected_revision: outlineRevision,
+      });
+      setOutlineRevision(saved.revision ?? outlineRevision);
       const confirmed = await confirmOutline(id, {
         word_length_mode: value.word_length_mode,
         segment_word_count: value.segment_word_count,

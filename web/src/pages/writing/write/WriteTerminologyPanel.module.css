@@ -1,0 +1,13 @@
+.scope {
+  margin-bottom: var(--space-16);
+}
+
+.loading {
+  padding: var(--space-32);
+  text-align: center;
+}
+
+.list {
+  max-height: 440px;
+  overflow: auto;
+}

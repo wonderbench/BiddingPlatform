@@ -8,6 +8,7 @@ import { LoginPage } from './pages/auth/LoginPage';
 import { HomeEntry } from './pages/home/HomeEntry';
 import { BidsPage } from './pages/bids/BidsPage';
 import { WritingEntryPage } from './pages/writing/WritingEntryPage';
+import { IntegrationTokensPage } from './pages/writing/IntegrationTokensPage';
 import { WritingPlanPage } from './pages/writing/WritingPlanPage';
 import { WritingOutlinePage } from './pages/writing/WritingOutlinePage';
 import { WritingWritePage } from './pages/writing/WritingWritePage';
@@ -50,6 +51,7 @@ export default function App() {
                   <Route path="/bids/:id/outline" element={<WritingOutlinePage />} />
                   <Route path="/bids/:id/write" element={<WritingWritePage />} />
                   <Route path="/bids/:id/export" element={<ExportPage />} />
+                  <Route path="/bids/:id/integrations" element={<IntegrationTokensPage />} />
                 </Route>
                 <Route path="/assets/knowledge" element={<KnowledgePage />} />
                 <Route path="/assets/images" element={<ImageLibraryPage />} />

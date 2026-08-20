@@ -42,7 +42,7 @@ class ParseResultPublic(BaseModel):
     quality: dict[str, Any] | None = None
     boq: str | None = None
     boq_items: list[dict[str, Any]] | None = None
-    markdown_path: str | None = None
+    revision: int = 1
     updated_at: datetime | None = None
 
 
@@ -57,6 +57,14 @@ class ParseResultPatchRequest(BaseModel):
         default=None,
         description="手动补录 Markdown 正文；写入 FILES_ROOT 并更新 markdown_path",
     )
+    expected_revision: int = Field(..., ge=1)
+
+
+class ParseMarkdownPublic(BaseModel):
+    project_id: str
+    content_md: str
+    next_cursor: int | None = None
+    total_chars: int
 
 
 class ParseConfirmRequest(BaseModel):

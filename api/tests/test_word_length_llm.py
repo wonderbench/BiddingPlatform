@@ -119,6 +119,7 @@ def _seed_outline(client: TestClient, headers: dict[str, str]) -> str:
             "overview": {"title": "篇幅测", "summary": "概况摘要"},
             "scores": [],
             "markdown_text": "# md\n",
+            "expected_revision": 1,
         },
     )
     client.post(
@@ -129,7 +130,7 @@ def _seed_outline(client: TestClient, headers: dict[str, str]) -> str:
     client.put(
         f"/api/v1/projects/{pid}/plan",
         headers=headers,
-        json={"content_md": "规划"},
+        json={"content_md": "规划", "expected_revision": 1},
     )
     client.post(f"/api/v1/projects/{pid}/plan/confirm", headers=headers, json={})
     client.put(
@@ -139,7 +140,8 @@ def _seed_outline(client: TestClient, headers: dict[str, str]) -> str:
             "nodes": [
                 {"title": "第一章", "level": 1, "target_words": 0, "sort": 0},
                 {"title": "第一节", "level": 2, "target_words": 0, "sort": 1},
-            ]
+            ],
+            "expected_revision": 1,
         },
     )
     return pid

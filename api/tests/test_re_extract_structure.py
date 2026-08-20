@@ -119,6 +119,7 @@ def test_re_extract_structure_preserves_scores_and_fills_boq(client: TestClient)
         headers=headers,
         json={
             "scores": [{"name": "实施方案", "points": 60, "detail": "人工评分", "source": "manual"}],
+            "expected_revision": 1,
         },
     )
     assert patched.status_code == 200
@@ -213,7 +214,8 @@ def test_light_re_extract_preserves_llm_overview(client: TestClient) -> None:
                 "toc": ["第一章投标邀请函", "第二章投标人须知"],
                 "sections": ["第一章投标邀请函", "第二章投标人须知"],
                 "biz_type": "道路工程",
-            }
+            },
+            "expected_revision": 1,
         },
     )
     assert patched.status_code == 200

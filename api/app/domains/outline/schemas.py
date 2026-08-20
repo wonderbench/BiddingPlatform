@@ -76,11 +76,13 @@ class OutlineTreePublic(BaseModel):
     project_id: str
     nodes: list[OutlineNodePublic]
     confirmed: bool = False
+    revision: int = 1
 
 
 class OutlineReplaceRequest(BaseModel):
     nodes: list[OutlineNodeInput] = Field(default_factory=list)
     confirmed: bool | None = None
+    expected_revision: int = Field(..., ge=1)
 
 
 class OutlineConfirmRequest(BaseModel):

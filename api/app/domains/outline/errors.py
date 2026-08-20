@@ -36,3 +36,8 @@ class OutlineBusyError(AppError):
     def __init__(self, message: str = "目录正在生成，请稍后再保存") -> None:
         super().__init__(message=message, code=40952, http_status=409)
 
+
+class OutlineVersionConflictError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="目录已被更新，请重新读取后再保存", code=40953, http_status=409)
+

@@ -28,11 +28,13 @@ function isChapterDone(c: ChapterPublic | undefined): boolean {
 type Deps = {
   projectId: string;
   tree: OutlineNodePublic[];
+  outlineRevision: number;
   writeMeta: Map<string, NodeWriteMeta>;
   chapterByNode: Map<string, ChapterPublic>;
   settingsMode: 'edit' | 'rewrite';
   findOutlineNode: (tree: OutlineNodePublic[], id: string) => OutlineNodePublic | null;
   setTree: (t: OutlineNodePublic[]) => void;
+  setOutlineRevision: (revision: number) => void;
   setWriteMeta: (m: Map<string, NodeWriteMeta>) => void;
   waitWriteJob: (jobId: string, timeoutMs: number) => Promise<JobPublic>;
   runWriteJob: (opts?: { nodeIds?: string[]; force?: boolean }) => Promise<void>;
@@ -51,11 +53,13 @@ export async function saveWriteSettingsAndMaybeRewrite(
   const {
     projectId,
     tree,
+    outlineRevision,
     writeMeta,
     chapterByNode,
     settingsMode,
     findOutlineNode,
     setTree,
+    setOutlineRevision,
     setWriteMeta,
     waitWriteJob,
     runWriteJob,
@@ -94,7 +98,10 @@ export async function saveWriteSettingsAndMaybeRewrite(
   }
 
   const treeWithMeta = mergeWriteMetaOntoTree(nextTree, nextMeta);
-  await saveOutline(projectId, { nodes: flattenOutlineNodes(treeWithMeta) });
+  const savedOutline = await saveOutline(projectId, {
+    nodes: flattenOutlineNodes(treeWithMeta),
+    expected_revision: outlineRevision,
+  });
   // 知识策略走专用端点；整树 saveOutline 会忽略 write_meta.knowledge_ids
   const targetNodeIds = payload.isLeaf
     ? [payload.nodeId]
@@ -109,6 +116,7 @@ export async function saveWriteSettingsAndMaybeRewrite(
     });
   }
   setTree(treeWithMeta);
+  setOutlineRevision(savedOutline.revision ?? outlineRevision);
   setWriteMeta(nextMeta);
   saveWriteMetaMap(projectId, nextMeta);
   message.success(settingsMode === 'rewrite' ? '设置已保存，开始生成' : '设置已保存');

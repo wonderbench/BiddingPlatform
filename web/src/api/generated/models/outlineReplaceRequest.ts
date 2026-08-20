@@ -8,5 +8,7 @@ import type { OutlineNodeInput } from './outlineNodeInput';
 
 export interface OutlineReplaceRequest {
   confirmed?: boolean | null;
+  /** @minimum 1 */
+  expected_revision: number;
   nodes?: OutlineNodeInput[];
 }

@@ -115,6 +115,31 @@ class ProjectPublic(BaseModel):
     updated_at: datetime
 
 
+class WritingManifestItem(BaseModel):
+    id: str
+    revision: int
+    updated_at: datetime | None = None
+    status: str | None = None
+
+
+class WritingChapterManifestItem(WritingManifestItem):
+    outline_node_id: str
+    title: str
+
+
+class WritingManifestPublic(BaseModel):
+    """外部协同先读取的轻量工作树快照，不含任何文件系统路径。"""
+
+    project_id: str
+    current_step: str
+    parse_status: str | None = None
+    parse: WritingManifestItem | None = None
+    plan: WritingManifestItem | None = None
+    outline: WritingManifestItem
+    chapters: list[WritingChapterManifestItem] = Field(default_factory=list)
+    available_actions: list[str] = Field(default_factory=list)
+
+
 class ProjectRollbackRequest(BaseModel):
     """回退到更早步骤；仅允许 extract / plan / outline。"""
 

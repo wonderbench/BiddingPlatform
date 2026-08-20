@@ -347,7 +347,11 @@ def test_empty_node_selected_read_degrades_to_inherit(policy_client: TestClient)
     policy_client.patch(
         f"/api/v1/projects/{project_id}/parse-result",
         headers=headers,
-        json={"overview": {"title": "t", "summary": "s"}, "markdown_text": "# a"},
+        json={
+            "overview": {"title": "t", "summary": "s"},
+            "markdown_text": "# a",
+            "expected_revision": 1,
+        },
     )
     policy_client.post(
         f"/api/v1/projects/{project_id}/parse-result/confirm",
@@ -357,7 +361,7 @@ def test_empty_node_selected_read_degrades_to_inherit(policy_client: TestClient)
     policy_client.put(
         f"/api/v1/projects/{project_id}/plan",
         headers=headers,
-        json={"content_md": "p"},
+        json={"content_md": "p", "expected_revision": 1},
     )
     policy_client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={})
     put = policy_client.put(
@@ -372,7 +376,8 @@ def test_empty_node_selected_read_degrades_to_inherit(policy_client: TestClient)
                     "target_words": 800,
                     "sort": 0,
                 }
-            ]
+            ],
+            "expected_revision": 1,
         },
     )
     assert put.status_code == 200

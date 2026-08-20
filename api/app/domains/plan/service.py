@@ -7,7 +7,9 @@ import json
 
 from sqlalchemy.orm import Session
 
+from app.domains.admin.logging import record_activity
 from app.domains.auth.models import User
+from app.domains.auth.integration_tokens import integration_activity_detail
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
@@ -198,10 +200,7 @@ class PlanService:
                 confirmed=False,
             )
 
-        if (
-            payload.expected_revision is not None
-            and int(getattr(row, "revision", 1) or 1) != payload.expected_revision
-        ):
+        if int(getattr(row, "revision", 1) or 1) != payload.expected_revision:
             raise PlanVersionConflictError()
 
         meta_pre = _loads_meta(row.meta_json)
@@ -290,12 +289,19 @@ class PlanService:
                 meta["catalog_chapters"] = chapters
             else:
                 meta.pop("catalog_chapters", None)
-        content_changed = (row.content_md or "") != content
+        previous_content = row.content_md or ""
+        previous_meta_json = row.meta_json
+        previous_confirmed = row.confirmed
+        content_changed = previous_content != content
         row.content_md = content
         row.meta_json = json.dumps(meta, ensure_ascii=False)
         if payload.confirmed is not None:
             row.confirmed = payload.confirmed
-        if content_changed:
+        if (
+            content_changed
+            or previous_meta_json != row.meta_json
+            or previous_confirmed != row.confirmed
+        ):
             row.revision = int(getattr(row, "revision", 1) or 1) + 1
 
         self._plans.upsert(row)
@@ -304,6 +310,24 @@ class PlanService:
         self._db.commit()
         saved = self._plans.get(project_id)
         assert saved is not None
+        record_activity(
+            self._db,
+            action="plan.save",
+            summary="保存写作规划草稿",
+            actor_user_id=user.id,
+            actor_username=user.username,
+            resource_type="writing_plan",
+            resource_id=project_id,
+            project_id=project_id,
+            detail={
+                **integration_activity_detail(user),
+                "old_revision": payload.expected_revision,
+                "new_revision": int(getattr(saved, "revision", 1) or 1),
+                "content_hash": _content_hash(saved.content_md or ""),
+                "content_chars": len(saved.content_md or ""),
+            },
+        )
+        self._db.commit()
         return self._to_public(saved)
 
     def confirm_plan(self, user: User, project_id: str) -> PlanPublic:

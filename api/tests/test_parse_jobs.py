@@ -133,7 +133,16 @@ def test_upload_md_parse_markdown_creates_result(client: TestClient) -> None:
     assert pr.status_code == 200
     data = pr.json()["data"]
     assert data["project_id"] == project_id
-    assert data["markdown_path"]
+    assert "markdown_path" not in data
+    assert data["revision"] >= 1
+    markdown = client.get(
+        f"/api/v1/projects/{project_id}/parse-result/markdown?max_chars=12",
+        headers=headers,
+    )
+    assert markdown.status_code == 200
+    markdown_data = markdown.json()["data"]
+    assert markdown_data["content_md"]
+    assert markdown_data["total_chars"] >= len(markdown_data["content_md"])
     assert data["overview"]["title"]
     assert "工程概况" in data["overview"]["summary"] or data["overview"]["title"]
 
@@ -144,6 +153,7 @@ def test_upload_md_parse_markdown_creates_result(client: TestClient) -> None:
         json={
             "overview": {"title": "补录标题", "summary": "手动补录概况"},
             "markdown_text": "# 补录\n",
+            "expected_revision": data["revision"],
         },
     )
     assert blocked.status_code == 400
@@ -152,7 +162,10 @@ def test_upload_md_parse_markdown_creates_result(client: TestClient) -> None:
     patch = client.patch(
         f"/api/v1/projects/{project_id}/parse-result",
         headers=headers,
-        json={"overview": {"title": "补录标题", "summary": "手动补录概况"}},
+        json={
+            "overview": {"title": "补录标题", "summary": "手动补录概况"},
+            "expected_revision": data["revision"],
+        },
     )
     assert patch.status_code == 200
     assert patch.json()["data"]["overview"]["title"] == "补录标题"

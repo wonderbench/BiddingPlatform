@@ -17,11 +17,12 @@ from app.domains.audit.schemas import (
     AuditProjectPublic,
     AuditReportPublic,
 )
-from app.domains.auth.schemas import TokenData, UserPublic
+from app.domains.auth.schemas import IntegrationTokenCreatePublic, IntegrationTokenPublic, TokenData, UserPublic
 from app.domains.chapters.schemas import (
     ChapterListPublic,
     ChapterPublic,
     ImageKeywordsResponse,
+    TerminologyCheckPublic,
     TextTransformResponse,
     WriteAssistResponse,
 )
@@ -55,16 +56,19 @@ from app.domains.outline.schemas import (
     OutlineNodePublic,
     OutlineTreePublic,
 )
-from app.domains.parse.schemas import ParseResultPublic
+from app.domains.parse.schemas import ParseMarkdownPublic, ParseResultPublic
 from app.domains.plan.schemas import PlanPublic
-from app.domains.projects.schemas import ProjectPublic
+from app.domains.projects.schemas import ProjectPublic, WritingManifestPublic
 from app.domains.sources.schemas import SourceFilePublic
 
 # 高价值响应 DTO；名称即 OpenAPI schema 名
 PUBLIC_DTO_MODELS: tuple[type[BaseModel], ...] = (
     UserPublic,
     TokenData,
+    IntegrationTokenPublic,
+    IntegrationTokenCreatePublic,
     ProjectPublic,
+    WritingManifestPublic,
     ProjectKnowledgePolicy,
     OutlineNodeKnowledgePolicy,
     JobPublic,
@@ -73,12 +77,14 @@ PUBLIC_DTO_MODELS: tuple[type[BaseModel], ...] = (
     WriteAssistResponse,
     TextTransformResponse,
     ImageKeywordsResponse,
+    TerminologyCheckPublic,
     OutlineNodePublic,
     OutlineTreePublic,
     OutlineConfirmResponse,
     OutlineDirectionPublic,
     OutlineDirectionListPublic,
     ParseResultPublic,
+    ParseMarkdownPublic,
     PlanPublic,
     KnowledgeItemPublic,
     KnowledgeEvidencePublic,
