@@ -171,6 +171,89 @@ def test_ensure_chapters_and_patch_without_llm(client: TestClient) -> None:
     assert body["version"] >= 2
 
 
+def test_batch_patch_is_atomic_on_version_conflict(client: TestClient) -> None:
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id, parent_id, _leaf_id = _seed_outline_leaves(client, headers)
+    listed = client.get(f"/api/v1/projects/{project_id}/chapters", headers=headers)
+    first = listed.json()["data"]["chapters"][0]
+
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session = factory()
+    try:
+        second_node = OutlineNode(
+            id="batch-node-2",
+            project_id=project_id,
+            parent_id=parent_id,
+            title="第二节 安全",
+            level=2,
+            target_words=800,
+            sort=2,
+        )
+        second = Chapter(
+            id="batch-chapter-2",
+            project_id=project_id,
+            outline_node_id=second_node.id,
+            content_md="原始第二章。",
+            status="draft",
+            version=1,
+        )
+        session.add_all([second_node, second])
+        session.commit()
+    finally:
+        session.close()
+
+    conflict = client.patch(
+        f"/api/v1/projects/{project_id}/chapters/batch",
+        headers=headers,
+        json={
+            "changes": [
+                {
+                    "chapter_id": first["id"],
+                    "content_md": "不应写入的第一章。",
+                    "expected_version": first["version"],
+                },
+                {
+                    "chapter_id": "batch-chapter-2",
+                    "content_md": "不应写入的第二章。",
+                    "expected_version": 99,
+                },
+            ]
+        },
+    )
+    assert conflict.status_code == 409
+    after_conflict = client.get(
+        f"/api/v1/projects/{project_id}/chapters/{first['id']}", headers=headers
+    ).json()["data"]
+    assert after_conflict["content_md"] == ""
+    assert after_conflict["version"] == first["version"]
+
+    saved = client.patch(
+        f"/api/v1/projects/{project_id}/chapters/batch",
+        headers=headers,
+        json={
+            "changes": [
+                {
+                    "chapter_id": first["id"],
+                    "content_md": "第一章批量正文。",
+                    "expected_version": first["version"],
+                },
+                {
+                    "chapter_id": "batch-chapter-2",
+                    "content_md": "第二章批量正文。",
+                    "expected_version": 1,
+                },
+            ]
+        },
+    )
+    assert saved.status_code == 200
+    chapters = saved.json()["data"]["chapters"]
+    assert [chapter["content_md"] for chapter in chapters] == [
+        "第一章批量正文。",
+        "第二章批量正文。",
+    ]
+    assert [chapter["version"] for chapter in chapters] == [2, 2]
+
+
 def test_generate_chapter_injects_score_section(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,

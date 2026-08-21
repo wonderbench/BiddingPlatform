@@ -8,6 +8,8 @@ import type { TerminologyFindingPublic } from './terminologyFindingPublic';
 
 export interface TerminologyCheckPublic {
   applicable: boolean;
+  /** 生产术语规则包是否已发布 */
+  enabled: boolean;
   hit_count: number;
   items?: TerminologyFindingPublic[];
   pack_id: string;

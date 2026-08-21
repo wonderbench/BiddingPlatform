@@ -56,10 +56,18 @@ export function WriteTerminologyPanel({ projectId, currentChapterId }: WriteTerm
         {!loading && result && !result.applicable ? (
           <Alert type="info" showIcon message="当前项目行业未启用术语检查" />
         ) : null}
-        {!loading && result?.applicable && result.hit_count === 0 ? (
-          <Alert type="success" showIcon message="未发现已发布规则命中" description={`规则包 ${result.pack_version}；当前生产包尚待业务语料定稿。`} />
+        {!loading && result?.applicable && !result.enabled ? (
+          <Alert
+            type="warning"
+            showIcon
+            message="术语检查尚未启用"
+            description={`规则包 ${result.pack_version} 尚无经业务确认的生产规则；当前未执行命中判断。`}
+          />
         ) : null}
-        {!loading && result && result.hit_count > 0 ? (
+        {!loading && result?.applicable && result.enabled && result.hit_count === 0 ? (
+          <Alert type="success" showIcon message="未发现已发布规则命中" />
+        ) : null}
+        {!loading && result?.enabled && result.hit_count > 0 ? (
           <List
             className={styles.list}
             dataSource={result.items ?? []}

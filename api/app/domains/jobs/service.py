@@ -14,6 +14,8 @@ from app.domains.jobs.schemas import JobCreateInput, JobPublic
 from app.domains.auth.models import User
 from app.domains.projects.access import assert_project_access
 
+_PRIVATE_RESULT_FILE_FIELDS = frozenset({"path", "paths", "markdown_path"})
+
 
 class JobService:
     def __init__(self, db: Session) -> None:
@@ -100,13 +102,28 @@ class JobService:
         return self.to_public(updated)
 
     @staticmethod
+    def _to_public_result(value: Any) -> Any:
+        """移除 Job 结果中的内部文件位置，下载和 Markdown 读取须走受鉴权接口。"""
+        if isinstance(value, dict):
+            return {
+                key: JobService._to_public_result(item)
+                for key, item in value.items()
+                if key not in _PRIVATE_RESULT_FILE_FIELDS
+            }
+        if isinstance(value, list):
+            return [JobService._to_public_result(item) for item in value]
+        return value
+
+    @staticmethod
     def to_public(job: Job) -> JobPublic:
         result: dict[str, Any] | None = None
         if job.result_json:
             try:
-                result = json.loads(job.result_json)
+                parsed = json.loads(job.result_json)
             except json.JSONDecodeError:
-                result = {"raw": job.result_json}
+                parsed = None
+            if isinstance(parsed, dict):
+                result = JobService._to_public_result(parsed)
         outcome: JobOutcome | None = None
         if isinstance(result, dict):
             raw_out = result.get("outcome")

@@ -127,7 +127,9 @@ def test_upload_md_parse_markdown_creates_result(client: TestClient) -> None:
 
     job_resp = client.get(f"/api/v1/jobs/{job_id}", headers=headers)
     assert job_resp.status_code == 200
-    assert job_resp.json()["data"]["status"] == "succeeded"
+    job_data = job_resp.json()["data"]
+    assert job_data["status"] == "succeeded"
+    assert "markdown_path" not in (job_data["result"] or {})
 
     pr = client.get(f"/api/v1/projects/{project_id}/parse-result", headers=headers)
     assert pr.status_code == 200

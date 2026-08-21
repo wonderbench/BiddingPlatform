@@ -21,6 +21,11 @@ def test_mcp_tools_only_call_project_rest_endpoints() -> None:
         calls.append(request)
         if request.url.path.endswith("/plan") and request.method == "PUT":
             return httpx.Response(409, json={"code": 40941, "message": "规划版本已变化", "data": None})
+        if request.url.path.endswith("/chapters/batch") and request.method == "PATCH":
+            return httpx.Response(
+                200,
+                json={"code": 0, "message": "ok", "data": {"chapters": [{"id": "chapter-1", "version": 2}]}},
+            )
         return httpx.Response(200, json={"code": 0, "message": "ok", "data": {"revision": 3}})
 
     server = create_server(
@@ -36,6 +41,21 @@ def test_mcp_tools_only_call_project_rest_endpoints() -> None:
     assert calls[-1].url.path == "/api/v1/projects/project-1/plan"
     assert json.loads(calls[-1].content) == {"content_md": "草稿", "expected_revision": 2}
     assert calls[-1].headers["authorization"] == "Bearer bp_it_secret"
+
+    batch = asyncio.run(
+        server.call_tool(
+            "apply_chapter_batch",
+            {"changes": [{"chapter_id": "chapter-1", "expected_version": 1, "content_md": "批量草稿"}]},
+        )
+    )
+    assert batch.structured_content == {
+        "ok": True,
+        "data": {"chapters": [{"id": "chapter-1", "version": 2}]},
+    }
+    assert calls[-1].url.path == "/api/v1/projects/project-1/chapters/batch"
+    assert json.loads(calls[-1].content) == {
+        "changes": [{"chapter_id": "chapter-1", "expected_version": 1, "content_md": "批量草稿"}]
+    }
 
 
 def test_mcp_stdio_handshake_lists_tools() -> None:

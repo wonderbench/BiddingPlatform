@@ -89,9 +89,6 @@ export function WorkspaceHeader({ bidId, extra }: WorkspaceHeaderProps) {
               {loadingTitle ? '加载中…' : title}
             </Typography.Title>
           )}
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            已保存 · 刚刚
-          </Typography.Text>
         </Space>
         <Space>
           {extra}

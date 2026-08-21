@@ -158,25 +158,9 @@ def create_server(config: McpConfig, *, transport: httpx.BaseTransport | None = 
     def preview_chapter_batch(changes: list[dict[str, Any]]) -> dict[str, Any]:
         return preview_batch(changes)
 
-    @server.tool(description="先复核每章 expected_version，再逐章保存草稿；任一预检冲突时零写入。")
+    @server.tool(description="原子保存多个章节草稿；服务端会校验全部版本，任一冲突或写入失败时整批不落库。")
     def apply_chapter_batch(changes: list[dict[str, Any]]) -> dict[str, Any]:
-        preview = preview_batch(changes)
-        if not preview["ok"]:
-            return preview
-        results: list[dict[str, Any]] = []
-        for change in changes:
-            chapter_id = str(change["chapter_id"])
-            payload: dict[str, Any] = {
-                "expected_version": change["expected_version"],
-                "content_md": str(change.get("content_md") or ""),
-            }
-            if change.get("status") is not None:
-                payload["status"] = change["status"]
-            saved = api.request("PATCH", f"{project}/chapters/{chapter_id}", payload=payload)
-            results.append({"chapter_id": chapter_id, **saved})
-            if not saved.get("ok"):
-                return {"ok": False, "data": {"items": results}}
-        return {"ok": True, "data": {"items": results}}
+        return api.request("PATCH", f"{project}/chapters/batch", payload={"changes": changes})
 
     @server.tool(description="查询当前项目内一个 Job；无 job:read 时由 API 返回 403。")
     def get_job(job_id: str) -> dict[str, Any]:

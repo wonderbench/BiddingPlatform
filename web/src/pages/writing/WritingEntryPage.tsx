@@ -1,6 +1,5 @@
 import {
   CheckOutlined,
-  CloudUploadOutlined,
   CompressOutlined,
   DeleteOutlined,
   DownOutlined,
@@ -79,6 +78,7 @@ import {
 import { parseParseOverview } from './extract/parseParseOverview';
 import { preserveWritingMainScroll } from './extract/preserveWritingMainScroll';
 import { WritingCreatePipeline } from './WritingCreatePipeline';
+import { useWritingReachedStep } from './useWritingReachedStep';
 import createStyles from './WritingEntryCreate.module.css';
 import {
   coerceScoreItems,
@@ -141,6 +141,7 @@ export function WritingEntryPage() {
   const [darkAbsentNote, setDarkAbsentNote] = useState<string | null>(null);
   const boqAttachInputRef = useRef<HTMLInputElement>(null);
   const [savingManual, setSavingManual] = useState(false);
+  const reachedStep = useWritingReachedStep(projectId || routeId);
 
   // 已有项目：同步 routeId；新建页不自动 POST，避免 StrictMode/误入产生孤儿项目
   useEffect(() => {
@@ -1295,7 +1296,7 @@ export function WritingEntryPage() {
     <WritingShell
       step="extract"
       bidId={bidId}
-      reached="extract"
+      reached={reachedStep}
       footer={
         <WritingFooterBar
           center={
@@ -1738,29 +1739,13 @@ export function WritingEntryPage() {
             <div className="info-card info-card--upload">
               <div className="info-card-head">
                 <span>工程图纸</span>
-                <Button type="link" size="small" icon={<EyeOutlined />}>
-                  查看
-                </Button>
               </div>
-              <Upload.Dragger
-                multiple
-                accept=".png,.jpg,.jpeg,.pdf"
-                beforeUpload={() => {
-                  message.success('已加入图纸队列（演示）');
-                  return false;
-                }}
-                showUploadList={false}
-                className="wc-upload-area compact"
-              >
-                <p className="ant-upload-drag-icon">
-                  <CloudUploadOutlined />
-                </p>
-                <p className="ant-upload-text">点击上传，或将附件拖拽至此区域</p>
-                <p className="ant-upload-hint">
-                  单次可直接上传解析图片数 50 个，支持 .png / .jpg / .jpeg，总大小不超过
-                  100MB，单个文件不超过 30MB；或上传 1 个 PDF（≤100MB）
-                </p>
-              </Upload.Dragger>
+              <Alert
+                type="info"
+                showIcon
+                message="工程图纸暂不支持独立上传"
+                description="请将图纸包含在招标文件中一并解析；独立图纸解析将在具备真实处理链路后开放。"
+              />
             </div>
           </section>
 

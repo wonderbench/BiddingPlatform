@@ -775,6 +775,82 @@
         "title": "Body_upload_source_api_v1_projects__project_id__sources_post",
         "type": "object"
       },
+      "ChapterBatchPatchItem": {
+        "properties": {
+          "chapter_id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Chapter Id",
+            "type": "string"
+          },
+          "content_md": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Md"
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChapterStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "expected_version",
+          "chapter_id"
+        ],
+        "title": "ChapterBatchPatchItem",
+        "type": "object"
+      },
+      "ChapterBatchPatchPublic": {
+        "properties": {
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/ChapterPublic"
+            },
+            "title": "Chapters",
+            "type": "array"
+          }
+        },
+        "required": [
+          "chapters"
+        ],
+        "title": "ChapterBatchPatchPublic",
+        "type": "object"
+      },
+      "ChapterBatchPatchRequest": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ChapterBatchPatchItem"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Changes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "changes"
+        ],
+        "title": "ChapterBatchPatchRequest",
+        "type": "object"
+      },
       "ChapterListPublic": {
         "properties": {
           "chapters": {
@@ -4900,6 +4976,11 @@
             "title": "Applicable",
             "type": "boolean"
           },
+          "enabled": {
+            "description": "生产术语规则包是否已发布",
+            "title": "Enabled",
+            "type": "boolean"
+          },
           "hit_count": {
             "title": "Hit Count",
             "type": "integer"
@@ -4935,6 +5016,7 @@
         "required": [
           "project_id",
           "applicable",
+          "enabled",
           "pack_id",
           "pack_version",
           "scanned_chapter_count",
@@ -8973,6 +9055,65 @@
           }
         ],
         "summary": "List Chapters",
+        "tags": [
+          "chapters"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/chapters/batch": {
+      "patch": {
+        "operationId": "patch_chapters_batch_api_v1_projects__project_id__chapters_batch_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChapterBatchPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Patch Chapters Batch Api V1 Projects  Project Id  Chapters Batch Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Patch Chapters Batch",
         "tags": [
           "chapters"
         ]

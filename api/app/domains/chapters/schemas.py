@@ -38,6 +38,18 @@ class ChapterPatchRequest(BaseModel):
     expected_version: int = Field(..., ge=1)
 
 
+class ChapterBatchPatchItem(ChapterPatchRequest):
+    chapter_id: str = Field(..., min_length=1, max_length=36)
+
+
+class ChapterBatchPatchRequest(BaseModel):
+    changes: list[ChapterBatchPatchItem] = Field(..., min_length=1, max_length=100)
+
+
+class ChapterBatchPatchPublic(BaseModel):
+    chapters: list[ChapterPublic]
+
+
 class ChapterWriteRequest(BaseModel):
     node_ids: list[str] | None = Field(default=None, description="不传则编写全部叶子章节")
     # True：覆盖已有正文（底栏「重新生成」）；默认仍跳过 draft/done
@@ -111,6 +123,7 @@ class TerminologyFindingPublic(BaseModel):
 class TerminologyCheckPublic(BaseModel):
     project_id: str
     applicable: bool
+    enabled: bool = Field(description="生产术语规则包是否已发布")
     pack_id: str
     pack_version: str
     scanned_chapter_count: int

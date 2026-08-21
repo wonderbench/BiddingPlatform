@@ -212,7 +212,7 @@ def test_project_integration_token_is_scoped_revocable_and_single_project(client
         headers=headers,
         json={
             "name": "Codex 本地客户端",
-            "scopes": ["project:read", "parse:read", "parse:write"],
+            "scopes": ["project:read", "job:read", "parse:read", "parse:write"],
             "expires_in_days": 7,
         },
     )
@@ -221,10 +221,43 @@ def test_project_integration_token_is_scoped_revocable_and_single_project(client
     assert token_data["token"].startswith("bp_it_")
     integration_headers = {"Authorization": f"Bearer {token_data['token']}"}
 
+    factory = client.sync_session_factory  # type: ignore[attr-defined]
+    session = factory()
+    try:
+        session.add(
+            Job(
+                id="job-public-result",
+                type="export_docx",
+                project_id=project_id,
+                status="succeeded",
+                payload_json="{}",
+                result_json=json.dumps(
+                    {
+                        "export_id": "export-1",
+                        "path": "C:/private/files/exports/export-1.docx",
+                        "paths": ["C:/private/files/exports/export-1.docx"],
+                        "nested": {"markdown_path": "projects/p1/source.md"},
+                    }
+                ),
+            )
+        )
+        session.commit()
+    finally:
+        session.close()
+
     manifest = client.get(
         f"/api/v1/projects/{project_id}/writing-manifest", headers=integration_headers
     )
     assert manifest.status_code == 200
+    job_public = client.get(
+        f"/api/v1/projects/{project_id}/jobs/job-public-result",
+        headers=integration_headers,
+    )
+    assert job_public.status_code == 200
+    assert job_public.json()["data"]["result"] == {
+        "export_id": "export-1",
+        "nested": {},
+    }
     saved = client.patch(
         f"/api/v1/projects/{project_id}/parse-result",
         headers=integration_headers,
@@ -245,6 +278,12 @@ def test_project_integration_token_is_scoped_revocable_and_single_project(client
     assert forbidden_save_confirm.status_code == 403
     forbidden_settings = client.get("/api/v1/settings/providers", headers=integration_headers)
     assert forbidden_settings.status_code == 403
+    forbidden_batch = client.patch(
+        f"/api/v1/projects/{project_id}/chapters/batch",
+        headers=integration_headers,
+        json={"changes": [{"chapter_id": "chapter-1", "expected_version": 1}]},
+    )
+    assert forbidden_batch.status_code == 403
 
     other = client.post(
         "/api/v1/projects",
@@ -275,6 +314,7 @@ def test_terminology_check_is_read_only_and_industry_gated(client: TestClient) -
     )
     assert applicable.status_code == 200
     assert applicable.json()["data"]["applicable"] is True
+    assert applicable.json()["data"]["enabled"] is False
     assert applicable.json()["data"]["hit_count"] == 0
 
     factory = client.sync_session_factory  # type: ignore[attr-defined]

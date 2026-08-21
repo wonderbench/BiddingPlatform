@@ -19,6 +19,7 @@ from app.domains.audit.schemas import (
 )
 from app.domains.auth.schemas import IntegrationTokenCreatePublic, IntegrationTokenPublic, TokenData, UserPublic
 from app.domains.chapters.schemas import (
+    ChapterBatchPatchPublic,
     ChapterListPublic,
     ChapterPublic,
     ImageKeywordsResponse,
@@ -74,6 +75,7 @@ PUBLIC_DTO_MODELS: tuple[type[BaseModel], ...] = (
     JobPublic,
     ChapterPublic,
     ChapterListPublic,
+    ChapterBatchPatchPublic,
     WriteAssistResponse,
     TextTransformResponse,
     ImageKeywordsResponse,
