@@ -14,7 +14,20 @@ services:
       FILES_ROOT: /data/files
       CORS_ORIGINS: http://localhost:5173,http://localhost:8080
       ALLOW_DEMO_SEED_USERS: "true"
-    command: uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    command: >
+      sh -c "alembic upgrade head && exec python -m uvicorn app.main:app --host 0.0.0.0 --port 8000"
 
   worker:
     build: ./api
@@ -27,8 +40,13 @@ services:
       SQLITE_PATH: /data/sqlite/bid.db
       FILES_ROOT: /data/files
       ALLOW_DEMO_SEED_USERS: "true"
-      JOB_WORKER_PROCESSES: "2"
+      JOB_WORKER_PROCESSES: "1"
       JOB_WORKER_IDLE_SLEEP_SEC: "0.2"
       # Job 内 LLM HTTP 并行度（默认 2，上限代码侧钳到 3）
       LLM_JOB_PARALLELISM: "2"
-    command: uv run python -m app.worker
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    command: python -m app.worker

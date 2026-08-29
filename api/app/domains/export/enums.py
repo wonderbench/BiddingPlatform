@@ -16,3 +16,10 @@ class ExportProfile(StrEnum):
     NORMAL = "normal"
     TABLE = "table"
     BLIND = "blind"
+
+
+class DownloadFormat(StrEnum):
+    """即时下载格式。"""
+
+    DOCX = "docx"
+    MARKDOWN = "md"

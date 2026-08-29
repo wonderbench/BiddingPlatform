@@ -293,6 +293,7 @@ export function WritingEntryPage() {
   /** 多标段识别结果与用户选择（overview.lots / selected_lot_id） */
   const [lots, setLots] = useState<LotOption[]>([]);
   const [selectedLotId, setSelectedLotId] = useState<string | null>(null);
+  const [lotLocked, setLotLocked] = useState(false);
   const [lotRules, setLotRules] = useState('');
   const [lotModalOpen, setLotModalOpen] = useState(false);
   const [lotPick, setLotPick] = useState<string | null>(null);
@@ -479,6 +480,12 @@ export function WritingEntryPage() {
       lotRules,
       resetLots,
     } = parseParseOverview(result.overview);
+    const ovRaw = result.overview;
+    const locked =
+      ovRaw && typeof ovRaw === 'object' && !Array.isArray(ovRaw)
+        ? Boolean((ovRaw as Record<string, unknown>).lot_locked)
+        : false;
+    setLotLocked(locked);
 
     if (partBasisText) {
       setPartBasisText(partBasisText);
@@ -495,6 +502,7 @@ export function WritingEntryPage() {
     if (resetLots) {
       setLots([]);
       setSelectedLotId(null);
+      setLotLocked(false);
       setLotRules('');
     } else {
       setLots(parsedLots);
@@ -1009,8 +1017,9 @@ export function WritingEntryPage() {
     if (reselect) {
       modal.confirm({
         title: '更换写作标段',
-        content:
-          '改选后仅按新标段重新过滤工程量清单展示；已保存的目录、规划与正文不会自动作废。确认继续？',
+        content: lotLocked
+          ? '标段已锁定。更换将回退到解析步骤，并作废已保存的规划、目录与正文。确认继续？'
+          : '改选后仅按新标段重新过滤工程量清单展示。确认继续？',
         okText: '继续选择',
         onOk: () => {
           setLotPick(selectedLotId || lots[0]?.id || null);
@@ -1042,15 +1051,21 @@ export function WritingEntryPage() {
             lot_rules: lotRules || null,
           },
           expected_revision: parseRevision,
+          relock_lot: lotLocked && lotPick !== selectedLotId,
         });
         setParseRevision(saved.revision ?? parseRevision);
+        if (lotLocked && lotPick !== selectedLotId) {
+          setLotLocked(false);
+        }
       } catch {
         /* 本地已选，下次保存会带上 */
       }
     }
     message.success(
       lot
-        ? `已选择「${lot.name}」：清单按对应附件过滤；目录与规划不自动作废`
+        ? lotLocked && lotPick !== selectedLotId
+          ? `已改选「${lot.name}」，下游规划/目录/正文已回退`
+          : `已选择「${lot.name}」：清单按对应附件过滤`
         : '已保存标段选择',
     );
   };
@@ -1206,15 +1221,29 @@ export function WritingEntryPage() {
       try {
         await confirmParseResult(id);
       } catch (err) {
-        // 40041 空评分；40043 低置信废标/否决项 — 二次确认后继续
-        if (err instanceof ApiError && (err.code === 40041 || err.code === 40043)) {
-          const emptyScores = err.code === 40041;
+        const required =
+          err instanceof ApiError && Array.isArray((err.data as { required_acknowledgements?: unknown } | undefined)?.required_acknowledgements)
+            ? ((err.data as { required_acknowledgements: string[] }).required_acknowledgements)
+            : err instanceof ApiError && err.code === 40041
+              ? ['empty_scores']
+              : err instanceof ApiError && err.code === 40043
+                ? ['low_confidence']
+                : err instanceof ApiError && err.code === 40047
+                  ? ['empty_scores', 'low_confidence']
+                  : [];
+        if (err instanceof ApiError && required.length > 0) {
+          const needEmpty = required.includes('empty_scores');
+          const needLow = required.includes('low_confidence');
           const ok = await new Promise<boolean>((resolve) => {
             modal.confirm({
-              title: emptyScores ? '评分标准为空' : '存在低置信废标/否决项',
-              content: emptyScores
-                ? '确认按自建目录写作？系统将记录此次确认。'
-                : '部分废标/否决条款置信度较低，请确认已人工核对后再继续。',
+              title: needEmpty && needLow ? '须确认空评分与低置信否决项' : needEmpty ? '评分标准为空' : '存在低置信废标/否决项',
+              content: [
+                needEmpty ? '评分标准为空，确认按自建目录写作？' : null,
+                needLow ? '部分废标/否决条款置信度较低，请确认已人工核对。' : null,
+                '系统将记录此次确认。',
+              ]
+                .filter(Boolean)
+                .join(''),
               okText: '确认继续',
               cancelText: '返回补录',
               onOk: () => resolve(true),
@@ -1222,13 +1251,10 @@ export function WritingEntryPage() {
             });
           });
           if (!ok) return;
-          // 只回传命中的那类确认，避免过度 ack
-          await confirmParseResult(
-            id,
-            emptyScores
-              ? { acknowledge_empty_scores: true }
-              : { acknowledge_low_confidence: true },
-          );
+          await confirmParseResult(id, {
+            acknowledge_empty_scores: needEmpty,
+            acknowledge_low_confidence: needLow,
+          });
         } else {
           throw err;
         }

@@ -18,6 +18,11 @@ class ProjectRollbackError(AppError):
         super().__init__(message=message, code=40920, http_status=409)
 
 
+class ProjectFactNotFoundError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="项目事实不存在", code=40402, http_status=404)
+
+
 class ProjectIndustryLockedError(AppError):
     """规划及之后禁止经通用 PATCH 改行业；须先回退到解析步骤。"""
 

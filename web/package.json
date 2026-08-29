@@ -9,7 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "gen:api": "orval --config orval.config.ts",
-    "check:api": "npm run gen:api && git diff --exit-code -- src/api/generated/models",
+    "check:api": "npm run gen:api && node scripts/normalize-generated-eol.mjs && git diff --exit-code -- src/api/generated/models",
     "test": "vitest run"
   },
   "dependencies": {
@@ -18,6 +18,7 @@
     "dayjs": "^1.11.21",
     "echarts": "^6.1.0",
     "echarts-for-react": "^3.0.6",
+    "mermaid": "11.4.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-markdown": "^10.1.0",

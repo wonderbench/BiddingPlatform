@@ -42,9 +42,17 @@ def _integration_scope_for_request(request: Request, project_id: str) -> str | N
         return "plan:read" if request.method == "GET" else "plan:write" if request.method in {"PUT", "PATCH"} else None
     if path == f"{prefix}/outline":
         return "outline:read" if request.method == "GET" else "outline:write" if request.method == "PUT" else None
+    if path == f"{prefix}/outline/download":
+        return "outline:read" if request.method == "GET" else None
     if path.startswith(f"{prefix}/jobs/") and path.count("/") == prefix.count("/") + 2:
         return "job:read" if request.method == "GET" else None
     chapters_prefix = f"{prefix}/chapters"
+    if (
+        path.startswith(chapters_prefix + "/")
+        and path.endswith("/download")
+        and path.count("/") == chapters_prefix.count("/") + 2
+    ):
+        return "chapter:read" if request.method == "GET" else None
     if path == chapters_prefix or (path.startswith(chapters_prefix + "/") and path.count("/") == chapters_prefix.count("/") + 1):
         return "chapter:read" if request.method == "GET" else "chapter:write" if request.method == "PATCH" else None
     return None

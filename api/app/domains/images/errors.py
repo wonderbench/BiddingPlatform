@@ -37,3 +37,43 @@ class ImageInUseError(AppError):
             http_status=409,
             data={"locations": locations or []},
         )
+
+
+class DiagramNotFoundError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="流程图项目不存在", code=40488, http_status=404)
+
+
+class DiagramSourceInvalidError(AppError):
+    def __init__(self, message: str = "流程图源码不符合要求") -> None:
+        super().__init__(message=message, code=40088, http_status=400)
+
+
+class DiagramVersionConflictError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="流程图版本已变化，请刷新后重试", code=40988, http_status=409)
+
+
+class DiagramPngInvalidError(AppError):
+    def __init__(self, message: str = "发布图片校验失败") -> None:
+        super().__init__(message=message, code=40089, http_status=400)
+
+
+class DiagramGalleryLockedError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="已发布流程图不能更换目标图库", code=40989, http_status=409)
+
+
+class DiagramNotPublishableError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="流程图源码为空或没有可发布内容", code=40090, http_status=400)
+
+
+class DiagramIdempotencyMismatchError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="幂等键已用于不同的发布请求", code=40991, http_status=409)
+
+
+class DiagramIdempotencyPendingError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="相同发布请求正在处理中", code=40992, http_status=409)

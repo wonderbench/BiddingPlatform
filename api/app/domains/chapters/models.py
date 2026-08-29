@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -32,6 +32,9 @@ class Chapter(Base):
     # 最近一次生成无强相关片段时的原因（selected/auto）；有注入时清空
     knowledge_unused_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    # 事实表变更后需复核；导入成稿锁定的章节 AI 默认跳过
+    content_stale: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    locked_from_proposal: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

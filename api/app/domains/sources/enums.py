@@ -7,3 +7,4 @@ class SourceKind(StrEnum):
     ORIGINAL = "original"
     MD = "md"
     ATTACH = "attach"
+    ADDENDUM = "addendum"

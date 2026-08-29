@@ -5,13 +5,15 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.core.errors import AppError
-from app.core.response import success
+from app.core.response import ApiResponse, success
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
 from app.domains.auth.schemas import (
     LoginRequest,
     PasswordChangeRequest,
     RegisterRequest,
+    TokenData,
+    UserPublic,
     UserUpdateRequest,
 )
 from app.domains.auth.service import AuthService
@@ -25,7 +27,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> dict:
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/login")
+@router.post("/login", response_model=ApiResponse[TokenData])
 def login(
     payload: LoginRequest,
     request: Request,
@@ -36,7 +38,7 @@ def login(
     return success(data=data.model_dump())
 
 
-@router.get("/me")
+@router.get("/me", response_model=ApiResponse[UserPublic])
 def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     data = AuthService(db).get_me(user)
     return success(data=data.model_dump(mode="json"))

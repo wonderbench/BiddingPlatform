@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,7 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.files import atomic_publish_text, unlink_stored
 from app.domains.auth.models import User
 from app.domains.auth.integration_tokens import integration_activity_detail
 from app.domains.jobs.enums import JobType
@@ -26,14 +28,14 @@ from app.domains.parse.enums import (
     ParseStatus,
 )
 from app.domains.parse.errors import (
-    EmptyScoresConfirmRequiredError,
-    LowConfidenceConfirmRequiredError,
+    LotLockedError,
     MarkdownOverwriteRejectedError,
     OverviewIncompleteError,
+    ParseConfirmRequiredError,
     ParseIndustryIncompleteError,
-    ParseVersionConflictError,
     ParseResultNotFoundError,
     ParseStartError,
+    ParseVersionConflictError,
 )
 from app.domains.parse.models import ParseResult
 from app.domains.parse.repository import ParseRepository
@@ -60,6 +62,8 @@ from app.domains.settings_ai.repository import SettingsAiRepository
 from app.domains.sources.enums import SourceKind
 from app.domains.sources.errors import SourceNotFoundError
 from app.domains.sources.repository import SourceRepository
+
+logger = logging.getLogger(__name__)
 
 
 def resolve_parse_model_selection(
@@ -259,6 +263,7 @@ class ParseService:
         project = assert_project_access(self._db, user, project_id, write=True)
 
         data = payload.model_dump(exclude_unset=True)
+        relock_lot = bool(data.pop("relock_lot", False))
         row = self._parse.get(project_id)
         if row is None:
             row = ParseResult(
@@ -294,6 +299,8 @@ class ParseService:
                     "lots",
                     "lot_rules",
                     "summary_user_edited",
+                    "lot_locked",
+                    "selected_lot_id",
                 ):
                     if keep not in ov and keep in existing_ov:
                         merged_ov[keep] = existing_ov[keep]
@@ -303,6 +310,21 @@ class ParseService:
                     new_sum = str(ov.get("summary") or "").strip()
                     if new_sum != old_sum:
                         merged_ov["summary_user_edited"] = True
+                old_sel = existing_ov.get("selected_lot_id")
+                new_sel = merged_ov.get("selected_lot_id")
+                if existing_ov.get("lot_locked") and old_sel != new_sel:
+                    if not relock_lot:
+                        raise LotLockedError()
+                    from app.domains.projects.rollback import ProjectRollbackService
+                    from app.domains.projects.schemas import ProjectRollbackRequest
+
+                    ProjectRollbackService(self._db).rollback(
+                        user,
+                        project_id,
+                        ProjectRollbackRequest(to="extract"),
+                        commit=False,
+                    )
+                    merged_ov["lot_locked"] = False
                 data["overview"] = merged_ov
             row.overview_json = json.dumps(data["overview"], ensure_ascii=False)
         if "scores" in data:
@@ -362,6 +384,8 @@ class ParseService:
             )
 
         wrote_manual_md = False
+        old_manual_rel: str | None = None
+        new_md_rel: str | None = None
         if "markdown_text" in data and data["markdown_text"] is not None:
             # 非手工来源已有完整 MD 时拒绝覆盖（概况摘要不得写成招文正文）
             quality_pre = self._loads(row.quality_json, {})
@@ -370,8 +394,9 @@ class ParseService:
             src = str(quality_pre.get("source") or "").strip().lower()
             if row.markdown_path and src and src != "manual":
                 raise MarkdownOverwriteRejectedError()
-            md_rel = self._write_manual_markdown(project_id, data["markdown_text"])
-            row.markdown_path = md_rel
+            old_manual_rel = str(row.markdown_path) if row.markdown_path else None
+            new_md_rel = self._write_manual_markdown(project_id, data["markdown_text"])
+            row.markdown_path = new_md_rel
             wrote_manual_md = True
             quality_pre["source"] = "manual"
             row.quality_json = json.dumps(quality_pre, ensure_ascii=False)
@@ -381,6 +406,17 @@ class ParseService:
         if wrote_manual_md:
             project.parse_status = ParseStatus.MANUAL.value
         self._db.commit()
+        if (
+            old_manual_rel
+            and new_md_rel
+            and old_manual_rel != new_md_rel
+            and "/parse_manual_" in old_manual_rel
+            and old_manual_rel.startswith(f"projects/{project_id}/")
+        ):
+            try:
+                unlink_stored(self._files_root, old_manual_rel)
+            except OSError:
+                logger.warning("清理旧手工 Markdown 失败 path=%s", old_manual_rel)
         saved = self._parse.get(project_id)
         assert saved is not None
         content_hash = sha256(
@@ -456,21 +492,10 @@ class ParseService:
         self._assert_industry_ready(project)
 
         scores = self._loads(row.scores_json, [])
-        # 评分为空允许继续，但须二次确认并记审计（产品门禁）
-        if not has_usable_scores(scores):
-            if not ack:
-                raise EmptyScoresConfirmRequiredError()
-            record_activity(
-                self._db,
-                action="parse.confirm_empty_scores",
-                summary="评分标准为空，用户确认按自建目录写作",
-                actor_user_id=user.id,
-                actor_username=user.username,
-                resource_type="parse_result",
-                resource_id=project_id,
-                project_id=project_id,
-                detail={"acknowledge_empty_scores": True},
-            )
+        needed: list[str] = []
+        empty_scores = not has_usable_scores(scores)
+        if empty_scores and not ack:
+            needed.append("empty_scores")
 
         # 低置信废标/否决项须二次确认（查 veto_json；confidence 缺失则跳过该项）
         veto = self._loads(row.veto_json, [])
@@ -490,7 +515,22 @@ class ParseService:
                 if sid:
                     low_ids.append(sid)
         if low_ids and not ack_low:
-            raise LowConfidenceConfirmRequiredError()
+            needed.append("low_confidence")
+        if needed:
+            raise ParseConfirmRequiredError(needed)
+
+        if empty_scores and ack:
+            record_activity(
+                self._db,
+                action="parse.confirm_empty_scores",
+                summary="评分标准为空，用户确认按自建目录写作",
+                actor_user_id=user.id,
+                actor_username=user.username,
+                resource_type="parse_result",
+                resource_id=project_id,
+                project_id=project_id,
+                detail={"acknowledge_empty_scores": True},
+            )
         if low_ids and ack_low:
             record_activity(
                 self._db,
@@ -537,6 +577,15 @@ class ParseService:
             ParseStatus.RUNNING.value,
         ):
             project.parse_status = ParseStatus.SUCCEEDED.value
+        # 确认后锁定标段；更换必须回退解析步
+        overview = self._loads(row.overview_json, {})
+        if not isinstance(overview, dict):
+            overview = {}
+        overview["lot_locked"] = True
+        row.overview_json = json.dumps(overview, ensure_ascii=False)
+        from app.domains.projects.facts_service import bootstrap_facts_from_overview
+
+        bootstrap_facts_from_overview(self._db, project_id, overview, confirm=True)
         self._db.commit()
         return self._to_public(row)
 
@@ -576,22 +625,9 @@ class ParseService:
         return files[0]
 
     def _write_manual_markdown(self, project_id: str, text: str) -> str:
-        # 覆盖前清理本项目旧手工 MD，避免 orphan 文件堆积
-        existing = self._parse.get(project_id)
-        if existing and existing.markdown_path:
-            old_rel = str(existing.markdown_path)
-            if "/parse_manual_" in old_rel and old_rel.startswith(f"projects/{project_id}/"):
-                old_abs = (self._files_root / old_rel).resolve()
-                root = self._files_root.resolve()
-                if str(old_abs).startswith(str(root)) and old_abs.is_file():
-                    try:
-                        old_abs.unlink()
-                    except OSError:
-                        pass
+        # 先原子写入新文件，DB 提交成功后再删旧文件
         rel = f"projects/{project_id}/parse_manual_{uuid4().hex[:8]}.md"
-        path = self._files_root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        atomic_publish_text(self._files_root, rel, text)
         return rel
 
     @staticmethod

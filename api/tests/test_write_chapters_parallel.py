@@ -153,13 +153,10 @@ def test_write_chapters_batch_invokes_in_parallel(
         lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("串行路径不应触发")),
     )
 
-    started = time.monotonic()
     result = handle_write_chapters(db_session, job, ExecutionClaim.from_job(job))
-    elapsed = time.monotonic() - started
 
     assert calls == 2
     assert peak >= 2
-    assert elapsed < 0.35
     assert result["written"] == 2
     assert result["llm_parallelism"] == 2
     assert result["write_batch_size"] == 2

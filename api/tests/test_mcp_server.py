@@ -9,6 +9,9 @@ from pathlib import Path
 import sys
 
 import httpx
+import pytest
+
+pytest.importorskip("mcp")
 from mcp import Client, StdioServerParameters, stdio_client
 
 from app.mcp_server import INSTRUCTIONS, McpConfig, create_server

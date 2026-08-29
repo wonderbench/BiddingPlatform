@@ -103,7 +103,7 @@ def test_gallery_crud_and_image_upload(client: TestClient) -> None:
     assert image["category"] is None
     assert image["name"] == "demo"
     assert image["url"].startswith("/api/v1/images/images/")
-    assert image["url"].endswith("/file")
+    assert image["url"].endswith("/file?v=1")
     image_id = image["id"]
 
     # 鉴权下载成功；无 token 不可读

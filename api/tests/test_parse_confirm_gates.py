@@ -140,3 +140,100 @@ def test_confirm_score_low_confidence_alone_does_not_block(
         json={},
     )
     assert ok.status_code == 200
+
+
+def test_confirm_empty_scores_and_low_confidence_together(
+    client: TestClient, db_session: Session
+) -> None:
+    user = create_user(db_session, "both_gates", UserRole.WORKER.value)
+    pid = _seed_project(db_session, user.id)
+    db_session.add(
+        ParseResult(
+            project_id=pid,
+            overview_json='{"title":"项目C","summary":"概况摘要"}',
+            scores_json="[]",
+            veto_json='[{"id":"v1","name":"否决A","detail":"须响应","confidence":0.2}]',
+            quality_json="{}",
+            markdown_path=None,
+        )
+    )
+    db_session.commit()
+    headers = {"Authorization": f"Bearer {login_token(client, user.username)}"}
+    denied = client.post(
+        f"/api/v1/projects/{pid}/parse-result/confirm",
+        headers=headers,
+        json={},
+    )
+    assert denied.status_code == 400
+    body = denied.json()
+    assert body["code"] == 40047
+    assert body["data"]["required_acknowledgements"] == [
+        "empty_scores",
+        "low_confidence",
+    ]
+    half = client.post(
+        f"/api/v1/projects/{pid}/parse-result/confirm",
+        headers=headers,
+        json={"acknowledge_empty_scores": True},
+    )
+    assert half.status_code == 400
+    assert half.json()["code"] == 40043
+    assert half.json()["data"]["required_acknowledgements"] == ["low_confidence"]
+    ok = client.post(
+        f"/api/v1/projects/{pid}/parse-result/confirm",
+        headers=headers,
+        json={
+            "acknowledge_empty_scores": True,
+            "acknowledge_low_confidence": True,
+        },
+    )
+    assert ok.status_code == 200
+
+
+def test_lot_locked_after_confirm_requires_relock(
+    client: TestClient, db_session: Session
+) -> None:
+    user = create_user(db_session, "lot_lock", UserRole.WORKER.value)
+    pid = _seed_project(db_session, user.id)
+    db_session.add(
+        ParseResult(
+            project_id=pid,
+            overview_json=(
+                '{"title":"项目D","summary":"概况摘要",'
+                '"lots":[{"id":"a","name":"A"},{"id":"b","name":"B"}],'
+                '"selected_lot_id":"a"}'
+            ),
+            scores_json='[{"id":"s1","name":"项","points":10}]',
+            veto_json="[]",
+            quality_json="{}",
+            markdown_path=None,
+        )
+    )
+    db_session.commit()
+    headers = {"Authorization": f"Bearer {login_token(client, user.username)}"}
+    ok = client.post(
+        f"/api/v1/projects/{pid}/parse-result/confirm",
+        headers=headers,
+        json={},
+    )
+    assert ok.status_code == 200
+    denied = client.patch(
+        f"/api/v1/projects/{pid}/parse-result",
+        headers=headers,
+        json={
+            "overview": {"selected_lot_id": "b"},
+            "expected_revision": ok.json()["data"]["revision"],
+        },
+    )
+    assert denied.status_code == 409
+    assert denied.json()["code"] == 40947
+    relock = client.patch(
+        f"/api/v1/projects/{pid}/parse-result",
+        headers=headers,
+        json={
+            "overview": {"selected_lot_id": "b"},
+            "expected_revision": ok.json()["data"]["revision"],
+            "relock_lot": True,
+        },
+    )
+    assert relock.status_code == 200

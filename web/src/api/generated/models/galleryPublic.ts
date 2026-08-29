@@ -4,12 +4,14 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { GalleryScope } from './galleryScope';
 
 export interface GalleryPublic {
   created_at: string;
   id: string;
   name: string;
   owner_nickname: string | null;
-  scope: string;
+  scope: GalleryScope;
   updated_at: string;
+  user_id: string | null;
 }

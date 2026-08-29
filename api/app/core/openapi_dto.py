@@ -1,8 +1,7 @@
 """将高价值 Public DTO 注入 OpenAPI components.schemas。
 
-路由 handlers 当前多返回 success() 字典且未声明 response_model，
-自动导出的 OpenAPI 只有请求体 schema。此处不改路由，仅把 Public
-Pydantic 模型提升进 components，供契约快照与前端 orval 类型生成使用。
+主路径 JSON 端点已绑定 response_model=ApiResponse[T]；此处继续注入
+未被路由直接引用的 Public 模型，避免契约快照漏 schema。
 """
 
 from __future__ import annotations
@@ -22,7 +21,9 @@ from app.domains.chapters.schemas import (
     ChapterBatchPatchPublic,
     ChapterListPublic,
     ChapterPublic,
+    ChapterQcPublic,
     ImageKeywordsResponse,
+    ProposalImportPublic,
     TerminologyCheckPublic,
     TextTransformResponse,
     WriteAssistResponse,
@@ -35,6 +36,11 @@ from app.domains.export.schemas import (
     ExportStartResponse,
 )
 from app.domains.images.schemas import (
+    DiagramProjectDetail,
+    DiagramProjectListItem,
+    DiagramProjectListPublic,
+    DiagramPublishResult,
+    DiagramSourceSaveResult,
     GalleryImagePublic,
     GalleryPublic,
     ImageReferenceListPublic,
@@ -59,7 +65,12 @@ from app.domains.outline.schemas import (
 )
 from app.domains.parse.schemas import ParseMarkdownPublic, ParseResultPublic
 from app.domains.plan.schemas import PlanPublic
-from app.domains.projects.schemas import ProjectPublic, WritingManifestPublic
+from app.domains.projects.schemas import (
+    ProjectFactListPublic,
+    ProjectFactPublic,
+    ProjectPublic,
+    WritingManifestPublic,
+)
 from app.domains.sources.schemas import SourceFilePublic
 
 # 高价值响应 DTO；名称即 OpenAPI schema 名
@@ -70,12 +81,16 @@ PUBLIC_DTO_MODELS: tuple[type[BaseModel], ...] = (
     IntegrationTokenCreatePublic,
     ProjectPublic,
     WritingManifestPublic,
+    ProjectFactPublic,
+    ProjectFactListPublic,
     ProjectKnowledgePolicy,
     OutlineNodeKnowledgePolicy,
     JobPublic,
     ChapterPublic,
     ChapterListPublic,
     ChapterBatchPatchPublic,
+    ChapterQcPublic,
+    ProposalImportPublic,
     WriteAssistResponse,
     TextTransformResponse,
     ImageKeywordsResponse,
@@ -97,6 +112,11 @@ PUBLIC_DTO_MODELS: tuple[type[BaseModel], ...] = (
     GalleryImagePublic,
     ImageReferencePublic,
     ImageReferenceListPublic,
+    DiagramProjectListItem,
+    DiagramProjectListPublic,
+    DiagramProjectDetail,
+    DiagramSourceSaveResult,
+    DiagramPublishResult,
     AuditProjectPublic,
     AuditFindingPublic,
     AuditReportPublic,

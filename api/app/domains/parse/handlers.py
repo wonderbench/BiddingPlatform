@@ -685,6 +685,9 @@ def handle_parse_markdown(db: Session, job: Job, claim: ExecutionClaim) -> dict:
         raise ParseJobError(f"源文件缺失: {source.path}")
 
     text = abs_path.read_text(encoding="utf-8", errors="replace")
+    from app.domains.parse.source_set import merge_addendum_markdown
+
+    text = merge_addendum_markdown(db, project_id, files_root, text, skip_source_id=source.id)
     structure = extract_structure_from_markdown(text, source.original_name)
     structure = _enrich_after_heuristic(
         db,
@@ -871,6 +874,10 @@ def handle_parse_mineru(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     md_rel = f"projects/{project_id}/parse_mineru_{uuid4().hex[:8]}.md"
     md_abs = files_root / md_rel
     md_abs.parent.mkdir(parents=True, exist_ok=True)
+    md_abs.write_text(md_text, encoding="utf-8")
+    from app.domains.parse.source_set import merge_addendum_markdown
+
+    md_text = merge_addendum_markdown(db, project_id, files_root, md_text)
     md_abs.write_text(md_text, encoding="utf-8")
 
     structure = extract_structure_from_markdown(md_text, source.original_name)

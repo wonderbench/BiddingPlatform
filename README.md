@@ -4,11 +4,18 @@
 
 **P0 主路径：** 登录 → 单本标书解析 → 写作规划 → 目录 → AI 撰写/编辑 → DOCX 导出。
 
-## 当前状态（P0 / M0–M7）
+## 当前状态
 
 - 后端：`api/` 已实现鉴权、项目、AI 设置、解析、规划、目录、撰写、导出、知识库与 Job Worker
-- 前端：`web/` 已对接上述主路径；侧栏部分 P1 页面仍为壳
-- **交接说明（必读）：** [`docs/P0实施交接说明.md`](docs/P0实施交接说明.md)
+- 前端：`web/` 已对接上述主路径；图片库/企业信息/标书审核默认从导航隐藏（`VITE_ENABLE_P1_NAV=true` 可打开）
+- **必读：** [`docs/实施路线与缺口说明.md`](docs/实施路线与缺口说明.md) 与 [`docs/双审查合并结论-统一行动方案-2026-08-29.md`](docs/双审查合并结论-统一行动方案-2026-08-29.md)
+
+空库创建首个管理员：
+
+```bash
+cd api
+uv run python -m app.cli bootstrap-admin --username admin --password-stdin
+```
 
 ## 本地运行
 
@@ -45,22 +52,21 @@ bash scripts/backup.sh
 bash scripts/restore_drill.sh
 ```
 
-Gate C 验收清单见 [`docs/GateC验收记录.md`](docs/GateC验收记录.md)。
-
-最短演示路径与已知缺口见交接说明 §5–§6。
-
 ## 文档入口
 
 | 文档 | 说明 |
 |---|---|
-| [`docs/P0实施交接说明.md`](docs/P0实施交接说明.md) | **P0 交接：已做/未做、运行、演示、风险** |
-| `docs/实施路线与缺口说明.md` | 实施步骤与「本期不纳入」缺口 |
+| [`docs/实施路线与缺口说明.md`](docs/实施路线与缺口说明.md) | **现行实施顺序与「本期不纳入」** |
+| [`docs/双审查合并结论-统一行动方案-2026-08-29.md`](docs/双审查合并结论-统一行动方案-2026-08-29.md) | 2026-08-29 收口/减负统一方案 |
+| [`docs/README.md`](docs/README.md) | 文档索引 |
 | `docs/标书AI产品功能清单与页面结构.md` | 功能蓝图与分期 |
 | `docs/标书AI产品开发文档-技术架构.md` | 技术栈与部署 |
 | `docs/标书AI产品前端界面深化设计.md` | 分页详设 |
 | `DESIGN.md` | 设计基线 |
 | `AGENTS.md` | Agent / 开发工程约束 |
 | `BACKEND_CORE_RULES.en.md` | 后端通用基线 |
+
+过程性交接与 Gate 验收见 [`docs/archive/`](docs/archive/README.md)。
 
 ## 技术栈
 
@@ -69,6 +75,8 @@ Gate C 验收清单见 [`docs/GateC验收记录.md`](docs/GateC验收记录.md)�
 - 异步：DB Job + 单 Worker
 - 外部：MinerU（部分）、OpenAI 兼容 LLM（DeepSeek / Kimi）、python-docx
 - 部署：Docker Compose
+
+MCP Server 为可选依赖：`uv sync --extra mcp`。
 
 ## 仓库
 

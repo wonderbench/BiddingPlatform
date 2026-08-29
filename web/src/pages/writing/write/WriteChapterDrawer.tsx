@@ -245,6 +245,40 @@ export function WriteChapterDrawer({
   };
 
   const contentDirty = Boolean(chapter) && content !== (chapter?.content_md ?? '');
+  const requestClose = () => {
+    const finish = () => {
+      setFullscreen(false);
+      onClose();
+    };
+    if (!contentDirty) {
+      finish();
+      return;
+    }
+    modal.confirm({
+      title: '尚未保存本章修改',
+      content: '保存后关闭，或放弃未保存内容。点取消继续编辑。',
+      okText: '保存并关闭',
+      cancelText: '放弃',
+      okButtonProps: { type: 'primary' },
+      cancelButtonProps: { danger: true },
+      onOk: async () => {
+        await save();
+        finish();
+      },
+      onCancel: finish,
+    });
+  };
+
+  useEffect(() => {
+    if (!contentDirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [contentDirty]);
+
   const pendingSelected =
     kbMode === 'selected' && knowledgeIds.length === 0;
   // dirty / saving / failed 时阻断 AI；人工编辑仍可用
@@ -370,10 +404,7 @@ export function WriteChapterDrawer({
         onUndo={undo}
         onRedo={redo}
         onToggleFullscreen={() => setFullscreen((v) => !v)}
-        onClose={() => {
-          setFullscreen(false);
-          onClose();
-        }}
+        onClose={requestClose}
       />
 
       {!chapter ? (

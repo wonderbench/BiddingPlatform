@@ -121,12 +121,36 @@ def test_plan_save_and_confirm_without_llm(client: TestClient) -> None:
     assert body["catalog_level"] == 4
     assert body["chapter_depths"] == {"0": 4, "1": 3}
 
-    confirm = client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={})
+    confirm = client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={"acknowledge_plan_override": True})
     assert confirm.status_code == 200
     assert confirm.json()["data"]["confirmed"] is True
 
     proj = client.get(f"/api/v1/projects/{project_id}", headers=headers)
     assert proj.json()["data"]["current_step"] == "outline"
+
+
+def test_plan_confirm_requires_override_for_unstructured(client: TestClient) -> None:
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id = _seed_parse(client, headers)
+    saved = client.put(
+        f"/api/v1/projects/{project_id}/plan",
+        headers=headers,
+        json={"content_md": "短手工稿", "expected_revision": 1},
+    )
+    assert saved.status_code == 200
+    denied = client.post(
+        f"/api/v1/projects/{project_id}/plan/confirm",
+        headers=headers,
+        json={},
+    )
+    assert denied.status_code == 400
+    assert denied.json()["code"] == 40051
+    ok = client.post(
+        f"/api/v1/projects/{project_id}/plan/confirm",
+        headers=headers,
+        json={"acknowledge_plan_override": True},
+    )
+    assert ok.status_code == 200
 
 
 def test_writing_manifest_and_draft_versions_are_contractual(client: TestClient) -> None:
@@ -284,6 +308,34 @@ def test_project_integration_token_is_scoped_revocable_and_single_project(client
         json={"changes": [{"chapter_id": "chapter-1", "expected_version": 1}]},
     )
     assert forbidden_batch.status_code == 403
+    forbidden_outline_download = client.get(
+        f"/api/v1/projects/{project_id}/outline/download",
+        headers=integration_headers,
+    )
+    assert forbidden_outline_download.status_code == 403
+    forbidden_chapter_download = client.get(
+        f"/api/v1/projects/{project_id}/chapters/chapter-1/download",
+        headers=integration_headers,
+    )
+    assert forbidden_chapter_download.status_code == 403
+
+    read_token = client.post(
+        f"/api/v1/projects/{project_id}/integration-tokens",
+        headers=headers,
+        json={
+            "name": "只读下载",
+            "scopes": ["outline:read", "chapter:read"],
+            "expires_in_days": 7,
+        },
+    )
+    read_headers = {"Authorization": f"Bearer {read_token.json()['data']['token']}"}
+    # 空目录/不存在章节按业务错误返回，证明路径已通过对应的只读 scope，而非默认拒绝。
+    assert client.get(
+        f"/api/v1/projects/{project_id}/outline/download", headers=read_headers
+    ).status_code == 400
+    assert client.get(
+        f"/api/v1/projects/{project_id}/chapters/chapter-1/download", headers=read_headers
+    ).status_code == 404
 
     other = client.post(
         "/api/v1/projects",
@@ -343,7 +395,7 @@ def test_outline_save_and_confirm_without_llm(client: TestClient) -> None:
         headers=headers,
         json={"content_md": "规划摘要", "expected_revision": 1},
     )
-    client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={})
+    client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={"acknowledge_plan_override": True})
 
     put = client.put(
         f"/api/v1/projects/{project_id}/outline",
@@ -412,7 +464,7 @@ def test_outline_smart_confirm_job_then_advance(client: TestClient) -> None:
         headers=headers,
         json={"content_md": "规划摘要", "expected_revision": 1},
     )
-    client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={})
+    client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={"acknowledge_plan_override": True})
     client.put(
         f"/api/v1/projects/{project_id}/outline",
         headers=headers,

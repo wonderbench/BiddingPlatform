@@ -87,7 +87,7 @@ def _seed_to_outline(client: TestClient, headers: dict[str, str]) -> str:
         headers=headers,
         json={"content_md": "规划摘要", "expected_revision": 1},
     )
-    client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={})
+    client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={"acknowledge_plan_override": True})
     return project_id
 
 

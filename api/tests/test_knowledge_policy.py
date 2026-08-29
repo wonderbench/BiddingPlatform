@@ -363,7 +363,7 @@ def test_empty_node_selected_read_degrades_to_inherit(policy_client: TestClient)
         headers=headers,
         json={"content_md": "p", "expected_revision": 1},
     )
-    policy_client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={})
+    policy_client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={"acknowledge_plan_override": True})
     put = policy_client.put(
         f"/api/v1/projects/{project_id}/outline",
         headers=headers,

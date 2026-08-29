@@ -28,6 +28,11 @@ class PlanSaveRequest(BaseModel):
     catalog_chapters: list[str] | None = None
 
 
+class PlanConfirmRequest(BaseModel):
+    # 结构校验失败时须显式覆盖，写入审计
+    acknowledge_plan_override: bool = False
+
+
 class PlanPublic(BaseModel):
     project_id: str
     content_md: str

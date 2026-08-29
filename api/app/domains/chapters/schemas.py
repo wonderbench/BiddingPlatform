@@ -21,6 +21,8 @@ class ChapterPublic(BaseModel):
     model_used: str | None = None
     knowledge_hits: list[KnowledgeHitRef] = Field(default_factory=list)
     version: int
+    content_stale: bool = False
+    locked_from_proposal: bool = False
     updated_at: datetime
 
 
@@ -130,3 +132,29 @@ class TerminologyCheckPublic(BaseModel):
     scanned_chars: int
     hit_count: int
     items: list[TerminologyFindingPublic] = Field(default_factory=list)
+
+
+class ProposalImportRequest(BaseModel):
+    """上传已有方案 Markdown：按标题映射到目录叶子，未匹配进 pending。"""
+
+    content_md: str = Field(..., min_length=1, max_length=2_000_000)
+
+
+class ProposalImportPublic(BaseModel):
+    matched: int
+    unmatched: list[str] = Field(default_factory=list)
+    chapter_ids: list[str] = Field(default_factory=list)
+
+
+class ChapterQcFindingPublic(BaseModel):
+    rule_id: str
+    severity: str
+    message: str
+    evidence: str | None = None
+    fingerprint: str
+
+
+class ChapterQcPublic(BaseModel):
+    chapter_id: str
+    finding_count: int
+    findings: list[ChapterQcFindingPublic] = Field(default_factory=list)

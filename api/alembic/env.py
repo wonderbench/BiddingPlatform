@@ -1,6 +1,7 @@
 """Alembic 环境：URL 来自应用配置。"""
 
 from logging.config import fileConfig
+from pathlib import Path
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
@@ -36,6 +37,8 @@ settings = get_settings()
 get_settings.cache_clear()
 settings = get_settings()
 config.set_main_option("sqlalchemy.url", settings.sqlite_url)
+# 全新部署先执行 Alembic；连接前创建 SQLite 父目录，避免空数据目录阻断初始化。
+Path(settings.SQLITE_PATH).parent.mkdir(parents=True, exist_ok=True)
 
 
 def run_migrations_offline() -> None:

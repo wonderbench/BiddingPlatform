@@ -5,17 +5,18 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
-from app.core.response import success
+from app.core.response import ApiResponse, success
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
 from app.domains.jobs.errors import JobNotFoundError
+from app.domains.jobs.schemas import JobPublic
 from app.domains.jobs.service import JobService
 from app.domains.jobs.sse import iter_job_status_events
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
 
-@router.get("/{job_id}")
+@router.get("/{job_id}", response_model=ApiResponse[JobPublic])
 def get_job(
     job_id: str,
     user: User = Depends(get_current_user),

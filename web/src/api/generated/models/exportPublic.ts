@@ -14,7 +14,6 @@ export interface ExportPublic {
   error?: string | null;
   id: string;
   options?: ExportOptions | null;
-  path?: string | null;
   profile?: string | null;
   project_id: string;
   status: string;

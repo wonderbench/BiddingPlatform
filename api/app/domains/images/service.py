@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
+from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
@@ -14,6 +16,7 @@ from app.domains.auth.errors import ViewerWriteForbiddenError
 from app.domains.auth.models import User
 from app.domains.auth.repository import UserRepository
 from app.domains.images.access import assert_gallery_access, assert_gallery_image_access
+from app.domains.images.diagram_repository import DiagramRepository
 from app.domains.images.enums import GalleryImageStatus, GalleryScope
 from app.domains.images.errors import (
     GalleryImageNotFoundError,
@@ -31,6 +34,8 @@ from app.domains.images.schemas import (
     ImageReferenceListPublic,
     ImageReferencePublic,
 )
+
+logger = logging.getLogger(__name__)
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 ALLOWED_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
@@ -90,10 +95,12 @@ class ImageGalleryService:
         locations = list_references_for_images(self._db, image_ids)
         if locations:
             raise ImageInUseError(locations)
-        for image in images:
-            self._unlink_image_file(image.path)
+        paths = [image.path for image in images]
+        DiagramRepository(self._db).detach_by_gallery(row.id, image_ids)
         self._repo.delete_gallery(row)
         self._db.commit()
+        for path in paths:
+            self._unlink_image_file(path)
 
     def list_images(
         self,
@@ -171,6 +178,8 @@ class ImageGalleryService:
             size=len(content),
             status=status,
             category=None,
+            content_version=1,
+            sha256=sha256(content).hexdigest(),
         )
         try:
             self._repo.add_image(row)
@@ -188,6 +197,7 @@ class ImageGalleryService:
         if locations:
             raise ImageInUseError(locations)
         path = row.path
+        DiagramRepository(self._db).detach_by_image_ids([row.id])
         self._repo.delete_image(row)
         self._db.commit()
         self._unlink_image_file(path)
@@ -226,6 +236,7 @@ class ImageGalleryService:
             nickname = "系统"
         return GalleryPublic(
             id=row.id,
+            user_id=row.user_id,
             name=row.name,
             scope=row.scope,
             owner_nickname=nickname,
@@ -235,7 +246,7 @@ class ImageGalleryService:
 
     def _image_to_public(self, row: GalleryImage) -> GalleryImagePublic:
         # 鉴权下载入口，禁止再暴露公开 /files/galleries 路径
-        url = f"/api/v1/images/images/{row.id}/file"
+        url = f"/api/v1/images/images/{row.id}/file?v={row.content_version}"
         return GalleryImagePublic(
             id=row.id,
             gallery_id=row.gallery_id,
@@ -244,13 +255,21 @@ class ImageGalleryService:
             size=row.size,
             status=row.status,
             category=row.category,
+            content_version=row.content_version,
             created_at=row.created_at,
+            updated_at=row.updated_at,
         )
+
+    def image_to_public(self, row: GalleryImage) -> GalleryImagePublic:
+        return self._image_to_public(row)
 
     def _unlink_image_file(self, rel_path: str) -> None:
         abs_path = self._files_root / rel_path
-        if abs_path.is_file():
-            abs_path.unlink(missing_ok=True)
+        try:
+            if abs_path.is_file():
+                abs_path.unlink(missing_ok=True)
+        except OSError:
+            logger.exception("清理图库文件失败 path=%s", abs_path)
 
     @staticmethod
     def _safe_filename(name: str) -> str:

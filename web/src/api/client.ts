@@ -7,6 +7,11 @@ import type {
   ChapterListPublic as ChapterListPublicGenerated,
   ChapterPublic as ChapterPublicGenerated,
   ChapterStatus,
+  DiagramProjectDetail as DiagramProjectDetailGenerated,
+  DiagramProjectListItem as DiagramProjectListItemGenerated,
+  DiagramProjectListPublic as DiagramProjectListPublicGenerated,
+  DiagramPublishResult as DiagramPublishResultGenerated,
+  DiagramSourceSaveResult as DiagramSourceSaveResultGenerated,
   ExportOptions as ExportOptionsGenerated,
   ExportPreflightPublic as ExportPreflightPublicGenerated,
   ExportPublic as ExportPublicGenerated,
@@ -29,92 +34,31 @@ import type {
   TerminologyCheckPublic as TerminologyCheckPublicGenerated,
   TerminologyFindingPublic as TerminologyFindingPublicGenerated,
   UserPublic as UserPublicGenerated,
+  GalleryImagePublic as GalleryImagePublicGenerated,
+  GalleryPublic as GalleryPublicGenerated,
 } from './generated/models';
 import type { ExportProfile } from './generated/models/exportProfile';
 import type { ExportStartRequest } from './generated/models/exportStartRequest';
 import { isJobTerminalStatus } from '../utils/jobStatus';
+import {
+  ApiError,
+  apiRequest,
+  clearStoredToken,
+  getStoredToken,
+  isAuthenticated,
+  setStoredToken,
+} from './request';
+import type { ApiEnvelope } from './request';
 
-const TOKEN_KEY = 'bp_auth';
-
-export type ApiEnvelope<T> = {
-  code: number;
-  message: string;
-  data: T;
+export {
+  ApiError,
+  apiRequest,
+  clearStoredToken,
+  getStoredToken,
+  isAuthenticated,
+  setStoredToken,
 };
-
-export class ApiError extends Error {
-  code: number;
-  status: number;
-
-  constructor(message: string, code: number, status: number) {
-    super(message);
-    this.name = 'ApiError';
-    this.code = code;
-    this.status = status;
-  }
-}
-
-export function getStoredToken(): string | null {
-  const raw = localStorage.getItem(TOKEN_KEY);
-  if (!raw) return null;
-  if (raw === '1') return null;
-  try {
-    const parsed = JSON.parse(raw) as { token?: string };
-    if (parsed?.token) return parsed.token;
-  } catch {
-    /* plain token string */
-  }
-  return raw;
-}
-
-export function setStoredToken(token: string): void {
-  localStorage.setItem(TOKEN_KEY, JSON.stringify({ token }));
-}
-
-export function clearStoredToken(): void {
-  localStorage.removeItem(TOKEN_KEY);
-}
-
-export function isAuthenticated(): boolean {
-  return Boolean(getStoredToken());
-}
-
-type RequestOptions = {
-  method?: string;
-  body?: unknown;
-  auth?: boolean;
-};
-
-export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-  };
-  if (options.body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-  }
-  if (options.auth !== false) {
-    const token = getStoredToken();
-    if (token) headers.Authorization = `Bearer ${token}`;
-  }
-
-  const response = await fetch(`/api/v1${path}`, {
-    method: options.method ?? (options.body !== undefined ? 'POST' : 'GET'),
-    headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
-
-  let envelope: ApiEnvelope<T> | null = null;
-  try {
-    envelope = (await response.json()) as ApiEnvelope<T>;
-  } catch {
-    throw new ApiError('响应解析失败', 50000, response.status);
-  }
-
-  if (!response.ok || envelope.code !== 0) {
-    throw new ApiError(envelope.message || '请求失败', envelope.code, response.status);
-  }
-  return envelope.data;
-}
+export type { ApiEnvelope, RequestOptions } from './request';
 
 export type UserRole = 'admin' | 'viewer' | 'worker';
 
@@ -648,8 +592,13 @@ export type LotOption = {
   end_date?: string | null;
 };
 
-async function apiMultipart<T>(path: string, form: FormData): Promise<T> {
+async function apiMultipart<T>(
+  path: string,
+  form: FormData,
+  extraHeaders?: Record<string, string>,
+): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
+  Object.assign(headers, extraHeaders);
   const token = getStoredToken();
   if (token) headers.Authorization = `Bearer ${token}`;
 
@@ -666,7 +615,12 @@ async function apiMultipart<T>(path: string, form: FormData): Promise<T> {
     throw new ApiError('响应解析失败', 50000, response.status);
   }
   if (!response.ok || envelope.code !== 0) {
-    throw new ApiError(envelope.message || '请求失败', envelope.code, response.status);
+    throw new ApiError(
+      envelope.message || '请求失败',
+      envelope.code,
+      response.status,
+      envelope.data,
+    );
   }
   return envelope.data;
 }
@@ -677,7 +631,7 @@ export function listProjectSources(projectId: string): Promise<SourceFilePublic[
 
 export function uploadProjectSource(
   projectId: string,
-  kind: 'original' | 'md' | 'attach',
+  kind: 'original' | 'md' | 'attach' | 'addendum',
   file: File,
 ): Promise<SourceFilePublic> {
   const form = new FormData();
@@ -826,6 +780,7 @@ export function patchParseResult(
     boq_items?: BoqItem[] | null;
     markdown_text?: string;
     expected_revision: number;
+    relock_lot?: boolean;
   },
 ): Promise<ParseResultPublic> {
   return apiRequest<ParseResultPublic>(`/projects/${projectId}/parse-result`, {
@@ -846,12 +801,20 @@ export function confirmParseResult(
 
 export async function pollJobUntilDone(
   jobId: string,
-  opts?: { intervalMs?: number; timeoutMs?: number; onUpdate?: (job: JobPublic) => void },
+  opts?: {
+    intervalMs?: number;
+    timeoutMs?: number;
+    onUpdate?: (job: JobPublic) => void;
+    signal?: AbortSignal;
+  },
 ): Promise<JobPublic> {
   const intervalMs = opts?.intervalMs ?? 400;
   const timeoutMs = opts?.timeoutMs ?? 120_000;
   const started = Date.now();
   for (;;) {
+    if (opts?.signal?.aborted) {
+      throw new ApiError('已取消等待', 49900, 499);
+    }
     const job = await getJob(jobId);
     opts?.onUpdate?.(job);
     if (isJobTerminalStatus(job.status)) {
@@ -871,11 +834,14 @@ export async function pollJobUntilDone(
  */
 export async function waitJobTerminal(
   jobId: string,
-  options?: { timeoutMs?: number; onUpdate?: (job: JobPublic) => void },
+  options?: { timeoutMs?: number; onUpdate?: (job: JobPublic) => void; signal?: AbortSignal },
 ): Promise<JobPublic> {
   try {
     return await waitJobTerminalViaSse(jobId, options);
-  } catch {
+  } catch (err) {
+    if (options?.signal?.aborted || (err instanceof ApiError && err.code === 49900)) {
+      throw err instanceof ApiError ? err : new ApiError('已取消等待', 49900, 499);
+    }
     return pollJobUntilDone(jobId, options);
   }
 }
@@ -941,10 +907,13 @@ export function savePlan(
   });
 }
 
-export function confirmPlan(projectId: string): Promise<PlanPublic> {
+export function confirmPlan(
+  projectId: string,
+  payload?: { acknowledge_plan_override?: boolean },
+): Promise<PlanPublic> {
   return apiRequest<PlanPublic>(`/projects/${projectId}/plan/confirm`, {
     method: 'POST',
-    body: {},
+    body: payload ?? {},
   });
 }
 
@@ -1238,6 +1207,61 @@ export function flattenOutlineNodes(
 export type ChapterPublic = ChapterPublicGenerated;
 export type ChapterListPublic = ChapterListPublicGenerated;
 
+export type ProjectFactPublic = {
+  id: string;
+  project_id: string;
+  fact_key: string;
+  fact_value: string;
+  source_anchor: string | null;
+  status: string;
+  scope: string;
+  revision: number;
+  source_file_id: string | null;
+  updated_at?: string | null;
+};
+
+export function listProjectFacts(projectId: string): Promise<{ items: ProjectFactPublic[] }> {
+  return apiRequest<{ items: ProjectFactPublic[] }>(`/projects/${projectId}/facts`);
+}
+
+export function patchProjectFact(
+  projectId: string,
+  factId: string,
+  payload: { fact_value?: string; status?: string; source_anchor?: string },
+): Promise<ProjectFactPublic> {
+  return apiRequest<ProjectFactPublic>(`/projects/${projectId}/facts/${factId}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export function importProposalMarkdown(
+  projectId: string,
+  contentMd: string,
+): Promise<{ matched: number; unmatched: string[]; chapter_ids: string[] }> {
+  return apiRequest(`/projects/${projectId}/chapters/import-proposal`, {
+    method: 'POST',
+    body: { content_md: contentMd },
+  });
+}
+
+export function runChapterQc(
+  projectId: string,
+  chapterId: string,
+): Promise<{
+  chapter_id: string;
+  finding_count: number;
+  findings: Array<{
+    rule_id: string;
+    severity: string;
+    message: string;
+    evidence?: string | null;
+    fingerprint: string;
+  }>;
+}> {
+  return apiRequest(`/projects/${projectId}/chapters/${chapterId}/qc`, { method: 'POST' });
+}
+
 export function listChapters(
   projectId: string,
   opts?: { summary?: boolean },
@@ -1397,7 +1421,7 @@ export function updateExportPrefs(
 /** 通过 Job SSE（fetch + Authorization）等待终端状态；中间态走 onUpdate */
 export async function waitJobTerminalViaSse(
   jobId: string,
-  options?: { timeoutMs?: number; onUpdate?: (job: JobPublic) => void },
+  options?: { timeoutMs?: number; onUpdate?: (job: JobPublic) => void; signal?: AbortSignal },
 ): Promise<JobPublic> {
   const timeoutMs = options?.timeoutMs ?? 120_000;
   const token = getStoredToken();
@@ -1407,6 +1431,7 @@ export async function waitJobTerminalViaSse(
   const started = Date.now();
   const response = await fetch(`/api/v1/jobs/${jobId}/events`, {
     headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
+    signal: options?.signal,
   });
   if (!response.ok || !response.body) {
     throw new ApiError('无法订阅任务进度', 50000, response.status);
@@ -1416,6 +1441,10 @@ export async function waitJobTerminalViaSse(
   let buffer = '';
   let last: JobPublic | null = null;
   while (Date.now() - started < timeoutMs) {
+    if (options?.signal?.aborted) {
+      await reader.cancel();
+      throw new ApiError('已取消等待', 49900, 499);
+    }
     const { done, value } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
@@ -1463,11 +1492,11 @@ export async function pollExportUntilDone(
   }
 }
 
-export async function downloadExportFile(exportId: string, filename?: string): Promise<void> {
+async function downloadAuthedFile(path: string, filename: string): Promise<void> {
   const token = getStoredToken();
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
-  const response = await fetch(`/api/v1/exports/${exportId}/download`, { headers });
+  const response = await fetch(`/api/v1${path}`, { headers });
   if (!response.ok) {
     let message = '下载失败';
     try {
@@ -1482,9 +1511,31 @@ export async function downloadExportFile(exportId: string, filename?: string): P
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = filename ?? `export-${exportId}.docx`;
+  anchor.download = filename;
   anchor.click();
   URL.revokeObjectURL(url);
+}
+
+export function downloadExportFile(exportId: string, filename?: string): Promise<void> {
+  return downloadAuthedFile(`/exports/${exportId}/download`, filename ?? `export-${exportId}.docx`);
+}
+
+export function downloadOutlineFile(projectId: string, format: 'docx' | 'md'): Promise<void> {
+  return downloadAuthedFile(
+    `/projects/${projectId}/outline/download?format=${format}`,
+    `outline-${projectId}.${format}`,
+  );
+}
+
+export function downloadChapterFile(
+  projectId: string,
+  chapterId: string,
+  format: 'docx' | 'md',
+): Promise<void> {
+  return downloadAuthedFile(
+    `/projects/${projectId}/chapters/${chapterId}/download?format=${format}`,
+    `chapter-${chapterId}.${format}`,
+  );
 }
 
 // OpenAPI 已含 category / status / scope enum
@@ -1668,25 +1719,13 @@ export async function downloadAuditReportDocx(
   URL.revokeObjectURL(url);
 }
 
-export type GalleryPublic = {
-  id: string;
-  name: string;
-  scope: 'user' | 'system';
-  owner_nickname: string | null;
-  created_at: string;
-  updated_at: string;
-};
-
-export type GalleryImagePublic = {
-  id: string;
-  gallery_id: string;
-  name: string;
-  url: string;
-  size: number;
-  status: 'ready' | 'failed';
-  category: string | null;
-  created_at: string;
-};
+export type GalleryPublic = GalleryPublicGenerated;
+export type GalleryImagePublic = GalleryImagePublicGenerated;
+export type DiagramProjectDetail = DiagramProjectDetailGenerated;
+export type DiagramProjectListItem = DiagramProjectListItemGenerated;
+export type DiagramProjectListPublic = DiagramProjectListPublicGenerated;
+export type DiagramSourceSaveResult = DiagramSourceSaveResultGenerated;
+export type DiagramPublishResult = DiagramPublishResultGenerated;
 
 export function listGalleries(): Promise<GalleryPublic[]> {
   return apiRequest<GalleryPublic[]>('/images/galleries');
@@ -1734,6 +1773,65 @@ export function uploadGalleryImage(galleryId: string, file: File): Promise<Galle
 
 export function deleteGalleryImage(imageId: string): Promise<null> {
   return apiRequest<null>(`/images/images/${imageId}`, { method: 'DELETE' });
+}
+
+export function listDiagrams(limit = 50, offset = 0): Promise<DiagramProjectListPublic> {
+  return apiRequest<DiagramProjectListPublic>(`/images/diagram-projects?limit=${limit}&offset=${offset}`);
+}
+
+export function createDiagram(name: string): Promise<DiagramProjectDetail> {
+  return apiRequest<DiagramProjectDetail>('/images/diagram-projects', {
+    method: 'POST',
+    body: { name },
+  });
+}
+
+export function getDiagram(projectId: string): Promise<DiagramProjectDetail> {
+  return apiRequest<DiagramProjectDetail>(`/images/diagram-projects/${projectId}`);
+}
+
+export function renameDiagram(projectId: string, name: string): Promise<DiagramProjectListItem> {
+  return apiRequest<DiagramProjectListItem>(`/images/diagram-projects/${projectId}`, {
+    method: 'PATCH',
+    body: { name },
+  });
+}
+
+export function deleteDiagram(projectId: string): Promise<null> {
+  return apiRequest<null>(`/images/diagram-projects/${projectId}`, { method: 'DELETE' });
+}
+
+export function saveDiagramSource(
+  projectId: string,
+  source: string,
+  expectedVersion: number,
+): Promise<DiagramSourceSaveResult> {
+  return apiRequest<DiagramSourceSaveResult>(`/images/diagram-projects/${projectId}/source`, {
+    method: 'PUT',
+    body: { source, expected_version: expectedVersion },
+  });
+}
+
+export function publishDiagram(
+  projectId: string,
+  payload: {
+    galleryId: string;
+    expectedSourceVersion: number;
+    expectedPublishVersion: number;
+    expectedContentVersion: number;
+    png: Blob;
+    idempotencyKey: string;
+  },
+): Promise<DiagramPublishResult> {
+  const form = new FormData();
+  form.append('gallery_id', payload.galleryId);
+  form.append('expected_source_version', String(payload.expectedSourceVersion));
+  form.append('expected_publish_version', String(payload.expectedPublishVersion));
+  form.append('expected_content_version', String(payload.expectedContentVersion));
+  form.append('file', payload.png, 'diagram.png');
+  return apiMultipart<DiagramPublishResult>(`/images/diagram-projects/${projectId}/publish`, form, {
+    'Idempotency-Key': payload.idempotencyKey,
+  });
 }
 
 /** 带 Bearer 拉取受保护文件，返回 blob: URL（调用方负责 revoke）。 */

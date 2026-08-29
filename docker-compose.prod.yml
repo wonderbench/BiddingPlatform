@@ -1,6 +1,8 @@
 # 生产示例 Compose：须注入真实密钥；启动前执行 migrate。
 # 用法：cp .env.example .env.prod 并填写 SECRET_KEY / CREDENTIAL_ENCRYPTION_KEY 后
 #   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+# 空库创建首个管理员：
+#   docker compose -f docker-compose.prod.yml exec -T api python -m app.cli bootstrap-admin --password-stdin
 services:
   api:
     build: ./api
@@ -20,7 +22,14 @@ services:
       sh -c "uv run alembic upgrade head &&
              uv run uvicorn app.main:app --host 0.0.0.0 --port 8000"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://127.0.0.1:8000/api/v1/health"]
+      # python:3.12-slim 无 curl；与 Dockerfile HEALTHCHECK 对齐
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)",
+        ]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -39,7 +48,7 @@ services:
       FILES_ROOT: /data/files
       ALLOW_DEMO_SEED_USERS: "false"
       SCHEMA_REVISION_CHECK: "true"
-      JOB_WORKER_PROCESSES: "2"
+      JOB_WORKER_PROCESSES: "1"
       # Job 内 LLM HTTP 并行度（默认 2，上限代码侧钳到 3）
       LLM_JOB_PARALLELISM: "2"
     command: uv run python -m app.worker

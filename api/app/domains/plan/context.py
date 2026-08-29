@@ -459,6 +459,11 @@ def build_parse_context(
         min(2, len(parts)),
         format_hard_facts_block(facts, purpose=purpose),
     )
+    from app.domains.projects.facts_service import format_confirmed_facts_block
+
+    confirmed_block = format_confirmed_facts_block(db, project_id)
+    if confirmed_block:
+        parts.insert(min(2, len(parts)), confirmed_block)
 
     # Step2–4 统一消费采购需求全集（按 purpose 加权，不按 kind 删除）
     if purpose in ("plan", "outline", "directions", "chapter") and isinstance(overview, dict):

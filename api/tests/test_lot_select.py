@@ -2,18 +2,10 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
-import pytest
-
 from app.domains.parse.boq_extract import extract_boq_items
 from app.domains.parse.lot_extract import extract_lots_heuristic
 from app.domains.parse.structure import extract_structure_from_markdown
-
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_REAL_MD_3A7D = list(
-    (_REPO_ROOT / "data" / "files" / "projects").glob("3a7d7671-*/parse_mineru_*.md")
-)
+from tests.fixtures.samples import HUANGDAI_MD
 
 _INLINE = """
 第一标段（黄埭片区）：人民币壹佰元（￥：100.00）
@@ -83,9 +75,8 @@ def test_boq_items_attachment_inline_fixture() -> None:
     assert items[0]["attachment"] == "附件1"
 
 
-@pytest.mark.skipif(not _REAL_MD_3A7D, reason="无 3a7d7671 落盘样例")
 def test_huangdai_lots_and_attachment_split() -> None:
-    text = _REAL_MD_3A7D[0].read_text(encoding="utf-8", errors="replace")
+    text = HUANGDAI_MD
     lot_meta = extract_lots_heuristic(text)
     lots = lot_meta["lots"]
     assert len(lots) == 2

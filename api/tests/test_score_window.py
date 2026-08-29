@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from types import SimpleNamespace
-
-import pytest
 
 from app.domains.parse.score_extract import (
     _iter_score_chunks,
@@ -15,9 +12,7 @@ from app.domains.parse.score_extract import (
     merge_score_item_lists,
 )
 from app.integrations.llm.base import LlmResult, LlmUsage
-
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_REAL_MD = _REPO_ROOT / "data" / "files" / "projects" / "3a7d7671-efad-4065-8835-79be65f34c60" / "parse_mineru_c81099d0.md"
+from tests.fixtures.samples import HUANGDAI_MD
 
 
 def test_score_window_prefers_anchor() -> None:
@@ -190,9 +185,8 @@ def test_quality_multi_chunk_calls_chat_per_piece(monkeypatch) -> None:
     assert out["veto"] and out["veto"][0]["name"] == "弄虚作假"
 
 
-@pytest.mark.skipif(not _REAL_MD.is_file(), reason="无落盘黄埭样例 MD")
 def test_real_md_score_region_covers_full_tiers() -> None:
-    text = _REAL_MD.read_text(encoding="utf-8", errors="replace")
+    text = HUANGDAI_MD
     region = _score_region_text(text)
     assert 2000 < len(region) < 30000
     assert "第六章评分标准" in region

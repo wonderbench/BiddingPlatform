@@ -2,18 +2,10 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
-import pytest
-
 from app.domains.parse.boq_extract import extract_boq_from_markdown, extract_boq_items
 from app.domains.parse.structure import extract_structure_from_markdown
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-# 钉死已知含 BOQ 表的黄埭样例；勿用无序 glob 任意项目（检查类招文常有表无清单）
-_REAL_MD_3A7D = list(
-    (_REPO_ROOT / "data" / "files" / "projects").glob("3a7d7671-*/parse_mineru_*.md")
-)
+from tests.fixtures.samples import HUANGDAI_MD
 
 # 分组行用 colspan 合并；条目行含标志板维修
 _INLINE_GROUPED_BOQ = """
@@ -72,19 +64,16 @@ def test_structure_includes_boq() -> None:
     assert result["boq_items"][0]["name"] == "养护"
 
 
-@pytest.mark.skipif(not _REAL_MD_3A7D, reason="无 3a7d7671 MinerU 落盘样例（含工程量清单表）")
 def test_real_mineru_md_has_boq_tables() -> None:
-    # 勿用无序 glob()[0]：本地其它项目 MD 常有表但无 BOQ 表头，会误红
-    text = _REAL_MD_3A7D[0].read_text(encoding="utf-8", errors="replace")
+    text = HUANGDAI_MD
     boq = extract_boq_from_markdown(text)
     assert boq
     assert "项目名称" in boq
     assert len(boq) > 200
 
 
-@pytest.mark.skipif(not _REAL_MD_3A7D, reason="无 3a7d7671 MinerU 落盘样例")
 def test_real_md_extract_boq_items_biaozhiban() -> None:
-    text = _REAL_MD_3A7D[0].read_text(encoding="utf-8", errors="replace")
+    text = HUANGDAI_MD
     items = extract_boq_items(text)
     assert len(items) > 10
     # 附件1/附件2 清单应抽到标志板维修

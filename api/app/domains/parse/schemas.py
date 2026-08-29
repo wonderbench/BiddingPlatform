@@ -58,6 +58,8 @@ class ParseResultPatchRequest(BaseModel):
         description="手动补录 Markdown 正文；写入 FILES_ROOT 并更新 markdown_path",
     )
     expected_revision: int = Field(..., ge=1)
+    # 解析确认后改选标段：须显式同意回退解析步并失效下游
+    relock_lot: bool = False
 
 
 class ParseMarkdownPublic(BaseModel):
