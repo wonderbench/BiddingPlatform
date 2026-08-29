@@ -21,6 +21,7 @@ class EmptyScoresConfirmRequiredError(AppError):
             message="评分标准为空，确认按自建目录写作？请勾选确认后继续。",
             code=40041,
             http_status=400,
+            data={"required_acknowledgements": ["empty_scores"]},
         )
 
 
@@ -39,6 +40,29 @@ class LowConfidenceConfirmRequiredError(AppError):
             message="存在低置信废标/否决项，请复核后勾选确认继续。",
             code=40043,
             http_status=400,
+            data={"required_acknowledgements": ["low_confidence"]},
+        )
+
+
+class ParseConfirmRequiredError(AppError):
+    """一次返回全部待确认门禁，避免前端只 ack 一项后无限循环。"""
+
+    def __init__(self, required: list[str]) -> None:
+        needed = list(dict.fromkeys(required))
+        if needed == ["empty_scores"]:
+            code = 40041
+            message = "评分标准为空，确认按自建目录写作？请勾选确认后继续。"
+        elif needed == ["low_confidence"]:
+            code = 40043
+            message = "存在低置信废标/否决项，请复核后勾选确认继续。"
+        else:
+            code = 40047
+            message = "须同时确认空评分与低置信否决项后才能进入规划。"
+        super().__init__(
+            message=message,
+            code=code,
+            http_status=400,
+            data={"required_acknowledgements": needed},
         )
 
 
@@ -58,6 +82,17 @@ class ParseIndustryIncompleteError(AppError):
 
     def __init__(self, message: str = "请先确认工程类别及相关详情后再进入规划") -> None:
         super().__init__(message=message, code=40045, http_status=400)
+
+
+class LotLockedError(AppError):
+    """解析确认后标段已锁定；更换须回退解析步。"""
+
+    def __init__(self) -> None:
+        super().__init__(
+            message="标段已锁定。更换标段将回退到解析步骤并作废规划、目录与正文。",
+            code=40947,
+            http_status=409,
+        )
 
 
 class ParseVersionConflictError(AppError):

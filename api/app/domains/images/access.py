@@ -7,11 +7,13 @@ from app.domains.auth.errors import ViewerWriteForbiddenError
 from app.domains.auth.models import User
 from app.domains.images.enums import GalleryScope
 from app.domains.images.errors import (
+    DiagramNotFoundError,
     GalleryImageNotFoundError,
     GalleryNotFoundError,
     GallerySystemReadOnlyError,
 )
-from app.domains.images.models import GalleryImage, ImageGallery
+from app.domains.images.models import DiagramProject, GalleryImage, ImageGallery
+from app.domains.images.diagram_repository import DiagramRepository
 from app.domains.images.repository import ImageGalleryRepository
 
 
@@ -63,3 +65,20 @@ def assert_gallery_image_access(
 
     assert_gallery_access(db, user, image.gallery_id, write=write)
     return image
+
+
+def assert_diagram_access(
+    db: Session, user: User, project_id: str, *, write: bool
+) -> DiagramProject:
+    row = DiagramRepository(db).get(project_id)
+    if row is None:
+        raise DiagramNotFoundError()
+    if user.role == UserRole.VIEWER.value:
+        if write:
+            raise ViewerWriteForbiddenError()
+        return row
+    if user.role == UserRole.ADMIN.value:
+        return row
+    if row.user_id != user.id:
+        raise DiagramNotFoundError()
+    return row

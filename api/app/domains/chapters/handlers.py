@@ -1414,12 +1414,17 @@ def handle_write_chapters(db: Session, job: Job, claim: ExecutionClaim) -> dict:
             continue
         if (
             not force
-            and chapter.status
-            in (
-                ChapterStatus.DONE.value,
-                ChapterStatus.DRAFT.value,
+            and (
+                getattr(chapter, "locked_from_proposal", False)
+                or (
+                    chapter.status
+                    in (
+                        ChapterStatus.DONE.value,
+                        ChapterStatus.DRAFT.value,
+                    )
+                    and (chapter.content_md or "").strip()
+                )
             )
-            and (chapter.content_md or "").strip()
         ):
             continue
         work_items.append((node, chapter))

@@ -154,3 +154,27 @@ class ProjectRollbackResponse(BaseModel):
     cleared_chapters: int
     cleared_outline: bool
     cleared_plan: bool
+    snapshot_id: str | None = None
+
+
+class ProjectFactPublic(BaseModel):
+    id: str
+    project_id: str
+    fact_key: str
+    fact_value: str
+    source_anchor: str | None = None
+    status: str
+    scope: str
+    revision: int
+    source_file_id: str | None = None
+    updated_at: datetime | None = None
+
+
+class ProjectFactListPublic(BaseModel):
+    items: list[ProjectFactPublic]
+
+
+class ProjectFactPatchRequest(BaseModel):
+    fact_value: str | None = Field(default=None, max_length=2000)
+    status: str | None = Field(default=None, max_length=16)
+    source_anchor: str | None = Field(default=None, max_length=500)

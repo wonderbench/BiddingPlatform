@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from app.domains.parse.evidence_pack import collect_evidence_regions
@@ -14,24 +12,7 @@ from app.domains.parse.region_locate import (
     pick_atx_start,
 )
 from app.domains.parse.score_extract import _ATX_SCORE_RE, _score_region_text
-
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_XJ_MD = (
-    _REPO_ROOT
-    / "data"
-    / "files"
-    / "projects"
-    / "597f9155-11cd-4be9-8252-1369796c358f"
-    / "parse_mineru_ed4654bf.md"
-)
-_JS_MD = (
-    _REPO_ROOT
-    / "data"
-    / "files"
-    / "projects"
-    / "7ef0be79-4fe6-4783-bdc4-74231000bfa1"
-    / "parse_mineru_7cd89c6a.md"
-)
+from tests.fixtures.samples import JIANGSU_MD, SUPERVISION_XJ_MD
 
 # 复现「对应/见第N章」误命中的最小样例
 _CROSS_REF_FIXTURE = """# 第一章投标邀请函
@@ -209,16 +190,13 @@ def test_score_region_skips_cross_ref_to_chapter_six() -> None:
 
 
 def test_real_xj_md_regions_when_present() -> None:
-    if not _XJ_MD.is_file():
-        pytest.skip("无乌鲁木齐落盘样例")
-    text = _XJ_MD.read_text(encoding="utf-8", errors="replace")
+    text = SUPERVISION_XJ_MD
     region = _overview_region_text(text)
     assert "乌鲁木齐" in region or "1804" in region
 
 
-@pytest.mark.skipif(not _JS_MD.is_file(), reason="无江苏落盘样例")
 def test_real_jiangsu_md_hits_project_requirement_chapter() -> None:
-    text = _JS_MD.read_text(encoding="utf-8", errors="replace")
+    text = JIANGSU_MD
     region = _overview_region_text(text)
     assert region.lstrip().startswith("## 第四章 项目需求")
     assert "检查对象" in region

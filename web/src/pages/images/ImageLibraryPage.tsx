@@ -44,7 +44,7 @@ import {
   ImageLibrarySider,
 } from './ImageLibrarySider';
 
-export function ImageLibraryPage() {
+export function GalleryLibraryPanel() {
   const [loading, setLoading] = useState(true);
   const [galleries, setGalleries] = useState<ImageGallery[]>([]);
   const [images, setImages] = useState<GalleryImage[]>([]);

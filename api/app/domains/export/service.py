@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+from io import BytesIO
 import json
 from pathlib import Path
+from urllib.parse import quote
 from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.files import FilePathEscapeError, export_rel_path as build_export_rel_path, resolve_stored_path
 from app.domains.auth.models import User
 from app.domains.chapters.repository import ChapterRepository
-from app.domains.export.enums import ExportStatus
+from app.domains.chapters.errors import ChapterNotFoundError
+from app.domains.export.enums import DownloadFormat, ExportStatus
 from app.domains.export.errors import (
     ExportBlockedError,
     ExportImageInvalidError,
@@ -49,6 +53,7 @@ from app.domains.outline.score_coverage import compute_score_coverage
 from app.domains.projects.access import assert_project_access
 from app.domains.projects.models import Project
 from app.domains.projects.repository import ProjectRepository
+from app.integrations.docx_export import DocxExportOptions, build_project_docx
 
 _REASON_LABEL = {
     "missing": "图片已删除",
@@ -74,21 +79,23 @@ class ExportService:
         except (json.JSONDecodeError, ValueError):
             return None
 
+    def _file_ready(self, row: Export) -> bool:
+        if row.status != ExportStatus.SUCCEEDED.value or not row.path:
+            return False
+        try:
+            return resolve_stored_path(self.files_root(), row.path).is_file()
+        except FilePathEscapeError:
+            return False
+
     def _to_public(self, row: Export) -> ExportPublic:
-        ready = (
-            row.status == ExportStatus.SUCCEEDED.value
-            and row.path is not None
-            and Path(row.path).is_file()
-        )
         options = self._parse_options_json(row.options_json)
         return ExportPublic(
             id=row.id,
             project_id=row.project_id,
             status=row.status,
-            path=row.path,
             error=row.error,
             created_at=row.created_at,
-            download_ready=ready,
+            download_ready=self._file_ready(row),
             profile=options.profile.value if options else None,
             blind_mode=bool(options.blind_mode) if options else False,
             options=options,
@@ -452,7 +459,10 @@ class ExportService:
         project = assert_project_access(self._db, user, row.project_id, write=False)
         if row.status != ExportStatus.SUCCEEDED.value or not row.path:
             raise ExportNotReadyError()
-        path = Path(row.path)
+        try:
+            path = resolve_stored_path(self.files_root(), row.path)
+        except FilePathEscapeError as exc:
+            raise ExportNotReadyError("导出文件路径非法") from exc
         if not path.is_file():
             raise ExportNotReadyError("导出文件缺失，请重新导出")
         options = self._parse_options_json(row.options_json)
@@ -466,9 +476,99 @@ class ExportService:
         return path, safe_name
 
     @staticmethod
+    def _safe_download_filename(title: str, suffix: str) -> str:
+        base = "".join(c if c not in '\\/:*?\"<>|' else "_" for c in title).strip()
+        return f"{base or '投标文件'}{suffix}"
+
+    @staticmethod
+    def _content_disposition(filename: str) -> str:
+        """同时提供 ASCII 回退与 RFC 5987 中文文件名。"""
+        return f'attachment; filename="download"; filename*=UTF-8\'\'{quote(filename)}'
+
+    @staticmethod
+    def _render_docx(
+        project_title: str,
+        sections: list[tuple[int, str, str | None, str | None]],
+    ) -> bytes:
+        """目录/单章下载不建 Job、不落临时文件，复用正式 DOCX 渲染器。"""
+        options = DocxExportOptions(
+            cover_enabled=False,
+            toc_mode="none",
+            include_score_index=False,
+            chapter_section_break=False,
+        )
+        doc = build_project_docx(project_title, sections, options=options)
+        buffer = BytesIO()
+        doc.save(buffer)
+        return buffer.getvalue()
+
+    def download_outline(
+        self, user: User, project_id: str, format: DownloadFormat
+    ) -> tuple[bytes, str, str]:
+        project = assert_project_access(self._db, user, project_id, write=False)
+        flat = self._outline.list_flat(project_id)
+        if not flat:
+            raise ExportBlockedError("请先保存方案目录")
+
+        title = f"{project.title or '投标文件'}-目录"
+        if format == DownloadFormat.MARKDOWN:
+            payload = "\n".join(
+                f"{'#' * min(max(int(node.level), 1), 6)} {node.title.strip() or '未命名'}"
+                for node in flat
+            ).encode("utf-8")
+            return (
+                payload,
+                "text/markdown; charset=utf-8",
+                self._content_disposition(self._safe_download_filename(title, ".md")),
+            )
+
+        payload = self._render_docx(
+            project.title or "投标文件",
+            [(node.level, node.title, None, node.id) for node in flat],
+        )
+        return (
+            payload,
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            self._content_disposition(self._safe_download_filename(title, ".docx")),
+        )
+
+    def download_chapter(
+        self, user: User, project_id: str, chapter_id: str, format: DownloadFormat
+    ) -> tuple[bytes, str, str]:
+        project = assert_project_access(self._db, user, project_id, write=False)
+        chapter = self._chapters.get_for_project(project_id, chapter_id)
+        if chapter is None:
+            raise ChapterNotFoundError()
+        node = self._outline.get_node(project_id, chapter.outline_node_id)
+        title = (node.title if node else "未命名章节").strip() or "未命名章节"
+        content = chapter.content_md or ""
+
+        if format == DownloadFormat.MARKDOWN:
+            payload = f"# {title}\n\n{content}".encode("utf-8")
+            return (
+                payload,
+                "text/markdown; charset=utf-8",
+                self._content_disposition(self._safe_download_filename(title, ".md")),
+            )
+
+        payload = self._render_docx(
+            project.title or "投标文件",
+            [(1, title, content, chapter.outline_node_id)],
+        )
+        return (
+            payload,
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            self._content_disposition(self._safe_download_filename(title, ".docx")),
+        )
+
+    @staticmethod
+    def export_rel_path(project_id: str, export_id: str) -> str:
+        return build_export_rel_path(project_id, export_id)
+
+    @staticmethod
     def export_file_path(project_id: str, export_id: str) -> Path:
         root = Path(get_settings().FILES_ROOT)
-        return root / project_id / "exports" / f"{export_id}.docx"
+        return resolve_stored_path(root, build_export_rel_path(project_id, export_id))
 
     @staticmethod
     def files_root() -> Path:

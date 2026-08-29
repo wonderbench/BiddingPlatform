@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import replace
+from io import BytesIO
 from pathlib import Path
 
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.files import atomic_publish_bytes, export_rel_path
 from app.domains.auth.models import User
 from app.domains.chapters.repository import ChapterRepository
 from app.domains.export.enums import ExportStatus
@@ -31,7 +33,7 @@ from app.domains.jobs.models import Job
 from app.domains.outline.repository import OutlineRepository
 from app.domains.parse.models import ParseResult
 from app.domains.projects.models import Project
-from app.integrations.docx_export import DocxExportOptions, build_project_docx, save_docx
+from app.integrations.docx_export import DocxExportOptions, build_project_docx
 
 logger = logging.getLogger(__name__)
 
@@ -275,10 +277,12 @@ def handle_export_docx(db: Session, job: Job, claim: ExecutionClaim) -> dict:
                 resolve_image=resolve_image,
                 options=docx_options,
             )
-            out_path = ExportService.export_file_path(project_id, export_row.id)
-            save_docx(doc, out_path)
+            rel = export_rel_path(project_id, export_row.id)
+            buffer = BytesIO()
+            doc.save(buffer)
+            out_path = atomic_publish_bytes(files_root, rel, buffer.getvalue())
             paths.append(str(out_path))
-            export_row.path = str(out_path)
+            export_row.path = rel
 
         # 文件落盘后、正式 Export 写回前 CAS；失败不改共享 Export 记录
         try:

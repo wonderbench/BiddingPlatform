@@ -377,6 +377,9 @@ export function WritingPlanPage() {
   // 进页：加载；仅明确无规划（404）时自动开流一次；加载失败绝不自动付费
   useEffect(() => {
     if (!id) return;
+    setContent('');
+    setEmpty(true);
+    autoStartedRef.current = false;
     let cancelled = false;
     void (async () => {
       const result = await loadPlan();
@@ -503,7 +506,26 @@ export function WritingPlanPage() {
         chapter_depths: values.chapter_depths,
         catalog_chapters: values.catalog_chapters,
       });
-      await confirmPlan(id);
+      try {
+        await confirmPlan(id);
+      } catch (err) {
+        if (err instanceof ApiError && err.code === 40051) {
+          const ok = await new Promise<boolean>((resolve) => {
+            modal.confirm({
+              title: '规划结构不完整',
+              content: `${err.message} 仍要进入目录？此次覆盖将被审计记录。`,
+              okText: '仍要进入',
+              cancelText: '返回修改',
+              onOk: () => resolve(true),
+              onCancel: () => resolve(false),
+            });
+          });
+          if (!ok) return;
+          await confirmPlan(id, { acknowledge_plan_override: true });
+        } else {
+          throw err;
+        }
+      }
       setCatalogOpen(false);
       navigate(`/bids/${id}/outline`);
     } catch (err) {

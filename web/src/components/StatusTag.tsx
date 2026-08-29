@@ -13,23 +13,6 @@ export function StageTag({ stage }: { stage: BidStage }) {
   return <Tag color={stageColor[stage]}>{STAGE_LABEL[stage]}</Tag>;
 }
 
-export function ParseStatusTag({
-  status,
-}: {
-  status: 'queued' | 'parsing' | 'success' | 'partial' | 'failed' | 'manual';
-}) {
-  const map = {
-    queued: { color: 'default', text: '排队中' },
-    parsing: { color: 'processing', text: '解析中' },
-    success: { color: 'success', text: '解析成功' },
-    partial: { color: 'warning', text: '部分成功' },
-    failed: { color: 'error', text: '解析失败' },
-    manual: { color: 'blue', text: '手动补录' },
-  } as const;
-  const item = map[status];
-  return <Tag color={item.color}>{item.text}</Tag>;
-}
-
 export function KnowledgeStatusTag({ status }: { status: string }) {
   const map: Record<string, { color: string; text: string }> = {
     ready: { color: 'success', text: '就绪' },

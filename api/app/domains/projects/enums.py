@@ -24,6 +24,20 @@ class EngineeringIndustry(StrEnum):
     OTHER = "其他"
 
 
+class FactStatus(StrEnum):
+    """全局事实表状态：仅 confirmed 可注入 Prompt。"""
+
+    EXTRACTED = "extracted"
+    CONFIRMED = "confirmed"
+    REJECTED = "rejected"
+    CONFLICT = "conflict"
+
+
+class FactScope(StrEnum):
+    PROJECT = "project"
+    LOT = "lot"
+
+
 class SupervisionTestingSubtype(StrEnum):
     """监理检测子型；仅 biz_type=监理检测 时使用。"""
 

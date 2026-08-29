@@ -109,7 +109,7 @@ def test_write_gate_blocks_before_outline_confirm(client: TestClient) -> None:
         headers=headers,
         json={"content_md": "规划摘要"},
     )
-    client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={})
+    client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={"acknowledge_plan_override": True})
     # 仅保存目录，不 confirm → 停留 OUTLINE，目录行已存在
     client.put(
         f"/api/v1/projects/{project_id}/outline",

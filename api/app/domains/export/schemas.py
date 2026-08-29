@@ -136,7 +136,6 @@ class ExportPublic(BaseModel):
     id: str
     project_id: str
     status: str
-    path: str | None = None
     error: str | None = None
     created_at: datetime
     download_ready: bool = Field(

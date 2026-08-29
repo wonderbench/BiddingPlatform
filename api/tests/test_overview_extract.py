@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -14,16 +13,7 @@ from app.domains.parse.overview_extract import (
     enrich_structure_with_llm_overview,
 )
 from app.integrations.llm.base import LlmError, LlmResult, LlmUsage
-
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_REAL_MD = (
-    _REPO_ROOT
-    / "data"
-    / "files"
-    / "projects"
-    / "3a7d7671-efad-4065-8835-79be65f34c60"
-    / "parse_mineru_c81099d0.md"
-)
+from tests.fixtures.samples import HUANGDAI_MD
 
 _SUMMARY_MD = (
     "# 项目概况\n\n"
@@ -348,9 +338,8 @@ def test_iter_overview_chunks_splits_long_region() -> None:
     assert "概况TAIL" in chunks[-1]
 
 
-@pytest.mark.skipif(not _REAL_MD.is_file(), reason="无落盘黄埭样例 MD")
 def test_real_md_overview_region_hits_chapter4() -> None:
-    text = _REAL_MD.read_text(encoding="utf-8", errors="replace")
+    text = HUANGDAI_MD
     region = _overview_region_text(text)
     assert "第四章招标书" in region
     assert "苏州市相城区政府采购" not in region

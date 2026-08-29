@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
-from app.core.response import success
+from app.core.response import ApiResponse, success
 from app.domains.auth.deps import get_current_user, reject_integration_confirmation
 from app.domains.auth.models import User
 from app.domains.outline.schemas import (
@@ -12,13 +12,16 @@ from app.domains.outline.schemas import (
     OutlineAiExpandRequest,
     OutlineAiOptimizeRequest,
     OutlineConfirmRequest,
+    OutlineConfirmResponse,
     OutlineGenerateRequest,
+    OutlineGenerateResponse,
     OutlinePipelineRequest,
     OutlineDirectionApplyPreviewRequest,
     OutlineDirectionPreviewRequest,
     OutlineDirectionRegenerateRequest,
     OutlineDirectionUpdateRequest,
     OutlineReplaceRequest,
+    OutlineTreePublic,
 )
 from app.domains.outline.service import OutlineService
 from app.domains.knowledge.policy import KnowledgePolicyService
@@ -27,7 +30,7 @@ from app.domains.knowledge.schemas import OutlineNodeKnowledgePolicy
 router = APIRouter(prefix="/projects", tags=["outline"])
 
 
-@router.post("/{project_id}/outline/generate")
+@router.post("/{project_id}/outline/generate", response_model=ApiResponse[OutlineGenerateResponse])
 def generate_outline(
     project_id: str,
     payload: OutlineGenerateRequest,
@@ -38,7 +41,7 @@ def generate_outline(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/{project_id}/outline")
+@router.get("/{project_id}/outline", response_model=ApiResponse[OutlineTreePublic])
 def get_outline(
     project_id: str,
     user: User = Depends(get_current_user),
@@ -48,7 +51,7 @@ def get_outline(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.put("/{project_id}/outline")
+@router.put("/{project_id}/outline", response_model=ApiResponse[OutlineTreePublic])
 def put_outline(
     project_id: str,
     payload: OutlineReplaceRequest,
@@ -60,7 +63,7 @@ def put_outline(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/{project_id}/outline/confirm")
+@router.post("/{project_id}/outline/confirm", response_model=ApiResponse[OutlineConfirmResponse])
 def confirm_outline(
     project_id: str,
     payload: OutlineConfirmRequest | None = None,
@@ -140,7 +143,7 @@ def apply_outline_direction_preview(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/{project_id}/outline/pipeline")
+@router.post("/{project_id}/outline/pipeline", response_model=ApiResponse[OutlineGenerateResponse])
 def generate_outline_pipeline(
     project_id: str,
     payload: OutlinePipelineRequest,

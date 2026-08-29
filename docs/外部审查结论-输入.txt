@@ -1,0 +1,142 @@
+## 审查结论
+
+项目方向是清晰的：围绕“登录 → 单本招文解析 → 写作规划 → 目录 → AI 正文 → DOCX 导出”做桌面优先的 Web 写标工作台，而不是通用招采平台、计费商城或 Agent 编排系统。[产品目标](D:/BidPlantform/docs/标书AI产品功能清单与页面结构.md:19)、[技术范围](D:/BidPlantform/docs/标书AI产品开发文档-技术架构.md:17)
+
+当前核心链路已经“可演示”，但还不能认定为“可生产交付”。阻碍交付的不是页面数量，而是生产启动、状态门禁、数据可恢复性、文件一致性和真实验收样本。建议立即冻结图片、审核、企业信息、MCP 等扩张，先做一次 P0 收口。
+
+## 当前建设情况
+
+| 模块 | 当前判断 | 主要问题 |
+|---|---|---|
+| 登录、角色、项目权限 | 主体已完成 | 空生产库没有首个管理员入口；历史迁移可能误删真实同名用户 |
+| 招文解析 | MinerU、Markdown、手工补录、多标段均已接通 | 双确认门禁可能卡死；MD 文件替换不原子；大文件内存峰值高 |
+| 写作规划 | 生成、保存、确认、失败草稿恢复已实现 | 普通手工保存只需非空，短文本也能进入目录 |
+| 目录 | 生成、编辑、字数配置、Job 恢复已实现 | 巨型 handler；项目切换失败时可能残留旧树 |
+| 正文 | 批写、单章、重写、锁、知识引用已实现 | 未保存正文可能在切章、关闭、导出时丢失 |
+| DOCX 导出 | 排版、暗标、拆册、图片预检较完整 | 文件存绝对路径并暴露；恢复演练可能假通过 |
+| 知识库 | FTS、证据快照、写作注入已存在 | 缺摄取覆盖报告与可复现召回验收 |
+| 图片、审核、企业信息、MCP | P1/P2 能力已大量出现 | 范围前置，分散 P0 收口资源；部分能力仍是降级或占位状态 |
+
+总体评价：功能覆盖率很高，但生产完成度明显低于页面完成度。
+
+## 必须优先修复的问题
+
+1. **正式部署当前会卡住。**  
+   [docker-compose.prod.yml](D:/BidPlantform/docker-compose.prod.yml:22) 使用镜像内不存在的 `curl` 做健康检查，worker 和 web 又等待 API healthy。应复用 [Dockerfile](D:/BidPlantform/api/Dockerfile:1) 已有的 Python 健康检查，并做一次空卷生产 Compose 实启验收。
+
+2. **没有安全的首个管理员创建路径。**  
+   注册被关闭，[auth/service.py](D:/BidPlantform/api/app/domains/auth/service.py:95)；生产又不回种演示账号，[schema_revision.py](D:/BidPlantform/api/app/core/schema_revision.py:133)。应提供一次性的 `bootstrap-admin --password-stdin` 命令，限制为空库或无启用管理员时执行。
+
+3. **M30 迁移可能删除真实业务数据。**  
+   [m30_prod_clear_demo_seeds.py](D:/BidPlantform/api/alembic/versions/m30_prod_clear_demo_seeds.py:20) 仅按 `admin1`、`toubiao1` 等用户名识别并删除用户，未验证其是否仍为演示账号。对未部署环境应在发布前修正；对已执行环境应先检查备份和受影响记录，不能靠后续迁移恢复已经级联删除的数据。
+
+4. **解析“双门禁”同时命中时前端无法完成确认。**  
+   服务端依次检查空评分和低置信否决项，[parse/service.py](D:/BidPlantform/api/app/domains/parse/service.py:436)；前端捕获后却只提交其中一个确认字段，[WritingEntryPage.tsx](D:/BidPlantform/web/src/pages/writing/WritingEntryPage.tsx:1206)。应让服务端一次返回全部 `required_acknowledgements`，前端一次确认并提交，补组合场景测试。
+
+5. **规划正式化门禁可被任意非空文本绕过。**  
+   [plan/service.py](D:/BidPlantform/api/app/domains/plan/service.py:185) 只对“失败草稿”执行结构验证，普通保存后直接写入 `plan_validation_ok=true`，确认时也不重新校验。建议所有正式规划至少通过结构和关键信息覆盖检查；若允许短手工稿，应提供明确、可审计的“人工覆盖门禁”，不能静默放行。
+
+6. **标段变更会留下旧标段规划、目录和正文。**  
+   当前 UI 明确提示“不会自动作废”，[WritingEntryPage.tsx](D:/BidPlantform/web/src/pages/writing/WritingEntryPage.tsx:1011)。最小方案是解析确认后锁定标段；更换标段必须回退到解析步骤，并由服务端事务性失效下游数据。
+
+7. **存在多条静默丢数据路径。**
+   
+   - 正文抽屉已计算 dirty，却允许直接关闭、切章和进入导出：[WriteChapterDrawer.tsx](D:/BidPlantform/web/src/pages/writing/write/WriteChapterDrawer.tsx:247)。
+   - 规划、目录也没有统一离开保护。
+   - 项目 ID 切换后加载失败，旧目录或正文状态可能继续显示并按新项目 ID 保存：[WritingOutlinePage.tsx](D:/BidPlantform/web/src/pages/writing/WritingOutlinePage.tsx:440)。
+   - 项目回退会清正文、硬删目录并清规划：[rollback.py](D:/BidPlantform/api/app/domains/projects/rollback.py:134)。
+
+   建议统一“保存 / 放弃 / 取消”守卫；项目 ID 变化时立即清空页面状态；回退前生成不可变 revision 快照，再软失活当前版本。
+
+8. **文件发布与恢复边界不可靠。**
+   
+   - 手工 MD 会先删除旧文件，再直接写正式路径；中途失败可能让数据库指向缺失文件：[parse/service.py](D:/BidPlantform/api/app/domains/parse/service.py:578)。
+   - 导出记录存绝对路径，并返回给客户端：[export/service.py](D:/BidPlantform/api/app/domains/export/service.py:452)。
+   
+   应统一为“临时写入 → 校验/哈希 → 原子提升 → 提交 DB → 清理旧文件”，数据库只存 `FILES_ROOT` 相对路径，下载前必须验证解析后的路径仍在根目录内。
+
+9. **OpenAPI 目前没有真正约束接口响应。**  
+   [openapi_dto.py](D:/BidPlantform/api/app/core/openapi_dto.py:3) 主要是向 components 人工注入 DTO；抽查 146 个 operation，绝大多数 200 响应仍是自由字典。应先只给登录、项目、解析、规划、目录、正文、导出绑定类型化 `ApiResponse[T]`，不必一次重写全部接口。
+
+10. **长任务取消链和资源控制不足。**  
+    前端 SSE/轮询等待器不接收 `AbortSignal`，[client.ts](D:/BidPlantform/web/src/api/client.ts:1410)；MinerU 上传、下载、解压又多次整文件进内存。当前架构要求单 Worker，但默认和生产 Compose 都配置为两个并发进程。建议先恢复一个 Worker、MinerU 单并发，补流式落盘、ZIP 解压上限和真正可中止的客户端等待链。
+
+## 减负方案
+
+优先做以下“小删除、小拆分”，不做大重构：
+
+- 删除已确认无引用的 [AiAssistantFab.tsx](D:/BidPlantform/web/src/components/AiAssistantFab.tsx:1)、`agent.svg` 及约 235 行对应全局 CSS；清理无引用的 `ParseStatusTag`。
+- 隐藏目前必为空的 viewer 截止日期组件，以及导出页三个“即将完善”的禁用开关。
+- 将 MCP 从默认依赖移为 optional extra/独立入口；默认 JWT 失败时不应自动进入集成令牌 DB 查询。[pyproject.toml](D:/BidPlantform/api/pyproject.toml:20)
+- P0 默认导航只保留项目、知识、写作、设置；图片、企业、审核、外部集成用能力开关隐藏。
+- 根目录未跟踪的 [file/](D:/BidPlantform/file) 有约 195 MiB、122 个文件，应转移到正式 `FILES_ROOT` 或脱敏 fixture 目录并加入忽略规则，不应直接删除。
+- 归档过期交接和阶段审查文档。根 README 仍把已过时的 [P0实施交接说明.md](D:/BidPlantform/docs/P0实施交接说明.md:1) 标为“必读”，容易让新开发者得到错误现状。
+- 当前数据库已到未跟踪的 `m42_diagram_editor`，而迁移、diagram 模块、生成类型仍有未跟踪文件；发布前必须形成一个可从 Git 干净检出的完整切片。
+
+复杂度热点也应按现有业务阶段拆，不引入新框架：
+
+- 后端：`outline/handlers.py` 2772 行、`chapters/handlers.py` 1852 行；按“准备上下文 / 批次生成 / 校验合并 / 原子发布”拆函数。
+- 前端：`WritingEntryPage.tsx` 2165 行、`WritingOutlinePage.tsx` 1556 行、`api/client.ts` 1872 行；拆页面区块和业务请求文件，但保留唯一 `apiRequest` transport。
+- [index.css](D:/BidPlantform/web/src/index.css:1) 约 4808 行、123 处 `!important`；随页面拆分逐片迁移到模块 CSS，不做一次性重写。
+- 当前首屏主 JS 约 3.43 MB、gzip 约 1.07 MB。路由均静态导入，应先按页面和角色 lazy load，再延迟加载 Vditor、ECharts、Mermaid。
+
+## 与 OpenBidKit 的对照结论
+
+OpenBidKit 当前活跃版本是 [v2.25.22](https://github.com/FB208/OpenBidKit_Yibiao/releases/tag/v2.25.22)。它是 Electron 本地桌面产品，采用本地 SQLite/文件、后台任务、Pi Agent、本地/MinerU 解析及 .NET OpenXML；本项目则是多用户 Web、服务端密钥和项目权限，两者不应互换架构。[OpenBidKit README](https://github.com/FB208/OpenBidKit_Yibiao/blob/bb6b5d2b28c2fc8b1cfd583c75ab86118304b554/README.md)
+
+| 能力 | 对照判断 | 本项目建议 |
+|---|---|---|
+| 项目、角色、权限 | 本项目更强；OpenBidKit 目前甚至仍有“按项目管理”的公开需求 [#213](https://github.com/FB208/OpenBidKit_Yibiao/issues/213) | 保留当前 Web/权限架构 |
+| 招文解析 | OpenBidKit 有 18 类解析任务、本地和 MinerU 双路径 | 不复制 18 路 LLM；补签章、响应文件、资格、关键日期等真正进入写作的字段，并保留来源定位 |
+| 已有方案扩写 | OpenBidKit 能保留旧目录和正文，只补缺失部分 [使用说明](https://github.com/FB208/OpenBidKit_Yibiao/blob/bb6b5d2b28c2fc8b1cfd583c75ab86118304b554/%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E/%E4%BD%BF%E7%94%A8/02-%E5%B7%B2%E6%9C%89%E6%96%B9%E6%A1%88%E6%89%A9%E5%86%99.md) | 当前只有“已有目录”，这是最值得补的复用能力 |
+| 全局事实 | OpenBidKit 有显式事实表和正文失效机制 | 建证据化统一口径表；只允许 confirmed 事实，禁止照搬其可自动虚构事实的分支 |
+| 全文质检 | OpenBidKit 对长文分段扫描、合并、去重 [源码](https://github.com/FB208/OpenBidKit_Yibiao/blob/bb6b5d2b28c2fc8b1cfd583c75ab86118304b554/client/electron/services/rejectionCheckTask.cjs#L1320-L1434) | 当前审核仅截取约 8k/20k 字符做一次检查，应改成按章节分段 Job |
+| 知识库 | OpenBidKit 摄取流水线更重并提供覆盖报告 | 保留本项目 FTS+证据快照，只补 block 数、过滤原因、失败重试和覆盖率 |
+| 图片和流程图 | OpenBidKit 自动规划与生成链较完整 | 当前先做“可视化建议 → 用户确认 → 现有图库/Diagram → DOCX”，不要全自动 |
+| Word 导出 | 本项目现有设置和预检并不弱 | 先用真实 Word/WPS 样例验证；仅在稳定遇到复杂分节/域问题时增加小型 OpenXML 后处理 |
+| Agent、插件、多标查重 | OpenBidKit 范围更宽 | 不补。它们与当前产品边界冲突，也会形成第二套状态源 |
+
+OpenBidKit 功能丰富，但其核心生成服务达数千行、自动化测试与功能规模不匹配，且仍有一级目录生成缺失等公开问题 [#211](https://github.com/FB208/OpenBidKit_Yibiao/issues/211)。因此应借鉴工作流，不应复制其复杂度。
+
+另外，OpenBidKit 使用 [AGPL-3.0](https://github.com/FB208/OpenBidKit_Yibiao/blob/bb6b5d2b28c2fc8b1cfd583c75ab86118304b554/LICENSE)。建议只做机制层面的 clean-room 实现；任何源码复用都应先做单独许可证评估。
+
+## 推荐实施顺序
+
+1. **R0-A：生产与数据安全收口**  
+   修健康检查、首个管理员、M30 风险、相对文件路径、MD 原子发布和可恢复回退。  
+   验收：空卷一键启动；创建管理员并登录；备份恢复后所有正式文件可下载。
+
+2. **R0-B：主链正确性收口**  
+   修双门禁、规划正式化、标段变更回退、未保存守卫、跨项目状态残留、任务中止。  
+   验收：任何切章、切项目、回退、换标段都不丢稿、不串数据。
+
+3. **R0-C：形成真实发布门禁**  
+   主路径绑定响应 DTO；建立一套脱敏 PDF 和一套 MD 样本，跑到 DOCX，并在 Word/WPS 打开检查。  
+   验收：真实 PDF 与 MD 两条闭环可重复运行，文件 hash、模型版本、耗时、Token 和输出结果留档。
+
+4. **Q1：证据化统一口径表**  
+   最小字段为 `key/value/source_anchor/status/scope/revision`；事实变化只将受影响章节标为 stale。
+
+5. **Q2：已有方案扩写 MVP**  
+   上传 DOCX/MD → 提取目录正文 → 映射稳定节点 → 原文默认锁定 → AI 仅填空白/指定扩写 → 未匹配内容进入待处理区。
+
+6. **Q3：同项目多源招文与补遗**  
+   支持主招文、澄清、补遗的有序 source set；每条事实保留来源，冲突进入人工确认。这仍属于“单本标书”，不是多标查重。
+
+7. **Q4：全文分段质检**  
+   按章节扫描废标、响应、错别字和逻辑冲突，输出规则 ID、招文证据、正文证据、章节 ID 和 fingerprint，服务端统一去重。
+
+8. **条件性 P2**  
+   知识摄取覆盖报告、可复用导出模板、流程图建议；只有 MinerU 成本或隐私数据证明有必要时再做本地解析快路径。
+
+明确不建议补：多标查重、防串标、Electron 重构、Pi Agent、插件市场、自动虚构事实、全自动配图流水线。它们都不属于当前最小闭环，[实施路线](D:/BidPlantform/docs/实施路线与缺口说明.md:109)也已明确排除其中多项。
+
+## 本次验证
+
+- 后端：`559 passed, 12 skipped`；跳过项主要是仓库未提供的真实招文样本。
+- 前端：应用级 TypeScript 检查通过；5 个单测通过；lint 无 error，但仍有 22+ 条 Hooks/Fast Refresh 警告。
+- Vite 在系统临时目录构建通过，未向项目写 `dist`。
+- `git diff --check` 通过。
+- 未运行会重写 generated models 的 `npm run check:api`，因为当前工作树已有大量未提交契约改动。
+- 未调用 DeepSeek、MinerU 等付费外部 API。
+- 本次审查未修改项目文件；结论基于当前包含未提交改动的工作区快照。

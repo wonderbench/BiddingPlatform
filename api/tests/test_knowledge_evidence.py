@@ -106,7 +106,7 @@ def _seed_outline_leaves(client: TestClient, headers: dict[str, str]) -> tuple[s
         headers=headers,
         json={"content_md": "规划摘要", "expected_revision": 1},
     )
-    client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={})
+    client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={"acknowledge_plan_override": True})
 
     parent = client.put(
         f"/api/v1/projects/{project_id}/outline",

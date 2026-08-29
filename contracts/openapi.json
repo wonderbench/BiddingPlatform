@@ -152,6 +152,716 @@
         "title": "AiDefaultsUpdateRequest",
         "type": "object"
       },
+      "ApiResponse_ChapterJobResponse_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChapterJobResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ChapterJobResponse]",
+        "type": "object"
+      },
+      "ApiResponse_ChapterListPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChapterListPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ChapterListPublic]",
+        "type": "object"
+      },
+      "ApiResponse_ChapterPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChapterPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ChapterPublic]",
+        "type": "object"
+      },
+      "ApiResponse_ChapterQcPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChapterQcPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ChapterQcPublic]",
+        "type": "object"
+      },
+      "ApiResponse_ExportListPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportListPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ExportListPublic]",
+        "type": "object"
+      },
+      "ApiResponse_ExportPreflightPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportPreflightPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ExportPreflightPublic]",
+        "type": "object"
+      },
+      "ApiResponse_ExportPrefsPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportPrefsPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ExportPrefsPublic]",
+        "type": "object"
+      },
+      "ApiResponse_ExportPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ExportPublic]",
+        "type": "object"
+      },
+      "ApiResponse_ExportStartResponse_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportStartResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ExportStartResponse]",
+        "type": "object"
+      },
+      "ApiResponse_JobPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[JobPublic]",
+        "type": "object"
+      },
+      "ApiResponse_OutlineConfirmResponse_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutlineConfirmResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[OutlineConfirmResponse]",
+        "type": "object"
+      },
+      "ApiResponse_OutlineGenerateResponse_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutlineGenerateResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[OutlineGenerateResponse]",
+        "type": "object"
+      },
+      "ApiResponse_OutlineTreePublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutlineTreePublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[OutlineTreePublic]",
+        "type": "object"
+      },
+      "ApiResponse_ParseMarkdownPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParseMarkdownPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ParseMarkdownPublic]",
+        "type": "object"
+      },
+      "ApiResponse_ParseResultPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParseResultPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ParseResultPublic]",
+        "type": "object"
+      },
+      "ApiResponse_ParseStartResponse_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParseStartResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ParseStartResponse]",
+        "type": "object"
+      },
+      "ApiResponse_PlanGenerateResponse_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanGenerateResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[PlanGenerateResponse]",
+        "type": "object"
+      },
+      "ApiResponse_PlanPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[PlanPublic]",
+        "type": "object"
+      },
+      "ApiResponse_ProjectFactListPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectFactListPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ProjectFactListPublic]",
+        "type": "object"
+      },
+      "ApiResponse_ProjectFactPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectFactPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ProjectFactPublic]",
+        "type": "object"
+      },
+      "ApiResponse_ProjectPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ProjectPublic]",
+        "type": "object"
+      },
+      "ApiResponse_ProposalImportPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProposalImportPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ProposalImportPublic]",
+        "type": "object"
+      },
+      "ApiResponse_TokenData_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TokenData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[TokenData]",
+        "type": "object"
+      },
+      "ApiResponse_UserPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[UserPublic]",
+        "type": "object"
+      },
+      "ApiResponse_WritingManifestPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WritingManifestPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[WritingManifestPublic]",
+        "type": "object"
+      },
+      "ApiResponse_list_ProjectPublic__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ProjectPublic"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[list[ProjectPublic]]",
+        "type": "object"
+      },
+      "ApiResponse_list_SourceFilePublic__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SourceFilePublic"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[list[SourceFilePublic]]",
+        "type": "object"
+      },
       "AuditFindingPublic": {
         "properties": {
           "category": {
@@ -651,6 +1361,43 @@
         "title": "AuditReportSummary",
         "type": "object"
       },
+      "Body_publish_diagram_api_v1_images_diagram_projects__project_id__publish_post": {
+        "properties": {
+          "expected_content_version": {
+            "minimum": 0.0,
+            "title": "Expected Content Version",
+            "type": "integer"
+          },
+          "expected_publish_version": {
+            "minimum": 0.0,
+            "title": "Expected Publish Version",
+            "type": "integer"
+          },
+          "expected_source_version": {
+            "minimum": 0.0,
+            "title": "Expected Source Version",
+            "type": "integer"
+          },
+          "file": {
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          },
+          "gallery_id": {
+            "title": "Gallery Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "gallery_id",
+          "expected_source_version",
+          "expected_publish_version",
+          "expected_content_version",
+          "file"
+        ],
+        "title": "Body_publish_diagram_api_v1_images_diagram_projects__project_id__publish_post",
+        "type": "object"
+      },
       "Body_upload_audit_bid_api_v1_audit_projects__project_id__bid_post": {
         "properties": {
           "check_types": {
@@ -851,6 +1598,19 @@
         "title": "ChapterBatchPatchRequest",
         "type": "object"
       },
+      "ChapterJobResponse": {
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "ChapterJobResponse",
+        "type": "object"
+      },
       "ChapterListPublic": {
         "properties": {
           "chapters": {
@@ -923,6 +1683,11 @@
             "title": "Content Md",
             "type": "string"
           },
+          "content_stale": {
+            "default": false,
+            "title": "Content Stale",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -934,6 +1699,11 @@
             "title": "Knowledge Hits",
             "type": "array"
           },
+          "locked_from_proposal": {
+            "default": false,
+            "title": "Locked From Proposal",
+            "type": "boolean"
+          },
           "model_used": {
             "anyOf": [
               {
@@ -943,7 +1713,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Model Used"
           },
           "outline_node_id": {
@@ -982,6 +1751,70 @@
           "updated_at"
         ],
         "title": "ChapterPublic",
+        "type": "object"
+      },
+      "ChapterQcFindingPublic": {
+        "properties": {
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule_id",
+          "severity",
+          "message",
+          "fingerprint"
+        ],
+        "title": "ChapterQcFindingPublic",
+        "type": "object"
+      },
+      "ChapterQcPublic": {
+        "properties": {
+          "chapter_id": {
+            "title": "Chapter Id",
+            "type": "string"
+          },
+          "finding_count": {
+            "title": "Finding Count",
+            "type": "integer"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/ChapterQcFindingPublic"
+            },
+            "title": "Findings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "chapter_id",
+          "finding_count"
+        ],
+        "title": "ChapterQcPublic",
         "type": "object"
       },
       "ChapterRewriteRequest": {
@@ -1063,6 +1896,349 @@
         },
         "title": "ChapterWriteRequest",
         "type": "object"
+      },
+      "DiagramCreateRequest": {
+        "properties": {
+          "name": {
+            "default": "未命名流程图",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "title": "DiagramCreateRequest",
+        "type": "object"
+      },
+      "DiagramProjectDetail": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "publish_version": {
+            "title": "Publish Version",
+            "type": "integer"
+          },
+          "published_gallery_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Gallery Id"
+          },
+          "published_image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Image Id"
+          },
+          "published_source_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Source Version"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "source_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Sha256"
+          },
+          "source_version": {
+            "title": "Source Version",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DiagramStatus"
+          },
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail Url"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "source_version",
+          "publish_version",
+          "published_source_version",
+          "published_image_id",
+          "published_gallery_id",
+          "thumbnail_url",
+          "created_at",
+          "updated_at",
+          "source",
+          "source_sha256",
+          "user_id"
+        ],
+        "title": "DiagramProjectDetail",
+        "type": "object"
+      },
+      "DiagramProjectListItem": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "publish_version": {
+            "title": "Publish Version",
+            "type": "integer"
+          },
+          "published_gallery_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Gallery Id"
+          },
+          "published_image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Image Id"
+          },
+          "published_source_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Source Version"
+          },
+          "source_version": {
+            "title": "Source Version",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DiagramStatus"
+          },
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail Url"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "source_version",
+          "publish_version",
+          "published_source_version",
+          "published_image_id",
+          "published_gallery_id",
+          "thumbnail_url",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "DiagramProjectListItem",
+        "type": "object"
+      },
+      "DiagramProjectListPublic": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DiagramProjectListItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total"
+        ],
+        "title": "DiagramProjectListPublic",
+        "type": "object"
+      },
+      "DiagramPublishResult": {
+        "properties": {
+          "image": {
+            "$ref": "#/components/schemas/GalleryImagePublic"
+          },
+          "project": {
+            "$ref": "#/components/schemas/DiagramProjectListItem"
+          }
+        },
+        "required": [
+          "image",
+          "project"
+        ],
+        "title": "DiagramPublishResult",
+        "type": "object"
+      },
+      "DiagramRenameRequest": {
+        "properties": {
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "DiagramRenameRequest",
+        "type": "object"
+      },
+      "DiagramSourceSaveRequest": {
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "source": {
+            "maxLength": 50000,
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "expected_version"
+        ],
+        "title": "DiagramSourceSaveRequest",
+        "type": "object"
+      },
+      "DiagramSourceSaveResult": {
+        "properties": {
+          "source_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Sha256"
+          },
+          "source_version": {
+            "title": "Source Version",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DiagramStatus"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_version",
+          "source_sha256",
+          "status",
+          "updated_at"
+        ],
+        "title": "DiagramSourceSaveResult",
+        "type": "object"
+      },
+      "DiagramStatus": {
+        "enum": [
+          "draft",
+          "published",
+          "modified"
+        ],
+        "title": "DiagramStatus",
+        "type": "string"
+      },
+      "DownloadFormat": {
+        "description": "即时下载格式。",
+        "enum": [
+          "docx",
+          "md"
+        ],
+        "title": "DownloadFormat",
+        "type": "string"
       },
       "EngineeringIndustry": {
         "description": "工程类别（中文值写入 DB / OpenAPI，与前端展示一致）。",
@@ -1187,7 +2363,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Image Id"
           },
           "reason": {
@@ -1560,7 +2735,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Error"
           },
           "id": {
@@ -1575,20 +2749,7 @@
               {
                 "type": "null"
               }
-            ],
-            "default": null
-          },
-          "path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Path"
+            ]
           },
           "profile": {
             "anyOf": [
@@ -1599,7 +2760,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Profile"
           },
           "project_id": {
@@ -1726,6 +2886,10 @@
             ],
             "title": "Category"
           },
+          "content_version": {
+            "title": "Content Version",
+            "type": "integer"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -1751,6 +2915,11 @@
             "title": "Status",
             "type": "string"
           },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
           "url": {
             "title": "Url",
             "type": "string"
@@ -1764,7 +2933,9 @@
           "size",
           "status",
           "category",
-          "created_at"
+          "content_version",
+          "created_at",
+          "updated_at"
         ],
         "title": "GalleryImagePublic",
         "type": "object"
@@ -1796,17 +2967,28 @@
             "title": "Owner Nickname"
           },
           "scope": {
-            "title": "Scope",
-            "type": "string"
+            "$ref": "#/components/schemas/GalleryScope"
           },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
           }
         },
         "required": [
           "id",
+          "user_id",
           "name",
           "scope",
           "owner_nickname",
@@ -1815,6 +2997,15 @@
         ],
         "title": "GalleryPublic",
         "type": "object"
+      },
+      "GalleryScope": {
+        "description": "图库作用域：系统预置只读；用户图库可读写。",
+        "enum": [
+          "user",
+          "system"
+        ],
+        "title": "GalleryScope",
+        "type": "string"
       },
       "GalleryUpdateRequest": {
         "properties": {
@@ -2230,8 +3421,7 @@
               {
                 "type": "null"
               }
-            ],
-            "default": null
+            ]
           },
           "project_id": {
             "anyOf": [
@@ -2254,7 +3444,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Result"
           },
           "status": {
@@ -2969,7 +4158,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Job Id"
           },
           "nodes": {
@@ -2984,7 +4172,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Nodes"
           },
           "project_id": {
@@ -3346,6 +4533,19 @@
         "title": "OutlineGenerateRequest",
         "type": "object"
       },
+      "OutlineGenerateResponse": {
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "OutlineGenerateResponse",
+        "type": "object"
+      },
       "OutlineNodeInput": {
         "properties": {
           "id": {
@@ -3482,7 +4682,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Chapter Key"
           },
           "children": {
@@ -3523,7 +4722,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Score Refs"
           },
           "sort": {
@@ -3547,7 +4745,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Word Length Basis"
           },
           "write_meta": {
@@ -3560,7 +4757,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Write Meta"
           }
         },
@@ -3694,7 +4890,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Next Cursor"
           },
           "project_id": {
@@ -3837,6 +5032,11 @@
             ],
             "title": "Quality"
           },
+          "relock_lot": {
+            "default": false,
+            "title": "Relock Lot",
+            "type": "boolean"
+          },
           "scores": {
             "anyOf": [
               {
@@ -3887,7 +5087,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Boq"
           },
           "boq_items": {
@@ -3903,7 +5102,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Boq Items"
           },
           "overview": {
@@ -3923,7 +5121,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Overview"
           },
           "project_id": {
@@ -3940,7 +5137,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Quality"
           },
           "revision": {
@@ -3962,7 +5158,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Scores"
           },
           "updated_at": {
@@ -3975,7 +5170,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Updated At"
           },
           "veto": {
@@ -3992,7 +5186,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Veto"
           }
         },
@@ -4033,6 +5226,29 @@
         "title": "ParseStartRequest",
         "type": "object"
       },
+      "ParseStartResponse": {
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "job_type": {
+            "title": "Job Type",
+            "type": "string"
+          },
+          "parse_status": {
+            "title": "Parse Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "job_type",
+          "parse_status"
+        ],
+        "title": "ParseStartResponse",
+        "type": "object"
+      },
       "PasswordChangeRequest": {
         "properties": {
           "new_password": {
@@ -4055,6 +5271,17 @@
         "title": "PasswordChangeRequest",
         "type": "object"
       },
+      "PlanConfirmRequest": {
+        "properties": {
+          "acknowledge_plan_override": {
+            "default": false,
+            "title": "Acknowledge Plan Override",
+            "type": "boolean"
+          }
+        },
+        "title": "PlanConfirmRequest",
+        "type": "object"
+      },
       "PlanGenerateRequest": {
         "properties": {
           "model_ref": {
@@ -4073,6 +5300,19 @@
         "title": "PlanGenerateRequest",
         "type": "object"
       },
+      "PlanGenerateResponse": {
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "PlanGenerateResponse",
+        "type": "object"
+      },
       "PlanPublic": {
         "properties": {
           "catalog_chapters": {
@@ -4087,7 +5327,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Catalog Chapters"
           },
           "catalog_level": {
@@ -4099,7 +5338,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Catalog Level"
           },
           "catalog_style": {
@@ -4111,7 +5349,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Catalog Style"
           },
           "chapter_depths": {
@@ -4126,7 +5363,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Chapter Depths"
           },
           "confirmed": {
@@ -4146,7 +5382,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Draft Content Hash"
           },
           "draft_preview": {
@@ -4158,7 +5393,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Draft Preview"
           },
           "draft_revision": {
@@ -4170,7 +5404,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Draft Revision"
           },
           "fail_reason": {
@@ -4182,7 +5415,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Fail Reason"
           },
           "failed": {
@@ -4224,7 +5456,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Segment Word Count"
           },
           "truncated": {
@@ -4258,7 +5489,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Word Length Mode"
           }
         },
@@ -4429,6 +5659,141 @@
         "title": "ProjectCreateRequest",
         "type": "object"
       },
+      "ProjectFactListPublic": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectFactPublic"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ProjectFactListPublic",
+        "type": "object"
+      },
+      "ProjectFactPatchRequest": {
+        "properties": {
+          "fact_value": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fact Value"
+          },
+          "source_anchor": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Anchor"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "title": "ProjectFactPatchRequest",
+        "type": "object"
+      },
+      "ProjectFactPublic": {
+        "properties": {
+          "fact_key": {
+            "title": "Fact Key",
+            "type": "string"
+          },
+          "fact_value": {
+            "title": "Fact Value",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "source_anchor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Anchor"
+          },
+          "source_file_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source File Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "fact_key",
+          "fact_value",
+          "status",
+          "scope",
+          "revision"
+        ],
+        "title": "ProjectFactPublic",
+        "type": "object"
+      },
       "ProjectKnowledgeMode": {
         "description": "项目默认知识引用策略。",
         "enum": [
@@ -4479,7 +5844,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Biz Detail"
           },
           "biz_subtype": {
@@ -4491,7 +5855,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Biz Subtype"
           },
           "biz_type": {
@@ -4643,6 +6006,49 @@
           }
         },
         "title": "ProjectUpdateRequest",
+        "type": "object"
+      },
+      "ProposalImportPublic": {
+        "properties": {
+          "chapter_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Chapter Ids",
+            "type": "array"
+          },
+          "matched": {
+            "title": "Matched",
+            "type": "integer"
+          },
+          "unmatched": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unmatched",
+            "type": "array"
+          }
+        },
+        "required": [
+          "matched"
+        ],
+        "title": "ProposalImportPublic",
+        "type": "object"
+      },
+      "ProposalImportRequest": {
+        "description": "上传已有方案 Markdown：按标题映射到目录叶子，未匹配进 pending。",
+        "properties": {
+          "content_md": {
+            "maxLength": 2000000,
+            "minLength": 1,
+            "title": "Content Md",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content_md"
+        ],
+        "title": "ProposalImportRequest",
         "type": "object"
       },
       "ProviderCreateRequest": {
@@ -5226,7 +6632,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Last Login At"
           },
           "must_change_password": {
@@ -5388,7 +6793,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Status"
           },
           "title": {
@@ -5405,7 +6809,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Updated At"
           }
         },
@@ -5437,7 +6840,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Status"
           },
           "updated_at": {
@@ -5450,7 +6852,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Updated At"
           }
         },
@@ -5493,8 +6894,7 @@
               {
                 "type": "null"
               }
-            ],
-            "default": null
+            ]
           },
           "parse_status": {
             "anyOf": [
@@ -5505,7 +6905,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Parse Status"
           },
           "plan": {
@@ -5516,8 +6915,7 @@
               {
                 "type": "null"
               }
-            ],
-            "default": null
+            ]
           },
           "project_id": {
             "title": "Project Id",
@@ -7165,9 +8563,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Login Api V1 Auth Login Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_TokenData_"
                 }
               }
             },
@@ -7198,9 +8594,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Me Api V1 Auth Me Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_UserPublic_"
                 }
               }
             },
@@ -7617,9 +9011,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Export Status Api V1 Exports  Export Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ExportPublic_"
                 }
               }
             },
@@ -7712,6 +9104,403 @@
         "summary": "Health Check",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/api/v1/images/diagram-projects": {
+      "get": {
+        "operationId": "list_diagrams_api_v1_images_diagram_projects_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Diagrams Api V1 Images Diagram Projects Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Diagrams",
+        "tags": [
+          "images"
+        ]
+      },
+      "post": {
+        "operationId": "create_diagram_api_v1_images_diagram_projects_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiagramCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Diagram Api V1 Images Diagram Projects Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Diagram",
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/api/v1/images/diagram-projects/{project_id}": {
+      "delete": {
+        "operationId": "delete_diagram_api_v1_images_diagram_projects__project_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Delete Diagram Api V1 Images Diagram Projects  Project Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Diagram",
+        "tags": [
+          "images"
+        ]
+      },
+      "get": {
+        "operationId": "get_diagram_api_v1_images_diagram_projects__project_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Diagram Api V1 Images Diagram Projects  Project Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Diagram",
+        "tags": [
+          "images"
+        ]
+      },
+      "patch": {
+        "operationId": "rename_diagram_api_v1_images_diagram_projects__project_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiagramRenameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Rename Diagram Api V1 Images Diagram Projects  Project Id  Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Rename Diagram",
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/api/v1/images/diagram-projects/{project_id}/publish": {
+      "post": {
+        "operationId": "publish_diagram_api_v1_images_diagram_projects__project_id__publish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_publish_diagram_api_v1_images_diagram_projects__project_id__publish_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Publish Diagram Api V1 Images Diagram Projects  Project Id  Publish Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Publish Diagram",
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/api/v1/images/diagram-projects/{project_id}/source": {
+      "put": {
+        "operationId": "save_diagram_source_api_v1_images_diagram_projects__project_id__source_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiagramSourceSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Save Diagram Source Api V1 Images Diagram Projects  Project Id  Source Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save Diagram Source",
+        "tags": [
+          "images"
         ]
       }
     },
@@ -8268,9 +10057,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Job Api V1 Jobs  Job Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_JobPublic_"
                 }
               }
             },
@@ -8782,9 +10569,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Projects Api V1 Projects Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_list_ProjectPublic__"
                 }
               }
             },
@@ -8818,9 +10603,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Create Project Api V1 Projects Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ProjectPublic_"
                 }
               }
             },
@@ -8914,9 +10697,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Project Api V1 Projects  Project Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ProjectPublic_"
                 }
               }
             },
@@ -9030,9 +10811,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Chapters Api V1 Projects  Project Id  Chapters Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ChapterListPublic_"
                 }
               }
             },
@@ -9173,6 +10952,63 @@
           }
         ],
         "summary": "Image Keywords",
+        "tags": [
+          "chapters"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/chapters/import-proposal": {
+      "post": {
+        "operationId": "import_proposal_markdown_api_v1_projects__project_id__chapters_import_proposal_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProposalImportPublic_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Import Proposal Markdown",
         "tags": [
           "chapters"
         ]
@@ -9325,9 +11161,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Write Chapters Api V1 Projects  Project Id  Chapters Write Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ChapterJobResponse_"
                 }
               }
             },
@@ -9442,9 +11276,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Chapter Api V1 Projects  Project Id  Chapters  Chapter Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ChapterPublic_"
                 }
               }
             },
@@ -9508,9 +11340,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Patch Chapter Api V1 Projects  Project Id  Chapters  Chapter Id  Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ChapterPublic_"
                 }
               }
             },
@@ -9535,6 +11365,68 @@
         "summary": "Patch Chapter",
         "tags": [
           "chapters"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/chapters/{chapter_id}/download": {
+      "get": {
+        "operationId": "download_chapter_api_v1_projects__project_id__chapters__chapter_id__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "chapter_id",
+            "required": true,
+            "schema": {
+              "title": "Chapter Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/DownloadFormat",
+              "default": "docx"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {},
+              "text/markdown": {}
+            },
+            "description": "下载文件"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Download Chapter",
+        "tags": [
+          "export"
         ]
       }
     },
@@ -9591,6 +11483,62 @@
           }
         ],
         "summary": "List Chapter Knowledge Evidence",
+        "tags": [
+          "chapters"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/chapters/{chapter_id}/qc": {
+      "post": {
+        "operationId": "chapter_qc_api_v1_projects__project_id__chapters__chapter_id__qc_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "chapter_id",
+            "required": true,
+            "schema": {
+              "title": "Chapter Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ChapterQcPublic_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Chapter Qc",
         "tags": [
           "chapters"
         ]
@@ -9707,9 +11655,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Start Project Export Api V1 Projects  Project Id  Export Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ExportStartResponse_"
                 }
               }
             },
@@ -9756,9 +11702,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Export Preflight Api V1 Projects  Project Id  Export Preflight Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ExportPreflightPublic_"
                 }
               }
             },
@@ -9805,9 +11749,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Export Prefs Api V1 Projects  Project Id  Export Prefs Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ExportPrefsPublic_"
                 }
               }
             },
@@ -9911,9 +11853,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Project Exports Api V1 Projects  Project Id  Exports Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ExportListPublic_"
                 }
               }
             },
@@ -9938,6 +11878,119 @@
         "summary": "List Project Exports",
         "tags": [
           "export"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/facts": {
+      "get": {
+        "operationId": "list_project_facts_api_v1_projects__project_id__facts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProjectFactListPublic_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Project Facts",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/facts/{fact_id}": {
+      "patch": {
+        "operationId": "patch_project_fact_api_v1_projects__project_id__facts__fact_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fact_id",
+            "required": true,
+            "schema": {
+              "title": "Fact Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectFactPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProjectFactPublic_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Patch Project Fact",
+        "tags": [
+          "projects"
         ]
       }
     },
@@ -10193,9 +12246,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Project Job Api V1 Projects  Project Id  Jobs  Job Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_JobPublic_"
                 }
               }
             },
@@ -10348,9 +12399,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Outline Api V1 Projects  Project Id  Outline Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_OutlineTreePublic_"
                 }
               }
             },
@@ -10405,9 +12454,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Put Outline Api V1 Projects  Project Id  Outline Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_OutlineTreePublic_"
                 }
               }
             },
@@ -10648,9 +12695,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Confirm Outline Api V1 Projects  Project Id  Outline Confirm Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_OutlineConfirmResponse_"
                 }
               }
             },
@@ -11114,6 +13159,59 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/outline/download": {
+      "get": {
+        "operationId": "download_outline_api_v1_projects__project_id__outline_download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/DownloadFormat",
+              "default": "docx"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {},
+              "text/markdown": {}
+            },
+            "description": "下载文件"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Download Outline",
+        "tags": [
+          "export"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/outline/generate": {
       "post": {
         "operationId": "generate_outline_api_v1_projects__project_id__outline_generate_post",
@@ -11143,9 +13241,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Generate Outline Api V1 Projects  Project Id  Outline Generate Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_OutlineGenerateResponse_"
                 }
               }
             },
@@ -11326,9 +13422,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Generate Outline Pipeline Api V1 Projects  Project Id  Outline Pipeline Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_OutlineGenerateResponse_"
                 }
               }
             },
@@ -11385,9 +13479,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Start Parse Api V1 Projects  Project Id  Parse Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ParseStartResponse_"
                 }
               }
             },
@@ -11434,9 +13526,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Parse Result Api V1 Projects  Project Id  Parse Result Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ParseResultPublic_"
                 }
               }
             },
@@ -11491,9 +13581,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Patch Parse Result Api V1 Projects  Project Id  Parse Result Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ParseResultPublic_"
                 }
               }
             },
@@ -11553,9 +13641,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Confirm Parse Result Api V1 Projects  Project Id  Parse Result Confirm Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ParseResultPublic_"
                 }
               }
             },
@@ -11682,9 +13768,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Parse Markdown Api V1 Projects  Project Id  Parse Result Markdown Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ParseMarkdownPublic_"
                 }
               }
             },
@@ -11795,9 +13879,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Plan Api V1 Projects  Project Id  Plan Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_PlanPublic_"
                 }
               }
             },
@@ -11852,9 +13934,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Patch Plan Api V1 Projects  Project Id  Plan Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_PlanPublic_"
                 }
               }
             },
@@ -11909,9 +13989,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Put Plan Api V1 Projects  Project Id  Plan Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_PlanPublic_"
                 }
               }
             },
@@ -11953,14 +14031,29 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PlanConfirmRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Confirm Plan Api V1 Projects  Project Id  Plan Confirm Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_PlanPublic_"
                 }
               }
             },
@@ -12017,9 +14110,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Generate Plan Api V1 Projects  Project Id  Plan Generate Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_PlanGenerateResponse_"
                 }
               }
             },
@@ -12125,9 +14216,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Sources Api V1 Projects  Project Id  Sources Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_list_SourceFilePublic__"
                 }
               }
             },
@@ -12280,9 +14369,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Writing Manifest Api V1 Projects  Project Id  Writing Manifest Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_WritingManifestPublic_"
                 }
               }
             },

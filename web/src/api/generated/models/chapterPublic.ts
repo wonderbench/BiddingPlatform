@@ -10,8 +10,10 @@ import type { KnowledgeHitRef } from './knowledgeHitRef';
 export interface ChapterPublic {
   content_chars?: number;
   content_md: string;
+  content_stale?: boolean;
   id: string;
   knowledge_hits?: KnowledgeHitRef[];
+  locked_from_proposal?: boolean;
   model_used?: string | null;
   outline_node_id: string;
   project_id: string;

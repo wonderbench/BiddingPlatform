@@ -25,6 +25,7 @@ import { useUserAvatar } from '../hooks/useUserAvatar';
 import { useAuth } from '../contexts/AuthContext';
 import { AppSiderProvider, useAppSider } from '../contexts/AppSiderContext';
 import { useThemeMode } from '../theme/ThemeProvider';
+import { P1_NAV_ENABLED } from '../config/capabilities';
 
 const { Header, Sider, Content } = Layout;
 
@@ -54,13 +55,14 @@ function AppShellInner() {
     }
     items.push({ key: '/bids', icon: <FileTextOutlined />, label: '我的标书' });
     if (role === 'admin' || role === 'worker') {
-      items.push(
-        { key: '/assets/knowledge', icon: <BookOutlined />, label: '知识库' },
-        { key: '/assets/images', icon: <PictureOutlined />, label: '图片库' },
-        // 招标讯息仍为壳：侧栏隐藏，避免成功式演示误导
-        { key: '/assets/qualifications', icon: <IdcardOutlined />, label: '企业信息' },
-        { key: '/audit', icon: <AuditOutlined />, label: '标书审核' },
-      );
+      items.push({ key: '/assets/knowledge', icon: <BookOutlined />, label: '知识库' });
+      if (P1_NAV_ENABLED) {
+        items.push(
+          { key: '/assets/images', icon: <PictureOutlined />, label: '图片库' },
+          { key: '/assets/qualifications', icon: <IdcardOutlined />, label: '企业信息' },
+          { key: '/audit', icon: <AuditOutlined />, label: '标书审核' },
+        );
+      }
     }
     return items;
   }, [role]);

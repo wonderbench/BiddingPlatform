@@ -143,6 +143,8 @@ class ChapterService:
             model_used=chapter.model_used,
             knowledge_hits=[] if summary else _parse_knowledge_hits(chapter.knowledge_hits_json),
             version=chapter.version,
+            content_stale=bool(getattr(chapter, "content_stale", False)),
+            locked_from_proposal=bool(getattr(chapter, "locked_from_proposal", False)),
             updated_at=chapter.updated_at,
         )
 

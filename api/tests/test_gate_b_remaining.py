@@ -25,7 +25,7 @@ from app.domains.outline.handlers import handle_gen_outline
 from app.domains.outline.models import OutlineNode
 from app.domains.plan.models import WritingPlan
 from app.domains.projects.enums import ProjectStep
-from app.domains.projects.models import Project, ProjectStepEvent
+from app.domains.projects.models import Project, ProjectRevisionSnapshot, ProjectStepEvent
 from app.integrations.llm import openai_compat
 from app.integrations.llm.base import LlmResult, LlmUsage
 from app.integrations.llm.credentials import ResolvedLlm
@@ -200,6 +200,7 @@ def test_rollback_outline_to_plan_clears_tree(client: TestClient) -> None:
     body = resp.json()["data"]
     assert body["cleared_outline"] is True
     assert body["cleared_plan"] is False
+    assert body.get("snapshot_id")
 
     session = factory()
     try:
@@ -211,6 +212,15 @@ def test_rollback_outline_to_plan_clears_tree(client: TestClient) -> None:
         plan = session.get(WritingPlan, pid)
         assert plan is not None
         assert "正式规划" in plan.content_md
+        snaps = list(
+            session.scalars(
+                select(ProjectRevisionSnapshot).where(ProjectRevisionSnapshot.project_id == pid)
+            )
+        )
+        assert len(snaps) == 1
+        payload = json.loads(snaps[0].payload_json)
+        assert any(n.get("title") for n in payload["outline_nodes"])
+        assert any((c.get("content_md") or "").strip() for c in payload["chapters"])
     finally:
         session.close()
 

@@ -7,11 +7,13 @@ from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_SECRET = "dev-only-change-me-bidding-platform-32b"
+_REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        # README 约定 .env 位于仓库根目录；从模块路径解析，避免 cd api 后丢失配置。
+        env_file=_REPOSITORY_ROOT / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -27,8 +29,8 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JOB_LEASE_SECONDS: int = 300
     JOB_MAX_ATTEMPTS: int = 3
-    # 同机并行认领线程数（租约互斥）；SQLite WAL 下建议 1–4
-    JOB_WORKER_PROCESSES: int = 2
+    # 同机并行认领线程数（租约互斥）；架构基线为单可信 Worker
+    JOB_WORKER_PROCESSES: int = 1
     JOB_WORKER_IDLE_SLEEP_SEC: float = 0.2
     # Job 内 LLM HTTP 并行度（directions / write_chapters 等；落库仍在主线程）
     # 兼容旧环境变量 DIRECTIONS_LLM_PARALLELISM

@@ -5,26 +5,13 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
-import pytest
-
 from app.domains.parse.evidence_pack import bootstrap_facts_from_text, collect_evidence_regions
 from app.domains.parse.structure import extract_structure_from_markdown
-
-_SAMPLE = (
-    Path(__file__).resolve().parents[2]
-    / "data"
-    / "files"
-    / "projects"
-    / "597f9155-11cd-4be9-8252-1369796c358f"
-    / "parse_mineru_d1665b1b.md"
-)
+from tests.fixtures.samples import SUPERVISION_XJ_MD
 
 
-@pytest.mark.skipif(not _SAMPLE.is_file(), reason="无本机监理样例 MD")
 def test_sample_evidence_pack_hard_facts() -> None:
-    text = _SAMPLE.read_text(encoding="utf-8")
+    text = SUPERVISION_XJ_MD
     keys = {r["key"] for r in collect_evidence_regions(text)}
     assert "procurement" in keys
     assert "cover" in keys
@@ -37,9 +24,8 @@ def test_sample_evidence_pack_hard_facts() -> None:
     assert facts["duration"] and "12" in facts["duration"]
 
 
-@pytest.mark.skipif(not _SAMPLE.is_file(), reason="无本机监理样例 MD")
 def test_supervision_subtype_not_combo_from_buyer_name() -> None:
     """采购人含「监测」不得把监理服务升为组合。"""
-    ov = extract_structure_from_markdown(_SAMPLE.read_text(encoding="utf-8"))["overview"]
+    ov = extract_structure_from_markdown(SUPERVISION_XJ_MD)["overview"]
     assert ov["detected_biz_type"] == "监理检测"
     assert ov["detected_biz_subtype"] == "监理"

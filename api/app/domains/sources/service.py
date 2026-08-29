@@ -47,7 +47,7 @@ class SourceService:
         try:
             source_kind = SourceKind(kind)
         except ValueError as exc:
-            raise SourceUploadError("kind 须为 original / md / attach") from exc
+            raise SourceUploadError("kind 须为 original / md / attach / addendum") from exc
 
         if size <= 0:
             raise SourceUploadError("文件内容为空")
@@ -125,6 +125,8 @@ class SourceService:
             raise SourceUploadError("Markdown 仅支持 .md / .markdown / .txt")
         if kind == SourceKind.ATTACH and ext not in ALLOWED_ATTACH_EXT:
             raise SourceUploadError("附件类型不支持")
+        if kind == SourceKind.ADDENDUM and ext not in (ALLOWED_ORIGINAL_EXT | ALLOWED_MD_EXT):
+            raise SourceUploadError("补遗仅支持 PDF / DOC / DOCX / Markdown")
 
     @staticmethod
     def _safe_filename(name: str) -> str:

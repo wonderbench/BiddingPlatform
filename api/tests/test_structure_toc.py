@@ -2,17 +2,8 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
-import pytest
-
 from app.domains.parse.structure import extract_structure_from_markdown
-
-# api/tests → 仓库根
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_REAL_MD_CANDIDATES = list(
-    (_REPO_ROOT / "data" / "files" / "projects").glob("*/parse_mineru_*.md")
-)
+from tests.fixtures.samples import TOC_MD
 
 
 def test_prefers_native_toc_and_strips_bold() -> None:
@@ -81,10 +72,8 @@ def test_atx_near_duplicate_toc_normalized() -> None:
     assert not any("第__标段" in t or "第_标段" in t for t in toc)
 
 
-@pytest.mark.skipif(not _REAL_MD_CANDIDATES, reason="无本地 MinerU 落盘样例")
 def test_real_mineru_md_toc_reasonable() -> None:
-    text = _REAL_MD_CANDIDATES[0].read_text(encoding="utf-8", errors="replace")
-    result = extract_structure_from_markdown(text, _REAL_MD_CANDIDATES[0].name)
+    result = extract_structure_from_markdown(TOC_MD, "sample.md")
     toc = result["overview"]["toc"]
     assert 3 <= len(toc) <= 40
     assert any("章" in t for t in toc)

@@ -32,6 +32,8 @@ import {
 } from '../../api/client';
 import { PAGE_WORDS } from '../../components/LengthPresetModal';
 import { ModelSelect } from '../../components/ModelSelect';
+import { WritingDownloadMenu } from '../../components/WritingDownloadMenu';
+import { ImportProposalButton } from './write/ImportProposalButton';
 import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 import {
   collectLeafIds,
@@ -862,6 +864,11 @@ export function WritingWritePage() {
               </Button>
             ) : (
               <Space>
+                <ImportProposalButton
+                  projectId={id}
+                  disabled={writing || stopping}
+                  onImported={() => void load()}
+                />
                 <ModelSelect
                   providers={providers}
                   value={modelRef}
@@ -948,6 +955,11 @@ export function WritingWritePage() {
               <Button size="small" icon={<CopyOutlined />} onClick={() => void onCopyOutline()}>
                 复制目录
               </Button>
+              <WritingDownloadMenu
+                projectId={id}
+                chapterId={drawerChapter?.id}
+                kind="chapter"
+              />
               <Button
                 size="small"
                 icon={<DeleteOutlined />}

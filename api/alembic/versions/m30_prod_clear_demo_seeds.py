@@ -2,6 +2,9 @@
 
 不改 m8/m19 历史；生产 upgrade 后库中不再残留 DEMO_SEED_USERNAMES。
 开发环境由启动路径 ensure_demo_seed_users 按需回种。
+
+删除前校验 password_hash 仍为演示种子哈希：同名已改密账号视为业务用户，不删。
+已执行过旧版 m30 的环境不会重跑本文件；须核对照备份。
 """
 
 from __future__ import annotations
@@ -27,6 +30,23 @@ _DEMO_USERNAMES: tuple[str, ...] = (
     "toubiao4",
     "toubiao5",
 )
+# 演示种子口令 123456 的 bcrypt；仅删除仍使用该哈希的同名账号，避免误删已改密的真实用户
+_DEMO_SEED_PASSWORD_HASH = "$2b$12$tEoiViRF0BTMKd5kZRb/deUGo/.xAeaoFCYiuxZ..tgGJdYLCUpki"
+
+
+def collect_demo_seed_user_ids(conn) -> tuple[list[str], list[str]]:
+    """返回 (仍为演示口令的用户 id, 同名已改密用户名)。"""
+    placeholders = ", ".join(f":u{i}" for i in range(len(_DEMO_USERNAMES)))
+    params = {f"u{i}": n for i, n in enumerate(_DEMO_USERNAMES)}
+    rows = conn.execute(
+        sa.text(
+            f"SELECT id, username, password_hash FROM users WHERE username IN ({placeholders})"
+        ),
+        params,
+    ).fetchall()
+    demo_ids = [str(r[0]) for r in rows if str(r[2] or "") == _DEMO_SEED_PASSWORD_HASH]
+    skipped = [str(r[1]) for r in rows if str(r[2] or "") != _DEMO_SEED_PASSWORD_HASH]
+    return demo_ids, skipped
 
 
 def upgrade() -> None:
@@ -34,16 +54,11 @@ def upgrade() -> None:
     # 迁移连接默认未必开 FK；开启后 CASCADE/SET NULL 才能随用户删除生效
     conn.execute(sa.text("PRAGMA foreign_keys=ON"))
 
-    placeholders = ", ".join(f":u{i}" for i in range(len(_DEMO_USERNAMES)))
-    params = {f"u{i}": n for i, n in enumerate(_DEMO_USERNAMES)}
-    rows = conn.execute(
-        sa.text(f"SELECT id, username FROM users WHERE username IN ({placeholders})"),
-        params,
-    ).fetchall()
-    if not rows:
+    ids, skipped = collect_demo_seed_user_ids(conn)
+    if skipped:
+        print(f"m30 skip non-demo usernames: {', '.join(skipped)}")
+    if not ids:
         return
-
-    ids = [str(r[0]) for r in rows]
     id_ph = ", ".join(f":id{i}" for i in range(len(ids)))
     id_params = {f"id{i}": uid for i, uid in enumerate(ids)}
 

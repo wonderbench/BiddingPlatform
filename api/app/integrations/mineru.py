@@ -5,8 +5,8 @@
 
 from __future__ import annotations
 
-import io
 import logging
+import tempfile
 import time
 import zipfile
 from pathlib import Path
@@ -27,6 +27,8 @@ DEFAULT_POLL_TIMEOUT_SEC = 600.0
 DEFAULT_REQUEST_TIMEOUT_SEC = 120.0
 # 结果 Zip 上限，防止异常大包占满内存
 MAX_RESULT_ZIP_BYTES = 200 * 1024 * 1024
+# 解压后 Markdown 上限
+MAX_MD_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
 # 瞬时网络错误有限重试
 _HTTP_RETRY_MAX = 3
 _HTTP_RETRY_BACKOFF_SEC = 1.5
@@ -96,14 +98,8 @@ def _pick_extract_result(
     return results[0]
 
 
-def _markdown_from_zip(zip_bytes: bytes) -> str:
-    """从 MinerU 结果 Zip 中读取 full.md（可能在子目录）。"""
-    if len(zip_bytes) > MAX_RESULT_ZIP_BYTES:
-        raise MineruError(
-            f"MinerU 结果包过大（>{MAX_RESULT_ZIP_BYTES // (1024 * 1024)}MB），已拒绝下载解压。"
-            "请改用 Markdown 上传或手动补录。"
-        )
-    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+def _markdown_from_zip_file(zip_path: Path) -> str:
+    with zipfile.ZipFile(zip_path) as zf:
         for name in zf.namelist():
             norm = Path(name)
             if norm.is_absolute() or ".." in norm.parts:
@@ -122,11 +118,34 @@ def _markdown_from_zip(zip_bytes: bytes) -> str:
             )
         candidates.sort(key=lambda p: (p.count("/"), len(p)))
         chosen = candidates[0]
+        info = zf.getinfo(chosen)
+        if info.file_size > MAX_MD_UNCOMPRESSED_BYTES:
+            raise MineruError(
+                f"MinerU Markdown 过大（>{MAX_MD_UNCOMPRESSED_BYTES // (1024 * 1024)}MB），已拒绝解压。"
+                "请改用 Markdown 上传或手动补录。"
+            )
         raw = zf.read(chosen)
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
         return raw.decode("utf-8", errors="replace")
+
+
+def _markdown_from_zip(zip_bytes: bytes) -> str:
+    """从 MinerU 结果 Zip 中读取 full.md（可能在子目录）。"""
+    if len(zip_bytes) > MAX_RESULT_ZIP_BYTES:
+        raise MineruError(
+            f"MinerU 结果包过大（>{MAX_RESULT_ZIP_BYTES // (1024 * 1024)}MB），已拒绝下载解压。"
+            "请改用 Markdown 上传或手动补录。"
+        )
+    handle = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
+    path = Path(handle.name)
+    try:
+        handle.write(zip_bytes)
+        handle.close()
+        return _markdown_from_zip_file(path)
+    finally:
+        path.unlink(missing_ok=True)
 
 
 async def test_mineru_token(token: str, timeout_sec: float = 10.0) -> tuple[bool, str, int | None]:
@@ -224,13 +243,14 @@ def parse_document_to_markdown(
             if not upload_url:
                 raise MineruError("MinerU 上传链接为空，无法上传文件。")
 
-            # 2) PUT 原件到 OSS 签名 URL（自动触发解析）
-            file_bytes = file_path.read_bytes()
-            upload_resp = client.put(
-                upload_url,
-                content=file_bytes,
-                headers={"Content-Length": str(len(file_bytes))},
-            )
+            # 2) PUT 原件到 OSS 签名 URL（流式上传，避免整文件进内存）
+            file_size = file_path.stat().st_size
+            with file_path.open("rb") as fh:
+                upload_resp = client.put(
+                    upload_url,
+                    content=fh,
+                    headers={"Content-Length": str(file_size)},
+                )
             if upload_resp.status_code >= 400:
                 raise MineruError(
                     f"MinerU 文件上传失败（HTTP {upload_resp.status_code}）。"
@@ -292,35 +312,61 @@ def parse_document_to_markdown(
                     "请稍后重试，或改用 Markdown 上传 / 手动补录。"
                 )
 
-            # 4) 下载 Zip 并提取 Markdown（有限重试 + 大小上限）
-            zip_resp: httpx.Response | None = None
+            # 4) 流式下载 Zip 到临时文件再解压（有限重试 + 大小上限）
+            zip_path: Path | None = None
             last_http_err: Exception | None = None
             for attempt in range(_HTTP_RETRY_MAX):
+                handle = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
+                zip_path = Path(handle.name)
+                handle.close()
                 try:
-                    zip_resp = client.get(full_zip_url)
+                    written = 0
+                    with client.stream("GET", full_zip_url) as zip_resp:
+                        if zip_resp.status_code >= 400:
+                            raise MineruError(
+                                f"MinerU 结果下载失败（HTTP {zip_resp.status_code}）。"
+                            )
+                        content_len = zip_resp.headers.get("content-length")
+                        if (
+                            content_len
+                            and content_len.isdigit()
+                            and int(content_len) > MAX_RESULT_ZIP_BYTES
+                        ):
+                            raise MineruError(
+                                f"MinerU 结果包过大（Content-Length>{MAX_RESULT_ZIP_BYTES // (1024 * 1024)}MB），已拒绝。"
+                                "请改用 Markdown 上传或手动补录。"
+                            )
+                        with zip_path.open("wb") as out:
+                            for chunk in zip_resp.iter_bytes(1024 * 1024):
+                                written += len(chunk)
+                                if written > MAX_RESULT_ZIP_BYTES:
+                                    raise MineruError(
+                                        f"MinerU 结果包过大（>{MAX_RESULT_ZIP_BYTES // (1024 * 1024)}MB），已拒绝。"
+                                        "请改用 Markdown 上传或手动补录。"
+                                    )
+                                out.write(chunk)
                     last_http_err = None
-                    break
+                    try:
+                        return _markdown_from_zip_file(zip_path)
+                    finally:
+                        zip_path.unlink(missing_ok=True)
+                        zip_path = None
+                except MineruError:
+                    if zip_path is not None:
+                        zip_path.unlink(missing_ok=True)
+                    raise
                 except httpx.HTTPError as exc:
                     last_http_err = exc
+                    if zip_path is not None:
+                        zip_path.unlink(missing_ok=True)
+                        zip_path = None
                     if attempt + 1 >= _HTTP_RETRY_MAX:
                         break
                     time.sleep(_HTTP_RETRY_BACKOFF_SEC * (attempt + 1))
-            if zip_resp is None:
-                raise MineruError(
-                    f"MinerU 结果下载网络错误（{describe_connect_error(last_http_err) if last_http_err else 'unknown'}）。"
-                    "可改用 Markdown 上传或手动补录。"
-                ) from last_http_err
-            if zip_resp.status_code >= 400:
-                raise MineruError(
-                    f"MinerU 结果下载失败（HTTP {zip_resp.status_code}）。"
-                )
-            content_len = zip_resp.headers.get("content-length")
-            if content_len and content_len.isdigit() and int(content_len) > MAX_RESULT_ZIP_BYTES:
-                raise MineruError(
-                    f"MinerU 结果包过大（Content-Length>{MAX_RESULT_ZIP_BYTES // (1024 * 1024)}MB），已拒绝。"
-                    "请改用 Markdown 上传或手动补录。"
-                )
-            return _markdown_from_zip(zip_resp.content)
+            raise MineruError(
+                f"MinerU 结果下载网络错误（{describe_connect_error(last_http_err) if last_http_err else 'unknown'}）。"
+                "可改用 Markdown 上传或手动补录。"
+            ) from last_http_err
 
     except MineruError:
         raise

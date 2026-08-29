@@ -4,15 +4,23 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
-from app.core.response import success
+from app.core.response import ApiResponse, success
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
+from app.domains.chapters.proposal import import_proposal
+from app.domains.chapters.qc import run_chapter_qc
 from app.domains.chapters.schemas import (
     ChapterBatchPatchRequest,
+    ChapterJobResponse,
+    ChapterListPublic,
     ChapterPatchRequest,
+    ChapterPublic,
+    ChapterQcPublic,
     ChapterRewriteRequest,
     ChapterWriteRequest,
     ImageKeywordsRequest,
+    ProposalImportPublic,
+    ProposalImportRequest,
     TextTransformRequest,
     TerminologyCheckRequest,
     WriteAssistRequest,
@@ -22,7 +30,7 @@ from app.domains.chapters.service import ChapterService
 router = APIRouter(prefix="/projects", tags=["chapters"])
 
 
-@router.get("/{project_id}/chapters")
+@router.get("/{project_id}/chapters", response_model=ApiResponse[ChapterListPublic])
 def list_chapters(
     project_id: str,
     summary: bool = False,
@@ -44,7 +52,7 @@ def patch_chapters_batch(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.patch("/{project_id}/chapters/{chapter_id}")
+@router.patch("/{project_id}/chapters/{chapter_id}", response_model=ApiResponse[ChapterPublic])
 def patch_chapter(
     project_id: str,
     chapter_id: str,
@@ -56,7 +64,7 @@ def patch_chapter(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/{project_id}/chapters/{chapter_id}")
+@router.get("/{project_id}/chapters/{chapter_id}", response_model=ApiResponse[ChapterPublic])
 def get_chapter(
     project_id: str,
     chapter_id: str,
@@ -89,7 +97,7 @@ def terminology_check(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/{project_id}/chapters/write")
+@router.post("/{project_id}/chapters/write", response_model=ApiResponse[ChapterJobResponse])
 def write_chapters(
     project_id: str,
     payload: ChapterWriteRequest,
@@ -97,6 +105,20 @@ def write_chapters(
     db: Session = Depends(get_db),
 ) -> dict:
     data = ChapterService(db).start_write(user, project_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post(
+    "/{project_id}/chapters/import-proposal",
+    response_model=ApiResponse[ProposalImportPublic],
+)
+def import_proposal_markdown(
+    project_id: str,
+    payload: ProposalImportRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = import_proposal(db, user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
 
 
@@ -151,4 +173,18 @@ def confirm_write(
     db: Session = Depends(get_db),
 ) -> dict:
     data = ChapterService(db).confirm_write(user, project_id)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post(
+    "/{project_id}/chapters/{chapter_id}/qc",
+    response_model=ApiResponse[ChapterQcPublic],
+)
+def chapter_qc(
+    project_id: str,
+    chapter_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = run_chapter_qc(db, user, project_id, chapter_id)
     return success(data=data.model_dump(mode="json"))

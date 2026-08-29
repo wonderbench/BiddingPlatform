@@ -20,11 +20,13 @@ from app.domains.plan.errors import (
     PlanGenerateError,
     PlanNotFoundError,
     PlanNotReadyError,
+    PlanValidationError,
     PlanVersionConflictError,
 )
 from app.domains.plan.models import WritingPlan
 from app.domains.plan.repository import PlanRepository
 from app.domains.plan.schemas import (
+    PlanConfirmRequest,
     PlanGenerateRequest,
     PlanGenerateResponse,
     PlanPublic,
@@ -272,7 +274,10 @@ class PlanService:
         meta.pop("draft_content_hash", None)
         meta.pop("draft_revision", None)
         meta["failed"] = False
-        meta["plan_validation_ok"] = True
+        from app.domains.plan.validators import validate_plan_markdown
+
+        validation = validate_plan_markdown(content, require_length=False)
+        meta["plan_validation_ok"] = validation.ok
         if payload.catalog_style:
             meta["catalog_style"] = payload.catalog_style
         if payload.catalog_level is not None:
@@ -330,7 +335,12 @@ class PlanService:
         self._db.commit()
         return self._to_public(saved)
 
-    def confirm_plan(self, user: User, project_id: str) -> PlanPublic:
+    def confirm_plan(
+        self,
+        user: User,
+        project_id: str,
+        payload: PlanConfirmRequest | None = None,
+    ) -> PlanPublic:
         project = assert_project_access(self._db, user, project_id, write=True)
         row = self._plans.get(project_id)
         if row is None:
@@ -346,11 +356,33 @@ class PlanService:
         if bool(meta.get("failed")) or bool(meta.get("unpublished_draft")):
             raise PlanNotReadyError("规划未完整发布，请编辑保存后再确认")
 
+        from app.domains.plan.validators import validate_plan_markdown
+
+        validation = validate_plan_markdown(content, require_length=False)
+        override = bool(payload and payload.acknowledge_plan_override)
+        if not validation.ok and not override:
+            raise PlanValidationError(
+                "规划结构不完整：" + "；".join(validation.errors[:3])
+            )
+        meta["plan_validation_ok"] = validation.ok
+        if override and not validation.ok:
+            meta["plan_override"] = True
+            record_activity(
+                self._db,
+                action="plan.confirm_override",
+                summary="人工覆盖规划结构校验",
+                actor_user_id=user.id,
+                actor_username=user.username,
+                resource_type="writing_plan",
+                resource_id=project_id,
+                project_id=project_id,
+                detail={"errors": list(validation.errors[:5])},
+            )
+        row.meta_json = json.dumps(meta, ensure_ascii=False)
+
         row.confirmed = True
         project.current_step = advance_project_step(project.current_step, ProjectStep.OUTLINE)
         self._db.commit()
-        from app.domains.admin.logging import record_activity
-
         record_activity(
             self._db,
             action="plan.confirm",

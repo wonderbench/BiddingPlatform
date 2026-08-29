@@ -14,6 +14,7 @@ import { Alert, App, Button, Collapse, Dropdown, Input, Space, Spin, Splitter, T
 import type { DataNode, TreeProps } from 'antd/es/tree';
 import { DirectionEditModal } from '../../components/DirectionEditModal';
 import { DirectionsBatchEditModal } from '../../components/DirectionsBatchEditModal';
+import { WritingDownloadMenu } from '../../components/WritingDownloadMenu';
 import {
   LengthPresetModal,
   DEFAULT_SEGMENT_WORDS,
@@ -445,8 +446,8 @@ export function WritingOutlinePage() {
       setOutlineRevision(data.revision ?? 1);
       setEmpty(data.nodes.length === 0);
     } catch (err) {
+      setTree([]);
       if (err instanceof ApiError && err.status === 404) {
-        setTree([]);
         setEmpty(true);
       } else {
         const msg = err instanceof ApiError ? err.message : '加载失败';
@@ -496,6 +497,9 @@ export function WritingOutlinePage() {
 
 
   useEffect(() => {
+    setTree([]);
+    setDirections([]);
+    setEmpty(true);
     void (async () => {
       await Promise.all([loadOutline(), loadDirections(), loadParseContext()]);
       if (!id) return;
@@ -1435,6 +1439,10 @@ export function WritingOutlinePage() {
                       >
                         复制目录
                       </Button>
+                      <WritingDownloadMenu
+                        projectId={id}
+                        disabled={generating || displayTree.length === 0}
+                      />
                       <Button
                         size="small"
                         danger

@@ -9,18 +9,22 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.db import get_db
-from app.core.response import success
+from app.core.response import ApiResponse, success
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
 from app.domains.parse.schemas import (
     FormatExistingTocRequest,
     ParseConfirmRequest,
+    ParseMarkdownPublic,
     ParseReExtractRequest,
     ParseResultPatchRequest,
+    ParseResultPublic,
     ParseStartRequest,
+    ParseStartResponse,
 )
 from app.domains.parse.service import ParseService
 from app.domains.sources.errors import SourceUploadError
+from app.domains.sources.schemas import SourceFilePublic
 from app.domains.sources.service import MAX_UPLOAD_BYTES, SourceService
 
 router = APIRouter(prefix="/projects", tags=["parse"])
@@ -28,7 +32,7 @@ router = APIRouter(prefix="/projects", tags=["parse"])
 _UPLOAD_CHUNK_BYTES = 1024 * 1024
 
 
-@router.get("/{project_id}/sources")
+@router.get("/{project_id}/sources", response_model=ApiResponse[list[SourceFilePublic]])
 def list_sources(
     project_id: str,
     user: User = Depends(get_current_user),
@@ -92,7 +96,7 @@ async def upload_source(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/{project_id}/parse")
+@router.post("/{project_id}/parse", response_model=ApiResponse[ParseStartResponse])
 def start_parse(
     project_id: str,
     payload: ParseStartRequest,
@@ -133,7 +137,7 @@ def format_existing_toc(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/{project_id}/parse-result")
+@router.get("/{project_id}/parse-result", response_model=ApiResponse[ParseResultPublic])
 def get_parse_result(
     project_id: str,
     user: User = Depends(get_current_user),
@@ -143,7 +147,7 @@ def get_parse_result(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/{project_id}/parse-result/markdown")
+@router.get("/{project_id}/parse-result/markdown", response_model=ApiResponse[ParseMarkdownPublic])
 def get_parse_markdown(
     project_id: str,
     cursor: int = 0,
@@ -157,7 +161,7 @@ def get_parse_markdown(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.patch("/{project_id}/parse-result")
+@router.patch("/{project_id}/parse-result", response_model=ApiResponse[ParseResultPublic])
 def patch_parse_result(
     project_id: str,
     payload: ParseResultPatchRequest,
@@ -168,7 +172,7 @@ def patch_parse_result(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/{project_id}/parse-result/confirm")
+@router.post("/{project_id}/parse-result/confirm", response_model=ApiResponse[ParseResultPublic])
 def confirm_parse_result(
     project_id: str,
     payload: ParseConfirmRequest = ParseConfirmRequest(),

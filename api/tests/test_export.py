@@ -5,6 +5,7 @@ from app.domains.jobs.fencing import ExecutionClaim
 
 import zipfile
 from collections.abc import Generator
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -92,8 +93,21 @@ def test_export_docx_handler_writes_nonempty_docx(client: TestClient) -> None:
 
     status = client.get(f"/api/v1/exports/{export_id}", headers=headers)
     assert status.status_code == 200
-    assert status.json()["data"]["status"] == "succeeded"
-    assert status.json()["data"]["download_ready"] is True
+    public = status.json()["data"]
+    assert public["status"] == "succeeded"
+    assert public["download_ready"] is True
+    assert "path" not in public
+
+    session = _db_session()
+    try:
+        from app.domains.export.models import Export
+
+        row = session.get(Export, export_id)
+        assert row is not None
+        assert row.path == f"{project_id}/exports/{export_id}.docx"
+        assert not Path(row.path).is_absolute()
+    finally:
+        session.close()
 
     download = client.get(f"/api/v1/exports/{export_id}/download", headers=headers)
     assert download.status_code == 200
@@ -101,6 +115,63 @@ def test_export_docx_handler_writes_nonempty_docx(client: TestClient) -> None:
         download.headers.get("content-type", "")
         == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     )
+    from docx import Document
+
+    doc = Document(BytesIO(download.content))
+    assert doc.sections, "应有节/页设置"
+    section = doc.sections[0]
+    assert section.page_width is not None
+    texts = [p.text for p in doc.paragraphs if p.text.strip()]
+    assert texts, "应有段落文本"
+    assert any("第一节正文" in t or "第二段" in t for t in texts)
+    with zipfile.ZipFile(BytesIO(download.content)) as zf:
+        document_xml = zf.read("word/document.xml")
+    assert b"w:sectPr" in document_xml
+    assert b"w:spacing" in document_xml or b"w:rFonts" in document_xml
+
+
+def test_outline_and_chapter_downloads_support_markdown_and_docx(client: TestClient) -> None:
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    project_id, _parent_id, _leaf_id = _seed_outline_leaves(client, headers)
+    chapters = client.get(f"/api/v1/projects/{project_id}/chapters", headers=headers)
+    chapter_id = chapters.json()["data"]["chapters"][0]["id"]
+    client.patch(
+        f"/api/v1/projects/{project_id}/chapters/{chapter_id}",
+        headers=headers,
+        json={"content_md": "章节下载正文。", "expected_version": 1},
+    )
+
+    outline_md = client.get(
+        f"/api/v1/projects/{project_id}/outline/download?format=md", headers=headers
+    )
+    assert outline_md.status_code == 200
+    assert outline_md.headers["content-type"].startswith("text/markdown")
+    assert "第一章" in outline_md.text
+    assert "filename*=" in outline_md.headers["content-disposition"]
+
+    outline_docx = client.get(
+        f"/api/v1/projects/{project_id}/outline/download?format=docx", headers=headers
+    )
+    assert outline_docx.status_code == 200
+    with zipfile.ZipFile(BytesIO(outline_docx.content)) as archive:
+        assert "word/document.xml" in archive.namelist()
+        assert "第一章" in archive.read("word/document.xml").decode("utf-8")
+
+    chapter_md = client.get(
+        f"/api/v1/projects/{project_id}/chapters/{chapter_id}/download?format=md",
+        headers=headers,
+    )
+    assert chapter_md.status_code == 200
+    assert "章节下载正文。" in chapter_md.text
+
+    chapter_docx = client.get(
+        f"/api/v1/projects/{project_id}/chapters/{chapter_id}/download?format=docx",
+        headers=headers,
+    )
+    assert chapter_docx.status_code == 200
+    with zipfile.ZipFile(BytesIO(chapter_docx.content)) as archive:
+        assert "word/document.xml" in archive.namelist()
+        assert "章节下载正文。" in archive.read("word/document.xml").decode("utf-8")
 
 
 def test_export_options_prefs_list_and_preflight(client: TestClient) -> None:
@@ -284,7 +355,7 @@ def test_export_split_by_l1_creates_multiple_rows(client: TestClient) -> None:
         headers=headers,
         json={"content_md": "规划摘要", "expected_revision": 1},
     )
-    client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={})
+    client.post(f"/api/v1/projects/{project_id}/plan/confirm", headers=headers, json={"acknowledge_plan_override": True})
 
     outline = client.put(
         f"/api/v1/projects/{project_id}/outline",

@@ -33,3 +33,10 @@ class PlanDraftNotEditableError(AppError):
 
     def __init__(self, message: str = "当前为失败草稿原文，请先编辑后再保存") -> None:
         super().__init__(message=message, code=40944, http_status=409)
+
+
+class PlanValidationError(AppError):
+    """正式规划未通过结构校验，且未提供人工覆盖。"""
+
+    def __init__(self, message: str = "规划结构不完整，请补充后确认或显式覆盖") -> None:
+        super().__init__(message=message, code=40051, http_status=400)

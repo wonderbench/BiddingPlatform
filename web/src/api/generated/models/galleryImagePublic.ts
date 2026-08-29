@@ -7,11 +7,13 @@
 
 export interface GalleryImagePublic {
   category: string | null;
+  content_version: number;
   created_at: string;
   gallery_id: string;
   id: string;
   name: string;
   size: number;
   status: string;
+  updated_at: string;
   url: string;
 }

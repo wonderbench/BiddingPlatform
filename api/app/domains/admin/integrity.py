@@ -10,10 +10,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.files import FilePathEscapeError, resolve_stored_path
 from app.domains.export.models import Export
 from app.domains.knowledge.models import KnowledgeItem
 from app.domains.parse.models import ParseResult
 from app.domains.sources.models import SourceFile
+from app.domains.images.models import DiagramProject, GalleryImage
 
 logger = logging.getLogger(__name__)
 
@@ -40,10 +42,11 @@ class IntegrityReport:
 
 
 def _resolve(files_root: Path, raw: str) -> Path:
-    p = Path(raw)
-    if p.is_absolute():
-        return p
-    return files_root / p
+    try:
+        return resolve_stored_path(files_root, raw)
+    except FilePathEscapeError:
+        # 越界路径视为缺失，进入完整性报告而非按任意绝对路径读取
+        return files_root / "__escaped__"
 
 
 def scan_storage_integrity(db: Session, *, files_root: Path | None = None) -> IntegrityReport:
@@ -109,6 +112,34 @@ def scan_storage_integrity(db: Session, *, files_root: Path | None = None) -> In
                         path=str(path),
                     )
                 )
+
+    for row in db.scalars(select(GalleryImage)).all():
+        checked += 1
+        path = _resolve(root, row.path)
+        if not path.is_file():
+            missing.append(
+                MissingFileIssue(
+                    kind="gallery_image",
+                    record_id=row.id,
+                    project_id=None,
+                    path=str(path),
+                )
+            )
+
+    for row in db.scalars(select(DiagramProject)).all():
+        if not row.source_path:
+            continue
+        checked += 1
+        path = _resolve(root, row.source_path)
+        if not path.is_file():
+            missing.append(
+                MissingFileIssue(
+                    kind="diagram_source",
+                    record_id=row.id,
+                    project_id=None,
+                    path=str(path),
+                )
+            )
 
     return IntegrityReport(checked=checked, missing=missing)
 

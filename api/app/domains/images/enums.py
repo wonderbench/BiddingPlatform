@@ -13,3 +13,14 @@ class GalleryScope(StrEnum):
 
     USER = "user"
     SYSTEM = "system"
+
+
+class DiagramStatus(StrEnum):
+    DRAFT = "draft"
+    PUBLISHED = "published"
+    MODIFIED = "modified"
+
+
+class DiagramIdempotencyStatus(StrEnum):
+    PENDING = "pending"
+    SUCCEEDED = "succeeded"

@@ -19,6 +19,7 @@ export interface ParseResultPatchRequest {
   markdown_text?: string | null;
   overview?: ParseResultPatchRequestOverview;
   quality?: ParseResultPatchRequestQuality;
+  relock_lot?: boolean;
   scores?: ParseResultPatchRequestScores;
   veto?: ParseResultPatchRequestVeto;
 }

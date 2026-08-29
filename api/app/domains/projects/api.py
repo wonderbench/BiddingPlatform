@@ -4,17 +4,27 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
-from app.core.response import success
+from app.core.response import ApiResponse, success
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
 from app.domains.knowledge.policy import KnowledgePolicyService
 from app.domains.knowledge.schemas import ProjectKnowledgePolicy
-from app.domains.projects.schemas import ProjectCreateRequest, ProjectUpdateRequest
+from app.domains.projects.facts_service import ProjectFactService
+from app.domains.projects.schemas import (
+    ProjectCreateRequest,
+    ProjectFactListPublic,
+    ProjectFactPatchRequest,
+    ProjectFactPublic,
+    ProjectPublic,
+    ProjectUpdateRequest,
+    WritingManifestPublic,
+)
 from app.domains.projects.service import ProjectService
 from app.domains.projects.rollback import ProjectRollbackService
 from app.domains.projects.schemas import ProjectRollbackRequest
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.repository import JobRepository
+from app.domains.jobs.schemas import JobPublic
 from app.domains.jobs.service import JobService
 from app.domains.outline.constants import OUTLINE_MUTATING_JOB_TYPES
 from app.domains.projects.access import assert_project_access
@@ -24,7 +34,7 @@ from app.domains.auth.schemas import IntegrationTokenCreateRequest
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-@router.get("")
+@router.get("", response_model=ApiResponse[list[ProjectPublic]])
 def list_projects(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -33,7 +43,7 @@ def list_projects(
     return success(data=[item.model_dump(mode="json") for item in items])
 
 
-@router.post("")
+@router.post("", response_model=ApiResponse[ProjectPublic])
 def create_project(
     payload: ProjectCreateRequest,
     user: User = Depends(get_current_user),
@@ -43,7 +53,7 @@ def create_project(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/{project_id}")
+@router.get("/{project_id}", response_model=ApiResponse[ProjectPublic])
 def get_project(
     project_id: str,
     user: User = Depends(get_current_user),
@@ -53,7 +63,7 @@ def get_project(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/{project_id}/writing-manifest")
+@router.get("/{project_id}/writing-manifest", response_model=ApiResponse[WritingManifestPublic])
 def get_writing_manifest(
     project_id: str,
     user: User = Depends(get_current_user),
@@ -151,7 +161,7 @@ def list_project_jobs(
     return success(data={"items": items})
 
 
-@router.get("/{project_id}/jobs/{job_id}")
+@router.get("/{project_id}/jobs/{job_id}", response_model=ApiResponse[JobPublic])
 def get_project_job(
     project_id: str,
     job_id: str,
@@ -180,4 +190,26 @@ def put_project_knowledge_policy(
     db: Session = Depends(get_db),
 ) -> dict:
     data = KnowledgePolicyService(db).put_project_policy(user, project_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.get("/{project_id}/facts", response_model=ApiResponse[ProjectFactListPublic])
+def list_project_facts(
+    project_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ProjectFactService(db).list_facts(user, project_id)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.patch("/{project_id}/facts/{fact_id}", response_model=ApiResponse[ProjectFactPublic])
+def patch_project_fact(
+    project_id: str,
+    fact_id: str,
+    payload: ProjectFactPatchRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ProjectFactService(db).patch_fact(user, project_id, fact_id, payload)
     return success(data=data.model_dump(mode="json"))

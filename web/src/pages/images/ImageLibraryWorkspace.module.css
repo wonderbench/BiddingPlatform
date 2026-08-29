@@ -1,0 +1,16 @@
+.page {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  padding: var(--space-16) var(--space-24) var(--space-24);
+}
+
+.tabs {
+  flex: none;
+}
+
+.content {
+  min-height: 0;
+  flex: 1;
+}
