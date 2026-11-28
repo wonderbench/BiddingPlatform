@@ -247,30 +247,32 @@ def _adaptive_fake(session: Session, job_id: str):
 
 def _patch_llm(monkeypatch: pytest.MonkeyPatch, fake_stream) -> None:
     monkeypatch.setattr(openai_compat, "chat_stream", fake_stream)
-    monkeypatch.setattr(
-        "app.domains.outline.handlers.resolve_llm_for_user",
-        lambda *a, **k: ResolvedLlm(
-            model_ref="p:m",
-            model_id="deepseek-v4-flash",
-            base_url="https://x",
-            api_key="sk",
-            protocol="openai",
-        ),
-    )
-    monkeypatch.setattr(
-        "app.domains.outline.handlers.require_publish",
-        lambda *a, **k: None,
-    )
+    for target in ("common", "tree"):
+        monkeypatch.setattr(
+            f"app.domains.outline.handlers.{target}.resolve_llm_for_user",
+            lambda *a, **k: ResolvedLlm(
+                model_ref="p:m",
+                model_id="deepseek-v4-flash",
+                base_url="https://x",
+                api_key="sk",
+                protocol="openai",
+            ),
+        )
+    for target in ("directions", "pipeline", "tree_support"):
+        monkeypatch.setattr(
+            f"app.domains.outline.handlers.{target}.require_publish",
+            lambda *a, **k: None,
+        )
     monkeypatch.setattr(
         "app.domains.jobs.fencing.cas_claim_for_publish",
         lambda *a, **k: None,
     )
     monkeypatch.setattr(
-        "app.domains.outline.handlers.load_catalog_basis",
+        "app.domains.outline.handlers.tree.load_catalog_basis",
         lambda *a, **k: ("score", []),
     )
     monkeypatch.setattr(
-        "app.domains.outline.handlers.build_parse_context",
+        "app.domains.outline.handlers.directions.build_parse_context",
         lambda *a, **k: "",
     )
 
@@ -353,7 +355,7 @@ def test_pipeline_cancel_marks_cancelled(
 
         # 第一次（批内）放行；第二次（方向结束后）置取消
         calls = {"n": 0}
-        orig = outline_handlers._raise_if_cancelled
+        orig = outline_handlers.common._raise_if_cancelled
 
         def _raise_spy(db: Session, j: Job) -> None:
             calls["n"] += 1
@@ -362,7 +364,13 @@ def test_pipeline_cancel_marks_cancelled(
                 db.commit()
             orig(db, j)
 
-        monkeypatch.setattr(outline_handlers, "_raise_if_cancelled", _raise_spy)
+        for _mod in (
+            outline_handlers.directions,
+            outline_handlers.pipeline,
+            outline_handlers.tree,
+            outline_handlers.tree_support,
+        ):
+            monkeypatch.setattr(_mod, "_raise_if_cancelled", _raise_spy)
 
         with pytest.raises(OutlineJobError, match="用户取消"):
             handle_gen_outline_pipeline(session, job, ExecutionClaim.from_job(job))

@@ -78,7 +78,7 @@ def test_gen_outline_aborts_when_stream_cancelled(
     db_session.commit()
 
     monkeypatch.setattr(
-        outline_handlers,
+        outline_handlers.tree,
         "resolve_llm_for_user",
         lambda *_a, **_k: type(
             "R",
@@ -96,9 +96,10 @@ def test_gen_outline_aborts_when_stream_cancelled(
         # 模拟 should_abort 命中
         raise LlmCancelled()
 
-    monkeypatch.setattr(outline_handlers, "chat_structured_stream", boom_stream)
+    monkeypatch.setattr(outline_handlers.tree, "chat_structured_stream", boom_stream)
+    monkeypatch.setattr(outline_handlers.tree_support, "chat_structured_stream", boom_stream)
     monkeypatch.setattr(
-        outline_handlers,
+        outline_handlers.tree,
         "build_outline_prompt_inputs",
         lambda *_a, **_k: type(
             "I",

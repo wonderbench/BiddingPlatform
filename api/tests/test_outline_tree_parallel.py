@@ -100,7 +100,7 @@ def test_outline_tree_batches_invoke_in_parallel(
     title_to_key = {d["title"]: d["chapter_key"] for d in drafts}
 
     monkeypatch.setattr(
-        outline_handlers,
+        outline_handlers.tree,
         "resolve_llm_for_user",
         lambda *_a, **_k: type(
             "R",
@@ -159,12 +159,13 @@ def test_outline_tree_batches_invoke_in_parallel(
             usage=LlmUsage(prompt_tokens=1, completion_tokens=1, total_tokens=2),
         )
 
-    monkeypatch.setattr(outline_handlers, "_invoke_outline_batch_llm", fake_invoke)
-    monkeypatch.setattr(
-        outline_handlers,
-        "chat_structured_stream",
-        lambda **_k: (_ for _ in ()).throw(AssertionError("并行路径不应走串行 chat")),
-    )
+    monkeypatch.setattr(outline_handlers.tree, "_invoke_outline_batch_llm", fake_invoke)
+    for _mod in (outline_handlers.tree, outline_handlers.tree_support):
+        monkeypatch.setattr(
+            _mod,
+            "chat_structured_stream",
+            lambda **_k: (_ for _ in ()).throw(AssertionError("并行路径不应走串行 chat")),
+        )
 
     started = time.monotonic()
     result = handle_gen_outline(
@@ -225,7 +226,7 @@ def test_outline_tree_single_pending_stays_serial(
     db_session.commit()
 
     monkeypatch.setattr(
-        outline_handlers,
+        outline_handlers.tree,
         "resolve_llm_for_user",
         lambda *_a, **_k: type(
             "R",
@@ -280,8 +281,9 @@ def test_outline_tree_single_pending_stays_serial(
             usage=LlmUsage(prompt_tokens=1, completion_tokens=1, total_tokens=2),
         )
 
-    monkeypatch.setattr(outline_handlers, "_invoke_outline_batch_llm", fake_invoke)
-    monkeypatch.setattr(outline_handlers, "chat_structured_stream", fake_chat)
+    monkeypatch.setattr(outline_handlers.tree, "_invoke_outline_batch_llm", fake_invoke)
+    monkeypatch.setattr(outline_handlers.tree, "chat_structured_stream", fake_chat)
+    monkeypatch.setattr(outline_handlers.tree_support, "chat_structured_stream", fake_chat)
 
     result = handle_gen_outline(
         db_session,
