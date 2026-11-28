@@ -194,6 +194,18 @@ export function WriteChapterDrawer({
     void loadKeywords(false);
   }, [activePanel, chapter?.id]);
 
+  // Hook 须在 `if (!open) return null` 之前调用，保证每次渲染顺序一致
+  const contentDirty = open && Boolean(chapter) && content !== (chapter?.content_md ?? '');
+  useEffect(() => {
+    if (!contentDirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [contentDirty]);
+
   if (!open) return null;
 
   const applyContent = (next: string, opts?: { recordHistory?: boolean }) => {
@@ -244,7 +256,6 @@ export function WriteChapterDrawer({
     }
   };
 
-  const contentDirty = Boolean(chapter) && content !== (chapter?.content_md ?? '');
   const requestClose = () => {
     const finish = () => {
       setFullscreen(false);
@@ -268,16 +279,6 @@ export function WriteChapterDrawer({
       onCancel: finish,
     });
   };
-
-  useEffect(() => {
-    if (!contentDirty) return;
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [contentDirty]);
 
   const pendingSelected =
     kbMode === 'selected' && knowledgeIds.length === 0;

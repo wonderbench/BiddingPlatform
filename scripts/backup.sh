@@ -1,54 +1,123 @@
 #!/usr/bin/env bash
-# SQLite 在线备份 + 文件包；失败不静默成功。
+# SQLite 在线备份 + 文件包；任何一步失败都以非 0 退出，不产出"假成功"备份。
+#
+# 用法：
+#   bash scripts/backup.sh                 # local：备份宿主机 ./data（裸跑或 docker-compose.yml）
+#   bash scripts/backup.sh --compose       # 生产：经 docker-compose.prod.yml 的 api 容器备份命名卷 /data
+#     [--compose-file FILE] [--env-file .env.prod] [--service api] [--backup-dir DIR]
+#
+# 产物：<backup-dir>/<stamp>/{bid.db, files.tgz?, MANIFEST.txt}，默认 backup-dir=./data/backups
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-STAMP="$(date +%Y%m%d%H%M%S)"
-DEST="${ROOT}/data/backups/${STAMP}"
-DB="${ROOT}/data/sqlite/bid.db"
-mkdir -p "${DEST}"
+# shellcheck source=scripts/_backup_common.sh
+source "$(dirname "$0")/_backup_common.sh"
+bp_parse_common_args "$@"
+[[ ${#BP_ARGS[@]} -eq 0 ]] || bp_die "未知参数: ${BP_ARGS[*]}"
+bp_find_python
 
-if [[ -f "${DB}" ]]; then
-  # 使用 SQLite Online Backup API，避免 WAL 热拷贝不一致
-  python3 - "${DB}" "${DEST}/bid.db" <<'PY'
+STAMP="$(date +%Y%m%d%H%M%S)"
+DEST="${BP_BACKUP_DIR}/${STAMP}"
+mkdir -p "${DEST}"
+# 失败时清掉半成品目录，避免被 restore / drill 误选为"最新备份"
+cleanup_on_fail() {
+  local rc=$?
+  if [[ ${rc} -ne 0 ]]; then
+    rm -rf "${DEST}"
+    echo "backup FAILED (rc=${rc}); partial output removed" >&2
+  fi
+}
+trap cleanup_on_fail EXIT
+
+backup_local() {
+  local db="${ROOT}/data/sqlite/bid.db"
+  local files_dir="${ROOT}/data/files"
+  [[ -f "${db}" ]] || bp_die "找不到数据库 ${db}（生产 Compose 请加 --compose）"
+  # SQLite Online Backup API，避免 WAL 热拷贝不一致
+  "${BP_PY}" - "${db}" "${DEST}/bid.db" <<'PY'
 import sqlite3
 import sys
 
-src, dst = sys.argv[1], sys.argv[2]
-src_conn = sqlite3.connect(src)
-dst_conn = sqlite3.connect(dst)
-with dst_conn:
-    src_conn.backup(dst_conn)
-dst_conn.close()
-src_conn.close()
-# 完整性校验
-check = sqlite3.connect(dst)
-row = check.execute("PRAGMA integrity_check").fetchone()
-check.close()
-if not row or row[0] != "ok":
-    raise SystemExit(f"backup integrity_check failed: {row}")
-print(f"sqlite backup ok -> {dst}")
+src = sqlite3.connect(sys.argv[1])
+dst = sqlite3.connect(sys.argv[2])
+with dst:
+    src.backup(dst)
+dst.close()
+src.close()
 PY
-else
-  echo "warn: missing ${DB}" >&2
-fi
-
-if [[ -d "${ROOT}/data/files" ]]; then
-  tar -C "${ROOT}/data" -czf "${DEST}/files.tgz" files
-  # 简单校验：非空 tar
-  if [[ ! -s "${DEST}/files.tgz" ]]; then
-    echo "files.tgz empty or missing" >&2
-    exit 1
+  if [[ -d "${files_dir}" ]]; then
+    bp_tar_create "${DEST}/files.tgz" "${ROOT}/data" files
+  else
+    echo "warn: ${files_dir} 不存在，跳过文件包" >&2
   fi
+}
+
+backup_compose() {
+  bp_require_compose
+  if [[ -z "$(bp_compose ps --status running -q "${BP_COMPOSE_SERVICE}" 2>/dev/null)" ]]; then
+    bp_die "服务 ${BP_COMPOSE_SERVICE} 未运行（compose 模式经运行中的容器读取命名卷）"
+  fi
+  local tmp="/tmp/bp-backup-${STAMP}.db"
+  # 1) 容器内在线备份到临时文件
+  bp_compose_exec python - "${BP_CONTAINER_DATA}/sqlite/bid.db" "${tmp}" <<'PY'
+import os
+import sqlite3
+import sys
+
+src_path, dst_path = sys.argv[1], sys.argv[2]
+if not os.path.isfile(src_path):
+    raise SystemExit(f"容器内找不到数据库 {src_path}")
+src = sqlite3.connect(src_path)
+dst = sqlite3.connect(dst_path)
+with dst:
+    src.backup(dst)
+dst.close()
+src.close()
+PY
+  # 2) 拷出并删除容器内临时文件
+  if ! bp_compose_exec cat "${tmp}" >"${DEST}/bid.db"; then
+    bp_compose_exec rm -f "${tmp}" || true
+    bp_die "从容器拷出数据库失败"
+  fi
+  bp_compose_exec rm -f "${tmp}"
+  # 3) 文件包：容器内 tar 到 stdout
+  if bp_compose_exec test -d "${BP_CONTAINER_DATA}/files"; then
+    bp_compose_exec tar -C "${BP_CONTAINER_DATA}" -czf - files >"${DEST}/files.tgz"
+  else
+    echo "warn: 容器内 ${BP_CONTAINER_DATA}/files 不存在，跳过文件包" >&2
+  fi
+}
+
+case "${BP_MODE}" in
+  local) backup_local ;;
+  compose) backup_compose ;;
+  *) bp_die "未知模式 ${BP_MODE}" ;;
+esac
+
+# 统一校验：库完整且是业务库；文件包可读
+[[ -s "${DEST}/bid.db" ]] || bp_die "备份库为空"
+ALEMBIC_VERSION="$(bp_verify_sqlite "${DEST}/bid.db")" || bp_die "备份库校验失败"
+FILES_COUNT=0
+if [[ -f "${DEST}/files.tgz" ]]; then
+  [[ -s "${DEST}/files.tgz" ]] || bp_die "files.tgz 为空"
+  FILES_COUNT="$(bp_tar_count "${DEST}/files.tgz")" || bp_die "files.tgz 无法读取"
 fi
 
-# 清单：便于 restore drill
+sha256_of() {
+  "${BP_PY}" -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"
+}
+
 {
   echo "stamp=${STAMP}"
-  echo "db=$([ -f "${DEST}/bid.db" ] && echo yes || echo no)"
-  echo "files=$([ -f "${DEST}/files.tgz" ] && echo yes || echo no)"
-  if [[ -f "${DEST}/bid.db" ]]; then
-    sqlite3 "${DEST}/bid.db" "SELECT version_num FROM alembic_version;" 2>/dev/null | sed 's/^/alembic_version=/' || true
+  echo "mode=${BP_MODE}"
+  echo "alembic_version=${ALEMBIC_VERSION}"
+  echo "db=yes"
+  echo "db_sha256=$(sha256_of "${DEST}/bid.db")"
+  if [[ -f "${DEST}/files.tgz" ]]; then
+    echo "files=yes"
+    echo "files_count=${FILES_COUNT}"
+    echo "files_sha256=$(sha256_of "${DEST}/files.tgz")"
+  else
+    echo "files=no"
   fi
-} > "${DEST}/MANIFEST.txt"
+} >"${DEST}/MANIFEST.txt"
 
-echo "backup written to ${DEST}"
+echo "backup ok -> ${DEST} (alembic=${ALEMBIC_VERSION}, files=${FILES_COUNT})"

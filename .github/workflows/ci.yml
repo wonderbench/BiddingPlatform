@@ -1,0 +1,149 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: api
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.5"
+          enable-cache: true
+          cache-dependency-glob: api/uv.lock
+
+      - name: Install Python 3.12
+        run: uv python install 3.12
+
+      - name: Sync dependencies (locked, all extras)
+        run: uv sync --frozen --all-extras
+
+      - name: Alembic upgrade head on empty DB
+        env:
+          SQLITE_PATH: ${{ github.workspace }}/data/sqlite/bid.db
+          FILES_ROOT: ${{ github.workspace }}/data/files
+        run: |
+          mkdir -p "$(dirname "$SQLITE_PATH")" "$FILES_ROOT"
+          uv run alembic upgrade head
+          uv run alembic heads | tee /tmp/heads.txt
+          test "$(grep -c '(head)' /tmp/heads.txt)" -eq 1
+
+      - name: pytest
+        run: uv run pytest -q -p no:cacheprovider
+
+      - name: Backup / restore drill (local mode)
+        working-directory: .
+        run: |
+          for f in scripts/*.sh; do bash -n "$f"; done
+          # 无库时备份必须失败
+          mv data/sqlite/bid.db /tmp/bid.db
+          if bash scripts/backup.sh; then echo "backup should fail without DB" >&2; exit 1; fi
+          mv /tmp/bid.db data/sqlite/bid.db
+          echo probe > data/files/probe.txt
+          bash scripts/restore_drill.sh
+          stamp="$(ls -1t data/backups | grep -v '^_drill_' | head -1)"
+          echo changed > data/files/probe.txt
+          bash scripts/restore.sh "$stamp" --yes </dev/null
+          test "$(cat data/files/probe.txt)" = probe
+
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+
+      - name: Lint (oxlint)
+        run: npm run lint
+
+      - name: Typecheck + build (tsc -b && vite build)
+        run: npm run build
+
+      - name: Unit tests (vitest)
+        run: npm test
+
+      - name: Contract drift (orval models vs contracts/openapi.json)
+        run: npm run check:api
+
+  prod-compose:
+    name: prod-compose
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [api]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate throwaway .env.prod
+        run: |
+          {
+            echo "SECRET_KEY=$(openssl rand -hex 32)"
+            echo "CREDENTIAL_ENCRYPTION_KEY=$(openssl rand -hex 32)"
+            echo "CORS_ORIGINS=http://localhost:8080"
+          } > .env.prod
+
+      - name: Build and start (wait for healthy)
+        run: docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build --wait --wait-timeout 300
+
+      - name: Health via nginx
+        run: curl -fsS http://localhost:8080/api/v1/health
+
+      - name: Bootstrap first admin and log in
+        run: |
+          pw="$(openssl rand -hex 12)"
+          printf '%s\n' "$pw" | docker compose -f docker-compose.prod.yml --env-file .env.prod \
+            exec -T api python -m app.cli bootstrap-admin --username ciadmin --password-stdin
+          # 第二次必须拒绝
+          if printf '%s\n' "$pw" | docker compose -f docker-compose.prod.yml --env-file .env.prod \
+            exec -T api python -m app.cli bootstrap-admin --username ciadmin2 --password-stdin; then
+            echo "bootstrap-admin should refuse when an admin exists" >&2; exit 1
+          fi
+          curl -fsS -X POST http://localhost:8080/api/v1/auth/login \
+            -H 'Content-Type: application/json' \
+            -d "{\"username\":\"ciadmin\",\"password\":\"$pw\"}" | grep -q '"access_token"'
+
+      - name: Backup → drill → restore (compose mode)
+        run: |
+          bash scripts/backup.sh --compose
+          stamp="$(ls -1t data/backups | grep -v '^_drill_' | head -1)"
+          grep -q '^mode=compose' "data/backups/$stamp/MANIFEST.txt"
+          bash scripts/restore_drill.sh --use "$stamp"
+          bash scripts/restore.sh "$stamp" --compose --yes </dev/null
+          docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --wait --wait-timeout 180
+          curl -fsS http://localhost:8080/api/v1/health
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.prod.yml --env-file .env.prod logs --no-color --tail 200
+
+      - name: Tear down
+        if: always()
+        run: docker compose -f docker-compose.prod.yml --env-file .env.prod down -v
