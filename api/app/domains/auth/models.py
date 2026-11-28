@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.domains.auth.enums import UserRole
@@ -67,3 +67,17 @@ class IntegrationToken(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class LoginAttempt(Base):
+    """登录失败限流计数（用户名 + IP 维度），落库以跨重启/跨进程生效。时间均为 UTC naive。"""
+
+    __tablename__ = "login_attempts"
+    __table_args__ = (UniqueConstraint("username", "ip", name="uq_login_attempts_username_ip"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    username: Mapped[str] = mapped_column(String(64), nullable=False)
+    ip: Mapped[str] = mapped_column(String(64), nullable=False)
+    fail_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    window_started_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
