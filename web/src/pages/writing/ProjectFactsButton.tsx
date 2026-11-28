@@ -5,8 +5,12 @@ import {
   ApiError,
   listProjectFacts,
   patchProjectFact,
+  resolveProjectFact,
   type ProjectFactPublic,
 } from '../../api/client';
+import { FactConflictItem, type FactResolvePayload } from './FactConflictItem';
+import { factsBadgeCount, isResolvableConflict } from './factConflicts';
+import { onProjectFactsChanged } from './factsEvents';
 
 const FACT_LABEL: Record<string, string> = {
   project_name: '项目名称',
@@ -25,11 +29,6 @@ const STATUS_TAG: Record<string, { text: string; color: string }> = {
   conflict: { text: '有冲突', color: 'error' },
   rejected: { text: '已弃用', color: 'default' },
 };
-
-/** 需要用户处理：冲突或尚未确认 */
-function needsAttention(f: ProjectFactPublic): boolean {
-  return f.status === 'conflict' || f.status === 'extracted';
-}
 
 function FactRow({
   fact,
@@ -145,6 +144,8 @@ export function ProjectFactsButton({ projectId }: { projectId: string }) {
 
   useEffect(() => {
     void load();
+    // 补遗上传后事实候选变化，刷新角标
+    return onProjectFactsChanged(() => void load());
   }, [load]);
 
   const patch = async (fact: ProjectFactPublic, payload: { fact_value?: string; status?: string }) => {
@@ -164,7 +165,24 @@ export function ProjectFactsButton({ projectId }: { projectId: string }) {
     }
   };
 
-  const pending = facts.filter(needsAttention).length;
+  const resolve = async (fact: ProjectFactPublic, payload: FactResolvePayload) => {
+    setBusyId(fact.id);
+    try {
+      const updated = await resolveProjectFact(projectId, fact.id, payload);
+      setFacts((prev) => prev.map((f) => (f.id === updated.id ? updated : f)));
+      message.success(
+        updated.fact_value !== fact.fact_value
+          ? '已裁决；引用旧值的章节会标记为待更新'
+          : '已保留当前值',
+      );
+    } catch (err) {
+      message.error(err instanceof ApiError ? err.message : '裁决失败');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const pending = factsBadgeCount(facts);
 
   return (
     <>
@@ -173,9 +191,9 @@ export function ProjectFactsButton({ projectId }: { projectId: string }) {
           项目事实
         </Button>
       </Badge>
-      <Drawer title="项目事实" open={open} onClose={() => setOpen(false)} width={520}>
+      <Drawer title="项目事实" open={open} onClose={() => setOpen(false)} width={560}>
         <Typography.Paragraph type="secondary">
-          仅「已确认」的事实会注入正文撰写；修改已确认的值后，引用旧值的章节会标记为待更新。
+          仅「已确认」的事实会注入正文撰写；修改已确认的值后，引用旧值的章节会标记为待更新。补遗与原文冲突时保留当前值，由你裁决，补遗通常以最新为准。
         </Typography.Paragraph>
         {loading && !facts.length ? (
           <Spin />
@@ -191,14 +209,24 @@ export function ProjectFactsButton({ projectId }: { projectId: string }) {
         ) : (
           <List
             dataSource={facts}
-            renderItem={(fact) => (
+            renderItem={(fact) =>
+              isResolvableConflict(fact) ? (
+                <FactConflictItem
+                  key={`${fact.id}:${fact.revision}:${fact.candidates?.length ?? 0}`}
+                  fact={fact}
+                  label={FACT_LABEL[fact.fact_key] ?? fact.fact_key}
+                  busy={busyId === fact.id}
+                  onResolve={(payload) => resolve(fact, payload)}
+                />
+              ) : (
               <FactRow
                 key={`${fact.id}:${fact.revision}`}
                 fact={fact}
                 busy={busyId === fact.id}
                 onPatch={(payload) => patch(fact, payload)}
               />
-            )}
+              )
+            }
           />
         )}
       </Drawer>

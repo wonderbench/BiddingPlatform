@@ -23,6 +23,11 @@ class ProjectFactNotFoundError(AppError):
         super().__init__(message="项目事实不存在", code=40402, http_status=404)
 
 
+class ProjectFactCandidateNotFoundError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="候选值不存在或已被处理", code=40491, http_status=404)
+
+
 class ProjectIndustryLockedError(AppError):
     """规划及之后禁止经通用 PATCH 改行业；须先回退到解析步骤。"""
 

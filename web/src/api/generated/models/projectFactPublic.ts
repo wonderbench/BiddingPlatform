@@ -4,8 +4,10 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { ProjectFactCandidatePublic } from './projectFactCandidatePublic';
 
 export interface ProjectFactPublic {
+  candidates?: ProjectFactCandidatePublic[];
   fact_key: string;
   fact_value: string;
   id: string;

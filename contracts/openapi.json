@@ -8189,6 +8189,79 @@
         "title": "ProjectCreateRequest",
         "type": "object"
       },
+      "ProjectFactCandidatePublic": {
+        "properties": {
+          "candidate_value": {
+            "title": "Candidate Value",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "source_anchor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Anchor"
+          },
+          "source_file_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source File Id"
+          },
+          "source_file_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source File Name"
+          },
+          "source_kind": {
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "source_label": {
+            "title": "Source Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "candidate_value",
+          "source_kind",
+          "source_label"
+        ],
+        "title": "ProjectFactCandidatePublic",
+        "type": "object"
+      },
       "ProjectFactListPublic": {
         "properties": {
           "items": {
@@ -8249,6 +8322,13 @@
       },
       "ProjectFactPublic": {
         "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectFactCandidatePublic"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
           "fact_key": {
             "title": "Fact Key",
             "type": "string"
@@ -8322,6 +8402,42 @@
           "revision"
         ],
         "title": "ProjectFactPublic",
+        "type": "object"
+      },
+      "ProjectFactResolveRequest": {
+        "description": "三选一：采用候选 / 保留当前 / 自定义值。",
+        "properties": {
+          "candidate_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Id"
+          },
+          "custom_value": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Value"
+          },
+          "keep_current": {
+            "default": false,
+            "title": "Keep Current",
+            "type": "boolean"
+          }
+        },
+        "title": "ProjectFactResolveRequest",
         "type": "object"
       },
       "ProjectKnowledgeMode": {
@@ -15507,6 +15623,72 @@
           }
         ],
         "summary": "Patch Project Fact",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/facts/{fact_id}/resolve": {
+      "post": {
+        "operationId": "resolve_project_fact_api_v1_projects__project_id__facts__fact_id__resolve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fact_id",
+            "required": true,
+            "schema": {
+              "title": "Fact Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectFactResolveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProjectFactPublic_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Resolve Project Fact",
         "tags": [
           "projects"
         ]

@@ -71,6 +71,7 @@ import {
   readParseQuality,
   type ParsedQualitySnapshot,
 } from './extract/parseQuality';
+import { AddendumUpload } from './extract/AddendumUpload';
 import { ParseModulesBar } from './extract/ParseModulesBar';
 import {
   PARSE_JOB_TYPES,
@@ -1515,6 +1516,7 @@ export function WritingEntryPage() {
                 </>
               )}
             </Upload.Dragger>
+            {projectId && sourceFileId ? <AddendumUpload projectId={projectId} /> : null}
           </section>
 
           <section className="wc-block">

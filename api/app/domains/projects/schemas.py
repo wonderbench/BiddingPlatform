@@ -189,6 +189,17 @@ class ProjectSnapshotRestoreResponse(BaseModel):
     skipped_refs: int
 
 
+class ProjectFactCandidatePublic(BaseModel):
+    id: str
+    candidate_value: str
+    source_kind: str
+    source_label: str
+    source_file_id: str | None = None
+    source_file_name: str | None = None
+    source_anchor: str | None = None
+    created_at: datetime | None = None
+
+
 class ProjectFactPublic(BaseModel):
     id: str
     project_id: str
@@ -200,6 +211,24 @@ class ProjectFactPublic(BaseModel):
     revision: int
     source_file_id: str | None = None
     updated_at: datetime | None = None
+    candidates: list[ProjectFactCandidatePublic] = Field(default_factory=list)
+
+
+class ProjectFactResolveRequest(BaseModel):
+    """三选一：采用候选 / 保留当前 / 自定义值。"""
+
+    candidate_id: str | None = Field(default=None, max_length=36)
+    keep_current: bool = False
+    custom_value: str | None = Field(default=None, max_length=2000)
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> "ProjectFactResolveRequest":
+        chosen = [self.candidate_id is not None, self.keep_current, self.custom_value is not None]
+        if sum(chosen) != 1:
+            raise ValueError("candidate_id / keep_current / custom_value 必须且只能给一个")
+        if self.custom_value is not None and not self.custom_value.strip():
+            raise ValueError("custom_value 不能为空")
+        return self
 
 
 class ProjectFactListPublic(BaseModel):
