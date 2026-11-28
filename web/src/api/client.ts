@@ -717,6 +717,7 @@ export type ProjectRollbackResult = {
   cleared_chapters: number;
   cleared_outline: boolean;
   cleared_plan: boolean;
+  snapshot_id?: string | null;
 };
 
 /** 步骤回退：取消流水线 Job 并清理下游数据。 */
@@ -727,6 +728,50 @@ export function rollbackProject(
   return apiRequest<ProjectRollbackResult>(`/projects/${projectId}/rollback`, {
     method: 'POST',
     body: { to },
+  });
+}
+
+export type ProjectSnapshotReason = 'rollback' | 'pre_restore' | string;
+
+export type ProjectSnapshot = {
+  id: string;
+  from_step: string;
+  to_step: string;
+  reason: ProjectSnapshotReason;
+  created_at: string;
+  actor_user_id: string | null;
+  outline_nodes: number;
+  chapters: number;
+  chapters_with_content: number;
+  has_plan: boolean;
+};
+
+export type ProjectSnapshotRestoreResult = {
+  project_id: string;
+  snapshot_id: string;
+  restored_step: string;
+  pre_restore_snapshot_id: string;
+  cancelled_jobs: number;
+  restored_outline_nodes: number;
+  restored_chapters: number;
+  restored_plan: boolean;
+  skipped_refs: number;
+};
+
+/** 回退 / 恢复前自动保存的快照（新→旧）。 */
+export function listRevisionSnapshots(
+  projectId: string,
+): Promise<{ items: ProjectSnapshot[]; keep_limit: number }> {
+  return apiRequest(`/projects/${projectId}/revision-snapshots`);
+}
+
+/** 从快照恢复规划 / 目录 / 正文；恢复前会再保存一份当前状态。 */
+export function restoreRevisionSnapshot(
+  projectId: string,
+  snapshotId: string,
+): Promise<ProjectSnapshotRestoreResult> {
+  return apiRequest(`/projects/${projectId}/revision-snapshots/${snapshotId}/restore`, {
+    method: 'POST',
   });
 }
 

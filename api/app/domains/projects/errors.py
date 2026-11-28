@@ -31,3 +31,13 @@ class ProjectIndustryLockedError(AppError):
         message: str = "规划生成后不可直接修改工程类别，请先回退到解析步骤再确认",
     ) -> None:
         super().__init__(message=message, code=40921, http_status=409)
+
+
+class ProjectSnapshotNotFoundError(AppError):
+    def __init__(self) -> None:
+        super().__init__(message="回退快照不存在", code=40404, http_status=404)
+
+
+class ProjectSnapshotRestoreError(AppError):
+    def __init__(self, message: str = "快照内容无法恢复") -> None:
+        super().__init__(message=message, code=40922, http_status=409)

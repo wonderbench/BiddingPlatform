@@ -157,6 +157,38 @@ class ProjectRollbackResponse(BaseModel):
     snapshot_id: str | None = None
 
 
+class ProjectSnapshotPublic(BaseModel):
+    """回退 / 恢复前自动保存的项目快照摘要。"""
+
+    id: str
+    from_step: str
+    to_step: str
+    reason: str = "rollback"
+    created_at: datetime
+    actor_user_id: str | None = None
+    outline_nodes: int = 0
+    chapters: int = 0
+    chapters_with_content: int = 0
+    has_plan: bool = False
+
+
+class ProjectSnapshotListPublic(BaseModel):
+    items: list[ProjectSnapshotPublic]
+    keep_limit: int
+
+
+class ProjectSnapshotRestoreResponse(BaseModel):
+    project_id: str
+    snapshot_id: str
+    restored_step: str
+    pre_restore_snapshot_id: str
+    cancelled_jobs: int
+    restored_outline_nodes: int
+    restored_chapters: int
+    restored_plan: bool
+    skipped_refs: int
+
+
 class ProjectFactPublic(BaseModel):
     id: str
     project_id: str
