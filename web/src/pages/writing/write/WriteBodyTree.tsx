@@ -4,7 +4,7 @@ import {
   SettingOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons';
-import { Button, Dropdown, Tooltip, Tree } from 'antd';
+import { Button, Dropdown, Tag, Tooltip, Tree } from 'antd';
 import type { DataNode, TreeProps } from 'antd/es/tree';
 import type { Key } from 'react';
 import type { ChapterPublic, OutlineNodePublic } from '../../../api/client';
@@ -113,6 +113,11 @@ function mapWriteTree(
         >
           {node.title}
         </button>
+        {isLeaf && chapter?.locked_from_proposal ? (
+          <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+            原文
+          </Tag>
+        ) : null}
         <div className={styles.rowMeta}>
           {isLeaf ? (
             <>

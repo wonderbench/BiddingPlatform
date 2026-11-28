@@ -23,6 +23,11 @@ import type {
   KnowledgeItemPublic as KnowledgeItemPublicGenerated,
   KnowledgeRetrievalMode as KnowledgeRetrievalModeGenerated,
   OutlineNodePublic as OutlineNodePublicGenerated,
+  ProposalImportPublic as ProposalImportPublicGenerated,
+  ProposalMappingItem as ProposalMappingItemGenerated,
+  ProposalPendingAttachRequest as ProposalPendingAttachRequestGenerated,
+  ProposalPendingListPublic as ProposalPendingListPublicGenerated,
+  ProposalPreviewPublic as ProposalPreviewPublicGenerated,
   OutlineTreePublic as OutlineTreePublicGenerated,
   ParseResultPublic as ParseResultPublicGenerated,
   ParseMarkdownPublic as ParseMarkdownPublicGenerated,
@@ -1293,13 +1298,51 @@ export function rewriteStaleChapters(projectId: string): Promise<ChapterStaleRew
   });
 }
 
+export type ProposalImportResult = ProposalImportPublicGenerated;
+export type ProposalMappingItem = ProposalMappingItemGenerated;
+export type ProposalPreview = ProposalPreviewPublicGenerated;
+export type ProposalPendingList = ProposalPendingListPublicGenerated;
+export type ProposalPendingAttachPayload = ProposalPendingAttachRequestGenerated;
+
+export function previewProposalMapping(
+  projectId: string,
+  contentMd: string,
+): Promise<ProposalPreview> {
+  return apiRequest<ProposalPreview>(`/projects/${projectId}/chapters/import-proposal/preview`, {
+    method: 'POST',
+    body: { content_md: contentMd },
+  });
+}
+
 export function importProposalMarkdown(
   projectId: string,
   contentMd: string,
-): Promise<{ matched: number; unmatched: string[]; chapter_ids: string[] }> {
-  return apiRequest(`/projects/${projectId}/chapters/import-proposal`, {
+  items: ProposalMappingItem[],
+): Promise<ProposalImportResult> {
+  return apiRequest<ProposalImportResult>(`/projects/${projectId}/chapters/import-proposal`, {
     method: 'POST',
-    body: { content_md: contentMd },
+    body: { content_md: contentMd, items },
+  });
+}
+
+export function listProposalPending(projectId: string): Promise<ProposalPendingList> {
+  return apiRequest<ProposalPendingList>(`/projects/${projectId}/proposal-pending`);
+}
+
+export function attachProposalPending(
+  projectId: string,
+  pendingId: string,
+  payload: ProposalPendingAttachPayload,
+): Promise<ProposalImportResult> {
+  return apiRequest<ProposalImportResult>(
+    `/projects/${projectId}/proposal-pending/${pendingId}/attach`,
+    { method: 'POST', body: payload },
+  );
+}
+
+export function discardProposalPending(projectId: string, pendingId: string): Promise<null> {
+  return apiRequest<null>(`/projects/${projectId}/proposal-pending/${pendingId}`, {
+    method: 'DELETE',
   });
 }
 

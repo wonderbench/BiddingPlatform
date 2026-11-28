@@ -142,16 +142,75 @@ class TerminologyCheckPublic(BaseModel):
     items: list[TerminologyFindingPublic] = Field(default_factory=list)
 
 
+class ProposalPreviewRequest(BaseModel):
+    content_md: str = Field(..., min_length=1, max_length=2_000_000)
+
+
+class ProposalSectionPublic(BaseModel):
+    index: int
+    title: str
+    level: int
+    body_chars: int
+
+
+class ProposalLeafMappingPublic(BaseModel):
+    outline_node_id: str
+    chapter_id: str
+    chapter_version: int
+    title: str
+    status: Literal["matched", "conflict", "unmatched_leaf"]
+    section_index: int | None = None
+    section_title: str | None = None
+    confidence: float | None = None
+    match_kind: Literal["exact", "normalized", "fuzzy"] | None = None
+    existing_chars: int = 0
+    locked_from_proposal: bool = False
+
+
+class ProposalPreviewPublic(BaseModel):
+    sections: list[ProposalSectionPublic] = Field(default_factory=list)
+    leaves: list[ProposalLeafMappingPublic] = Field(default_factory=list)
+    unmatched_sections: list[ProposalSectionPublic] = Field(default_factory=list)
+
+
+class ProposalMappingItem(BaseModel):
+    outline_node_id: str = Field(..., min_length=1, max_length=36)
+    section_index: int = Field(..., ge=0)
+    expected_version: int = Field(..., ge=1)
+    on_conflict: Literal["overwrite", "keep"] = "keep"
+
+
 class ProposalImportRequest(BaseModel):
-    """上传已有方案 Markdown：按标题映射到目录叶子，未匹配进 pending。"""
+    """确认映射后写入；items 缺省时按自动匹配结果写入且冲突一律保留原文。"""
 
     content_md: str = Field(..., min_length=1, max_length=2_000_000)
+    items: list[ProposalMappingItem] | None = None
 
 
 class ProposalImportPublic(BaseModel):
     matched: int
     unmatched: list[str] = Field(default_factory=list)
     chapter_ids: list[str] = Field(default_factory=list)
+    skipped_conflicts: list[str] = Field(default_factory=list)
+    pending_added: int = 0
+
+
+class ProposalPendingPublic(BaseModel):
+    id: str
+    title: str
+    level: int
+    content_md: str
+    created_at: datetime
+
+
+class ProposalPendingListPublic(BaseModel):
+    items: list[ProposalPendingPublic] = Field(default_factory=list)
+
+
+class ProposalPendingAttachRequest(BaseModel):
+    outline_node_id: str = Field(..., min_length=1, max_length=36)
+    expected_version: int = Field(..., ge=1)
+    mode: Literal["replace", "append"] = "replace"
 
 
 class ChapterQcFindingPublic(BaseModel):

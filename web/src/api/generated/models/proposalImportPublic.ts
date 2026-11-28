@@ -8,5 +8,7 @@
 export interface ProposalImportPublic {
   chapter_ids?: string[];
   matched: number;
+  pending_added?: number;
+  skipped_conflicts?: string[];
   unmatched?: string[];
 }

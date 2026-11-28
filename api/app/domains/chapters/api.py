@@ -7,7 +7,13 @@ from app.core.db import get_db
 from app.core.response import ApiResponse, success
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
-from app.domains.chapters.proposal import import_proposal
+from app.domains.chapters.proposal import (
+    attach_pending,
+    discard_pending,
+    import_proposal,
+    list_pending,
+    preview_proposal,
+)
 from app.domains.chapters.qc import run_chapter_qc
 from app.domains.chapters.schemas import (
     ChapterBatchPatchPublic,
@@ -24,6 +30,10 @@ from app.domains.chapters.schemas import (
     ImageKeywordsResponse,
     ProposalImportPublic,
     ProposalImportRequest,
+    ProposalPendingAttachRequest,
+    ProposalPendingListPublic,
+    ProposalPreviewPublic,
+    ProposalPreviewRequest,
     TerminologyCheckPublic,
     TerminologyCheckRequest,
     TextTransformRequest,
@@ -127,6 +137,59 @@ def import_proposal_markdown(
 ) -> dict:
     data = import_proposal(db, user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
+
+
+@router.post(
+    "/{project_id}/chapters/import-proposal/preview",
+    response_model=ApiResponse[ProposalPreviewPublic],
+)
+def preview_proposal_mapping(
+    project_id: str,
+    payload: ProposalPreviewRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = preview_proposal(db, user, project_id, payload.content_md)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.get(
+    "/{project_id}/proposal-pending",
+    response_model=ApiResponse[ProposalPendingListPublic],
+)
+def list_proposal_pending(
+    project_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = list_pending(db, user, project_id)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post(
+    "/{project_id}/proposal-pending/{pending_id}/attach",
+    response_model=ApiResponse[ProposalImportPublic],
+)
+def attach_proposal_pending(
+    project_id: str,
+    pending_id: str,
+    payload: ProposalPendingAttachRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = attach_pending(db, user, project_id, pending_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.delete("/{project_id}/proposal-pending/{pending_id}", response_model=ApiResponse[None])
+def discard_proposal_pending(
+    project_id: str,
+    pending_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    discard_pending(db, user, project_id, pending_id)
+    return success(data=None)
 
 
 @router.post("/{project_id}/chapters/write-assist", response_model=ApiResponse[WriteAssistResponse])
