@@ -163,7 +163,7 @@ product: 路润集团智慧投标管理系统（标书 AI）
 ```
 
 - Logo 右侧固定产品全称文案；勿改回「标书 AI」短名
-- 插图资源：`web/src/assets/logoinpic.png`（源自 `asset/logoinpic.png`）
+- 插图资源：`web/src/assets/logoinpic.png`
 - 登录面板保持白表面 + 表单密度规则；渐变仅用于登录页底，不扩散到工作台
 - 响应式：优先保持左插图 / 右登录面板；宽度 ≤960px 时隐藏插图，三个能力标签保留在登录卡片上方
 

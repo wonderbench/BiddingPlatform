@@ -12,7 +12,7 @@ import {
 import { EmptyGuide } from '../../components/EmptyGuide';
 import { StageTag } from '../../components/StatusTag';
 import { useAuth } from '../../contexts/AuthContext';
-import { STAGE_ROUTE, type BidStage } from '../../data/mock';
+import { STAGE_ROUTE, type BidStage } from '../../data/bidStage';
 
 dayjs.extend(relativeTime);
 dayjs.locale('zh-cn');
