@@ -27,6 +27,20 @@ _FACT_KEYS = (
     "scope",
 )
 
+FACT_LABELS: dict[str, str] = {
+    "project_name": "项目名称",
+    "project_no": "项目编号",
+    "purchaser": "采购人/招标人",
+    "location": "项目地点",
+    "duration": "工期/服务期",
+    "budget": "预算/最高限价",
+    "scale": "建设规模",
+    "scope": "招标范围",
+}
+
+# 旧值短于该长度时不做子串匹配（如"1"会误伤大量章节），退化为全部有正文章节
+_STALE_MATCH_MIN_LEN = 2
+
 
 def _to_public(row: ProjectFact) -> ProjectFactPublic:
     return ProjectFactPublic(
@@ -43,11 +57,25 @@ def _to_public(row: ProjectFact) -> ProjectFactPublic:
     )
 
 
-def mark_chapters_stale(db: Session, project_id: str) -> None:
+def mark_chapters_stale(db: Session, project_id: str, old_value: str | None = None) -> int:
+    """事实变更后标记受影响章节。
+
+    给出旧值时只标正文中出现旧值的章节；旧值缺失或过短时退化为全部有正文章节。
+    返回被标记的章节数。
+    """
+    needle = (old_value or "").strip()
     rows = list(db.scalars(select(Chapter).where(Chapter.project_id == project_id)))
+    n = 0
     for ch in rows:
-        if (ch.content_md or "").strip():
+        text = ch.content_md or ""
+        if not text.strip():
+            continue
+        if len(needle) >= _STALE_MATCH_MIN_LEN and needle not in text:
+            continue
+        if not ch.content_stale:
             ch.content_stale = True
+            n += 1
+    return n
 
 
 def format_confirmed_facts_block(db: Session, project_id: str) -> str:
@@ -61,10 +89,13 @@ def format_confirmed_facts_block(db: Session, project_id: str) -> str:
     )
     if not rows:
         return ""
-    lines = ["【已确认项目事实】"]
-    for row in rows:
-        anchor = f"（{row.source_anchor}）" if row.source_anchor else ""
-        lines.append(f"- {row.fact_key}: {row.fact_value}{anchor}")
+    order = {key: i for i, key in enumerate(_FACT_KEYS)}
+    lines = [
+        "【已确认项目事实】（用户确认的统一口径；与招文摘录冲突时以此为准，正文涉及时必须一致）"
+    ]
+    for row in sorted(rows, key=lambda r: (order.get(r.fact_key, len(order)), r.fact_key)):
+        label = FACT_LABELS.get(row.fact_key, row.fact_key)
+        lines.append(f"- {label}：{row.fact_value}")
     return "\n".join(lines)
 
 
@@ -105,11 +136,12 @@ def bootstrap_facts_from_overview(
             )
             continue
         if row.fact_value != value and row.status == FactStatus.CONFIRMED.value:
+            old_value = row.fact_value
             row.status = FactStatus.CONFLICT.value
             row.fact_value = value
             row.revision = int(row.revision or 1) + 1
             row.source_anchor = "parse.overview.facts"
-            mark_chapters_stale(db, project_id)
+            mark_chapters_stale(db, project_id, old_value)
         elif row.status != FactStatus.REJECTED.value:
             row.fact_value = value
             row.status = status
@@ -147,22 +179,23 @@ class ProjectFactService:
         ).first()
         if row is None:
             raise ProjectFactNotFoundError()
-        changed = False
+        old_value = row.fact_value
+        value_changed = False
         if payload.fact_value is not None:
             new_val = payload.fact_value.strip()[:2000]
             if new_val != row.fact_value:
                 row.fact_value = new_val
                 row.revision = int(row.revision or 1) + 1
-                changed = True
+                value_changed = True
         if payload.status is not None:
             legal = {s.value for s in FactStatus}
             if payload.status in legal and payload.status != row.status:
                 row.status = payload.status
-                changed = True
         if payload.source_anchor is not None:
             row.source_anchor = payload.source_anchor.strip()[:500] or None
-        if changed and row.status == FactStatus.CONFIRMED.value:
-            mark_chapters_stale(self._db, project_id)
+        # 仅"确认后的值"发生变化才影响正文；单纯改状态不标 stale
+        if value_changed and row.status == FactStatus.CONFIRMED.value:
+            mark_chapters_stale(self._db, project_id, old_value)
         self._db.commit()
         self._db.refresh(row)
         return _to_public(row)

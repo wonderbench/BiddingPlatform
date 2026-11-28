@@ -256,6 +256,32 @@
         "title": "ApiResponse[ChapterQcPublic]",
         "type": "object"
       },
+      "ApiResponse_ChapterStaleRewritePublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChapterStaleRewritePublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ChapterStaleRewritePublic]",
+        "type": "object"
+      },
       "ApiResponse_ExportListPublic_": {
         "properties": {
           "code": {
@@ -1898,6 +1924,39 @@
           }
         },
         "title": "ChapterRewriteRequest",
+        "type": "object"
+      },
+      "ChapterStaleRewritePublic": {
+        "description": "批量重写因项目事实变更而过期（content_stale）的章节。",
+        "properties": {
+          "chapter_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Chapter Ids",
+            "type": "array"
+          },
+          "job_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Job Ids",
+            "type": "array"
+          },
+          "skipped": {
+            "description": "未能入队的章节（含原因）",
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "job_ids",
+          "chapter_ids"
+        ],
+        "title": "ChapterStaleRewritePublic",
         "type": "object"
       },
       "ChapterStatus": {
@@ -11201,6 +11260,53 @@
           }
         ],
         "summary": "Import Proposal Markdown",
+        "tags": [
+          "chapters"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/chapters/rewrite-stale": {
+      "post": {
+        "operationId": "rewrite_stale_chapters_api_v1_projects__project_id__chapters_rewrite_stale_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ChapterStaleRewritePublic_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Rewrite Stale Chapters",
         "tags": [
           "chapters"
         ]

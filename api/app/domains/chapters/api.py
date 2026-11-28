@@ -17,6 +17,7 @@ from app.domains.chapters.schemas import (
     ChapterPublic,
     ChapterQcPublic,
     ChapterRewriteRequest,
+    ChapterStaleRewritePublic,
     ChapterWriteRequest,
     ImageKeywordsRequest,
     ProposalImportPublic,
@@ -153,6 +154,19 @@ def image_keywords(
 ) -> dict:
     data = ChapterService(db).image_keywords(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
+
+@router.post(
+    "/{project_id}/chapters/rewrite-stale",
+    response_model=ApiResponse[ChapterStaleRewritePublic],
+)
+def rewrite_stale_chapters(
+    project_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ChapterService(db).start_rewrite_stale(user, project_id)
+    return success(data=data.model_dump(mode="json"))
+
 
 @router.post("/{project_id}/chapters/{chapter_id}/rewrite")
 def rewrite_chapter(

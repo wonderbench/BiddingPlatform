@@ -1280,6 +1280,19 @@ export function patchProjectFact(
   });
 }
 
+export type ChapterStaleRewriteResult = {
+  job_ids: string[];
+  chapter_ids: string[];
+  skipped: string[];
+};
+
+/** 为所有因项目事实变更而过期（content_stale）的章节各入队一次重写。 */
+export function rewriteStaleChapters(projectId: string): Promise<ChapterStaleRewriteResult> {
+  return apiRequest<ChapterStaleRewriteResult>(`/projects/${projectId}/chapters/rewrite-stale`, {
+    method: 'POST',
+  });
+}
+
 export function importProposalMarkdown(
   projectId: string,
   contentMd: string,

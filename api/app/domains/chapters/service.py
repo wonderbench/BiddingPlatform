@@ -7,6 +7,7 @@ from hashlib import sha256
 
 from sqlalchemy.orm import Session
 
+from app.core.errors import AppError
 from app.domains.admin.logging import record_activity, record_usage
 from app.domains.auth.models import User
 from app.domains.auth.integration_tokens import integration_activity_detail
@@ -41,6 +42,7 @@ from app.domains.chapters.schemas import (
     ChapterPatchRequest,
     ChapterPublic,
     ChapterRewriteRequest,
+    ChapterStaleRewritePublic,
     ChapterWriteRequest,
     ImageKeywordsRequest,
     ImageKeywordsResponse,
@@ -99,6 +101,13 @@ def _parse_knowledge_hits(raw: str | None) -> list[KnowledgeHitRef]:
             out.append(KnowledgeHitRef(id=kid, title=title))
     return out
 
+
+
+# 事实变更后批量重写的临时要求（仅本次 Job 生效）
+STALE_REWRITE_REQUIREMENT = (
+    "项目事实已更新：请对照【已确认项目事实】修正本章中与之不一致的表述（项目名称、地点、工期、"
+    "规模、预算等），其余内容与结构尽量保持不变。"
+)
 
 class ChapterService:
     def __init__(self, db: Session) -> None:
@@ -448,6 +457,9 @@ class ChapterService:
                 self._assert_nodes_idle(project_id, {chapter.outline_node_id})
             changed = (chapter.content_md or "") != payload.content_md
             chapter.content_md = payload.content_md
+            if changed:
+                # 人工改过正文视为已按最新事实处理
+                chapter.content_stale = False
             if payload.status is None and chapter.status in (
                 ChapterStatus.EMPTY.value,
                 ChapterStatus.FAILED.value,
@@ -662,6 +674,34 @@ class ChapterService:
             )
         )
         return ChapterJobResponse(job_id=job.id)
+
+    def start_rewrite_stale(self, user: User, project_id: str) -> ChapterStaleRewritePublic:
+        """为每个 content_stale 章节入队一次重写，要求按最新已确认事实修正。"""
+        self._assert_write_gate(user, project_id)
+        rows = [
+            c
+            for c in self._chapters.list_for_project(project_id)
+            if c.content_stale and (c.content_md or "").strip()
+        ]
+        job_ids: list[str] = []
+        chapter_ids: list[str] = []
+        skipped: list[str] = []
+        for chapter in rows:
+            try:
+                resp = self.start_rewrite(
+                    user,
+                    project_id,
+                    chapter.id,
+                    ChapterRewriteRequest(requirements=STALE_REWRITE_REQUIREMENT),
+                )
+            except AppError as exc:
+                skipped.append(f"{chapter.id}: {exc.message}")
+                continue
+            job_ids.append(resp.job_id)
+            chapter_ids.append(chapter.id)
+        return ChapterStaleRewritePublic(
+            job_ids=job_ids, chapter_ids=chapter_ids, skipped=skipped
+        )
 
     def confirm_write(self, user: User, project_id: str) -> ChapterListPublic:
         project = assert_project_access(self._db, user, project_id, write=True)

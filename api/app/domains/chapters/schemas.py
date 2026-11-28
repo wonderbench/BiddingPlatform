@@ -68,6 +68,14 @@ class ChapterRewriteRequest(BaseModel):
     )
 
 
+class ChapterStaleRewritePublic(BaseModel):
+    """批量重写因项目事实变更而过期（content_stale）的章节。"""
+
+    job_ids: list[str]
+    chapter_ids: list[str]
+    skipped: list[str] = Field(default_factory=list, description="未能入队的章节（含原因）")
+
+
 class ChapterJobResponse(BaseModel):
     job_id: str
 
