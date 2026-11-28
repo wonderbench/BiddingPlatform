@@ -1,6 +1,7 @@
 import { App, Tabs } from 'antd';
 import { useCallback, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { useUnsavedGuard } from '../../hooks/useUnsavedGuard';
 import { GalleryLibraryPanel } from './ImageLibraryPage';
 import styles from './ImageLibraryWorkspace.module.css';
 import { DiagramWorkspace } from './flowchart/DiagramWorkspace';
@@ -9,6 +10,7 @@ export function ImageLibraryWorkspace() {
   const { modal } = App.useApp();
   const [params, setParams] = useSearchParams();
   const [diagramDirty, setDiagramDirty] = useState(false);
+  useUnsavedGuard(diagramDirty, { message: '流程图有未暂存的修改，离开后将丢失。' });
   const active = params.get('tab') === 'diagram' ? 'diagram' : 'gallery';
   const changeTab = useCallback((tab: string) => {
     setParams((current) => {

@@ -1,5 +1,13 @@
-import { lazy, Suspense, type ComponentType } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { Fragment, lazy, Suspense, useState, type ComponentType, type ReactNode } from 'react';
+import {
+  createBrowserRouter,
+  createRoutesFromElements,
+  Navigate,
+  Outlet,
+  Route,
+  RouterProvider,
+  useParams,
+} from 'react-router-dom';
 import { Spin } from 'antd';
 import { AppShell } from './layouts/AppShell';
 import { RequireAuth } from './components/RequireAuth';
@@ -64,11 +72,32 @@ function RouteFallback() {
   );
 }
 
-export default function App() {
+/** 路由壳：Suspense 包裹懒加载页面（data router 下由根 layout route 承载） */
+function RootLayout() {
   return (
-    <BrowserRouter>
-      <Suspense fallback={<RouteFallback />}>
-        <Routes>
+    <Suspense fallback={<RouteFallback />}>
+      <Outlet />
+    </Suspense>
+  );
+}
+
+/**
+ * 项目 id 在两个已有项目间切换（同一路由复用组件实例）时重挂载子树，
+ * 避免上一项目的本地状态泄漏到新项目；/bids/new -> /bids/:id（新建完成）不重挂载。
+ */
+function ResetOnProjectChange({ children }: { children: ReactNode }) {
+  const { id } = useParams();
+  const [state, setState] = useState({ id, key: 0 });
+  if (state.id !== id) {
+    setState({ id, key: state.id && id ? state.key + 1 : state.key });
+  }
+  return <Fragment key={state.key}>{children}</Fragment>;
+}
+
+// useBlocker（未保存守卫）要求 data router
+const router = createBrowserRouter(
+  createRoutesFromElements(
+        <Route element={<RootLayout />}>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<Navigate to="/login" replace />} />
           <Route element={<RequireAuth />}>
@@ -88,8 +117,8 @@ export default function App() {
                     <Route path="/admin/users" element={<Navigate to="/admin/team" replace />} />
                   </Route>
                   <Route element={<RequireRole allowed={['admin', 'worker']} />}>
-                    <Route path="/bids/new" element={<WritingEntryPage />} />
-                    <Route path="/bids/:id/extract" element={<WritingEntryPage />} />
+                    <Route path="/bids/new" element={<ResetOnProjectChange><WritingEntryPage /></ResetOnProjectChange>} />
+                    <Route path="/bids/:id/extract" element={<ResetOnProjectChange><WritingEntryPage /></ResetOnProjectChange>} />
                     <Route path="/bids/:id/plan" element={<WritingPlanPage />} />
                     <Route path="/bids/:id/outline" element={<WritingOutlinePage />} />
                     <Route path="/bids/:id/write" element={<WritingWritePage />} />
@@ -111,8 +140,10 @@ export default function App() {
             </Route>
           </Route>
           <Route path="*" element={<Navigate to="/home" replace />} />
-        </Routes>
-      </Suspense>
-    </BrowserRouter>
-  );
+        </Route>,
+  ),
+);
+
+export default function App() {
+  return <RouterProvider router={router} />;
 }
