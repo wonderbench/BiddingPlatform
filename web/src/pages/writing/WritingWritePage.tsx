@@ -34,6 +34,7 @@ import { PAGE_WORDS } from '../../components/LengthPresetModal';
 import { ModelSelect } from '../../components/ModelSelect';
 import { WritingDownloadMenu } from '../../components/WritingDownloadMenu';
 import { ImportProposalButton } from './write/ImportProposalButton';
+import { ProposalPendingDrawer } from './write/ProposalPendingDrawer';
 import { WritingFooterBar, WritingShell } from '../../layouts/WritingShell';
 import {
   collectLeafIds,
@@ -891,6 +892,13 @@ export function WritingWritePage() {
                   projectId={id}
                   disabled={writing || stopping}
                   onImported={() => void load()}
+                />
+                <ProposalPendingDrawer
+                  projectId={id}
+                  tree={tree}
+                  chapterByNode={chapterByNode}
+                  disabled={writing || stopping}
+                  onChanged={() => void load()}
                 />
                 <ModelSelect
                   providers={providers}

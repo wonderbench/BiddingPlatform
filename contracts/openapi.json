@@ -2249,6 +2249,58 @@
         "title": "ApiResponse[ProposalImportPublic]",
         "type": "object"
       },
+      "ApiResponse_ProposalPendingListPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProposalPendingListPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ProposalPendingListPublic]",
+        "type": "object"
+      },
+      "ApiResponse_ProposalPreviewPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProposalPreviewPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ProposalPreviewPublic]",
+        "type": "object"
+      },
       "ApiResponse_ProviderModelPublic_": {
         "properties": {
           "code": {
@@ -8791,6 +8843,18 @@
             "title": "Matched",
             "type": "integer"
           },
+          "pending_added": {
+            "default": 0,
+            "title": "Pending Added",
+            "type": "integer"
+          },
+          "skipped_conflicts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped Conflicts",
+            "type": "array"
+          },
           "unmatched": {
             "items": {
               "type": "string"
@@ -8806,7 +8870,273 @@
         "type": "object"
       },
       "ProposalImportRequest": {
-        "description": "上传已有方案 Markdown：按标题映射到目录叶子，未匹配进 pending。",
+        "description": "确认映射后写入；items 缺省时按自动匹配结果写入且冲突一律保留原文。",
+        "properties": {
+          "content_md": {
+            "maxLength": 2000000,
+            "minLength": 1,
+            "title": "Content Md",
+            "type": "string"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ProposalMappingItem"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items"
+          }
+        },
+        "required": [
+          "content_md"
+        ],
+        "title": "ProposalImportRequest",
+        "type": "object"
+      },
+      "ProposalLeafMappingPublic": {
+        "properties": {
+          "chapter_id": {
+            "title": "Chapter Id",
+            "type": "string"
+          },
+          "chapter_version": {
+            "title": "Chapter Version",
+            "type": "integer"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "existing_chars": {
+            "default": 0,
+            "title": "Existing Chars",
+            "type": "integer"
+          },
+          "locked_from_proposal": {
+            "default": false,
+            "title": "Locked From Proposal",
+            "type": "boolean"
+          },
+          "match_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "exact",
+                  "normalized",
+                  "fuzzy"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Kind"
+          },
+          "outline_node_id": {
+            "title": "Outline Node Id",
+            "type": "string"
+          },
+          "section_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section Index"
+          },
+          "section_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section Title"
+          },
+          "status": {
+            "enum": [
+              "matched",
+              "conflict",
+              "unmatched_leaf"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outline_node_id",
+          "chapter_id",
+          "chapter_version",
+          "title",
+          "status"
+        ],
+        "title": "ProposalLeafMappingPublic",
+        "type": "object"
+      },
+      "ProposalMappingItem": {
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "on_conflict": {
+            "default": "keep",
+            "enum": [
+              "overwrite",
+              "keep"
+            ],
+            "title": "On Conflict",
+            "type": "string"
+          },
+          "outline_node_id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Outline Node Id",
+            "type": "string"
+          },
+          "section_index": {
+            "minimum": 0.0,
+            "title": "Section Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "outline_node_id",
+          "section_index",
+          "expected_version"
+        ],
+        "title": "ProposalMappingItem",
+        "type": "object"
+      },
+      "ProposalPendingAttachRequest": {
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "mode": {
+            "default": "replace",
+            "enum": [
+              "replace",
+              "append"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "outline_node_id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Outline Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outline_node_id",
+          "expected_version"
+        ],
+        "title": "ProposalPendingAttachRequest",
+        "type": "object"
+      },
+      "ProposalPendingListPublic": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalPendingPublic"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "title": "ProposalPendingListPublic",
+        "type": "object"
+      },
+      "ProposalPendingPublic": {
+        "properties": {
+          "content_md": {
+            "title": "Content Md",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "level": {
+            "title": "Level",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "level",
+          "content_md",
+          "created_at"
+        ],
+        "title": "ProposalPendingPublic",
+        "type": "object"
+      },
+      "ProposalPreviewPublic": {
+        "properties": {
+          "leaves": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalLeafMappingPublic"
+            },
+            "title": "Leaves",
+            "type": "array"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalSectionPublic"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "unmatched_sections": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalSectionPublic"
+            },
+            "title": "Unmatched Sections",
+            "type": "array"
+          }
+        },
+        "title": "ProposalPreviewPublic",
+        "type": "object"
+      },
+      "ProposalPreviewRequest": {
         "properties": {
           "content_md": {
             "maxLength": 2000000,
@@ -8818,7 +9148,35 @@
         "required": [
           "content_md"
         ],
-        "title": "ProposalImportRequest",
+        "title": "ProposalPreviewRequest",
+        "type": "object"
+      },
+      "ProposalSectionPublic": {
+        "properties": {
+          "body_chars": {
+            "title": "Body Chars",
+            "type": "integer"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "level": {
+            "title": "Level",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "title",
+          "level",
+          "body_chars"
+        ],
+        "title": "ProposalSectionPublic",
         "type": "object"
       },
       "ProviderCreateRequest": {
@@ -14180,6 +14538,63 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/chapters/import-proposal/preview": {
+      "post": {
+        "operationId": "preview_proposal_mapping_api_v1_projects__project_id__chapters_import_proposal_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProposalPreviewPublic_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Proposal Mapping",
+        "tags": [
+          "chapters"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/chapters/qc": {
       "post": {
         "operationId": "project_qc_api_v1_projects__project_id__chapters_qc_post",
@@ -17343,6 +17758,175 @@
         "summary": "Generate Plan",
         "tags": [
           "plan"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/proposal-pending": {
+      "get": {
+        "operationId": "list_proposal_pending_api_v1_projects__project_id__proposal_pending_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProposalPendingListPublic_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Proposal Pending",
+        "tags": [
+          "chapters"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/proposal-pending/{pending_id}": {
+      "delete": {
+        "operationId": "discard_proposal_pending_api_v1_projects__project_id__proposal_pending__pending_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pending_id",
+            "required": true,
+            "schema": {
+              "title": "Pending Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_NoneType_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Discard Proposal Pending",
+        "tags": [
+          "chapters"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/proposal-pending/{pending_id}/attach": {
+      "post": {
+        "operationId": "attach_proposal_pending_api_v1_projects__project_id__proposal_pending__pending_id__attach_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pending_id",
+            "required": true,
+            "schema": {
+              "title": "Pending Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalPendingAttachRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProposalImportPublic_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Attach Proposal Pending",
+        "tags": [
+          "chapters"
         ]
       }
     },

@@ -1,0 +1,56 @@
+.hint {
+  margin-bottom: var(--space-8);
+  color: var(--color-text-secondary);
+}
+
+.muted {
+  color: var(--color-text-tertiary);
+}
+
+.fullWidth {
+  width: 100%;
+}
+
+.textarea {
+  margin-top: var(--space-8);
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: var(--font-size-xs);
+}
+
+.drawerItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.drawerItemHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.drawerTitle {
+  font-weight: 600;
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drawerPreview {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-wrap;
+}
+
+.attachRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}

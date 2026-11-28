@@ -108,3 +108,23 @@ class ChapterKnowledgeEvidence(Base):
         server_default=func.now(),
         nullable=False,
     )
+
+
+class ProposalPendingSection(Base):
+    """已有方案导入后未映射到目录叶子的章节，待用户挂接或丢弃。"""
+
+    __tablename__ = "proposal_pending_sections"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    title: Mapped[str] = mapped_column(String(500), nullable=False)
+    level: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    content_md: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
