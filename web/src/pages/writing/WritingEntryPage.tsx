@@ -60,6 +60,7 @@ import {
   type BasisMode,
 } from './extract/entryOptions';
 import { EntryKnowledgeSelect } from './extract/EntryKnowledgeSelect';
+import { buildAckPayload, resolveRequiredAcknowledgements } from './parseConfirmAck';
 import { OverviewFactsList } from './extract/OverviewFactsList';
 import { ProcurementScopeList } from './extract/ProcurementScopeList';
 import { parseProcurementScope } from './extract/procurementScope';
@@ -1237,16 +1238,7 @@ export function WritingEntryPage() {
       try {
         await confirmParseResult(id);
       } catch (err) {
-        const required =
-          err instanceof ApiError && Array.isArray((err.data as { required_acknowledgements?: unknown } | undefined)?.required_acknowledgements)
-            ? ((err.data as { required_acknowledgements: string[] }).required_acknowledgements)
-            : err instanceof ApiError && err.code === 40041
-              ? ['empty_scores']
-              : err instanceof ApiError && err.code === 40043
-                ? ['low_confidence']
-                : err instanceof ApiError && err.code === 40047
-                  ? ['empty_scores', 'low_confidence']
-                  : [];
+        const required = resolveRequiredAcknowledgements(err);
         if (err instanceof ApiError && required.length > 0) {
           const needEmpty = required.includes('empty_scores');
           const needLow = required.includes('low_confidence');
@@ -1267,10 +1259,7 @@ export function WritingEntryPage() {
             });
           });
           if (!ok) return;
-          await confirmParseResult(id, {
-            acknowledge_empty_scores: needEmpty,
-            acknowledge_low_confidence: needLow,
-          });
+          await confirmParseResult(id, buildAckPayload(required));
         } else {
           throw err;
         }
