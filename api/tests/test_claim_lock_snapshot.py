@@ -234,9 +234,9 @@ def test_pipeline_tree_committed_skips_regen(client: TestClient, monkeypatch: py
         called["alloc"] += 1
         return {"allocated": True}
 
-    monkeypatch.setattr(outline_handlers, "handle_gen_outline_directions", _boom_dirs)
-    monkeypatch.setattr(outline_handlers, "handle_gen_outline", _boom_tree)
-    monkeypatch.setattr(outline_handlers, "handle_alloc_word_length", _fake_alloc)
+    monkeypatch.setattr(outline_handlers.pipeline, "handle_gen_outline_directions", _boom_dirs)
+    monkeypatch.setattr(outline_handlers.pipeline, "handle_gen_outline", _boom_tree)
+    monkeypatch.setattr(outline_handlers.pipeline, "handle_alloc_word_length", _fake_alloc)
 
     SessionLocal = client.sync_session_factory  # type: ignore[attr-defined]
     with SessionLocal() as session:

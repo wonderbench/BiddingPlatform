@@ -96,7 +96,7 @@ def test_directions_batches_invoke_in_parallel(
     job = _seed_job(db_session, titles=titles)
 
     monkeypatch.setattr(
-        outline_handlers,
+        outline_handlers.directions,
         "_resolve_llm",
         lambda *_a, **_k: SimpleNamespace(
             model_ref="p:m",
@@ -131,14 +131,17 @@ def test_directions_batches_invoke_in_parallel(
             for ck, title in inputs.expected
         ]
 
-    monkeypatch.setattr(outline_handlers, "_invoke_directions_llm", fake_invoke)
-    monkeypatch.setattr(outline_handlers, "_finalize_directions_llm_result", fake_finalize)
+    monkeypatch.setattr(outline_handlers.directions, "_invoke_directions_llm", fake_invoke)
+    monkeypatch.setattr(outline_handlers.directions_llm, "_invoke_directions_llm", fake_invoke)
+    monkeypatch.setattr(outline_handlers.directions, "_finalize_directions_llm_result", fake_finalize)
+    monkeypatch.setattr(outline_handlers.directions_llm, "_finalize_directions_llm_result", fake_finalize)
     # 并行路径不应走串行流式批
-    monkeypatch.setattr(
-        outline_handlers,
-        "_llm_directions_batch",
-        lambda **_k: (_ for _ in ()).throw(AssertionError("串行批路径不应触发")),
-    )
+    for _mod in (outline_handlers.directions, outline_handlers.directions_llm):
+        monkeypatch.setattr(
+            _mod,
+            "_llm_directions_batch",
+            lambda **_k: (_ for _ in ()).throw(AssertionError("串行批路径不应触发")),
+        )
 
     started = time.monotonic()
     result = handle_gen_outline_directions(
@@ -165,7 +168,7 @@ def test_directions_single_batch_stays_serial(
     job = _seed_job(db_session, titles=["第一章 概况", "第二章 质量"])
 
     monkeypatch.setattr(
-        outline_handlers,
+        outline_handlers.directions,
         "_resolve_llm",
         lambda *_a, **_k: SimpleNamespace(
             model_ref="p:m",
@@ -193,8 +196,10 @@ def test_directions_single_batch_stays_serial(
             for ck, title in chunk
         ]
 
-    monkeypatch.setattr(outline_handlers, "_invoke_directions_llm", fake_invoke)
-    monkeypatch.setattr(outline_handlers, "_llm_directions_batch", fake_batch)
+    monkeypatch.setattr(outline_handlers.directions, "_invoke_directions_llm", fake_invoke)
+    monkeypatch.setattr(outline_handlers.directions_llm, "_invoke_directions_llm", fake_invoke)
+    monkeypatch.setattr(outline_handlers.directions, "_llm_directions_batch", fake_batch)
+    monkeypatch.setattr(outline_handlers.directions_llm, "_llm_directions_batch", fake_batch)
 
     result = handle_gen_outline_directions(
         db_session, job, ExecutionClaim.from_job(job), publish=True

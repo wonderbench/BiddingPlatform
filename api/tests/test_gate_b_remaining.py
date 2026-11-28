@@ -345,7 +345,7 @@ def test_outline_stream_does_not_mutate_formal_tree(
 
         monkeypatch.setattr(openai_compat, "chat_stream", fake_stream)
         monkeypatch.setattr(
-            "app.domains.outline.handlers.resolve_llm_for_user",
+            "app.domains.outline.handlers.tree.resolve_llm_for_user",
             lambda *a, **k: ResolvedLlm(
                 model_ref="p:m",
                 model_id="deepseek-v4-flash",
@@ -355,16 +355,12 @@ def test_outline_stream_does_not_mutate_formal_tree(
             ),
         )
         monkeypatch.setattr(
-            "app.domains.outline.handlers.require_publish",
+            "app.domains.outline.handlers.tree_support.require_publish",
             lambda *a, **k: None,
         )
         monkeypatch.setattr(
-            "app.domains.outline.handlers.load_catalog_basis",
+            "app.domains.outline.handlers.tree.load_catalog_basis",
             lambda *a, **k: ("score", []),
-        )
-        monkeypatch.setattr(
-            "app.domains.outline.handlers.build_parse_context",
-            lambda *a, **k: "",
         )
 
         handle_gen_outline(session, job, ExecutionClaim.from_job(job))
