@@ -1261,6 +1261,17 @@ export function flattenOutlineNodes(
 export type ChapterPublic = ChapterPublicGenerated;
 export type ChapterListPublic = ChapterListPublicGenerated;
 
+export type ProjectFactCandidate = {
+  id: string;
+  candidate_value: string;
+  source_kind: string;
+  source_label: string;
+  source_file_id: string | null;
+  source_file_name: string | null;
+  source_anchor: string | null;
+  created_at?: string | null;
+};
+
 export type ProjectFactPublic = {
   id: string;
   project_id: string;
@@ -1272,6 +1283,7 @@ export type ProjectFactPublic = {
   revision: number;
   source_file_id: string | null;
   updated_at?: string | null;
+  candidates?: ProjectFactCandidate[];
 };
 
 export function listProjectFacts(projectId: string): Promise<{ items: ProjectFactPublic[] }> {
@@ -1285,6 +1297,18 @@ export function patchProjectFact(
 ): Promise<ProjectFactPublic> {
   return apiRequest<ProjectFactPublic>(`/projects/${projectId}/facts/${factId}`, {
     method: 'PATCH',
+    body: payload,
+  });
+}
+
+/** 裁决事实冲突：candidate_id / keep_current / custom_value 三选一。 */
+export function resolveProjectFact(
+  projectId: string,
+  factId: string,
+  payload: { candidate_id: string } | { keep_current: true } | { custom_value: string },
+): Promise<ProjectFactPublic> {
+  return apiRequest<ProjectFactPublic>(`/projects/${projectId}/facts/${factId}/resolve`, {
+    method: 'POST',
     body: payload,
   });
 }

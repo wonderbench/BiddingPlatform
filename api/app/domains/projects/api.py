@@ -15,6 +15,7 @@ from app.domains.projects.schemas import (
     ProjectFactListPublic,
     ProjectFactPatchRequest,
     ProjectFactPublic,
+    ProjectFactResolveRequest,
     ProjectPublic,
     ProjectRollbackResponse,
     ProjectSnapshotListPublic,
@@ -247,4 +248,16 @@ def patch_project_fact(
     db: Session = Depends(get_db),
 ) -> dict:
     data = ProjectFactService(db).patch_fact(user, project_id, fact_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/{project_id}/facts/{fact_id}/resolve", response_model=ApiResponse[ProjectFactPublic])
+def resolve_project_fact(
+    project_id: str,
+    fact_id: str,
+    payload: ProjectFactResolveRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ProjectFactService(db).resolve_fact(user, project_id, fact_id, payload)
     return success(data=data.model_dump(mode="json"))

@@ -1,5 +1,6 @@
 """源文件上传：两阶段临时区 → 正式目录。"""
 
+import logging
 import shutil
 from pathlib import Path
 from uuid import uuid4
@@ -15,7 +16,9 @@ from app.domains.sources.models import SourceFile
 from app.domains.sources.repository import SourceRepository
 from app.domains.sources.schemas import SourceFilePublic
 
-MAX_UPLOAD_BYTES = 200 * 1024 * 1024
+logger = logging.getLogger(__name__)
+
+MAX_UPLOAD_BYTES =200 * 1024 * 1024
 
 ALLOWED_ORIGINAL_EXT = {".pdf", ".doc", ".docx"}
 ALLOWED_MD_EXT = {".md", ".markdown", ".txt"}
@@ -112,7 +115,23 @@ class SourceService:
                 formal_path.unlink(missing_ok=True)
             raise
 
+        if source_kind == SourceKind.ADDENDUM:
+            self._ingest_addendum_facts(row, formal_path)
         return self._to_public(row)
+
+    def _ingest_addendum_facts(self, row: SourceFile, path: Path) -> None:
+        """补遗为文本类时规则抽取事实并走候选逻辑；PDF/DOCX 待解析为 Markdown 后再接入。失败不影响上传。"""
+        if path.suffix.lower() not in ALLOWED_MD_EXT:
+            return
+        try:
+            from app.domains.projects.facts_service import ingest_addendum_facts
+
+            text = path.read_text(encoding="utf-8", errors="replace")
+            ingest_addendum_facts(self._db, row.project_id, row, text)
+            self._db.commit()
+        except Exception:  # noqa: BLE001
+            self._db.rollback()
+            logger.exception("补遗事实抽取失败 source=%s", row.id)
 
     def absolute_path(self, source: SourceFile) -> Path:
         return self._files_root / source.path

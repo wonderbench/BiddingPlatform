@@ -8,13 +8,22 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.domains.admin.logging import record_activity
 from app.domains.auth.models import User
 from app.domains.chapters.models import Chapter
 from app.domains.projects.access import assert_project_access
 from app.domains.projects.enums import FactScope, FactStatus
-from app.domains.projects.errors import ProjectFactNotFoundError
-from app.domains.projects.models import ProjectFact
-from app.domains.projects.schemas import ProjectFactListPublic, ProjectFactPatchRequest, ProjectFactPublic
+from app.domains.projects.errors import ProjectFactCandidateNotFoundError, ProjectFactNotFoundError
+from app.domains.projects.models import ProjectFact, ProjectFactCandidate
+from app.domains.projects.schemas import (
+    ProjectFactCandidatePublic,
+    ProjectFactListPublic,
+    ProjectFactPatchRequest,
+    ProjectFactPublic,
+    ProjectFactResolveRequest,
+)
+from app.domains.sources.enums import SourceKind
+from app.domains.sources.models import SourceFile
 
 _FACT_KEYS = (
     "project_name",
@@ -42,7 +51,91 @@ FACT_LABELS: dict[str, str] = {
 _STALE_MATCH_MIN_LEN = 2
 
 
-def _to_public(row: ProjectFact) -> ProjectFactPublic:
+SOURCE_KIND_LABELS: dict[str, str] = {
+    SourceKind.ORIGINAL.value: "招标文件",
+    SourceKind.MD.value: "招标文件（Markdown）",
+    SourceKind.ADDENDUM.value: "补遗",
+    SourceKind.ATTACH.value: "附件",
+}
+
+
+def _load_candidates(
+    db: Session, fact_ids: list[str]
+) -> dict[str, list[ProjectFactCandidatePublic]]:
+    if not fact_ids:
+        return {}
+    rows = list(
+        db.scalars(
+            select(ProjectFactCandidate)
+            .where(ProjectFactCandidate.fact_id.in_(fact_ids))
+            .order_by(ProjectFactCandidate.created_at.asc(), ProjectFactCandidate.id.asc())
+        )
+    )
+    file_ids = {r.source_file_id for r in rows if r.source_file_id}
+    names: dict[str, str] = {}
+    if file_ids:
+        names = {
+            f.id: f.original_name
+            for f in db.scalars(select(SourceFile).where(SourceFile.id.in_(file_ids)))
+        }
+    out: dict[str, list[ProjectFactCandidatePublic]] = {}
+    for r in rows:
+        out.setdefault(r.fact_id, []).append(
+            ProjectFactCandidatePublic(
+                id=r.id,
+                candidate_value=r.candidate_value,
+                source_kind=r.source_kind,
+                source_label=SOURCE_KIND_LABELS.get(r.source_kind, r.source_kind),
+                source_file_id=r.source_file_id,
+                source_file_name=names.get(r.source_file_id or ""),
+                source_anchor=r.source_anchor,
+                created_at=r.created_at,
+            )
+        )
+    return out
+
+
+def _source_kind_of(db: Session, source_file_id: str | None) -> str:
+    if not source_file_id:
+        return SourceKind.ORIGINAL.value
+    src = db.get(SourceFile, source_file_id)
+    return src.kind if src is not None else SourceKind.ORIGINAL.value
+
+
+def add_fact_candidate(
+    db: Session,
+    row: ProjectFact,
+    value: str,
+    *,
+    source_file_id: str | None,
+    source_anchor: str | None,
+) -> None:
+    """来源值与当前值不一致：保留候选，事实置 conflict，当前值原样保留（仍注入 Prompt）。"""
+    dup = db.scalars(
+        select(ProjectFactCandidate).where(
+            ProjectFactCandidate.fact_id == row.id,
+            ProjectFactCandidate.candidate_value == value,
+            ProjectFactCandidate.source_file_id == source_file_id,
+        )
+    ).first()
+    if dup is None:
+        db.add(
+            ProjectFactCandidate(
+                id=str(uuid4()),
+                fact_id=row.id,
+                project_id=row.project_id,
+                candidate_value=value,
+                source_file_id=source_file_id,
+                source_kind=_source_kind_of(db, source_file_id),
+                source_anchor=source_anchor,
+            )
+        )
+    row.status = FactStatus.CONFLICT.value
+
+
+def _to_public(
+    row: ProjectFact, candidates: list[ProjectFactCandidatePublic] | None = None
+) -> ProjectFactPublic:
     return ProjectFactPublic(
         id=row.id,
         project_id=row.project_id,
@@ -54,6 +147,7 @@ def _to_public(row: ProjectFact) -> ProjectFactPublic:
         revision=row.revision,
         source_file_id=row.source_file_id,
         updated_at=row.updated_at,
+        candidates=candidates or [],
     )
 
 
@@ -83,7 +177,8 @@ def format_confirmed_facts_block(db: Session, project_id: str) -> str:
         db.scalars(
             select(ProjectFact).where(
                 ProjectFact.project_id == project_id,
-                ProjectFact.status == FactStatus.CONFIRMED.value,
+                # conflict = 已确认值仍在位、候选待裁决；裁决前继续按当前值注入
+                ProjectFact.status.in_([FactStatus.CONFIRMED.value, FactStatus.CONFLICT.value]),
             )
         )
     )
@@ -135,17 +230,61 @@ def bootstrap_facts_from_overview(
                 )
             )
             continue
-        if row.fact_value != value and row.status == FactStatus.CONFIRMED.value:
-            old_value = row.fact_value
-            row.status = FactStatus.CONFLICT.value
-            row.fact_value = value
-            row.revision = int(row.revision or 1) + 1
-            row.source_anchor = "parse.overview.facts"
-            mark_chapters_stale(db, project_id, old_value)
+        if row.status in (FactStatus.CONFIRMED.value, FactStatus.CONFLICT.value):
+            # 已确认值不被覆盖：不一致的新值作为候选等人工裁决
+            if row.fact_value != value:
+                add_fact_candidate(
+                    db,
+                    row,
+                    value,
+                    source_file_id=source_file_id,
+                    source_anchor="parse.overview.facts",
+                )
         elif row.status != FactStatus.REJECTED.value:
             row.fact_value = value
             row.status = status
             row.source_file_id = source_file_id or row.source_file_id
+
+
+def ingest_addendum_facts(db: Session, project_id: str, source: SourceFile, text: str) -> int:
+    """补遗文本走规则事实抽取，经候选逻辑入口径表；补遗较新但绝不自动采纳。返回冲突项数。"""
+    from app.domains.parse.evidence_pack import bootstrap_facts_from_text
+
+    raw = bootstrap_facts_from_text(text or "")
+    existing = {
+        r.fact_key: r
+        for r in db.scalars(select(ProjectFact).where(ProjectFact.project_id == project_id))
+    }
+    anchor = f"addendum:{source.original_name}"[:500]
+    conflicts = 0
+    for key in _FACT_KEYS:
+        val = raw.get(key)
+        if not isinstance(val, str) or not val.strip():
+            continue
+        value = val.strip()[:2000]
+        row = existing.get(key)
+        if row is None:
+            db.add(
+                ProjectFact(
+                    id=str(uuid4()),
+                    project_id=project_id,
+                    fact_key=key,
+                    fact_value=value,
+                    source_anchor=anchor,
+                    status=FactStatus.EXTRACTED.value,
+                    scope=FactScope.PROJECT.value,
+                    revision=1,
+                    source_file_id=source.id,
+                )
+            )
+        elif (
+            row.status in (FactStatus.CONFIRMED.value, FactStatus.CONFLICT.value)
+            and row.fact_value != value
+        ):
+            add_fact_candidate(db, row, value, source_file_id=source.id, source_anchor=anchor)
+            conflicts += 1
+        # 同值或未确认：不产生冲突（确认解析时统一落库）
+    return conflicts
 
 
 class ProjectFactService:
@@ -161,7 +300,8 @@ class ProjectFactService:
                 .order_by(ProjectFact.fact_key.asc())
             )
         )
-        return ProjectFactListPublic(items=[_to_public(r) for r in rows])
+        cands = _load_candidates(self._db, [r.id for r in rows])
+        return ProjectFactListPublic(items=[_to_public(r, cands.get(r.id)) for r in rows])
 
     def patch_fact(
         self,
@@ -196,6 +336,72 @@ class ProjectFactService:
         # 仅"确认后的值"发生变化才影响正文；单纯改状态不标 stale
         if value_changed and row.status == FactStatus.CONFIRMED.value:
             mark_chapters_stale(self._db, project_id, old_value)
+        self._db.commit()
+        self._db.refresh(row)
+        return _to_public(row, _load_candidates(self._db, [row.id]).get(row.id))
+
+    def resolve_fact(
+        self,
+        user: User,
+        project_id: str,
+        fact_id: str,
+        payload: ProjectFactResolveRequest,
+    ) -> ProjectFactPublic:
+        assert_project_access(self._db, user, project_id, write=True)
+        row = self._db.scalars(
+            select(ProjectFact).where(
+                ProjectFact.id == fact_id,
+                ProjectFact.project_id == project_id,
+            )
+        ).first()
+        if row is None:
+            raise ProjectFactNotFoundError()
+        old_value = row.fact_value
+        winner = "current"
+        if payload.candidate_id is not None:
+            cand = self._db.scalars(
+                select(ProjectFactCandidate).where(
+                    ProjectFactCandidate.id == payload.candidate_id,
+                    ProjectFactCandidate.fact_id == row.id,
+                )
+            ).first()
+            if cand is None:
+                raise ProjectFactCandidateNotFoundError()
+            row.fact_value = cand.candidate_value
+            row.source_file_id = cand.source_file_id
+            row.source_anchor = cand.source_anchor
+            winner = f"candidate:{cand.source_kind}"
+        elif payload.custom_value is not None:
+            row.fact_value = payload.custom_value.strip()[:2000]
+            row.source_file_id = None
+            row.source_anchor = "manual"
+            winner = "custom"
+        row.status = FactStatus.CONFIRMED.value
+        row.revision = int(row.revision or 1) + 1
+        for c in self._db.scalars(
+            select(ProjectFactCandidate).where(ProjectFactCandidate.fact_id == row.id)
+        ):
+            self._db.delete(c)
+        stale = 0
+        if row.fact_value != old_value:
+            stale = mark_chapters_stale(self._db, project_id, old_value)
+        record_activity(
+            self._db,
+            action="project.fact.resolve",
+            summary=f"裁决事实冲突：{FACT_LABELS.get(row.fact_key, row.fact_key)}",
+            actor_user_id=user.id,
+            actor_username=user.username,
+            resource_type="project_fact",
+            resource_id=row.id,
+            project_id=project_id,
+            detail={
+                "fact_key": row.fact_key,
+                "winner": winner,
+                "old_value": old_value[:200],
+                "new_value": row.fact_value[:200],
+                "stale_chapters": stale,
+            },
+        )
         self._db.commit()
         self._db.refresh(row)
         return _to_public(row)
