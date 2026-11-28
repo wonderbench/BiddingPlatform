@@ -1,5 +1,5 @@
 import { Tag } from 'antd';
-import { STAGE_LABEL, type BidStage } from '../data/mock';
+import { STAGE_LABEL, type BidStage } from '../data/bidStage';
 
 const stageColor: Record<BidStage, string> = {
   extract: 'processing',

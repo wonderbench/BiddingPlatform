@@ -14,9 +14,6 @@ import { RequireAuth } from './components/RequireAuth';
 import { RequirePasswordChanged } from './components/RequirePasswordChanged';
 import { RequireRole } from './components/RequireRole';
 import { ViewerHomeScope } from './components/ViewerHomeScope';
-import { LoginPage } from './pages/auth/LoginPage';
-import { HomeEntry } from './pages/home/HomeEntry';
-import { PlaceholderPage } from './pages/common/PlaceholderPage';
 
 function lazyNamed<M extends Record<string, ComponentType>>(
   loader: () => Promise<M>,
@@ -25,6 +22,12 @@ function lazyNamed<M extends Record<string, ComponentType>>(
   return lazy(() => loader().then((mod) => ({ default: mod[name] })));
 }
 
+const LoginPage = lazyNamed(() => import('./pages/auth/LoginPage'), 'LoginPage');
+const HomeEntry = lazyNamed(() => import('./pages/home/HomeEntry'), 'HomeEntry');
+// 需要 props，不走 lazyNamed（其约束为无 props 组件）
+const PlaceholderPage = lazy(() =>
+  import('./pages/common/PlaceholderPage').then((mod) => ({ default: mod.PlaceholderPage })),
+);
 const BidsPage = lazyNamed(() => import('./pages/bids/BidsPage'), 'BidsPage');
 const WritingEntryPage = lazyNamed(
   () => import('./pages/writing/WritingEntryPage'),

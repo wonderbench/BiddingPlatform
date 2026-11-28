@@ -17,7 +17,7 @@ import { EngineeringIndustry } from '../../api/generated/models/engineeringIndus
 import { useAuth } from '../../contexts/AuthContext';
 import { EmptyGuide } from '../../components/EmptyGuide';
 import { StageTag } from '../../components/StatusTag';
-import { STAGE_ROUTE, type BidProject, type BidStage } from '../../data/mock';
+import { STAGE_ROUTE, type BidProject, type BidStage } from '../../data/bidStage';
 
 const { RangePicker } = DatePicker;
 
