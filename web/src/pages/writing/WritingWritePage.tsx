@@ -52,6 +52,7 @@ import {
 } from '../../utils/scoreCoverage';
 import { coerceScoreItems, type ScoreItem } from '../../utils/scoreItems';
 import { confirmProjectRollback } from './confirmProjectRollback';
+import { StaleChaptersAlert } from './write/StaleChaptersAlert';
 import {
   clearJob,
   jobLengthOvershootWarning,
@@ -915,6 +916,11 @@ export function WritingWritePage() {
             </ul>
           }
         />
+      ) : null}
+      {id ? (
+        <div style={{ marginBottom: 12 }}>
+          <StaleChaptersAlert projectId={id} chapters={chapters} disabled={writing} onDone={() => void load()} />
+        </div>
       ) : null}
       <div className={styles.writeLayout}>
         <div className={styles.writeHead}>

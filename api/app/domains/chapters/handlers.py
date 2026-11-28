@@ -736,6 +736,12 @@ def _prepare_chapter_generation(
     )
     if len(parse_ctx) > PARSE_SNIPPET_LIMIT:
         parse_ctx = parse_ctx[:PARSE_SNIPPET_LIMIT] + "\n…（招文已截断）"
+    # 已确认项目事实置顶且不参与截断；同时进入 fact allowlist（见下方 collect_fact_allowlist）
+    from app.domains.projects.facts_service import format_confirmed_facts_block
+
+    facts_block = format_confirmed_facts_block(db, project_id)
+    if facts_block:
+        parse_ctx = "\n\n".join((facts_block, parse_ctx))
     plan_src = shared_plan_ctx if shared_plan_ctx is not None else _load_plan_md(db, project_id)
     path_for_slice = node_path or node_title
 
@@ -1452,6 +1458,8 @@ def handle_write_chapters(db: Session, job: Job, claim: ExecutionClaim) -> dict:
             return False
         chapter.content_md = content
         chapter.model_used = str(metrics.get("model_ref") or "") or None
+        # 按最新上下文（含已确认事实）重新生成，解除事实变更标记
+        chapter.content_stale = False
         # 兼容窗：hits 由证据片段推导（无片段时为空数组）
         chapter.knowledge_hits_json = (
             _serialize_knowledge_hits_from_fragments(gen.fragments)
@@ -1800,6 +1808,8 @@ def handle_rewrite_chapter(db: Session, job: Job, claim: ExecutionClaim) -> dict
             raise ChapterJobError("正文版本已变更，已取消发布", retryable=False)
         chapter.content_md = content
         chapter.model_used = str(metrics.get("model_ref") or "") or None
+        # 按最新上下文（含已确认事实）重新生成，解除事实变更标记
+        chapter.content_stale = False
         chapter.knowledge_hits_json = (
             _serialize_knowledge_hits_from_fragments(gen.fragments)
             if gen.fragments

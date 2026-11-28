@@ -1,6 +1,7 @@
 import { Steps } from 'antd';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ProjectFactsButton } from '../pages/writing/ProjectFactsButton';
 import { RollbackHistoryButton } from '../pages/writing/RollbackHistoryButton';
 import styles from './WritingShell.module.css';
 
@@ -72,6 +73,7 @@ export function WritingShell({
           </div>
           {!entryMode && bidId ? (
             <div className={styles.headerExtra}>
+              <ProjectFactsButton projectId={bidId} />
               <RollbackHistoryButton projectId={bidId} />
             </div>
           ) : null}
