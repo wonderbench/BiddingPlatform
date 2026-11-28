@@ -1,0 +1,11 @@
+/* 顶栏右侧操作区：步骤条保持居中，操作贴右 */
+.header {
+  position: relative;
+}
+
+.headerExtra {
+  position: absolute;
+  right: var(--space-16);
+  top: 50%;
+  transform: translateY(-50%);
+}

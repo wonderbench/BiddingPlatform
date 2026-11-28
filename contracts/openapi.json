@@ -698,6 +698,58 @@
         "title": "ApiResponse[ProjectPublic]",
         "type": "object"
       },
+      "ApiResponse_ProjectSnapshotListPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectSnapshotListPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ProjectSnapshotListPublic]",
+        "type": "object"
+      },
+      "ApiResponse_ProjectSnapshotRestoreResponse_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectSnapshotRestoreResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ProjectSnapshotRestoreResponse]",
+        "type": "object"
+      },
       "ApiResponse_ProposalImportPublic_": {
         "properties": {
           "code": {
@@ -5928,6 +5980,146 @@
           "to"
         ],
         "title": "ProjectRollbackRequest",
+        "type": "object"
+      },
+      "ProjectSnapshotListPublic": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectSnapshotPublic"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "keep_limit": {
+            "title": "Keep Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "keep_limit"
+        ],
+        "title": "ProjectSnapshotListPublic",
+        "type": "object"
+      },
+      "ProjectSnapshotPublic": {
+        "description": "回退 / 恢复前自动保存的项目快照摘要。",
+        "properties": {
+          "actor_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor User Id"
+          },
+          "chapters": {
+            "default": 0,
+            "title": "Chapters",
+            "type": "integer"
+          },
+          "chapters_with_content": {
+            "default": 0,
+            "title": "Chapters With Content",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "from_step": {
+            "title": "From Step",
+            "type": "string"
+          },
+          "has_plan": {
+            "default": false,
+            "title": "Has Plan",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "outline_nodes": {
+            "default": 0,
+            "title": "Outline Nodes",
+            "type": "integer"
+          },
+          "reason": {
+            "default": "rollback",
+            "title": "Reason",
+            "type": "string"
+          },
+          "to_step": {
+            "title": "To Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "from_step",
+          "to_step",
+          "created_at"
+        ],
+        "title": "ProjectSnapshotPublic",
+        "type": "object"
+      },
+      "ProjectSnapshotRestoreResponse": {
+        "properties": {
+          "cancelled_jobs": {
+            "title": "Cancelled Jobs",
+            "type": "integer"
+          },
+          "pre_restore_snapshot_id": {
+            "title": "Pre Restore Snapshot Id",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "restored_chapters": {
+            "title": "Restored Chapters",
+            "type": "integer"
+          },
+          "restored_outline_nodes": {
+            "title": "Restored Outline Nodes",
+            "type": "integer"
+          },
+          "restored_plan": {
+            "title": "Restored Plan",
+            "type": "boolean"
+          },
+          "restored_step": {
+            "title": "Restored Step",
+            "type": "string"
+          },
+          "skipped_refs": {
+            "title": "Skipped Refs",
+            "type": "integer"
+          },
+          "snapshot_id": {
+            "title": "Snapshot Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "snapshot_id",
+          "restored_step",
+          "pre_restore_snapshot_id",
+          "cancelled_jobs",
+          "restored_outline_nodes",
+          "restored_chapters",
+          "restored_plan",
+          "skipped_refs"
+        ],
+        "title": "ProjectSnapshotRestoreResponse",
         "type": "object"
       },
       "ProjectUpdateRequest": {
@@ -14135,6 +14327,109 @@
         "summary": "Generate Plan",
         "tags": [
           "plan"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/revision-snapshots": {
+      "get": {
+        "operationId": "list_revision_snapshots_api_v1_projects__project_id__revision_snapshots_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProjectSnapshotListPublic_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Revision Snapshots",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/revision-snapshots/{snapshot_id}/restore": {
+      "post": {
+        "operationId": "restore_revision_snapshot_api_v1_projects__project_id__revision_snapshots__snapshot_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProjectSnapshotRestoreResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Restore Revision Snapshot",
+        "tags": [
+          "projects"
         ]
       }
     },

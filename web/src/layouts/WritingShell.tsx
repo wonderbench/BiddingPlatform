@@ -1,6 +1,8 @@
 import { Steps } from 'antd';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { RollbackHistoryButton } from '../pages/writing/RollbackHistoryButton';
+import styles from './WritingShell.module.css';
 
 export type WritingStep = 'extract' | 'plan' | 'outline' | 'write';
 
@@ -41,7 +43,7 @@ export function WritingShell({
   return (
     <div className="writing-shell">
       {hideHeader ? null : (
-        <header className="writing-header">
+        <header className={`writing-header ${styles.header}`}>
           <div className="writing-steps">
             <Steps
               size="small"
@@ -68,6 +70,11 @@ export function WritingShell({
               }))}
             />
           </div>
+          {!entryMode && bidId ? (
+            <div className={styles.headerExtra}>
+              <RollbackHistoryButton projectId={bidId} />
+            </div>
+          ) : null}
         </header>
       )}
 

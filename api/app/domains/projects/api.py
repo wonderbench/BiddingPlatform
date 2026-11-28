@@ -16,11 +16,14 @@ from app.domains.projects.schemas import (
     ProjectFactPatchRequest,
     ProjectFactPublic,
     ProjectPublic,
+    ProjectSnapshotListPublic,
+    ProjectSnapshotRestoreResponse,
     ProjectUpdateRequest,
     WritingManifestPublic,
 )
 from app.domains.projects.service import ProjectService
 from app.domains.projects.rollback import ProjectRollbackService
+from app.domains.projects.snapshots import ProjectSnapshotService
 from app.domains.projects.schemas import ProjectRollbackRequest
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.repository import JobRepository
@@ -134,6 +137,33 @@ def rollback_project(
     db: Session = Depends(get_db),
 ) -> dict:
     data = ProjectRollbackService(db).rollback(user, project_id, payload)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.get(
+    "/{project_id}/revision-snapshots",
+    response_model=ApiResponse[ProjectSnapshotListPublic],
+)
+def list_revision_snapshots(
+    project_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ProjectSnapshotService(db).list_snapshots(user, project_id)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post(
+    "/{project_id}/revision-snapshots/{snapshot_id}/restore",
+    response_model=ApiResponse[ProjectSnapshotRestoreResponse],
+)
+def restore_revision_snapshot(
+    project_id: str,
+    snapshot_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ProjectSnapshotService(db).restore(user, project_id, snapshot_id)
     return success(data=data.model_dump(mode="json"))
 
 

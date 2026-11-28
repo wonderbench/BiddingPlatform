@@ -1,9 +1,11 @@
-"""项目步骤回退（§4.2）：快照 → 取消 Job + 清理下游 + 步骤回写 + 事件。"""
+"""项目步骤回退（§4.2）：快照 → 取消 Job + 清理下游 + 步骤回写 + 事件。
+
+快照可经 `snapshots.ProjectSnapshotService.restore` 一键恢复。
+"""
 
 from __future__ import annotations
 
 import json
-from uuid import uuid4
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -11,16 +13,16 @@ from sqlalchemy.orm import Session
 from app.domains.admin.logging import record_activity
 from app.domains.auth.models import User
 from app.domains.chapters.enums import ChapterStatus
-from app.domains.chapters.models import Chapter, ChapterImageRef, ChapterKnowledgeEvidence
+from app.domains.chapters.models import Chapter
 from app.domains.jobs.enums import JobStatus, JobType
 from app.domains.jobs.repository import JobRepository
-from app.domains.outline.models import OutlineDirection, OutlineNode, OutlineNodeKnowledgeRef
+from app.domains.outline.models import OutlineDirection, OutlineNode
 from app.domains.plan.models import WritingPlan
 from app.domains.projects.access import assert_project_access
 from app.domains.projects.enums import ProjectStep, regress_project_step, step_rank
 from app.domains.projects.errors import ProjectRollbackError
-from app.domains.projects.models import ProjectRevisionSnapshot
 from app.domains.projects.schemas import ProjectRollbackRequest, ProjectRollbackResponse
+from app.domains.projects.snapshots import write_snapshot
 from app.domains.projects.step_events import append_step_event
 
 from app.domains.outline.constants import OUTLINE_MUTATING_JOB_TYPES
@@ -136,146 +138,15 @@ class ProjectRollbackService:
         to_step: str,
         actor_user_id: str,
     ) -> str:
-        """先落不可变 JSON 快照，工作表清理不再是唯一副本。"""
-        nodes = list(
-            self._db.scalars(select(OutlineNode).where(OutlineNode.project_id == project_id))
-        )
-        directions = list(
-            self._db.scalars(
-                select(OutlineDirection).where(OutlineDirection.project_id == project_id)
-            )
-        )
-        chapters = list(
-            self._db.scalars(select(Chapter).where(Chapter.project_id == project_id))
-        )
-        plan = self._db.get(WritingPlan, project_id)
-        payload = {
-            "plan": None
-            if plan is None
-            else {
-                "content_md": plan.content_md,
-                "meta_json": plan.meta_json,
-                "model_ref": plan.model_ref,
-                "confirmed": plan.confirmed,
-                "revision": plan.revision,
-            },
-            "outline_nodes": [
-                {
-                    "id": n.id,
-                    "parent_id": n.parent_id,
-                    "title": n.title,
-                    "level": n.level,
-                    "target_words": n.target_words,
-                    "word_length_basis": n.word_length_basis,
-                    "sort": n.sort,
-                    "chapter_key": n.chapter_key,
-                    "score_refs_json": n.score_refs_json,
-                    "write_meta_json": n.write_meta_json,
-                    "knowledge_mode": n.knowledge_mode,
-                }
-                for n in nodes
-            ],
-            "directions": [
-                {
-                    "id": d.id,
-                    "sort": d.sort,
-                    "title": d.title,
-                    "content_md": d.content_md,
-                    "catalog_style": d.catalog_style,
-                    "catalog_level": d.catalog_level,
-                    "extra_require": d.extra_require,
-                    "preview_json": d.preview_json,
-                    "chapter_key": d.chapter_key,
-                }
-                for d in directions
-            ],
-            "chapters": [
-                {
-                    "id": c.id,
-                    "outline_node_id": c.outline_node_id,
-                    "content_md": c.content_md,
-                    "status": c.status,
-                    "model_used": c.model_used,
-                    "knowledge_hits_json": c.knowledge_hits_json,
-                    "knowledge_unused_reason": c.knowledge_unused_reason,
-                    "version": c.version,
-                }
-                for c in chapters
-            ],
-            "node_knowledge_refs": [
-                {
-                    "outline_node_id": r.outline_node_id,
-                    "knowledge_item_id": r.knowledge_item_id,
-                    "sort_order": r.sort_order,
-                    "selected_by": r.selected_by,
-                }
-                for r in (
-                    self._db.scalars(
-                        select(OutlineNodeKnowledgeRef).where(
-                            OutlineNodeKnowledgeRef.outline_node_id.in_([n.id for n in nodes])
-                        )
-                    ).all()
-                    if nodes
-                    else []
-                )
-            ],
-            "chapter_image_refs": [
-                {
-                    "id": r.id,
-                    "chapter_id": r.chapter_id,
-                    "image_id": r.image_id,
-                    "alt": r.alt,
-                }
-                for r in (
-                    self._db.scalars(
-                        select(ChapterImageRef).where(
-                            ChapterImageRef.chapter_id.in_([c.id for c in chapters])
-                        )
-                    ).all()
-                    if chapters
-                    else []
-                )
-            ],
-            "chapter_knowledge_evidence": [
-                {
-                    "id": r.id,
-                    "chapter_id": r.chapter_id,
-                    "job_id": r.job_id,
-                    "chapter_version": r.chapter_version,
-                    "knowledge_item_id": r.knowledge_item_id,
-                    "knowledge_title_snapshot": r.knowledge_title_snapshot,
-                    "chunk_id": r.chunk_id,
-                    "heading_path": r.heading_path,
-                    "retrieval_mode": r.retrieval_mode,
-                    "item_content_hash": r.item_content_hash,
-                    "excerpt_text": r.excerpt_text,
-                    "excerpt_hash": r.excerpt_hash,
-                    "prompt_order": r.prompt_order,
-                    "retriever_version": r.retriever_version,
-                    "knowledge_revision": r.knowledge_revision,
-                }
-                for r in (
-                    self._db.scalars(
-                        select(ChapterKnowledgeEvidence).where(
-                            ChapterKnowledgeEvidence.chapter_id.in_([c.id for c in chapters])
-                        )
-                    ).all()
-                    if chapters
-                    else []
-                )
-            ],
-        }
-        snap = ProjectRevisionSnapshot(
-            id=str(uuid4()),
-            project_id=project_id,
+        """先落不可变 JSON 快照（全列），工作表清理不再是唯一副本；可经快照恢复。"""
+        return write_snapshot(
+            self._db,
+            project_id,
             from_step=from_step,
             to_step=to_step,
             actor_user_id=actor_user_id,
-            payload_json=json.dumps(payload, ensure_ascii=False),
+            reason="rollback",
         )
-        self._db.add(snap)
-        self._db.flush()
-        return snap.id
 
     def _cancel_pipeline_jobs(self, project_id: str) -> int:
         from app.domains.jobs.cancel_finalize import finalize_cancelled_job
