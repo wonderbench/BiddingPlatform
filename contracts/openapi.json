@@ -955,6 +955,32 @@
         "title": "ApiResponse[ConnectionTestResult]",
         "type": "object"
       },
+      "ApiResponse_CostReportData_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CostReportData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[CostReportData]",
+        "type": "object"
+      },
       "ApiResponse_DiagramProjectDetail_": {
         "properties": {
           "code": {
@@ -2015,6 +2041,32 @@
         "title": "ApiResponse[PlanPublic]",
         "type": "object"
       },
+      "ApiResponse_ProjectBudgetData_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectBudgetData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ProjectBudgetData]",
+        "type": "object"
+      },
       "ApiResponse_ProjectFactListPublic_": {
         "properties": {
           "code": {
@@ -2877,6 +2929,36 @@
           }
         },
         "title": "ApiResponse[list[KnowledgeItemPublic]]",
+        "type": "object"
+      },
+      "ApiResponse_list_ModelPriceItem__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ModelPriceItem"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[list[ModelPriceItem]]",
         "type": "object"
       },
       "ApiResponse_list_ProjectPublic__": {
@@ -4073,6 +4155,152 @@
           "message"
         ],
         "title": "ConnectionTestResult",
+        "type": "object"
+      },
+      "CostBaseline": {
+        "properties": {
+          "excluded_unpriced_count": {
+            "title": "Excluded Unpriced Count",
+            "type": "integer"
+          },
+          "median_cny": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Cny"
+          },
+          "p90_cny": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P90 Cny"
+          },
+          "project_count": {
+            "title": "Project Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "median_cny",
+          "p90_cny",
+          "project_count",
+          "excluded_unpriced_count"
+        ],
+        "title": "CostBaseline",
+        "type": "object"
+      },
+      "CostBreakdownItem": {
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "completion_tokens": {
+            "title": "Completion Tokens",
+            "type": "integer"
+          },
+          "cost_status": {
+            "title": "Cost Status",
+            "type": "string"
+          },
+          "est_cost_cny": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Cost Cny"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "prompt_tokens": {
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "total_tokens": {
+            "title": "Total Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "prompt_tokens",
+          "completion_tokens",
+          "total_tokens",
+          "calls",
+          "est_cost_cny",
+          "cost_status"
+        ],
+        "title": "CostBreakdownItem",
+        "type": "object"
+      },
+      "CostReportData": {
+        "properties": {
+          "baseline": {
+            "$ref": "#/components/schemas/CostBaseline"
+          },
+          "from_ts": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Ts"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectCostItem"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "to_ts": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Ts"
+          },
+          "unpriced_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unpriced Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "from_ts",
+          "to_ts",
+          "baseline",
+          "projects",
+          "unpriced_models"
+        ],
+        "title": "CostReportData",
         "type": "object"
       },
       "DiagramCreateRequest": {
@@ -6527,6 +6755,80 @@
         "title": "MissingFileIssuePublic",
         "type": "object"
       },
+      "ModelPriceItem": {
+        "properties": {
+          "input_per_1m_cny": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Per 1M Cny"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_per_1m_cny": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Per 1M Cny"
+          },
+          "priced": {
+            "title": "Priced",
+            "type": "boolean"
+          },
+          "total_tokens": {
+            "default": 0,
+            "title": "Total Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "priced"
+        ],
+        "title": "ModelPriceItem",
+        "type": "object"
+      },
+      "ModelPriceUpsertRequest": {
+        "properties": {
+          "input_per_1m_cny": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Input Per 1M Cny",
+            "type": "number"
+          },
+          "model": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "output_per_1m_cny": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Output Per 1M Cny",
+            "type": "number"
+          }
+        },
+        "required": [
+          "model",
+          "input_per_1m_cny",
+          "output_per_1m_cny"
+        ],
+        "title": "ModelPriceUpsertRequest",
+        "type": "object"
+      },
       "OutlineAiDiffRequest": {
         "properties": {
           "catalog_style": {
@@ -8183,6 +8485,179 @@
           "expected_revision"
         ],
         "title": "PlanSaveRequest",
+        "type": "object"
+      },
+      "ProjectBudgetData": {
+        "properties": {
+          "budget_cny": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Cny"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "budget_cny"
+        ],
+        "title": "ProjectBudgetData",
+        "type": "object"
+      },
+      "ProjectBudgetRequest": {
+        "properties": {
+          "budget_cny": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100000000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Cny"
+          }
+        },
+        "title": "ProjectBudgetRequest",
+        "type": "object"
+      },
+      "ProjectCostItem": {
+        "properties": {
+          "budget_cny": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Cny"
+          },
+          "by_model": {
+            "items": {
+              "$ref": "#/components/schemas/CostBreakdownItem"
+            },
+            "title": "By Model",
+            "type": "array"
+          },
+          "by_operation": {
+            "items": {
+              "$ref": "#/components/schemas/CostBreakdownItem"
+            },
+            "title": "By Operation",
+            "type": "array"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "completion_tokens": {
+            "title": "Completion Tokens",
+            "type": "integer"
+          },
+          "cost_status": {
+            "title": "Cost Status",
+            "type": "string"
+          },
+          "est_cost_cny": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Cost Cny"
+          },
+          "over_budget": {
+            "title": "Over Budget",
+            "type": "boolean"
+          },
+          "owner_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Username"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "prompt_tokens": {
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "reached_export": {
+            "title": "Reached Export",
+            "type": "boolean"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "top_operation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Operation"
+          },
+          "total_tokens": {
+            "title": "Total Tokens",
+            "type": "integer"
+          },
+          "unpriced_tokens": {
+            "title": "Unpriced Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id",
+          "title",
+          "owner_username",
+          "prompt_tokens",
+          "completion_tokens",
+          "total_tokens",
+          "calls",
+          "est_cost_cny",
+          "cost_status",
+          "unpriced_tokens",
+          "top_operation",
+          "reached_export",
+          "budget_cny",
+          "over_budget",
+          "by_operation",
+          "by_model"
+        ],
+        "title": "ProjectCostItem",
         "type": "object"
       },
       "ProjectCreateRequest": {
@@ -10862,6 +11337,252 @@
         "summary": "List Activities",
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/cost/budgets/{project_id}": {
+      "put": {
+        "operationId": "set_budget_api_v1_admin_cost_budgets__project_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectBudgetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProjectBudgetData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Budget",
+        "tags": [
+          "admin-cost"
+        ]
+      }
+    },
+    "/api/v1/admin/cost/prices": {
+      "delete": {
+        "operationId": "delete_price_api_v1_admin_cost_prices_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Model",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_ModelPriceItem__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Price",
+        "tags": [
+          "admin-cost"
+        ]
+      },
+      "get": {
+        "operationId": "list_prices_api_v1_admin_cost_prices_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_ModelPriceItem__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Prices",
+        "tags": [
+          "admin-cost"
+        ]
+      },
+      "put": {
+        "operationId": "upsert_price_api_v1_admin_cost_prices_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelPriceUpsertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_ModelPriceItem__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Upsert Price",
+        "tags": [
+          "admin-cost"
+        ]
+      }
+    },
+    "/api/v1/admin/cost/report": {
+      "get": {
+        "operationId": "cost_report_api_v1_admin_cost_report_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CostReportData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cost Report",
+        "tags": [
+          "admin-cost"
         ]
       }
     },
