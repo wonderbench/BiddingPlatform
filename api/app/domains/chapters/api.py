@@ -8,7 +8,7 @@ from app.core.response import ApiResponse, success
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
 from app.domains.chapters.proposal import import_proposal
-from app.domains.chapters.qc import run_chapter_qc
+from app.domains.chapters.qc import run_chapter_qc, run_project_qc
 from app.domains.chapters.schemas import (
     ChapterBatchPatchPublic,
     ChapterBatchPatchRequest,
@@ -17,6 +17,7 @@ from app.domains.chapters.schemas import (
     ChapterPatchRequest,
     ChapterPublic,
     ChapterQcPublic,
+    ProjectQcPublic,
     ChapterRewriteRequest,
     ChapterStaleRewritePublic,
     ChapterWriteRequest,
@@ -193,6 +194,16 @@ def confirm_write(
     db: Session = Depends(get_db),
 ) -> dict:
     data = ChapterService(db).confirm_write(user, project_id)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/{project_id}/chapters/qc", response_model=ApiResponse[ProjectQcPublic])
+def project_qc(
+    project_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = run_project_qc(db, user, project_id)
     return success(data=data.model_dump(mode="json"))
 
 

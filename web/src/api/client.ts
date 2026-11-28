@@ -5,6 +5,7 @@ import type {
   AuditProjectPublic as AuditProjectPublicGenerated,
   AuditReportPublic as AuditReportPublicGenerated,
   ChapterListPublic as ChapterListPublicGenerated,
+  ChapterQcPublic as ChapterQcPublicGenerated,
   ChapterPublic as ChapterPublicGenerated,
   ChapterStatus,
   DiagramProjectDetail as DiagramProjectDetailGenerated,
@@ -28,6 +29,7 @@ import type {
   ParseMarkdownPublic as ParseMarkdownPublicGenerated,
   PlanPublic as PlanPublicGenerated,
   ProjectPublic as ProjectPublicGenerated,
+  ProjectQcPublic as ProjectQcPublicGenerated,
   WritingManifestPublic as WritingManifestPublicGenerated,
   SourceFilePublic as SourceFilePublicGenerated,
   TokenData as TokenDataGenerated,
@@ -69,6 +71,8 @@ export type WritingManifestPublic = WritingManifestPublicGenerated;
 export type ParseMarkdownPublic = ParseMarkdownPublicGenerated;
 export type TerminologyCheckPublic = TerminologyCheckPublicGenerated;
 export type TerminologyFindingPublic = TerminologyFindingPublicGenerated;
+export type ChapterQcPublic = ChapterQcPublicGenerated;
+export type ProjectQcPublic = ProjectQcPublicGenerated;
 export type IntegrationTokenPublic = IntegrationTokenPublicGenerated;
 export type IntegrationTokenCreatePublic = IntegrationTokenCreatePublicGenerated;
 
@@ -1306,18 +1310,14 @@ export function importProposalMarkdown(
 export function runChapterQc(
   projectId: string,
   chapterId: string,
-): Promise<{
-  chapter_id: string;
-  finding_count: number;
-  findings: Array<{
-    rule_id: string;
-    severity: string;
-    message: string;
-    evidence?: string | null;
-    fingerprint: string;
-  }>;
-}> {
-  return apiRequest(`/projects/${projectId}/chapters/${chapterId}/qc`, { method: 'POST' });
+): Promise<ChapterQcPublic> {
+  return apiRequest<ChapterQcPublic>(`/projects/${projectId}/chapters/${chapterId}/qc`, {
+    method: 'POST',
+  });
+}
+
+export function runProjectQc(projectId: string): Promise<ProjectQcPublic> {
+  return apiRequest<ProjectQcPublic>(`/projects/${projectId}/chapters/qc`, { method: 'POST' });
 }
 
 export function listChapters(

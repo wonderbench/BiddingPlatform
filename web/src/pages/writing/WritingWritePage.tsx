@@ -63,6 +63,7 @@ import {
 } from './jobSession';
 import { WriteBodyTree } from './write/WriteBodyTree';
 import { WriteChapterDrawer } from './write/WriteChapterDrawer';
+import { WriteQcPanel } from './write/WriteQcPanel';
 import { WriteTerminologyPanel } from './write/WriteTerminologyPanel';
 import {
   WriteParagraphSettingsModal,
@@ -821,6 +822,27 @@ export function WritingWritePage() {
     );
   }
 
+  const openLeaf = (nodeId: string) => {
+    setDrawerNodeId(nodeId);
+    const ch = chapterByNode.get(nodeId);
+    if (
+      id &&
+      ch &&
+      chapterNeedsBodyHydrate(ch) &&
+      !bodyHydratePendingRef.current.has(ch.id)
+    ) {
+      bodyHydratePendingRef.current.add(ch.id);
+      void listChapters(id)
+        .then((full) => {
+          setChapters((prev) => mergeChapterBodies(prev, full.chapters));
+          bodyHydratePendingRef.current.delete(ch.id);
+        })
+        .catch(() => {
+          bodyHydratePendingRef.current.delete(ch.id);
+        });
+    }
+  };
+
   return (
     <WritingShell
       step="write"
@@ -983,6 +1005,18 @@ export function WritingWritePage() {
               <Button size="small" icon={<PictureOutlined />} onClick={onSupplementImages}>
                 补充插图
               </Button>
+              <WriteQcPanel
+                projectId={id}
+                currentChapterId={drawerChapter?.id}
+                onOpenChapter={(chapterId) => {
+                  for (const [nodeId, ch] of chapterByNode) {
+                    if (ch.id === chapterId) {
+                      openLeaf(nodeId);
+                      return;
+                    }
+                  }
+                }}
+              />
               <WriteTerminologyPanel projectId={id} currentChapterId={drawerChapter?.id} />
             </div>
           </div>
@@ -999,26 +1033,7 @@ export function WritingWritePage() {
                 onExpand={(keys) => setExpandedKeys(keys as Key[])}
                 activeNodeId={drawerNodeId}
                 handlers={{
-                  onOpenLeaf: (nodeId) => {
-                    setDrawerNodeId(nodeId);
-                    const ch = chapterByNode.get(nodeId);
-                    if (
-                      id &&
-                      ch &&
-                      chapterNeedsBodyHydrate(ch) &&
-                      !bodyHydratePendingRef.current.has(ch.id)
-                    ) {
-                      bodyHydratePendingRef.current.add(ch.id);
-                      void listChapters(id)
-                        .then((full) => {
-                          setChapters((prev) => mergeChapterBodies(prev, full.chapters));
-                          bodyHydratePendingRef.current.delete(ch.id);
-                        })
-                        .catch(() => {
-                          bodyHydratePendingRef.current.delete(ch.id);
-                        });
-                    }
-                  },
+                  onOpenLeaf: openLeaf,
                   onOpenSettings: (nodeId) => {
                     setSettingsMode('edit');
                     setSettingsNodeId(nodeId);

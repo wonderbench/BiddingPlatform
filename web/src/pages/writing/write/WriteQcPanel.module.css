@@ -1,0 +1,54 @@
+.scope {
+  margin-bottom: var(--space-16);
+}
+
+.loading {
+  padding: var(--space-32);
+  text-align: center;
+}
+
+.summary {
+  margin-bottom: var(--space-16);
+}
+
+.group {
+  margin-bottom: var(--space-16);
+}
+
+.groupTitle {
+  display: block;
+  margin-bottom: var(--space-8);
+}
+
+.issue {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 100%;
+  margin-bottom: var(--space-8);
+  padding: var(--space-8) var(--space-12);
+  text-align: left;
+  cursor: pointer;
+  background: var(--color-bg-panel-soft);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+}
+
+.issue:hover {
+  border-color: var(--color-border);
+}
+
+.issueHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.message {
+  color: var(--color-text-primary);
+  word-break: break-all;
+}
+
+.evidence {
+  word-break: break-all;
+}

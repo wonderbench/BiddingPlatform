@@ -8,6 +8,7 @@ import type { ChapterQcFindingPublic } from './chapterQcFindingPublic';
 
 export interface ChapterQcPublic {
   chapter_id: string;
+  chapter_title?: string | null;
   finding_count: number;
   findings?: ChapterQcFindingPublic[];
 }

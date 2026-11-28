@@ -26,6 +26,7 @@ import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import { ExportResultPanel } from './ExportResultPanel';
 import { ExportSettingsPanel } from './ExportSettingsPanel';
 import { PROFILE_META } from './exportPresets';
+import { canStartExport } from '../../utils/qcFindings';
 import styles from './ExportPage.module.css';
 
 function deepMergeOptions(prev: ExportOptions, patch: Partial<ExportOptions>): ExportOptions {
@@ -62,6 +63,7 @@ export function ExportPage() {
   const [projectTitle, setProjectTitle] = useState('');
   const [saveAsPrefs, setSaveAsPrefs] = useState(true);
   const [allowImagePlaceholder, setAllowImagePlaceholder] = useState(false);
+  const [acknowledgeQcErrors, setAcknowledgeQcErrors] = useState(false);
 
   const profile = (options.profile ?? 'normal') as ExportProfile;
 
@@ -154,11 +156,27 @@ export function ExportPage() {
     }
     const imageIssues = preflight.image_issues ?? [];
     const hasImageIssues = imageIssues.length > 0;
-    if (!preflight.can_export && !(hasImageIssues && allowImagePlaceholder)) {
+    const qcErrorCount = preflight.qc_error_count ?? 0;
+    const baseReady = Boolean(
+      preflight.checks?.find((c) => c.id === 'outline')?.ok &&
+        preflight.checks?.find((c) => c.id === 'content')?.ok,
+    );
+    if (
+      !canStartExport({
+        canExport: preflight.can_export ?? true,
+        baseReady,
+        imageIssueCount: imageIssues.length,
+        allowImagePlaceholder,
+        qcErrorCount,
+        acknowledgeQcErrors,
+      })
+    ) {
       message.warning(
-        hasImageIssues
+        hasImageIssues && !allowImagePlaceholder
           ? '存在失效图片，请勾选确认以占位符导出'
-          : '请先完成目录与至少一个章节正文',
+          : qcErrorCount > 0 && !acknowledgeQcErrors
+            ? '存在严重质检问题，请处理或确认「仍要导出」'
+            : '请先完成目录与至少一个章节正文',
       );
       return;
     }
@@ -180,6 +198,7 @@ export function ExportPage() {
         blind_mode: Boolean(options.blind_mode),
         save_as_prefs: saveAsPrefs,
         allow_image_placeholder: allowImagePlaceholder && hasImageIssues,
+        acknowledge_qc_errors: acknowledgeQcErrors && qcErrorCount > 0,
       });
       message.info('正在生成 DOCX…');
       try {
@@ -208,6 +227,7 @@ export function ExportPage() {
       setExporting(false);
     }
   }, [
+    acknowledgeQcErrors,
     allowImagePlaceholder,
     id,
     options,
@@ -273,6 +293,7 @@ export function ExportPage() {
             preflightFailed={preflightFailed}
             saveAsPrefs={saveAsPrefs}
             allowImagePlaceholder={allowImagePlaceholder}
+            acknowledgeQcErrors={acknowledgeQcErrors}
             exporting={exporting}
             savingPrefs={savingPrefs}
             onApplyProfile={applyProfile}
@@ -280,6 +301,7 @@ export function ExportPage() {
             onPatchOptions={patchOptions}
             onSaveAsPrefsChange={setSaveAsPrefs}
             onAllowImagePlaceholderChange={setAllowImagePlaceholder}
+            onAcknowledgeQcErrorsChange={setAcknowledgeQcErrors}
             onStartExport={() => void startExport()}
             onSavePrefsOnly={() => void savePrefsOnly()}
             onRetryPreflight={() => void reloadMeta()}
