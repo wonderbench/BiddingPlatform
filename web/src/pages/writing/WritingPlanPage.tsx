@@ -2,6 +2,7 @@ import { DownOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Dropdown, Input, Segmented, Space, Spin, Table } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { useUnsavedGuard } from '../../hooks/useUnsavedGuard';
 import {
   ApiError,
   confirmPlan,
@@ -109,6 +110,8 @@ export function WritingPlanPage() {
   const navigate = useNavigate();
   const { message, modal } = App.useApp();
   const [content, setContent] = useState('');
+  /** 服务端已落盘的正文基线：content 与其不同即为未保存修改 */
+  const [savedContent, setSavedContent] = useState('');
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   /** 空稿生成中：区分排队与已有字流出 */
@@ -152,6 +155,9 @@ export function WritingPlanPage() {
   const autoStartedRef = useRef(false);
   const generatingRef = useRef(false);
   const activeJobIdRef = useRef<string | null>(null);
+  useUnsavedGuard(!loading && !generating && content !== savedContent, {
+    message: '规划正文有未保存的修改，离开后将丢失。',
+  });
 
   useEffect(() => {
     if (!generating) {
@@ -171,6 +177,7 @@ export function WritingPlanPage() {
   const applyPlan = (plan: PlanPublic) => {
     const display = planDisplayContent(plan);
     setContent(display);
+    setSavedContent(display);
     setEmpty(!display.trim());
     setTruncated(Boolean(plan.truncated));
     setFailReason(plan.fail_reason?.trim() || null);
@@ -223,6 +230,7 @@ export function WritingPlanPage() {
         applyPlan(plan);
       } else {
         setContent('');
+        setSavedContent('');
         setEmpty(true);
         setTruncated(false);
         setCatalogStyle('通用');
@@ -313,6 +321,7 @@ export function WritingPlanPage() {
     setGenerating(true);
     setViewMode('preview');
     setContent('');
+    setSavedContent('');
     setEmpty(true);
     setTruncated(false);
     setStreamPhase('queued');
@@ -378,6 +387,7 @@ export function WritingPlanPage() {
   useEffect(() => {
     if (!id) return;
     setContent('');
+    setSavedContent('');
     setEmpty(true);
     autoStartedRef.current = false;
     let cancelled = false;
@@ -506,6 +516,7 @@ export function WritingPlanPage() {
         chapter_depths: values.chapter_depths,
         catalog_chapters: values.catalog_chapters,
       });
+      setSavedContent(content);
       try {
         await confirmPlan(id);
       } catch (err) {

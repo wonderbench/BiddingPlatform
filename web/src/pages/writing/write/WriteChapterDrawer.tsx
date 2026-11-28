@@ -1,4 +1,5 @@
 import { App, InputNumber, Modal } from 'antd';
+import { useUnsavedGuard } from '../../../hooks/useUnsavedGuard';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ApiError,
@@ -196,15 +197,7 @@ export function WriteChapterDrawer({
 
   // Hook 须在 `if (!open) return null` 之前调用，保证每次渲染顺序一致
   const contentDirty = open && Boolean(chapter) && content !== (chapter?.content_md ?? '');
-  useEffect(() => {
-    if (!contentDirty) return;
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [contentDirty]);
+  useUnsavedGuard(contentDirty, { message: '当前章节正文尚未保存，离开后修改将丢失。' });
 
   if (!open) return null;
 

@@ -14,6 +14,7 @@ import {
 import { Alert, App, Button, Dropdown, Input, InputNumber, Modal, Popconfirm, Radio, Space, Switch, Table, Upload, Tooltip } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { useUnsavedGuard } from '../../hooks/useUnsavedGuard';
 import { useAppSider } from '../../contexts/AppSiderContext';
 import {
   ApiError,
@@ -141,7 +142,12 @@ export function WritingEntryPage() {
   const [darkAbsentNote, setDarkAbsentNote] = useState<string | null>(null);
   const boqAttachInputRef = useRef<HTMLInputElement>(null);
   const [savingManual, setSavingManual] = useState(false);
+  /** 概况/评分/清单有尚未落盘的人工编辑（解析结果回填或保存补录后清零） */
+  const [manualDirty, setManualDirty] = useState(false);
   const reachedStep = useWritingReachedStep(projectId || routeId);
+  useUnsavedGuard(manualDirty && !recognizing && !savingManual && !creating, {
+    message: '工程概况/评分/清单的补录内容尚未保存，离开后将丢失。',
+  });
 
   // 已有项目：同步 routeId；新建页不自动 POST，避免 StrictMode/误入产生孤儿项目
   useEffect(() => {
@@ -438,7 +444,13 @@ export function WritingEntryPage() {
 
   const editingScoreTable = editing === 'basis' && basis === '按技术评分项';
 
+  const editScoreItems: typeof setScoreItems = (updater) => {
+    setManualDirty(true);
+    setScoreItems(updater);
+  };
+
   const setEditorValue = (v: string) => {
+    setManualDirty(true);
     if (editing === 'overview') setOverview(v);
     else if (editing === 'boq') setBoq(v);
     else if (editing === 'basis') {
@@ -579,6 +591,7 @@ export function WritingEntryPage() {
     const items = Array.isArray(result.boq_items) ? (result.boq_items as BoqItem[]) : [];
     setBoqItems(items);
     setScoreItems(fromApi);
+    setManualDirty(false);
     setDarkCreate('');
     setDarkLayout('');
     setExtracted(true);
@@ -930,6 +943,7 @@ export function WritingEntryPage() {
       return;
     }
     setBoq(result.text);
+    setManualDirty(true);
     setBoqItems([]);
     setEditing('boq');
     message.success(`已载入附件「${file.name}」，可编辑后保存补录`);
@@ -1142,6 +1156,7 @@ export function WritingEntryPage() {
         expected_revision: parseRevision,
       });
       setParseRevision(saved.revision ?? parseRevision);
+      setManualDirty(false);
       setExtracted(true);
       setParseError(null);
       if (jobStatus === 'manual' || jobStatus === 'failed' || jobStatus == null) {
@@ -1218,6 +1233,7 @@ export function WritingEntryPage() {
         expected_revision: parseRevision,
       });
       setParseRevision(saved.revision ?? parseRevision);
+      setManualDirty(false);
       try {
         await confirmParseResult(id);
       } catch (err) {
@@ -1887,7 +1903,7 @@ export function WritingEntryPage() {
                   <Button
                     type="link"
                     size="small"
-                    onClick={() => setScoreItems((prev) => [...prev, emptyScoreItem()])}
+                    onClick={() => editScoreItems((prev) => [...prev, emptyScoreItem()])}
                   >
                     新增评分项
                   </Button>
@@ -1927,7 +1943,7 @@ export function WritingEntryPage() {
                           value={row.name}
                           placeholder="评分项名称"
                           onChange={(e) =>
-                            setScoreItems((prev) =>
+                            editScoreItems((prev) =>
                               prev.map((it) =>
                                 it.id === row.id ? { ...it, name: e.target.value } : it,
                               ),
@@ -1947,7 +1963,7 @@ export function WritingEntryPage() {
                           max={100}
                           style={{ width: '100%' }}
                           onChange={(v) =>
-                            setScoreItems((prev) =>
+                            editScoreItems((prev) =>
                               prev.map((it) =>
                                 it.id === row.id ? { ...it, points: v ?? null } : it,
                               ),
@@ -1965,7 +1981,7 @@ export function WritingEntryPage() {
                           autoSize={{ minRows: 1 }}
                           placeholder="评分细则"
                           onChange={(e) =>
-                            setScoreItems((prev) =>
+                            editScoreItems((prev) =>
                               prev.map((it) =>
                                 it.id === row.id ? { ...it, detail: e.target.value } : it,
                               ),
@@ -1984,7 +2000,7 @@ export function WritingEntryPage() {
                           cancelText="取消"
                           okButtonProps={{ danger: true }}
                           onConfirm={() =>
-                            setScoreItems((prev) => prev.filter((it) => it.id !== row.id))
+                            editScoreItems((prev) => prev.filter((it) => it.id !== row.id))
                           }
                         >
                           <Button
@@ -2006,7 +2022,7 @@ export function WritingEntryPage() {
                   onBlur={(e) => {
                     const v = e.target.value.trim();
                     if (!v) return;
-                    setScoreItems(parseScoreTextToItems(v));
+                    editScoreItems(parseScoreTextToItems(v));
                     e.target.value = '';
                   }}
                 />
@@ -2051,7 +2067,10 @@ export function WritingEntryPage() {
                 <Input.TextArea
                   style={{ marginTop: 8 }}
                   value={boq}
-                  onChange={(e) => setBoq(e.target.value)}
+                  onChange={(e) => {
+                    setManualDirty(true);
+                    setBoq(e.target.value);
+                  }}
                   autoSize={{ minRows: 3, maxRows: 8 }}
                   placeholder="可选：补录清单摘要文本（完整条目以表格为准）"
                 />

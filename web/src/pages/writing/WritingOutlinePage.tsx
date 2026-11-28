@@ -28,6 +28,7 @@ import {
 } from '../../components/OutlineAiEditModal';
 import { useCallback, useEffect, useMemo, useRef, useState, type Key, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { useUnsavedGuard } from '../../hooks/useUnsavedGuard';
 import {
   ApiError,
   cancelJob,
@@ -288,6 +289,9 @@ export function WritingOutlinePage() {
   const navigate = useNavigate();
   const { message, modal } = App.useApp();
   const [tree, setTree] = useState<OutlineNodePublic[]>([]);
+  /** 服务端已落盘目录树的序列化基线：tree 与其不同即为未保存修改 */
+  const [savedTreeSig, setSavedTreeSig] = useState('[]');
+  const treeSig = useMemo(() => JSON.stringify(tree), [tree]);
   const [outlineRevision, setOutlineRevision] = useState(1);
   const [directions, setDirections] = useState<OutlineDirectionPublic[]>([]);
   /** 生成中未发布预览（来自 Job.result 累计快照） */
@@ -341,6 +345,9 @@ export function WritingOutlinePage() {
 
   const generating = genPhase !== 'idle' && genPhase !== 'reconnecting';
   const watching = genPhase !== 'idle';
+  useUnsavedGuard(!loading && !generating && treeSig !== savedTreeSig, {
+    message: '目录有未保存的修改，离开后将丢失。',
+  });
   const displayDirections =
     (watching || previewUnpublished) && previewDirections.length > 0
       ? previewDirections
@@ -416,6 +423,7 @@ export function WritingOutlinePage() {
     setDirections((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
     if (outline) {
       setTree(outline.nodes);
+      setSavedTreeSig(JSON.stringify(outline.nodes));
       setOutlineRevision(outline.revision ?? 1);
       setEmpty(outline.nodes.length === 0);
     }
@@ -443,10 +451,12 @@ export function WritingOutlinePage() {
     try {
       const data = await getOutline(id);
       setTree(data.nodes);
+      setSavedTreeSig(JSON.stringify(data.nodes));
       setOutlineRevision(data.revision ?? 1);
       setEmpty(data.nodes.length === 0);
     } catch (err) {
       setTree([]);
+      setSavedTreeSig('[]');
       if (err instanceof ApiError && err.status === 404) {
         setEmpty(true);
       } else {
@@ -498,6 +508,7 @@ export function WritingOutlinePage() {
 
   useEffect(() => {
     setTree([]);
+    setSavedTreeSig('[]');
     setDirections([]);
     setEmpty(true);
     void (async () => {
@@ -1064,6 +1075,7 @@ export function WritingOutlinePage() {
       const nodes = flattenOutlineNodes(tree);
       const saved = await saveOutline(id, { nodes, expected_revision: outlineRevision });
       setOutlineRevision(saved.revision ?? outlineRevision);
+      setSavedTreeSig(JSON.stringify(tree));
       message.success('已保存');
       setEmpty(nodes.length === 0);
     } catch (err) {
@@ -1105,6 +1117,7 @@ export function WritingOutlinePage() {
         expected_revision: outlineRevision,
       });
       setOutlineRevision(saved.revision ?? outlineRevision);
+      setSavedTreeSig(JSON.stringify(tree));
       const confirmed = await confirmOutline(id, {
         word_length_mode: value.word_length_mode,
         segment_word_count: value.segment_word_count,
