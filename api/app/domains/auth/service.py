@@ -1,15 +1,11 @@
 """鉴权用例。"""
 
 import mimetypes
-import time
-from collections import defaultdict
 from pathlib import Path
-from threading import Lock
 from uuid import uuid4
 
 from datetime import UTC, datetime
 from pathlib import Path
-from threading import Lock
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -24,6 +20,11 @@ from app.domains.auth.errors import (
     InvalidOldPasswordError,
     RegisterClosedError,
     TooManyLoginAttemptsError,
+)
+from app.domains.auth.login_throttle import (
+    check_login_rate_limit,
+    clear_login_failures,
+    record_login_failure,
 )
 from app.domains.auth.models import User
 from app.domains.auth.repository import UserRepository
@@ -44,48 +45,8 @@ from app.domains.projects.models import Project
 _AVATAR_MAX_BYTES = 2 * 1024 * 1024
 _AVATAR_TYPES = frozenset({"image/png", "image/jpeg", "image/webp"})
 
-# 进程内登录失败限流：同 IP+用户名窗口内超限直接拒绝，并降低失败日志写放大
-_LOGIN_FAIL_WINDOW_SEC = 300
-_LOGIN_FAIL_MAX = 20
+# 登录失败限流（落库，见 login_throttle）：同 IP+用户名窗口内超限直接拒绝，并降低失败日志写放大
 _LOGIN_FAIL_LOG_EVERY = 5
-_login_fail_lock = Lock()
-_login_fail_bucket: dict[str, list[float]] = defaultdict(list)
-
-
-def _login_fail_key(username: str, ip: str | None) -> str:
-    return f"{(ip or 'unknown').strip()}|{username}"
-
-
-def _prune_fail_times(times: list[float], now: float) -> list[float]:
-    cutoff = now - _LOGIN_FAIL_WINDOW_SEC
-    return [t for t in times if t >= cutoff]
-
-
-def _check_login_rate_limit(username: str, ip: str | None) -> None:
-    key = _login_fail_key(username, ip)
-    now = time.monotonic()
-    with _login_fail_lock:
-        times = _prune_fail_times(_login_fail_bucket.get(key, []), now)
-        _login_fail_bucket[key] = times
-        if len(times) >= _LOGIN_FAIL_MAX:
-            raise TooManyLoginAttemptsError()
-
-
-def _note_login_failure(username: str, ip: str | None) -> bool:
-    """记录失败时间戳；返回是否应写入 activity_logs（抽样降噪）。"""
-    key = _login_fail_key(username, ip)
-    now = time.monotonic()
-    with _login_fail_lock:
-        times = _prune_fail_times(_login_fail_bucket.get(key, []), now)
-        times.append(now)
-        _login_fail_bucket[key] = times
-        return len(times) == 1 or len(times) % _LOGIN_FAIL_LOG_EVERY == 0
-
-
-def _clear_login_failures(username: str, ip: str | None) -> None:
-    key = _login_fail_key(username, ip)
-    with _login_fail_lock:
-        _login_fail_bucket.pop(key, None)
 
 
 class AuthService:
@@ -93,15 +54,20 @@ class AuthService:
         self._db = db
         self._users = UserRepository(db)
 
+    def _note_login_failure(self, username: str, ip: str | None) -> bool:
+        """记录失败并落库；返回是否应写入 activity_logs（抽样降噪）。"""
+        count = record_login_failure(self._db, username, ip)
+        return count == 1 or count % _LOGIN_FAIL_LOG_EVERY == 0
+
     def register(self, payload: RegisterRequest) -> UserPublic:
         raise RegisterClosedError()
 
     def login(self, payload: LoginRequest, *, ip: str | None = None) -> TokenData:
         username = payload.username.strip().lower()
-        _check_login_rate_limit(username, ip)
+        check_login_rate_limit(self._db, username, ip)
         user = self._users.get_by_username(username)
         if user is None or not verify_password(payload.password, user.password_hash):
-            if _note_login_failure(username, ip):
+            if self._note_login_failure(username, ip):
                 record_activity(
                     self._db,
                     actor_user_id=user.id if user else None,
@@ -113,7 +79,7 @@ class AuthService:
                 self._db.commit()
             raise InvalidCredentialsError()
         if not user.is_active:
-            if _note_login_failure(username, ip):
+            if self._note_login_failure(username, ip):
                 record_activity(
                     self._db,
                     actor_user_id=user.id,
@@ -124,7 +90,7 @@ class AuthService:
                 )
                 self._db.commit()
             raise AccountDisabledError()
-        _clear_login_failures(username, ip)
+        clear_login_failures(self._db, username, ip)
         user.last_login_at = datetime.now(UTC).replace(tzinfo=None)
         record_activity(
             self._db,
