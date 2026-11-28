@@ -2119,6 +2119,32 @@
         "title": "ApiResponse[ProjectPublic]",
         "type": "object"
       },
+      "ApiResponse_ProjectQcPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectQcPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ProjectQcPublic]",
+        "type": "object"
+      },
       "ApiResponse_ProjectRollbackResponse_": {
         "properties": {
           "code": {
@@ -3853,6 +3879,11 @@
             "type": "string"
           },
           "severity": {
+            "enum": [
+              "error",
+              "warning",
+              "info"
+            ],
             "title": "Severity",
             "type": "string"
           }
@@ -3871,6 +3902,17 @@
           "chapter_id": {
             "title": "Chapter Id",
             "type": "string"
+          },
+          "chapter_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapter Title"
           },
           "finding_count": {
             "title": "Finding Count",
@@ -4871,6 +4913,16 @@
             },
             "title": "Image Issues",
             "type": "array"
+          },
+          "qc_error_count": {
+            "default": 0,
+            "title": "Qc Error Count",
+            "type": "integer"
+          },
+          "qc_warning_count": {
+            "default": 0,
+            "title": "Qc Warning Count",
+            "type": "integer"
           }
         },
         "required": [
@@ -4988,6 +5040,11 @@
       "ExportStartRequest": {
         "description": "启动导出。options 优先；blind_mode 保留兼容旧前端。",
         "properties": {
+          "acknowledge_qc_errors": {
+            "default": false,
+            "title": "Acknowledge Qc Errors",
+            "type": "boolean"
+          },
           "allow_image_placeholder": {
             "default": false,
             "title": "Allow Image Placeholder",
@@ -8443,6 +8500,47 @@
           "updated_at"
         ],
         "title": "ProjectPublic",
+        "type": "object"
+      },
+      "ProjectQcPublic": {
+        "description": "全文质检：仅含有正文的章节。",
+        "properties": {
+          "chapter_count": {
+            "title": "Chapter Count",
+            "type": "integer"
+          },
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/ChapterQcPublic"
+            },
+            "title": "Chapters",
+            "type": "array"
+          },
+          "error_count": {
+            "title": "Error Count",
+            "type": "integer"
+          },
+          "info_count": {
+            "title": "Info Count",
+            "type": "integer"
+          },
+          "total_findings": {
+            "title": "Total Findings",
+            "type": "integer"
+          },
+          "warning_count": {
+            "title": "Warning Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chapter_count",
+          "total_findings",
+          "error_count",
+          "warning_count",
+          "info_count"
+        ],
+        "title": "ProjectQcPublic",
         "type": "object"
       },
       "ProjectRollbackRequest": {
@@ -14492,6 +14590,53 @@
           }
         ],
         "summary": "Preview Proposal Mapping",
+        "tags": [
+          "chapters"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/chapters/qc": {
+      "post": {
+        "operationId": "project_qc_api_v1_projects__project_id__chapters_qc_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProjectQcPublic_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Project Qc",
         "tags": [
           "chapters"
         ]

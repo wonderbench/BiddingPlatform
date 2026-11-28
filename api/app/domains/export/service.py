@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.files import FilePathEscapeError, export_rel_path as build_export_rel_path, resolve_stored_path
 from app.domains.auth.models import User
+from app.domains.chapters.qc import run_project_qc_unchecked
 from app.domains.chapters.repository import ChapterRepository
 from app.domains.chapters.errors import ChapterNotFoundError
 from app.domains.export.enums import DownloadFormat, ExportStatus
@@ -21,6 +22,7 @@ from app.domains.export.errors import (
     ExportImageInvalidError,
     ExportNotFoundError,
     ExportNotReadyError,
+    ExportQcBlockedError,
 )
 from app.domains.export.models import Export
 from app.domains.export.options import (
@@ -162,6 +164,9 @@ class ExportService:
         allow_placeholder = bool(body and body.allow_image_placeholder)
         if image_issues and not allow_placeholder:
             raise ExportImageInvalidError(issues=image_issues)
+        qc_errors = run_project_qc_unchecked(self._db, project_id).error_count
+        if qc_errors and not (body and body.acknowledge_qc_errors):
+            raise ExportQcBlockedError(qc_errors)
 
         if body and body.save_as_prefs:
             self._save_project_prefs(project, options)
@@ -223,6 +228,7 @@ class ExportService:
                 project_id=project_id,
                 detail={"job_id": job.id, "export_ids": export_ids},
             )
+            self._record_qc_override(user, project_id, first_id, qc_errors)
             self._db.commit()
             return ExportStartResponse(
                 job_id=job.id, export_id=first_id, export_ids=export_ids
@@ -267,9 +273,30 @@ class ExportService:
             project_id=project_id,
             detail={"job_id": job.id},
         )
+        self._record_qc_override(user, project_id, export_id, qc_errors)
         self._db.commit()
         return ExportStartResponse(
             job_id=job.id, export_id=export_id, export_ids=[export_id]
+        )
+
+    def _record_qc_override(
+        self, user: User, project_id: str, export_id: str, qc_errors: int
+    ) -> None:
+        """带着 error 级质检问题导出属显式越权确认，单独留痕。"""
+        if not qc_errors:
+            return
+        from app.domains.admin.logging import record_activity
+
+        record_activity(
+            self._db,
+            action="export.qc_override",
+            summary="确认质检严重问题后继续导出",
+            actor_user_id=user.id,
+            actor_username=user.username,
+            resource_type="export",
+            resource_id=export_id,
+            project_id=project_id,
+            detail={"qc_error_count": qc_errors},
         )
 
     def list_exports(self, user: User, project_id: str) -> ExportListPublic:
@@ -437,12 +464,32 @@ class ExportService:
         blind_hits = scan_blind_risks(
             [*(n.title for n in flat), *contents],
         )
-        can_export = heading_ok and has_content and images_ok and background_ok
+        qc = run_project_qc_unchecked(self._db, project_id)
+        checks.append(
+            ExportCheckItem(
+                id="qc",
+                ok=qc.error_count == 0,
+                message=(
+                    f"全文质检发现严重问题 {qc.error_count} 处，导出需显式确认"
+                    if qc.error_count
+                    else f"全文质检无严重问题（提示 {qc.warning_count} 处）"
+                ),
+            )
+        )
+        can_export = (
+            heading_ok
+            and has_content
+            and images_ok
+            and background_ok
+            and qc.error_count == 0
+        )
         return ExportPreflightPublic(
             checks=checks,
             blind_hits=blind_hits,
             can_export=can_export,
             image_issues=image_issues,
+            qc_error_count=qc.error_count,
+            qc_warning_count=qc.warning_count,
         )
 
     def get_export(self, user: User, export_id: str) -> ExportPublic:

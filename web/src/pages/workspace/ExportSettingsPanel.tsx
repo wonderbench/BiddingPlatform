@@ -15,6 +15,8 @@ import { useState } from 'react';
 import type { ExportOptions, ExportPreflightPublic, ExportProfile } from '../../api/client';
 import type { HeadingStyleOptions } from '../../api/generated/models/headingStyleOptions';
 import { PROFILE_META, patchMargins } from './exportPresets';
+import { ExportQcGate } from './ExportQcGate';
+import { canStartExport } from '../../utils/qcFindings';
 import styles from './ExportPage.module.css';
 
 type SegmentKey = 'body' | 'toc' | 'page' | 'table';
@@ -27,6 +29,7 @@ type Props = {
   preflightFailed: boolean;
   saveAsPrefs: boolean;
   allowImagePlaceholder: boolean;
+  acknowledgeQcErrors: boolean;
   exporting: boolean;
   savingPrefs: boolean;
   onApplyProfile: (next: ExportProfile) => void;
@@ -34,6 +37,7 @@ type Props = {
   onPatchOptions: (patch: Partial<ExportOptions>) => void;
   onSaveAsPrefsChange: (checked: boolean) => void;
   onAllowImagePlaceholderChange: (checked: boolean) => void;
+  onAcknowledgeQcErrorsChange: (checked: boolean) => void;
   onStartExport: () => void;
   onSavePrefsOnly: () => void;
   onRetryPreflight: () => void;
@@ -95,6 +99,7 @@ export function ExportSettingsPanel({
   preflightFailed,
   saveAsPrefs,
   allowImagePlaceholder,
+  acknowledgeQcErrors,
   exporting,
   savingPrefs,
   onApplyProfile,
@@ -102,6 +107,7 @@ export function ExportSettingsPanel({
   onPatchOptions,
   onSaveAsPrefsChange,
   onAllowImagePlaceholderChange,
+  onAcknowledgeQcErrorsChange,
   onStartExport,
   onSavePrefsOnly,
   onRetryPreflight,
@@ -111,6 +117,7 @@ export function ExportSettingsPanel({
   const blind = options.blind_mode === true;
   const imageIssues = preflight?.image_issues ?? [];
   const hasImageIssues = imageIssues.length > 0;
+  const qcErrorCount = preflight?.qc_error_count ?? 0;
   const baseReady =
     Boolean(preflight) &&
     !preflightFailed &&
@@ -122,7 +129,14 @@ export function ExportSettingsPanel({
     preflightLoading ||
     preflightFailed ||
     !preflight ||
-    (!preflight.can_export && !(hasImageIssues && allowImagePlaceholder && baseReady));
+    !canStartExport({
+      canExport: preflight.can_export ?? true,
+      baseReady,
+      imageIssueCount: imageIssues.length,
+      allowImagePlaceholder,
+      qcErrorCount,
+      acknowledgeQcErrors,
+    });
   const hs = options.heading_styles;
   const ts = options.table_style;
   const blindHits = preflight?.blind_hits ?? [];
@@ -229,6 +243,13 @@ export function ExportSettingsPanel({
             }
           />
         ) : null}
+
+        <ExportQcGate
+          qcErrorCount={qcErrorCount}
+          message={preflight?.checks?.find((c) => c.id === 'qc')?.message}
+          acknowledged={acknowledgeQcErrors}
+          onAcknowledgedChange={onAcknowledgeQcErrorsChange}
+        />
 
         {blind && blindHits.length > 0 ? (
           <Alert

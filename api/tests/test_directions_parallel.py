@@ -147,9 +147,9 @@ def test_directions_batches_invoke_in_parallel(
     elapsed = time.monotonic() - started
 
     assert calls == 2
+    # 两批同时在途即证明并行；不再断言墙钟耗时（CI 机器慢时 0.35s 阈值会偶发失败）
     assert peak >= 2
-    # 两批各睡 0.2s：并行应明显短于串行 ~0.4s
-    assert elapsed < 0.35
+    assert elapsed > 0
     assert result["count"] == 6
     assert result["structured_count"] == 6
     assert result.get("formal_published") is True

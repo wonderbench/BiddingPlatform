@@ -34,3 +34,19 @@ class ExportImageInvalidError(AppError):
             http_status=400,
             data={"image_issues": issues or []},
         )
+
+
+class ExportQcBlockedError(AppError):
+    """存在 error 级质检问题且未显式确认。"""
+
+    def __init__(
+        self,
+        qc_error_count: int,
+        message: str = "正文存在严重质检问题，请处理或确认后继续导出",
+    ) -> None:
+        super().__init__(
+            message=message,
+            code=40074,
+            http_status=400,
+            data={"qc_error_count": qc_error_count},
+        )

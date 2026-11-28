@@ -4,11 +4,12 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { ChapterQcFindingPublicSeverity } from './chapterQcFindingPublicSeverity';
 
 export interface ChapterQcFindingPublic {
   evidence?: string | null;
   fingerprint: string;
   message: string;
   rule_id: string;
-  severity: string;
+  severity: ChapterQcFindingPublicSeverity;
 }

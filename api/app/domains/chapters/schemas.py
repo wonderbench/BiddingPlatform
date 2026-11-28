@@ -215,7 +215,7 @@ class ProposalPendingAttachRequest(BaseModel):
 
 class ChapterQcFindingPublic(BaseModel):
     rule_id: str
-    severity: str
+    severity: Literal["error", "warning", "info"]
     message: str
     evidence: str | None = None
     fingerprint: str
@@ -223,5 +223,17 @@ class ChapterQcFindingPublic(BaseModel):
 
 class ChapterQcPublic(BaseModel):
     chapter_id: str
+    chapter_title: str | None = None
     finding_count: int
     findings: list[ChapterQcFindingPublic] = Field(default_factory=list)
+
+
+class ProjectQcPublic(BaseModel):
+    """全文质检：仅含有正文的章节。"""
+
+    chapter_count: int
+    total_findings: int
+    error_count: int
+    warning_count: int
+    info_count: int
+    chapters: list[ChapterQcPublic] = Field(default_factory=list)

@@ -12,4 +12,6 @@ export interface ExportPreflightPublic {
   can_export?: boolean;
   checks: ExportCheckItem[];
   image_issues?: ExportImageIssue[];
+  qc_error_count?: number;
+  qc_warning_count?: number;
 }

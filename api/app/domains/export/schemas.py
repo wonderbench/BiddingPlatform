@@ -122,6 +122,8 @@ class ExportStartRequest(BaseModel):
     save_as_prefs: bool = False
     # 预检发现失效图片时须显式确认，才允许以占位符继续导出
     allow_image_placeholder: bool = False
+    # 质检存在 error 级问题时须显式确认，才允许继续导出（会写审计）
+    acknowledge_qc_errors: bool = False
 
 
 class ExportStartResponse(BaseModel):
@@ -179,3 +181,6 @@ class ExportPreflightPublic(BaseModel):
     blind_hits: list[str] = Field(default_factory=list)
     can_export: bool = True
     image_issues: list[ExportImageIssue] = Field(default_factory=list)
+    # 全文质检 error 级问题数；>0 时导出须 acknowledge_qc_errors
+    qc_error_count: int = 0
+    qc_warning_count: int = 0
