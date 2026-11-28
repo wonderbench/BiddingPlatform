@@ -35,6 +35,7 @@ def get_job(
         "流式 LLM 在增量间隙检查后关闭上游并终止为 cancelled；"
         "正文等叶子循环仍在节点间隙检查。"
     ),
+    response_model=ApiResponse[JobPublic],
 )
 def cancel_job(
     job_id: str,
@@ -45,7 +46,13 @@ def cancel_job(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/{job_id}/events")
+@router.get(
+    "/{job_id}/events",
+    response_class=StreamingResponse,
+    responses={
+        200: {"description": "Job 状态 SSE 流", "content": {"text/event-stream": {}}}
+    },
+)
 def stream_job_events(
     job_id: str,
     user: User = Depends(get_current_user),

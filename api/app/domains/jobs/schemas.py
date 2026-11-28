@@ -29,3 +29,9 @@ class JobCreateInput(BaseModel):
     user_id: str | None = None
     payload: dict[str, Any] = Field(default_factory=dict)
     idempotency_key: str | None = Field(default=None, max_length=64)
+
+
+class JobListPublic(BaseModel):
+    """项目 Job 列表（进行中任务恢复用）。"""
+
+    items: list[JobPublic]

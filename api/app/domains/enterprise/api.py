@@ -2,23 +2,27 @@
 
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.db import get_db
-from app.core.response import success
+from app.core.response import ApiResponse, success
 from app.core.uploads import stage_upload
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
-from app.domains.enterprise.schemas import EnterpriseProfileUpdateRequest
+from app.domains.enterprise.schemas import (
+    EnterpriseAssetPublic,
+    EnterpriseProfilePublic,
+    EnterpriseProfileUpdateRequest,
+)
 from app.domains.enterprise.errors import EnterpriseUploadError
 from app.domains.enterprise.service import MAX_ASSET_BYTES, EnterpriseService
 
 router = APIRouter(prefix="/enterprise", tags=["enterprise"])
 
 
-@router.get("/profile")
+@router.get("/profile", response_model=ApiResponse[EnterpriseProfilePublic])
 def get_enterprise_profile(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -27,7 +31,7 @@ def get_enterprise_profile(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.put("/profile")
+@router.put("/profile", response_model=ApiResponse[EnterpriseProfilePublic])
 def put_enterprise_profile(
     payload: EnterpriseProfileUpdateRequest,
     user: User = Depends(get_current_user),
@@ -37,7 +41,7 @@ def put_enterprise_profile(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/profile/assets")
+@router.post("/profile/assets", response_model=ApiResponse[EnterpriseAssetPublic])
 async def upload_enterprise_asset(
     file: UploadFile = File(...),
     field: str = Form(default="logo"),
@@ -64,7 +68,13 @@ async def upload_enterprise_asset(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/assets/file")
+@router.get(
+    "/assets/file",
+    response_class=Response,
+    responses={
+        200: {"description": "下载企业资料附件", "content": {"application/octet-stream": {}}}
+    },
+)
 def download_enterprise_asset(
     path: str,
     user: User = Depends(get_current_user),

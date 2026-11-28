@@ -7,8 +7,20 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.core.errors import AppError
-from app.core.response import success
-from app.domains.admin.schemas import AdminResetPasswordRequest, AdminUserCreateRequest, AdminUserUpdateRequest
+from app.core.response import ApiResponse, success
+from app.domains.admin.schemas import (
+    ActivityLogListResponse,
+    AdminJobItem,
+    AdminJobListResponse,
+    AdminResetPasswordRequest,
+    AdminUserCreateRequest,
+    AdminUserItem,
+    AdminUserUpdateRequest,
+    JobSummaryResponse,
+    StorageIntegrityPublic,
+    UsageAggregateResponse,
+    UsageLogListResponse,
+)
 from app.domains.admin.service import AdminService
 from app.domains.auth.deps import require_roles
 from app.domains.auth.models import User
@@ -19,7 +31,7 @@ _admin_or_viewer = require_roles("admin", "viewer")
 _admin_only = require_roles("admin")
 
 
-@router.get("/users")
+@router.get("/users", response_model=ApiResponse[list[AdminUserItem]])
 def list_users(
     _user: User = Depends(_admin_or_viewer),
     db: Session = Depends(get_db),
@@ -28,7 +40,7 @@ def list_users(
     return success(data=[i.model_dump(mode="json") for i in items])
 
 
-@router.post("/users")
+@router.post("/users", response_model=ApiResponse[AdminUserItem])
 def create_user(
     payload: AdminUserCreateRequest,
     user: User = Depends(_admin_only),
@@ -41,7 +53,7 @@ def create_user(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.patch("/users/{user_id}")
+@router.patch("/users/{user_id}", response_model=ApiResponse[AdminUserItem])
 def update_user(
     user_id: str,
     payload: AdminUserUpdateRequest,
@@ -55,7 +67,7 @@ def update_user(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/users/{user_id}/reset-password")
+@router.post("/users/{user_id}/reset-password", response_model=ApiResponse[AdminUserItem])
 def reset_password(
     user_id: str,
     payload: AdminResetPasswordRequest,
@@ -66,7 +78,7 @@ def reset_password(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/users/{user_id}/revoke-sessions")
+@router.post("/users/{user_id}/revoke-sessions", response_model=ApiResponse[AdminUserItem])
 def revoke_sessions(
     user_id: str,
     user: User = Depends(_admin_only),
@@ -76,7 +88,7 @@ def revoke_sessions(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/usage")
+@router.get("/usage", response_model=ApiResponse[UsageAggregateResponse])
 def usage_aggregate(
     _user: User = Depends(_admin_or_viewer),
     db: Session = Depends(get_db),
@@ -88,7 +100,7 @@ def usage_aggregate(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/usage/users/{user_id}")
+@router.get("/usage/users/{user_id}", response_model=ApiResponse[UsageLogListResponse])
 def usage_for_user(
     user_id: str,
     _user: User = Depends(_admin_or_viewer),
@@ -100,7 +112,7 @@ def usage_for_user(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/activities")
+@router.get("/activities", response_model=ApiResponse[ActivityLogListResponse])
 def list_activities(
     _user: User = Depends(_admin_or_viewer),
     db: Session = Depends(get_db),
@@ -124,7 +136,7 @@ def list_activities(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/jobs/summary")
+@router.get("/jobs/summary", response_model=ApiResponse[JobSummaryResponse])
 def jobs_summary(
     _user: User = Depends(_admin_or_viewer),
     db: Session = Depends(get_db),
@@ -133,7 +145,7 @@ def jobs_summary(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/jobs")
+@router.get("/jobs", response_model=ApiResponse[AdminJobListResponse])
 def list_jobs(
     _user: User = Depends(_admin_or_viewer),
     db: Session = Depends(get_db),
@@ -155,7 +167,7 @@ def list_jobs(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/jobs/{job_id}")
+@router.get("/jobs/{job_id}", response_model=ApiResponse[AdminJobItem])
 def get_job(
     job_id: str,
     _user: User = Depends(_admin_or_viewer),
@@ -165,7 +177,7 @@ def get_job(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/jobs/{job_id}/cancel")
+@router.post("/jobs/{job_id}/cancel", response_model=ApiResponse[AdminJobItem])
 def cancel_job(
     job_id: str,
     user: User = Depends(_admin_only),
@@ -175,7 +187,7 @@ def cancel_job(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/jobs/{job_id}/retry")
+@router.post("/jobs/{job_id}/retry", response_model=ApiResponse[AdminJobItem])
 def retry_job(
     job_id: str,
     user: User = Depends(_admin_only),
@@ -185,7 +197,7 @@ def retry_job(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/storage-integrity")
+@router.get("/storage-integrity", response_model=ApiResponse[StorageIntegrityPublic])
 def storage_integrity(
     _user: User = Depends(_admin_or_viewer),
     db: Session = Depends(get_db),

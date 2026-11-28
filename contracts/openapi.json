@@ -1,6 +1,313 @@
 {
   "components": {
     "schemas": {
+      "ActivityLogItem": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor User Id"
+          },
+          "actor_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Username"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "resource_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource Id"
+          },
+          "resource_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource Type"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "actor_user_id",
+          "actor_username",
+          "action",
+          "resource_type",
+          "resource_id",
+          "project_id",
+          "summary",
+          "ip",
+          "created_at"
+        ],
+        "title": "ActivityLogItem",
+        "type": "object"
+      },
+      "ActivityLogListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityLogItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "title": "ActivityLogListResponse",
+        "type": "object"
+      },
+      "AdminJobItem": {
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "cancel_requested": {
+            "default": false,
+            "title": "Cancel Requested",
+            "type": "boolean"
+          },
+          "claim_generation": {
+            "default": 0,
+            "title": "Claim Generation",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "lease_owner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lease Owner"
+          },
+          "lease_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lease Until"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "queue_age_sec": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue Age Sec"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "project_id",
+          "user_id",
+          "status",
+          "attempts",
+          "error",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AdminJobItem",
+        "type": "object"
+      },
+      "AdminJobListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminJobItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "worker_heartbeat": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Heartbeat"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "title": "AdminJobListResponse",
+        "type": "object"
+      },
       "AdminResetPasswordRequest": {
         "properties": {
           "password": {
@@ -57,6 +364,68 @@
         "title": "AdminUserCreateRequest",
         "type": "object"
       },
+      "AdminUserItem": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "default": true,
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "last_login_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Login At"
+          },
+          "must_change_password": {
+            "default": false,
+            "title": "Must Change Password",
+            "type": "boolean"
+          },
+          "nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "token_version": {
+            "default": 0,
+            "title": "Token Version",
+            "type": "integer"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "role",
+          "nickname"
+        ],
+        "title": "AdminUserItem",
+        "type": "object"
+      },
       "AdminUserUpdateRequest": {
         "properties": {
           "is_active": {
@@ -110,6 +479,50 @@
         "title": "AdminUserUpdateRequest",
         "type": "object"
       },
+      "AiDefaultsPublic": {
+        "properties": {
+          "plan_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Model"
+          },
+          "rewrite_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rewrite Model"
+          },
+          "write_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Write Model"
+          }
+        },
+        "required": [
+          "plan_model",
+          "write_model",
+          "rewrite_model"
+        ],
+        "title": "AiDefaultsPublic",
+        "type": "object"
+      },
       "AiDefaultsUpdateRequest": {
         "properties": {
           "plan_model": {
@@ -150,6 +563,240 @@
           }
         },
         "title": "AiDefaultsUpdateRequest",
+        "type": "object"
+      },
+      "ApiResponse_ActivityLogListResponse_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivityLogListResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ActivityLogListResponse]",
+        "type": "object"
+      },
+      "ApiResponse_AdminJobItem_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminJobItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[AdminJobItem]",
+        "type": "object"
+      },
+      "ApiResponse_AdminJobListResponse_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminJobListResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[AdminJobListResponse]",
+        "type": "object"
+      },
+      "ApiResponse_AdminUserItem_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminUserItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[AdminUserItem]",
+        "type": "object"
+      },
+      "ApiResponse_AiDefaultsPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiDefaultsPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[AiDefaultsPublic]",
+        "type": "object"
+      },
+      "ApiResponse_AuditFindingPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditFindingPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[AuditFindingPublic]",
+        "type": "object"
+      },
+      "ApiResponse_AuditProjectPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditProjectPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[AuditProjectPublic]",
+        "type": "object"
+      },
+      "ApiResponse_AuditReportPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditReportPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[AuditReportPublic]",
+        "type": "object"
+      },
+      "ApiResponse_ChapterBatchPatchPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChapterBatchPatchPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ChapterBatchPatchPublic]",
         "type": "object"
       },
       "ApiResponse_ChapterJobResponse_": {
@@ -282,6 +929,214 @@
         "title": "ApiResponse[ChapterStaleRewritePublic]",
         "type": "object"
       },
+      "ApiResponse_ConnectionTestResult_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionTestResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ConnectionTestResult]",
+        "type": "object"
+      },
+      "ApiResponse_DiagramProjectDetail_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagramProjectDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[DiagramProjectDetail]",
+        "type": "object"
+      },
+      "ApiResponse_DiagramProjectListItem_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagramProjectListItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[DiagramProjectListItem]",
+        "type": "object"
+      },
+      "ApiResponse_DiagramProjectListPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagramProjectListPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[DiagramProjectListPublic]",
+        "type": "object"
+      },
+      "ApiResponse_DiagramPublishResult_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagramPublishResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[DiagramPublishResult]",
+        "type": "object"
+      },
+      "ApiResponse_DiagramSourceSaveResult_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagramSourceSaveResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[DiagramSourceSaveResult]",
+        "type": "object"
+      },
+      "ApiResponse_EnterpriseAssetPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnterpriseAssetPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[EnterpriseAssetPublic]",
+        "type": "object"
+      },
+      "ApiResponse_EnterpriseProfilePublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnterpriseProfilePublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[EnterpriseProfilePublic]",
+        "type": "object"
+      },
       "ApiResponse_ExportListPublic_": {
         "properties": {
           "code": {
@@ -412,6 +1267,214 @@
         "title": "ApiResponse[ExportStartResponse]",
         "type": "object"
       },
+      "ApiResponse_FormatExistingTocResponse_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FormatExistingTocResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[FormatExistingTocResponse]",
+        "type": "object"
+      },
+      "ApiResponse_GalleryImagePublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GalleryImagePublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[GalleryImagePublic]",
+        "type": "object"
+      },
+      "ApiResponse_GalleryPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GalleryPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[GalleryPublic]",
+        "type": "object"
+      },
+      "ApiResponse_HealthData_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HealthData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[HealthData]",
+        "type": "object"
+      },
+      "ApiResponse_ImageKeywordsResponse_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageKeywordsResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ImageKeywordsResponse]",
+        "type": "object"
+      },
+      "ApiResponse_ImageReferenceListPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageReferenceListPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ImageReferenceListPublic]",
+        "type": "object"
+      },
+      "ApiResponse_IntegrationTokenCreatePublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IntegrationTokenCreatePublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[IntegrationTokenCreatePublic]",
+        "type": "object"
+      },
+      "ApiResponse_JobListPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobListPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[JobListPublic]",
+        "type": "object"
+      },
       "ApiResponse_JobPublic_": {
         "properties": {
           "code": {
@@ -436,6 +1499,208 @@
           }
         },
         "title": "ApiResponse[JobPublic]",
+        "type": "object"
+      },
+      "ApiResponse_JobSummaryResponse_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobSummaryResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[JobSummaryResponse]",
+        "type": "object"
+      },
+      "ApiResponse_KnowledgeContentPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeContentPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[KnowledgeContentPublic]",
+        "type": "object"
+      },
+      "ApiResponse_KnowledgeEvidenceListPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeEvidenceListPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[KnowledgeEvidenceListPublic]",
+        "type": "object"
+      },
+      "ApiResponse_KnowledgeFacetsPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeFacetsPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[KnowledgeFacetsPublic]",
+        "type": "object"
+      },
+      "ApiResponse_KnowledgeItemPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeItemPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[KnowledgeItemPublic]",
+        "type": "object"
+      },
+      "ApiResponse_KnowledgeReferenceListPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeReferenceListPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[KnowledgeReferenceListPublic]",
+        "type": "object"
+      },
+      "ApiResponse_MineruSettingsPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MineruSettingsPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[MineruSettingsPublic]",
+        "type": "object"
+      },
+      "ApiResponse_NoneType_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "title": "Data",
+            "type": "null"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[NoneType]",
         "type": "object"
       },
       "ApiResponse_OutlineConfirmResponse_": {
@@ -464,6 +1729,84 @@
         "title": "ApiResponse[OutlineConfirmResponse]",
         "type": "object"
       },
+      "ApiResponse_OutlineDirectionApplyPreviewResponse_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutlineDirectionApplyPreviewResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[OutlineDirectionApplyPreviewResponse]",
+        "type": "object"
+      },
+      "ApiResponse_OutlineDirectionListPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutlineDirectionListPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[OutlineDirectionListPublic]",
+        "type": "object"
+      },
+      "ApiResponse_OutlineDirectionPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutlineDirectionPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[OutlineDirectionPublic]",
+        "type": "object"
+      },
       "ApiResponse_OutlineGenerateResponse_": {
         "properties": {
           "code": {
@@ -488,6 +1831,32 @@
           }
         },
         "title": "ApiResponse[OutlineGenerateResponse]",
+        "type": "object"
+      },
+      "ApiResponse_OutlineNodeKnowledgePolicy_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutlineNodeKnowledgePolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[OutlineNodeKnowledgePolicy]",
         "type": "object"
       },
       "ApiResponse_OutlineTreePublic_": {
@@ -698,6 +2067,32 @@
         "title": "ApiResponse[ProjectFactPublic]",
         "type": "object"
       },
+      "ApiResponse_ProjectKnowledgePolicy_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectKnowledgePolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ProjectKnowledgePolicy]",
+        "type": "object"
+      },
       "ApiResponse_ProjectPublic_": {
         "properties": {
           "code": {
@@ -722,6 +2117,32 @@
           }
         },
         "title": "ApiResponse[ProjectPublic]",
+        "type": "object"
+      },
+      "ApiResponse_ProjectRollbackResponse_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectRollbackResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ProjectRollbackResponse]",
         "type": "object"
       },
       "ApiResponse_ProjectSnapshotListPublic_": {
@@ -802,6 +2223,162 @@
         "title": "ApiResponse[ProposalImportPublic]",
         "type": "object"
       },
+      "ApiResponse_ProviderModelPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderModelPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ProviderModelPublic]",
+        "type": "object"
+      },
+      "ApiResponse_ProviderPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ProviderPublic]",
+        "type": "object"
+      },
+      "ApiResponse_SourceFilePublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceFilePublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[SourceFilePublic]",
+        "type": "object"
+      },
+      "ApiResponse_StorageIntegrityPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StorageIntegrityPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[StorageIntegrityPublic]",
+        "type": "object"
+      },
+      "ApiResponse_TerminologyCheckPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TerminologyCheckPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[TerminologyCheckPublic]",
+        "type": "object"
+      },
+      "ApiResponse_TextTransformResponse_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TextTransformResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[TextTransformResponse]",
+        "type": "object"
+      },
       "ApiResponse_TokenData_": {
         "properties": {
           "code": {
@@ -826,6 +2403,88 @@
           }
         },
         "title": "ApiResponse[TokenData]",
+        "type": "object"
+      },
+      "ApiResponse_Union_MineruSettingsPublic__MineruWorkerPublic__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MineruSettingsPublic"
+              },
+              {
+                "$ref": "#/components/schemas/MineruWorkerPublic"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[Union[MineruSettingsPublic, MineruWorkerPublic]]",
+        "type": "object"
+      },
+      "ApiResponse_UsageAggregateResponse_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageAggregateResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[UsageAggregateResponse]",
+        "type": "object"
+      },
+      "ApiResponse_UsageLogListResponse_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageLogListResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[UsageLogListResponse]",
         "type": "object"
       },
       "ApiResponse_UserPublic_": {
@@ -854,6 +2513,58 @@
         "title": "ApiResponse[UserPublic]",
         "type": "object"
       },
+      "ApiResponse_WorkSummaryResponse_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkSummaryResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[WorkSummaryResponse]",
+        "type": "object"
+      },
+      "ApiResponse_WriteAssistResponse_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WriteAssistResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[WriteAssistResponse]",
+        "type": "object"
+      },
       "ApiResponse_WritingManifestPublic_": {
         "properties": {
           "code": {
@@ -878,6 +2589,216 @@
           }
         },
         "title": "ApiResponse[WritingManifestPublic]",
+        "type": "object"
+      },
+      "ApiResponse_list_AdminUserItem__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AdminUserItem"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[list[AdminUserItem]]",
+        "type": "object"
+      },
+      "ApiResponse_list_AuditFindingPublic__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AuditFindingPublic"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[list[AuditFindingPublic]]",
+        "type": "object"
+      },
+      "ApiResponse_list_AuditProjectPublic__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AuditProjectPublic"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[list[AuditProjectPublic]]",
+        "type": "object"
+      },
+      "ApiResponse_list_GalleryImagePublic__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GalleryImagePublic"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[list[GalleryImagePublic]]",
+        "type": "object"
+      },
+      "ApiResponse_list_GalleryPublic__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GalleryPublic"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[list[GalleryPublic]]",
+        "type": "object"
+      },
+      "ApiResponse_list_IntegrationTokenPublic__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/IntegrationTokenPublic"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[list[IntegrationTokenPublic]]",
+        "type": "object"
+      },
+      "ApiResponse_list_KnowledgeItemPublic__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/KnowledgeItemPublic"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[list[KnowledgeItemPublic]]",
         "type": "object"
       },
       "ApiResponse_list_ProjectPublic__": {
@@ -940,6 +2861,43 @@
         "title": "ApiResponse[list[SourceFilePublic]]",
         "type": "object"
       },
+      "ApiResponse_list_Union_ProviderPublic__ProviderWorkerPublic___": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProviderPublic"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProviderWorkerPublic"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[list[Union[ProviderPublic, ProviderWorkerPublic]]]",
+        "type": "object"
+      },
       "AuditFindingPublic": {
         "properties": {
           "category": {
@@ -955,7 +2913,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Chapter Title"
           },
           "created_at": {
@@ -984,7 +2941,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Review Note"
           },
           "reviewed_at": {
@@ -997,7 +2953,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Reviewed At"
           },
           "reviewed_by": {
@@ -1009,7 +2964,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Reviewed By"
           },
           "severity": {
@@ -1147,7 +3101,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Check Job Id"
           },
           "check_types": {
@@ -1182,7 +3135,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Extract Job Id"
           },
           "framework": {
@@ -1207,7 +3159,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Framework Confirmed At"
           },
           "framework_source": {
@@ -1219,7 +3170,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Framework Source"
           },
           "id": {
@@ -1269,7 +3219,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Source Project Id"
           },
           "status": {
@@ -1359,7 +3308,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Source Project Id"
           },
           "summary": {
@@ -1393,7 +3341,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "By Severity"
           },
           "check_types": {
@@ -1408,7 +3355,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Check Types"
           },
           "conclusion": {
@@ -1420,7 +3366,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Conclusion"
           },
           "qc_source": {
@@ -1432,7 +3377,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Qc Source"
           }
         },
@@ -2008,6 +3952,35 @@
         "title": "ChapterWriteRequest",
         "type": "object"
       },
+      "ConnectionTestResult": {
+        "properties": {
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "message"
+        ],
+        "title": "ConnectionTestResult",
+        "type": "object"
+      },
       "DiagramCreateRequest": {
         "properties": {
           "name": {
@@ -2364,6 +4337,74 @@
         ],
         "title": "EngineeringIndustry",
         "type": "string"
+      },
+      "EnterpriseAssetPublic": {
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "path"
+        ],
+        "title": "EnterpriseAssetPublic",
+        "type": "object"
+      },
+      "EnterpriseProfilePublic": {
+        "properties": {
+          "basic_json": {
+            "additionalProperties": true,
+            "title": "Basic Json",
+            "type": "object"
+          },
+          "certificates_json": {
+            "items": {},
+            "title": "Certificates Json",
+            "type": "array"
+          },
+          "finance_json": {
+            "items": {},
+            "title": "Finance Json",
+            "type": "array"
+          },
+          "performance_json": {
+            "items": {},
+            "title": "Performance Json",
+            "type": "array"
+          },
+          "personnel_json": {
+            "items": {},
+            "title": "Personnel Json",
+            "type": "array"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "basic_json",
+          "certificates_json",
+          "personnel_json",
+          "performance_json",
+          "finance_json"
+        ],
+        "title": "EnterpriseProfilePublic",
+        "type": "object"
       },
       "EnterpriseProfileUpdateRequest": {
         "properties": {
@@ -2969,6 +5010,68 @@
         "title": "FormatExistingTocRequest",
         "type": "object"
       },
+      "FormatExistingTocResponse": {
+        "properties": {
+          "markdown": {
+            "title": "Markdown",
+            "type": "string"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "model_resolve": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Resolve"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "toc": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Toc",
+            "type": "array"
+          }
+        },
+        "required": [
+          "toc",
+          "markdown",
+          "source"
+        ],
+        "title": "FormatExistingTocResponse",
+        "type": "object"
+      },
       "GalleryCreateRequest": {
         "properties": {
           "name": {
@@ -3207,6 +5310,61 @@
         "title": "HeadingStylesOptions",
         "type": "object"
       },
+      "HealthData": {
+        "properties": {
+          "app_env": {
+            "title": "App Env",
+            "type": "string"
+          },
+          "disk_free_mb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk Free Mb"
+          },
+          "files_root_writable": {
+            "title": "Files Root Writable",
+            "type": "boolean"
+          },
+          "schema_ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schema Ok"
+          },
+          "sqlite_path": {
+            "title": "Sqlite Path",
+            "type": "string"
+          },
+          "sqlite_reachable": {
+            "title": "Sqlite Reachable",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "sqlite_reachable",
+          "files_root_writable",
+          "sqlite_path",
+          "app_env"
+        ],
+        "title": "HealthData",
+        "type": "object"
+      },
       "ImageKeywordsRequest": {
         "properties": {
           "content_excerpt": {
@@ -3272,7 +5430,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Alt"
           },
           "chapter_id": {
@@ -3338,7 +5495,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Last Used At"
           },
           "name": {
@@ -3359,7 +5515,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Revoked At"
           },
           "scopes": {
@@ -3444,7 +5599,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Last Used At"
           },
           "name": {
@@ -3465,7 +5619,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Revoked At"
           },
           "scopes": {
@@ -3485,6 +5638,23 @@
           "created_at"
         ],
         "title": "IntegrationTokenPublic",
+        "type": "object"
+      },
+      "JobListPublic": {
+        "description": "项目 Job 列表（进行中任务恢复用）。",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JobPublic"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "JobListPublic",
         "type": "object"
       },
       "JobOutcome": {
@@ -3606,6 +5776,98 @@
         "title": "JobStatus",
         "type": "string"
       },
+      "JobSummaryItem": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "user_id",
+          "status",
+          "type",
+          "count"
+        ],
+        "title": "JobSummaryItem",
+        "type": "object"
+      },
+      "JobSummaryResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JobSummaryItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "worker_heartbeat": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Heartbeat"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "JobSummaryResponse",
+        "type": "object"
+      },
+      "KnowledgeContentPublic": {
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "content_type": {
+            "description": "markdown 或 plain",
+            "title": "Content Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "content",
+          "content_type"
+        ],
+        "title": "KnowledgeContentPublic",
+        "type": "object"
+      },
       "KnowledgeEnrichStatus": {
         "description": "元数据富化状态（与解析 status 独立）。",
         "enum": [
@@ -3628,7 +5890,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Chapter Version"
           },
           "items": {
@@ -3647,7 +5908,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Unused Reason"
           }
         },
@@ -3674,7 +5934,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Chunk Id"
           },
           "created_at": {
@@ -3708,7 +5967,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Item Content Hash"
           },
           "job_id": {
@@ -3720,7 +5978,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Job Id"
           },
           "knowledge_item_id": {
@@ -3732,7 +5989,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Knowledge Item Id"
           },
           "knowledge_revision": {
@@ -3744,7 +6000,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Knowledge Revision"
           },
           "knowledge_title_snapshot": {
@@ -3783,6 +6038,48 @@
         "title": "KnowledgeEvidencePublic",
         "type": "object"
       },
+      "KnowledgeFacetCount": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "count"
+        ],
+        "title": "KnowledgeFacetCount",
+        "type": "object"
+      },
+      "KnowledgeFacetsPublic": {
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeFacetCount"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeFacetCount"
+            },
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "scopes",
+          "categories"
+        ],
+        "title": "KnowledgeFacetsPublic",
+        "type": "object"
+      },
       "KnowledgeHitRef": {
         "description": "撰写命中的知识条目（仅 ID + 标题，不落全文）。",
         "properties": {
@@ -3813,7 +6110,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Category"
           },
           "created_at": {
@@ -3834,7 +6130,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "description": "扩展名，如 md/txt/pdf",
             "title": "File Ext"
           },
@@ -3851,7 +6146,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Keywords"
           },
           "scope": {
@@ -3867,7 +6161,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Size"
           },
           "status": {
@@ -3882,7 +6175,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Summary"
           },
           "title": {
@@ -3928,7 +6220,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Node Id"
           },
           "node_title": {
@@ -3940,7 +6231,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Node Title"
           },
           "project_id": {
@@ -4011,6 +6301,24 @@
         "title": "LoginRequest",
         "type": "object"
       },
+      "MineruSettingsPublic": {
+        "properties": {
+          "model_version": {
+            "title": "Model Version",
+            "type": "string"
+          },
+          "token_hint": {
+            "title": "Token Hint",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token_hint",
+          "model_version"
+        ],
+        "title": "MineruSettingsPublic",
+        "type": "object"
+      },
       "MineruSettingsUpdateRequest": {
         "properties": {
           "model_version": {
@@ -4060,6 +6368,54 @@
           }
         },
         "title": "MineruTestRequest",
+        "type": "object"
+      },
+      "MineruWorkerPublic": {
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "configured"
+        ],
+        "title": "MineruWorkerPublic",
+        "type": "object"
+      },
+      "MissingFileIssuePublic": {
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "record_id": {
+            "title": "Record Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "record_id",
+          "project_id",
+          "path"
+        ],
+        "title": "MissingFileIssuePublic",
         "type": "object"
       },
       "OutlineAiDiffRequest": {
@@ -4365,6 +6721,22 @@
         "title": "OutlineDirectionApplyPreviewRequest",
         "type": "object"
       },
+      "OutlineDirectionApplyPreviewResponse": {
+        "properties": {
+          "direction": {
+            "$ref": "#/components/schemas/OutlineDirectionPublic"
+          },
+          "outline": {
+            "$ref": "#/components/schemas/OutlineTreePublic"
+          }
+        },
+        "required": [
+          "direction",
+          "outline"
+        ],
+        "title": "OutlineDirectionApplyPreviewResponse",
+        "type": "object"
+      },
       "OutlineDirectionListPublic": {
         "properties": {
           "items": {
@@ -4451,7 +6823,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Catalog Level"
           },
           "catalog_style": {
@@ -4463,7 +6834,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Catalog Style"
           },
           "chapter_key": {
@@ -4475,7 +6845,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Chapter Key"
           },
           "content_md": {
@@ -4491,7 +6860,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Extra Require"
           },
           "id": {
@@ -4507,7 +6875,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Preview Json"
           },
           "sort": {
@@ -6041,6 +8408,60 @@
         "title": "ProjectRollbackRequest",
         "type": "object"
       },
+      "ProjectRollbackResponse": {
+        "properties": {
+          "cancelled_jobs": {
+            "title": "Cancelled Jobs",
+            "type": "integer"
+          },
+          "cleared_chapters": {
+            "title": "Cleared Chapters",
+            "type": "integer"
+          },
+          "cleared_outline": {
+            "title": "Cleared Outline",
+            "type": "boolean"
+          },
+          "cleared_plan": {
+            "title": "Cleared Plan",
+            "type": "boolean"
+          },
+          "from_step": {
+            "title": "From Step",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Id"
+          },
+          "to_step": {
+            "title": "To Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "from_step",
+          "to_step",
+          "cancelled_jobs",
+          "cleared_chapters",
+          "cleared_outline",
+          "cleared_plan"
+        ],
+        "title": "ProjectRollbackResponse",
+        "type": "object"
+      },
       "ProjectSnapshotListPublic": {
         "properties": {
           "items": {
@@ -6367,6 +8788,34 @@
         "title": "ProviderModelCreateRequest",
         "type": "object"
       },
+      "ProviderModelPublic": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "model_id",
+          "display_name",
+          "enabled"
+        ],
+        "title": "ProviderModelPublic",
+        "type": "object"
+      },
       "ProviderModelUpdateRequest": {
         "properties": {
           "display_name": {
@@ -6417,6 +8866,64 @@
         ],
         "title": "ProviderProtocol",
         "type": "string"
+      },
+      "ProviderPublic": {
+        "properties": {
+          "api_key_hint": {
+            "title": "Api Key Hint",
+            "type": "string"
+          },
+          "base_url": {
+            "title": "Base Url",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderModelPublic"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "protocol": {
+            "title": "Protocol",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "protocol",
+          "base_url",
+          "api_key_hint",
+          "enabled",
+          "models",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ProviderPublic",
+        "type": "object"
       },
       "ProviderUpdateRequest": {
         "properties": {
@@ -6482,6 +8989,59 @@
           }
         },
         "title": "ProviderUpdateRequest",
+        "type": "object"
+      },
+      "ProviderWorkerPublic": {
+        "properties": {
+          "base_url": {
+            "title": "Base Url",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderModelPublic"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "protocol": {
+            "title": "Protocol",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "protocol",
+          "base_url",
+          "enabled",
+          "models",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ProviderWorkerPublic",
         "type": "object"
       },
       "RegisterRequest": {
@@ -6557,6 +9117,32 @@
           "created_at"
         ],
         "title": "SourceFilePublic",
+        "type": "object"
+      },
+      "StorageIntegrityPublic": {
+        "properties": {
+          "checked": {
+            "title": "Checked",
+            "type": "integer"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/MissingFileIssuePublic"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "missing_count": {
+            "title": "Missing Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checked",
+          "missing_count",
+          "missing"
+        ],
+        "title": "StorageIntegrityPublic",
         "type": "object"
       },
       "SupervisionTestingSubtype": {
@@ -6851,6 +9437,328 @@
         "title": "TokenData",
         "type": "object"
       },
+      "UsageAggregateItem": {
+        "properties": {
+          "avg_ttft_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Ttft Ms"
+          },
+          "est_cost_cny": {
+            "default": 0.0,
+            "title": "Est Cost Cny",
+            "type": "number"
+          },
+          "job_count": {
+            "title": "Job Count",
+            "type": "integer"
+          },
+          "last_active_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Active At"
+          },
+          "llm_calls": {
+            "title": "Llm Calls",
+            "type": "integer"
+          },
+          "total_tokens": {
+            "title": "Total Tokens",
+            "type": "integer"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "user_id",
+          "username",
+          "job_count",
+          "llm_calls",
+          "total_tokens",
+          "last_active_at"
+        ],
+        "title": "UsageAggregateItem",
+        "type": "object"
+      },
+      "UsageAggregateResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UsageAggregateItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "UsageAggregateResponse",
+        "type": "object"
+      },
+      "UsageLogItem": {
+        "properties": {
+          "completion_tokens": {
+            "title": "Completion Tokens",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "est_cost_cny": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Cost Cny"
+          },
+          "fallback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "prompt_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Key"
+          },
+          "prompt_tokens": {
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "retries": {
+            "default": 0,
+            "title": "Retries",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "total_tokens": {
+            "title": "Total Tokens",
+            "type": "integer"
+          },
+          "ttft_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ttft Ms"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "username",
+          "project_id",
+          "job_id",
+          "provider",
+          "model",
+          "operation",
+          "prompt_tokens",
+          "completion_tokens",
+          "total_tokens",
+          "status",
+          "error_code",
+          "created_at"
+        ],
+        "title": "UsageLogItem",
+        "type": "object"
+      },
+      "UsageLogListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UsageLogItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "title": "UsageLogListResponse",
+        "type": "object"
+      },
       "UserPublic": {
         "properties": {
           "avatar_url": {
@@ -6970,6 +9878,53 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "WorkSummaryResponse": {
+        "properties": {
+          "active_jobs": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Active Jobs",
+            "type": "array"
+          },
+          "failed_jobs": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Failed Jobs",
+            "type": "array"
+          },
+          "last_login_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Login At"
+          },
+          "recent_projects": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Recent Projects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "recent_projects",
+          "active_jobs",
+          "failed_jobs"
+        ],
+        "title": "WorkSummaryResponse",
         "type": "object"
       },
       "WriteAssistRequest": {
@@ -7310,9 +10265,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Activities Api V1 Admin Activities Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ActivityLogListResponse_"
                 }
               }
             },
@@ -7437,9 +10390,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Jobs Api V1 Admin Jobs Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_AdminJobListResponse_"
                 }
               }
             },
@@ -7475,9 +10426,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Jobs Summary Api V1 Admin Jobs Summary Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_JobSummaryResponse_"
                 }
               }
             },
@@ -7514,9 +10463,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Job Api V1 Admin Jobs  Job Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_AdminJobItem_"
                 }
               }
             },
@@ -7563,9 +10510,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Cancel Job Api V1 Admin Jobs  Job Id  Cancel Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_AdminJobItem_"
                 }
               }
             },
@@ -7612,9 +10557,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Retry Job Api V1 Admin Jobs  Job Id  Retry Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_AdminJobItem_"
                 }
               }
             },
@@ -7651,9 +10594,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Storage Integrity Api V1 Admin Storage Integrity Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_StorageIntegrityPublic_"
                 }
               }
             },
@@ -7731,9 +10672,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Usage Aggregate Api V1 Admin Usage Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_UsageAggregateResponse_"
                 }
               }
             },
@@ -7803,9 +10742,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Usage For User Api V1 Admin Usage Users  User Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_UsageLogListResponse_"
                 }
               }
             },
@@ -7841,9 +10778,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Users Api V1 Admin Users Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_list_AdminUserItem__"
                 }
               }
             },
@@ -7877,9 +10812,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Create User Api V1 Admin Users Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_AdminUserItem_"
                 }
               }
             },
@@ -7936,9 +10869,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update User Api V1 Admin Users  User Id  Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_AdminUserItem_"
                 }
               }
             },
@@ -7995,9 +10926,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Reset Password Api V1 Admin Users  User Id  Reset Password Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_AdminUserItem_"
                 }
               }
             },
@@ -8044,9 +10973,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Revoke Sessions Api V1 Admin Users  User Id  Revoke Sessions Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_AdminUserItem_"
                 }
               }
             },
@@ -8082,9 +11009,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Audit Projects Api V1 Audit Projects Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_list_AuditProjectPublic__"
                 }
               }
             },
@@ -8118,9 +11043,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Create Audit Project Api V1 Audit Projects Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_AuditProjectPublic_"
                 }
               }
             },
@@ -8167,9 +11090,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Create Audit From Writing Api V1 Audit Projects From Writing  Project Id  Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_AuditProjectPublic_"
                 }
               }
             },
@@ -8216,9 +11137,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Delete Audit Project Api V1 Audit Projects  Project Id  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_NoneType_"
                 }
               }
             },
@@ -8263,9 +11182,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Audit Project Api V1 Audit Projects  Project Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_AuditProjectPublic_"
                 }
               }
             },
@@ -8322,9 +11239,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Upload Audit Bid Api V1 Audit Projects  Project Id  Bid Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_AuditProjectPublic_"
                 }
               }
             },
@@ -8371,9 +11286,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Run Audit Check Api V1 Audit Projects  Project Id  Check Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_AuditProjectPublic_"
                 }
               }
             },
@@ -8420,9 +11333,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Audit Findings Api V1 Audit Projects  Project Id  Findings Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_list_AuditFindingPublic__"
                 }
               }
             },
@@ -8488,9 +11399,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Audit Finding Api V1 Audit Projects  Project Id  Findings  Finding Id  Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_AuditFindingPublic_"
                 }
               }
             },
@@ -8547,9 +11456,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Audit Framework Api V1 Audit Projects  Project Id  Framework Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_AuditProjectPublic_"
                 }
               }
             },
@@ -8613,9 +11520,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Confirm Audit Framework Api V1 Audit Projects  Project Id  Framework Confirm Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_AuditProjectPublic_"
                 }
               }
             },
@@ -8662,9 +11567,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Audit Report Api V1 Audit Projects  Project Id  Report Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_AuditReportPublic_"
                 }
               }
             },
@@ -8709,11 +11612,9 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
-              }
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {}
             },
-            "description": "Successful Response"
+            "description": "下载审核报告"
           },
           "422": {
             "content": {
@@ -8766,9 +11667,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Upload Audit Tender Api V1 Audit Projects  Project Id  Tender Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_AuditProjectPublic_"
                 }
               }
             },
@@ -8879,9 +11778,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Me Api V1 Auth Me Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_UserPublic_"
                 }
               }
             },
@@ -8927,9 +11824,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Upload Avatar Api V1 Auth Me Avatar Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_UserPublic_"
                 }
               }
             },
@@ -8975,9 +11870,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Change Password Api V1 Auth Me Password Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_TokenData_"
                 }
               }
             },
@@ -9013,9 +11906,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Work Summary Api V1 Auth Me Work Summary Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_WorkSummaryResponse_"
                 }
               }
             },
@@ -9051,9 +11942,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Register Api V1 Auth Register Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_UserPublic_"
                 }
               }
             },
@@ -9093,11 +11982,9 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
-              }
+              "application/octet-stream": {}
             },
-            "description": "Successful Response"
+            "description": "下载企业资料附件"
           },
           "422": {
             "content": {
@@ -9129,9 +12016,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Enterprise Profile Api V1 Enterprise Profile Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_EnterpriseProfilePublic_"
                 }
               }
             },
@@ -9165,9 +12050,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Put Enterprise Profile Api V1 Enterprise Profile Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_EnterpriseProfilePublic_"
                 }
               }
             },
@@ -9213,9 +12096,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Upload Enterprise Asset Api V1 Enterprise Profile Assets Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_EnterpriseAssetPublic_"
                 }
               }
             },
@@ -9307,11 +12188,9 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
-              }
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {}
             },
-            "description": "Successful Response"
+            "description": "下载导出文件"
           },
           "422": {
             "content": {
@@ -9343,9 +12222,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Health Check Api V1 Health Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_HealthData_"
                 }
               }
             },
@@ -9391,9 +12268,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Diagrams Api V1 Images Diagram Projects Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_DiagramProjectListPublic_"
                 }
               }
             },
@@ -9437,9 +12312,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Create Diagram Api V1 Images Diagram Projects Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_DiagramProjectDetail_"
                 }
               }
             },
@@ -9486,9 +12359,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Delete Diagram Api V1 Images Diagram Projects  Project Id  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_NoneType_"
                 }
               }
             },
@@ -9533,9 +12404,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Diagram Api V1 Images Diagram Projects  Project Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_DiagramProjectDetail_"
                 }
               }
             },
@@ -9590,9 +12459,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Rename Diagram Api V1 Images Diagram Projects  Project Id  Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_DiagramProjectListItem_"
                 }
               }
             },
@@ -9666,9 +12533,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Publish Diagram Api V1 Images Diagram Projects  Project Id  Publish Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_DiagramPublishResult_"
                 }
               }
             },
@@ -9725,9 +12590,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Save Diagram Source Api V1 Images Diagram Projects  Project Id  Source Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_DiagramSourceSaveResult_"
                 }
               }
             },
@@ -9763,9 +12626,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Galleries Api V1 Images Galleries Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_list_GalleryPublic__"
                 }
               }
             },
@@ -9799,9 +12660,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Create Gallery Api V1 Images Galleries Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_GalleryPublic_"
                 }
               }
             },
@@ -9848,9 +12707,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Delete Gallery Api V1 Images Galleries  Gallery Id  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_NoneType_"
                 }
               }
             },
@@ -9905,9 +12762,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Gallery Api V1 Images Galleries  Gallery Id  Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_GalleryPublic_"
                 }
               }
             },
@@ -9990,9 +12845,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Gallery Images Api V1 Images Galleries  Gallery Id  Images Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_list_GalleryImagePublic__"
                 }
               }
             },
@@ -10047,9 +12900,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Upload Gallery Image Api V1 Images Galleries  Gallery Id  Images Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_GalleryImagePublic_"
                 }
               }
             },
@@ -10096,9 +12947,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Delete Gallery Image Api V1 Images Images  Image Id  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_NoneType_"
                 }
               }
             },
@@ -10143,11 +12992,9 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
-              }
+              "application/octet-stream": {}
             },
-            "description": "Successful Response"
+            "description": "下载图库图片"
           },
           "422": {
             "content": {
@@ -10190,9 +13037,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Gallery Image References Api V1 Images Images  Image Id  References Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ImageReferenceListPublic_"
                 }
               }
             },
@@ -10259,9 +13104,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Search Images Api V1 Images Search Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_list_GalleryImagePublic__"
                 }
               }
             },
@@ -10356,9 +13199,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Cancel Job Api V1 Jobs  Job Id  Cancel Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_JobPublic_"
                 }
               }
             },
@@ -10403,11 +13244,9 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
-              }
+              "text/event-stream": {}
             },
-            "description": "Successful Response"
+            "description": "Job 状态 SSE 流"
           },
           "422": {
             "content": {
@@ -10512,9 +13351,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Knowledge Api V1 Knowledge Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_list_KnowledgeItemPublic__"
                 }
               }
             },
@@ -10558,9 +13395,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Upload Knowledge Api V1 Knowledge Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_KnowledgeItemPublic_"
                 }
               }
             },
@@ -10596,9 +13431,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Knowledge Facets Api V1 Knowledge Facets Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_KnowledgeFacetsPublic_"
                 }
               }
             },
@@ -10635,9 +13468,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Delete Knowledge Api V1 Knowledge  Item Id  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_NoneType_"
                 }
               }
             },
@@ -10684,9 +13515,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Knowledge Content Api V1 Knowledge  Item Id  Content Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_KnowledgeContentPublic_"
                 }
               }
             },
@@ -10733,9 +13562,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Knowledge References Api V1 Knowledge  Item Id  References Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_KnowledgeReferenceListPublic_"
                 }
               }
             },
@@ -10782,9 +13609,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Reparse Knowledge Api V1 Knowledge  Item Id  Reparse Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_KnowledgeItemPublic_"
                 }
               }
             },
@@ -10901,9 +13726,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Delete Project Api V1 Projects  Project Id  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_NoneType_"
                 }
               }
             },
@@ -11003,9 +13826,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Project Api V1 Projects  Project Id  Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ProjectPublic_"
                 }
               }
             },
@@ -11119,9 +13940,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Patch Chapters Batch Api V1 Projects  Project Id  Chapters Batch Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ChapterBatchPatchPublic_"
                 }
               }
             },
@@ -11178,9 +13997,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Image Keywords Api V1 Projects  Project Id  Chapters Image Keywords Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ImageKeywordsResponse_"
                 }
               }
             },
@@ -11341,9 +14158,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Terminology Check Api V1 Projects  Project Id  Chapters Terminology Check Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_TerminologyCheckPublic_"
                 }
               }
             },
@@ -11400,9 +14215,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Text Transform Api V1 Projects  Project Id  Chapters Text Transform Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_TextTransformResponse_"
                 }
               }
             },
@@ -11516,9 +14329,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Write Assist Api V1 Projects  Project Id  Chapters Write Assist Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_WriteAssistResponse_"
                 }
               }
             },
@@ -11756,9 +14567,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Chapter Knowledge Evidence Api V1 Projects  Project Id  Chapters  Chapter Id  Knowledge Evidence Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_KnowledgeEvidenceListPublic_"
                 }
               }
             },
@@ -11887,9 +14696,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Rewrite Chapter Api V1 Projects  Project Id  Chapters  Chapter Id  Rewrite Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ChapterJobResponse_"
                 }
               }
             },
@@ -12102,9 +14909,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Export Prefs Api V1 Projects  Project Id  Export Prefs Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ExportPrefsPublic_"
                 }
               }
             },
@@ -12311,9 +15116,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Integration Tokens Api V1 Projects  Project Id  Integration Tokens Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_list_IntegrationTokenPublic__"
                 }
               }
             },
@@ -12368,9 +15171,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Create Integration Token Api V1 Projects  Project Id  Integration Tokens Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_IntegrationTokenCreatePublic_"
                 }
               }
             },
@@ -12426,9 +15227,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Revoke Integration Token Api V1 Projects  Project Id  Integration Tokens  Token Id  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_NoneType_"
                 }
               }
             },
@@ -12486,9 +15285,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Project Jobs Api V1 Projects  Project Id  Jobs Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_JobListPublic_"
                 }
               }
             },
@@ -12591,9 +15388,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Project Knowledge Policy Api V1 Projects  Project Id  Knowledge Policy Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ProjectKnowledgePolicy_"
                 }
               }
             },
@@ -12648,9 +15443,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Put Project Knowledge Policy Api V1 Projects  Project Id  Knowledge Policy Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ProjectKnowledgePolicy_"
                 }
               }
             },
@@ -12809,9 +15602,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Outline Ai Diff Api V1 Projects  Project Id  Outline Ai Diff Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_OutlineGenerateResponse_"
                 }
               }
             },
@@ -12868,9 +15659,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Outline Ai Expand Api V1 Projects  Project Id  Outline Ai Expand Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_OutlineGenerateResponse_"
                 }
               }
             },
@@ -12927,9 +15716,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Outline Ai Optimize Api V1 Projects  Project Id  Outline Ai Optimize Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_OutlineGenerateResponse_"
                 }
               }
             },
@@ -13040,9 +15827,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Outline Directions Api V1 Projects  Project Id  Outline Directions Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_OutlineDirectionListPublic_"
                 }
               }
             },
@@ -13099,9 +15884,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Generate Outline Directions Api V1 Projects  Project Id  Outline Directions Generate Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_OutlineGenerateResponse_"
                 }
               }
             },
@@ -13157,9 +15940,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Delete Outline Direction Api V1 Projects  Project Id  Outline Directions  Direction Id  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_OutlineDirectionListPublic_"
                 }
               }
             },
@@ -13223,9 +16004,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Outline Direction Api V1 Projects  Project Id  Outline Directions  Direction Id  Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_OutlineDirectionPublic_"
                 }
               }
             },
@@ -13291,9 +16070,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Apply Outline Direction Preview Api V1 Projects  Project Id  Outline Directions  Direction Id  Apply Preview Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_OutlineDirectionApplyPreviewResponse_"
                 }
               }
             },
@@ -13359,9 +16136,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Preview Outline Direction Chapter Api V1 Projects  Project Id  Outline Directions  Direction Id  Preview Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_OutlineGenerateResponse_"
                 }
               }
             },
@@ -13427,9 +16202,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Regenerate Outline Direction Api V1 Projects  Project Id  Outline Directions  Direction Id  Regenerate Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_OutlineGenerateResponse_"
                 }
               }
             },
@@ -13595,9 +16368,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Outline Node Knowledge Policy Api V1 Projects  Project Id  Outline Nodes  Node Id  Knowledge Policy Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_OutlineNodeKnowledgePolicy_"
                 }
               }
             },
@@ -13661,9 +16432,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Put Outline Node Knowledge Policy Api V1 Projects  Project Id  Outline Nodes  Node Id  Knowledge Policy Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_OutlineNodeKnowledgePolicy_"
                 }
               }
             },
@@ -13997,9 +16766,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Format Existing Toc Api V1 Projects  Project Id  Parse Result Format Existing Toc Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_FormatExistingTocResponse_"
                 }
               }
             },
@@ -14128,9 +16895,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Re Extract Structure Api V1 Projects  Project Id  Parse Result Re Extract Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ParseStartResponse_"
                 }
               }
             },
@@ -14568,9 +17333,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Rollback Project Api V1 Projects  Project Id  Rollback Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ProjectRollbackResponse_"
                 }
               }
             },
@@ -14672,9 +17435,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Upload Source Api V1 Projects  Project Id  Sources Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_SourceFilePublic_"
                 }
               }
             },
@@ -14721,9 +17482,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Confirm Write Api V1 Projects  Project Id  Write Confirm Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ChapterListPublic_"
                 }
               }
             },
@@ -14806,9 +17565,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Defaults Api V1 Settings Defaults Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_AiDefaultsPublic_"
                 }
               }
             },
@@ -14842,9 +17599,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Defaults Api V1 Settings Defaults Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_AiDefaultsPublic_"
                 }
               }
             },
@@ -14880,9 +17635,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Mineru Settings Api V1 Settings Mineru Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_Union_MineruSettingsPublic__MineruWorkerPublic__"
                 }
               }
             },
@@ -14916,9 +17669,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Mineru Settings Api V1 Settings Mineru Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_MineruSettingsPublic_"
                 }
               }
             },
@@ -14964,9 +17715,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Test Mineru Connection Api V1 Settings Mineru Test Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ConnectionTestResult_"
                 }
               }
             },
@@ -15002,9 +17751,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Providers Api V1 Settings Providers Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_list_Union_ProviderPublic__ProviderWorkerPublic___"
                 }
               }
             },
@@ -15038,9 +17785,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Create Provider Api V1 Settings Providers Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ProviderPublic_"
                 }
               }
             },
@@ -15087,9 +17832,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Delete Provider Api V1 Settings Providers  Provider Id  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_NoneType_"
                 }
               }
             },
@@ -15144,9 +17887,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Provider Api V1 Settings Providers  Provider Id  Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ProviderPublic_"
                 }
               }
             },
@@ -15203,9 +17944,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Create Provider Model Api V1 Settings Providers  Provider Id  Models Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ProviderModelPublic_"
                 }
               }
             },
@@ -15261,9 +18000,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Delete Provider Model Api V1 Settings Providers  Provider Id  Models  Model Id  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_NoneType_"
                 }
               }
             },
@@ -15327,9 +18064,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Provider Model Api V1 Settings Providers  Provider Id  Models  Model Id  Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ProviderModelPublic_"
                 }
               }
             },
@@ -15376,9 +18111,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Test Provider Connection Api V1 Settings Providers  Provider Id  Test Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiResponse_ConnectionTestResult_"
                 }
               }
             },
