@@ -2,12 +2,12 @@
 
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, Header, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, Query, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.db import get_db
-from app.core.response import success
+from app.core.response import ApiResponse, success
 from app.core.uploads import stage_upload
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
@@ -15,10 +15,18 @@ from app.domains.images.diagram_service import DiagramService
 from app.domains.images.diagram_validation import MAX_PNG_BYTES
 from app.domains.images.schemas import (
     DiagramCreateRequest,
+    DiagramProjectDetail,
+    DiagramProjectListItem,
+    DiagramProjectListPublic,
+    DiagramPublishResult,
     DiagramRenameRequest,
     DiagramSourceSaveRequest,
+    DiagramSourceSaveResult,
     GalleryCreateRequest,
+    GalleryImagePublic,
+    GalleryPublic,
     GalleryUpdateRequest,
+    ImageReferenceListPublic,
 )
 from app.domains.images.errors import GalleryUploadError
 from app.domains.images.service import MAX_IMAGE_BYTES, ImageGalleryService
@@ -26,7 +34,7 @@ from app.domains.images.service import MAX_IMAGE_BYTES, ImageGalleryService
 router = APIRouter(prefix="/images", tags=["images"])
 
 
-@router.get("/diagram-projects")
+@router.get("/diagram-projects", response_model=ApiResponse[DiagramProjectListPublic])
 def list_diagrams(
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -37,37 +45,37 @@ def list_diagrams(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/diagram-projects")
+@router.post("/diagram-projects", response_model=ApiResponse[DiagramProjectDetail])
 def create_diagram(payload: DiagramCreateRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     data = DiagramService(db).create(user, payload)
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/diagram-projects/{project_id}")
+@router.get("/diagram-projects/{project_id}", response_model=ApiResponse[DiagramProjectDetail])
 def get_diagram(project_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     data = DiagramService(db).detail(user, project_id)
     return success(data=data.model_dump(mode="json"))
 
 
-@router.patch("/diagram-projects/{project_id}")
+@router.patch("/diagram-projects/{project_id}", response_model=ApiResponse[DiagramProjectListItem])
 def rename_diagram(project_id: str, payload: DiagramRenameRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     data = DiagramService(db).rename(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
 
 
-@router.delete("/diagram-projects/{project_id}")
+@router.delete("/diagram-projects/{project_id}", response_model=ApiResponse[None])
 def delete_diagram(project_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     DiagramService(db).delete(user, project_id)
     return success(data=None)
 
 
-@router.put("/diagram-projects/{project_id}/source")
+@router.put("/diagram-projects/{project_id}/source", response_model=ApiResponse[DiagramSourceSaveResult])
 def save_diagram_source(project_id: str, payload: DiagramSourceSaveRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     data = DiagramService(db).save_source(user, project_id, payload)
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/diagram-projects/{project_id}/publish")
+@router.post("/diagram-projects/{project_id}/publish", response_model=ApiResponse[DiagramPublishResult])
 async def publish_diagram(
     project_id: str,
     gallery_id: str = Form(...),
@@ -92,7 +100,7 @@ async def publish_diagram(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/galleries")
+@router.get("/galleries", response_model=ApiResponse[list[GalleryPublic]])
 def list_galleries(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -101,7 +109,7 @@ def list_galleries(
     return success(data=[item.model_dump(mode="json") for item in items])
 
 
-@router.get("/search")
+@router.get("/search", response_model=ApiResponse[list[GalleryImagePublic]])
 def search_images(
     q: str | None = Query(default=None, max_length=64),
     limit: int = Query(default=24, ge=1, le=48),
@@ -112,7 +120,7 @@ def search_images(
     return success(data=[item.model_dump(mode="json") for item in items])
 
 
-@router.post("/galleries")
+@router.post("/galleries", response_model=ApiResponse[GalleryPublic])
 def create_gallery(
     payload: GalleryCreateRequest,
     user: User = Depends(get_current_user),
@@ -122,7 +130,7 @@ def create_gallery(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.patch("/galleries/{gallery_id}")
+@router.patch("/galleries/{gallery_id}", response_model=ApiResponse[GalleryPublic])
 def update_gallery(
     gallery_id: str,
     payload: GalleryUpdateRequest,
@@ -133,7 +141,7 @@ def update_gallery(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.delete("/galleries/{gallery_id}")
+@router.delete("/galleries/{gallery_id}", response_model=ApiResponse[None])
 def delete_gallery(
     gallery_id: str,
     user: User = Depends(get_current_user),
@@ -143,7 +151,7 @@ def delete_gallery(
     return success(data=None)
 
 
-@router.get("/galleries/{gallery_id}/images")
+@router.get("/galleries/{gallery_id}/images", response_model=ApiResponse[list[GalleryImagePublic]])
 def list_gallery_images(
     gallery_id: str,
     q: str | None = Query(default=None, description="按图片名称子串检索"),
@@ -155,7 +163,7 @@ def list_gallery_images(
     return success(data=[item.model_dump(mode="json") for item in items])
 
 
-@router.post("/galleries/{gallery_id}/images")
+@router.post("/galleries/{gallery_id}/images", response_model=ApiResponse[GalleryImagePublic])
 async def upload_gallery_image(
     gallery_id: str,
     file: UploadFile = File(...),
@@ -183,7 +191,7 @@ async def upload_gallery_image(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.delete("/images/{image_id}")
+@router.delete("/images/{image_id}", response_model=ApiResponse[None])
 def delete_gallery_image(
     image_id: str,
     user: User = Depends(get_current_user),
@@ -193,7 +201,7 @@ def delete_gallery_image(
     return success(data=None)
 
 
-@router.get("/images/{image_id}/references")
+@router.get("/images/{image_id}/references", response_model=ApiResponse[ImageReferenceListPublic])
 def list_gallery_image_references(
     image_id: str,
     user: User = Depends(get_current_user),
@@ -203,7 +211,13 @@ def list_gallery_image_references(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/images/{image_id}/file")
+@router.get(
+    "/images/{image_id}/file",
+    response_class=Response,
+    responses={
+        200: {"description": "下载图库图片", "content": {"application/octet-stream": {}}}
+    },
+)
 def download_gallery_image(
     image_id: str,
     user: User = Depends(get_current_user),

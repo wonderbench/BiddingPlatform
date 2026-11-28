@@ -14,6 +14,7 @@ from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
 from app.domains.parse.schemas import (
     FormatExistingTocRequest,
+    FormatExistingTocResponse,
     ParseConfirmRequest,
     ParseMarkdownPublic,
     ParseReExtractRequest,
@@ -42,7 +43,7 @@ def list_sources(
     return success(data=[item.model_dump(mode="json") for item in items])
 
 
-@router.post("/{project_id}/sources")
+@router.post("/{project_id}/sources", response_model=ApiResponse[SourceFilePublic])
 async def upload_source(
     project_id: str,
     kind: str = Form(...),
@@ -107,7 +108,7 @@ def start_parse(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/{project_id}/parse-result/re-extract")
+@router.post("/{project_id}/parse-result/re-extract", response_model=ApiResponse[ParseStartResponse])
 def re_extract_structure(
     project_id: str,
     payload: ParseReExtractRequest = ParseReExtractRequest(),
@@ -125,7 +126,7 @@ def re_extract_structure(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/{project_id}/parse-result/format-existing-toc")
+@router.post("/{project_id}/parse-result/format-existing-toc", response_model=ApiResponse[FormatExistingTocResponse])
 def format_existing_toc(
     project_id: str,
     payload: FormatExistingTocRequest,

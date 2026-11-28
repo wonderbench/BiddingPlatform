@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.db import get_db, get_engine
-from app.core.response import success
+from app.core.response import ApiResponse, success
 from app.core.schema_revision import alembic_head_revision, db_current_revision
 from app.schemas.health import HealthData
 
@@ -29,7 +29,7 @@ def _check_files_root_writable(files_root: Path) -> bool:
         return False
 
 
-@router.get("/health")
+@router.get("/health", response_model=ApiResponse[HealthData])
 def health_check(db: Session = Depends(get_db)) -> dict:
     settings = get_settings()
     sqlite_reachable = False

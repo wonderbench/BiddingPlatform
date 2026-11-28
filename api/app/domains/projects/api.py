@@ -16,6 +16,7 @@ from app.domains.projects.schemas import (
     ProjectFactPatchRequest,
     ProjectFactPublic,
     ProjectPublic,
+    ProjectRollbackResponse,
     ProjectSnapshotListPublic,
     ProjectSnapshotRestoreResponse,
     ProjectUpdateRequest,
@@ -27,12 +28,16 @@ from app.domains.projects.snapshots import ProjectSnapshotService
 from app.domains.projects.schemas import ProjectRollbackRequest
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.repository import JobRepository
-from app.domains.jobs.schemas import JobPublic
+from app.domains.jobs.schemas import JobListPublic, JobPublic
 from app.domains.jobs.service import JobService
 from app.domains.outline.constants import OUTLINE_MUTATING_JOB_TYPES
 from app.domains.projects.access import assert_project_access
 from app.domains.auth.integration_tokens import IntegrationTokenService
-from app.domains.auth.schemas import IntegrationTokenCreateRequest
+from app.domains.auth.schemas import (
+    IntegrationTokenCreatePublic,
+    IntegrationTokenCreateRequest,
+    IntegrationTokenPublic,
+)
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -76,7 +81,7 @@ def get_writing_manifest(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/{project_id}/integration-tokens")
+@router.get("/{project_id}/integration-tokens", response_model=ApiResponse[list[IntegrationTokenPublic]])
 def list_integration_tokens(
     project_id: str,
     user: User = Depends(get_current_user),
@@ -86,7 +91,7 @@ def list_integration_tokens(
     return success(data=[item.model_dump(mode="json") for item in data])
 
 
-@router.post("/{project_id}/integration-tokens")
+@router.post("/{project_id}/integration-tokens", response_model=ApiResponse[IntegrationTokenCreatePublic])
 def create_integration_token(
     project_id: str,
     payload: IntegrationTokenCreateRequest,
@@ -97,7 +102,7 @@ def create_integration_token(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.delete("/{project_id}/integration-tokens/{token_id}")
+@router.delete("/{project_id}/integration-tokens/{token_id}", response_model=ApiResponse[None])
 def revoke_integration_token(
     project_id: str,
     token_id: str,
@@ -108,7 +113,7 @@ def revoke_integration_token(
     return success(data=None)
 
 
-@router.patch("/{project_id}")
+@router.patch("/{project_id}", response_model=ApiResponse[ProjectPublic])
 def update_project(
     project_id: str,
     payload: ProjectUpdateRequest,
@@ -119,7 +124,7 @@ def update_project(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.delete("/{project_id}")
+@router.delete("/{project_id}", response_model=ApiResponse[None])
 def delete_project(
     project_id: str,
     user: User = Depends(get_current_user),
@@ -129,7 +134,7 @@ def delete_project(
     return success(data=None)
 
 
-@router.post("/{project_id}/rollback")
+@router.post("/{project_id}/rollback", response_model=ApiResponse[ProjectRollbackResponse])
 def rollback_project(
     project_id: str,
     payload: ProjectRollbackRequest,
@@ -167,7 +172,7 @@ def restore_revision_snapshot(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/{project_id}/jobs")
+@router.get("/{project_id}/jobs", response_model=ApiResponse[JobListPublic])
 def list_project_jobs(
     project_id: str,
     active: bool = True,
@@ -202,7 +207,7 @@ def get_project_job(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/{project_id}/knowledge-policy")
+@router.get("/{project_id}/knowledge-policy", response_model=ApiResponse[ProjectKnowledgePolicy])
 def get_project_knowledge_policy(
     project_id: str,
     user: User = Depends(get_current_user),
@@ -212,7 +217,7 @@ def get_project_knowledge_policy(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.put("/{project_id}/knowledge-policy")
+@router.put("/{project_id}/knowledge-policy", response_model=ApiResponse[ProjectKnowledgePolicy])
 def put_project_knowledge_policy(
     project_id: str,
     payload: ProjectKnowledgePolicy,

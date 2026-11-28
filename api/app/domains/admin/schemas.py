@@ -137,3 +137,16 @@ class AdminJobListResponse(BaseModel):
     page: int
     page_size: int
     worker_heartbeat: dict[str, Any] | None = None
+
+
+class MissingFileIssuePublic(BaseModel):
+    kind: str
+    record_id: str
+    project_id: str | None
+    path: str
+
+
+class StorageIntegrityPublic(BaseModel):
+    checked: int
+    missing_count: int
+    missing: list[MissingFileIssuePublic]

@@ -13,13 +13,16 @@ from app.domains.outline.schemas import (
     OutlineAiOptimizeRequest,
     OutlineConfirmRequest,
     OutlineConfirmResponse,
+    OutlineDirectionApplyPreviewRequest,
+    OutlineDirectionApplyPreviewResponse,
+    OutlineDirectionListPublic,
+    OutlineDirectionPreviewRequest,
+    OutlineDirectionPublic,
+    OutlineDirectionRegenerateRequest,
+    OutlineDirectionUpdateRequest,
     OutlineGenerateRequest,
     OutlineGenerateResponse,
     OutlinePipelineRequest,
-    OutlineDirectionApplyPreviewRequest,
-    OutlineDirectionPreviewRequest,
-    OutlineDirectionRegenerateRequest,
-    OutlineDirectionUpdateRequest,
     OutlineReplaceRequest,
     OutlineTreePublic,
 )
@@ -74,7 +77,7 @@ def confirm_outline(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/{project_id}/outline/directions")
+@router.get("/{project_id}/outline/directions", response_model=ApiResponse[OutlineDirectionListPublic])
 def list_outline_directions(
     project_id: str,
     user: User = Depends(get_current_user),
@@ -84,7 +87,7 @@ def list_outline_directions(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.put("/{project_id}/outline/directions/{direction_id}")
+@router.put("/{project_id}/outline/directions/{direction_id}", response_model=ApiResponse[OutlineDirectionPublic])
 def update_outline_direction(
     project_id: str,
     direction_id: str,
@@ -96,7 +99,7 @@ def update_outline_direction(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.delete("/{project_id}/outline/directions/{direction_id}")
+@router.delete("/{project_id}/outline/directions/{direction_id}", response_model=ApiResponse[OutlineDirectionListPublic])
 def delete_outline_direction(
     project_id: str,
     direction_id: str,
@@ -107,7 +110,7 @@ def delete_outline_direction(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/{project_id}/outline/directions/{direction_id}/regenerate")
+@router.post("/{project_id}/outline/directions/{direction_id}/regenerate", response_model=ApiResponse[OutlineGenerateResponse])
 def regenerate_outline_direction(
     project_id: str,
     direction_id: str,
@@ -119,7 +122,7 @@ def regenerate_outline_direction(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/{project_id}/outline/directions/{direction_id}/preview")
+@router.post("/{project_id}/outline/directions/{direction_id}/preview", response_model=ApiResponse[OutlineGenerateResponse])
 def preview_outline_direction_chapter(
     project_id: str,
     direction_id: str,
@@ -131,7 +134,7 @@ def preview_outline_direction_chapter(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/{project_id}/outline/directions/{direction_id}/apply-preview")
+@router.post("/{project_id}/outline/directions/{direction_id}/apply-preview", response_model=ApiResponse[OutlineDirectionApplyPreviewResponse])
 def apply_outline_direction_preview(
     project_id: str,
     direction_id: str,
@@ -154,7 +157,7 @@ def generate_outline_pipeline(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/{project_id}/outline/directions/generate")
+@router.post("/{project_id}/outline/directions/generate", response_model=ApiResponse[OutlineGenerateResponse])
 def generate_outline_directions(
     project_id: str,
     payload: OutlineGenerateRequest,
@@ -165,7 +168,7 @@ def generate_outline_directions(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/{project_id}/outline/ai/expand")
+@router.post("/{project_id}/outline/ai/expand", response_model=ApiResponse[OutlineGenerateResponse])
 def outline_ai_expand(
     project_id: str,
     payload: OutlineAiExpandRequest,
@@ -176,7 +179,7 @@ def outline_ai_expand(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/{project_id}/outline/ai/optimize")
+@router.post("/{project_id}/outline/ai/optimize", response_model=ApiResponse[OutlineGenerateResponse])
 def outline_ai_optimize(
     project_id: str,
     payload: OutlineAiOptimizeRequest,
@@ -187,7 +190,7 @@ def outline_ai_optimize(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/{project_id}/outline/ai/diff")
+@router.post("/{project_id}/outline/ai/diff", response_model=ApiResponse[OutlineGenerateResponse])
 def outline_ai_diff(
     project_id: str,
     payload: OutlineAiDiffRequest,
@@ -198,7 +201,7 @@ def outline_ai_diff(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/{project_id}/outline/nodes/{node_id}/knowledge-policy")
+@router.get("/{project_id}/outline/nodes/{node_id}/knowledge-policy", response_model=ApiResponse[OutlineNodeKnowledgePolicy])
 def get_outline_node_knowledge_policy(
     project_id: str,
     node_id: str,
@@ -209,7 +212,7 @@ def get_outline_node_knowledge_policy(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.put("/{project_id}/outline/nodes/{node_id}/knowledge-policy")
+@router.put("/{project_id}/outline/nodes/{node_id}/knowledge-policy", response_model=ApiResponse[OutlineNodeKnowledgePolicy])
 def put_outline_node_knowledge_policy(
     project_id: str,
     node_id: str,

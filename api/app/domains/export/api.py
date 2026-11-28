@@ -114,7 +114,7 @@ def get_export_prefs(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.put("/projects/{project_id}/export/prefs")
+@router.put("/projects/{project_id}/export/prefs", response_model=ApiResponse[ExportPrefsPublic])
 def update_export_prefs(
     project_id: str,
     payload: ExportPrefsUpdateRequest,
@@ -135,7 +135,13 @@ def get_export_status(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/exports/{export_id}/download")
+@router.get(
+    "/exports/{export_id}/download",
+    response_class=Response,
+    responses={
+        200: {"description": "下载导出文件", "content": {"application/vnd.openxmlformats-officedocument.wordprocessingml.document": {}}}
+    },
+)
 def download_export(
     export_id: str,
     user: User = Depends(get_current_user),

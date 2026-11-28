@@ -10,6 +10,7 @@ from app.domains.auth.models import User
 from app.domains.chapters.proposal import import_proposal
 from app.domains.chapters.qc import run_chapter_qc
 from app.domains.chapters.schemas import (
+    ChapterBatchPatchPublic,
     ChapterBatchPatchRequest,
     ChapterJobResponse,
     ChapterListPublic,
@@ -20,13 +21,18 @@ from app.domains.chapters.schemas import (
     ChapterStaleRewritePublic,
     ChapterWriteRequest,
     ImageKeywordsRequest,
+    ImageKeywordsResponse,
     ProposalImportPublic,
     ProposalImportRequest,
-    TextTransformRequest,
+    TerminologyCheckPublic,
     TerminologyCheckRequest,
+    TextTransformRequest,
+    TextTransformResponse,
     WriteAssistRequest,
+    WriteAssistResponse,
 )
 from app.domains.chapters.service import ChapterService
+from app.domains.knowledge.schemas import KnowledgeEvidenceListPublic
 
 router = APIRouter(prefix="/projects", tags=["chapters"])
 
@@ -42,7 +48,7 @@ def list_chapters(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.patch("/{project_id}/chapters/batch")
+@router.patch("/{project_id}/chapters/batch", response_model=ApiResponse[ChapterBatchPatchPublic])
 def patch_chapters_batch(
     project_id: str,
     payload: ChapterBatchPatchRequest,
@@ -76,7 +82,7 @@ def get_chapter(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.get("/{project_id}/chapters/{chapter_id}/knowledge-evidence")
+@router.get("/{project_id}/chapters/{chapter_id}/knowledge-evidence", response_model=ApiResponse[KnowledgeEvidenceListPublic])
 def list_chapter_knowledge_evidence(
     project_id: str,
     chapter_id: str,
@@ -87,7 +93,7 @@ def list_chapter_knowledge_evidence(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/{project_id}/chapters/terminology-check")
+@router.post("/{project_id}/chapters/terminology-check", response_model=ApiResponse[TerminologyCheckPublic])
 def terminology_check(
     project_id: str,
     payload: TerminologyCheckRequest,
@@ -123,7 +129,7 @@ def import_proposal_markdown(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/{project_id}/chapters/write-assist")
+@router.post("/{project_id}/chapters/write-assist", response_model=ApiResponse[WriteAssistResponse])
 def write_assist(
     project_id: str,
     payload: WriteAssistRequest,
@@ -134,7 +140,7 @@ def write_assist(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/{project_id}/chapters/text-transform")
+@router.post("/{project_id}/chapters/text-transform", response_model=ApiResponse[TextTransformResponse])
 def text_transform(
     project_id: str,
     payload: TextTransformRequest,
@@ -145,7 +151,7 @@ def text_transform(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/{project_id}/chapters/image-keywords")
+@router.post("/{project_id}/chapters/image-keywords", response_model=ApiResponse[ImageKeywordsResponse])
 def image_keywords(
     project_id: str,
     payload: ImageKeywordsRequest,
@@ -168,7 +174,7 @@ def rewrite_stale_chapters(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/{project_id}/chapters/{chapter_id}/rewrite")
+@router.post("/{project_id}/chapters/{chapter_id}/rewrite", response_model=ApiResponse[ChapterJobResponse])
 def rewrite_chapter(
     project_id: str,
     chapter_id: str,
@@ -180,7 +186,7 @@ def rewrite_chapter(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/{project_id}/write/confirm")
+@router.post("/{project_id}/write/confirm", response_model=ApiResponse[ChapterListPublic])
 def confirm_write(
     project_id: str,
     user: User = Depends(get_current_user),

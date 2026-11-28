@@ -19,13 +19,14 @@ from app.domains.auth.schemas import (
     TokenData,
     UserPublic,
     UserUpdateRequest,
+    WorkSummaryResponse,
 )
 from app.domains.auth.service import _AVATAR_MAX_BYTES, AuthService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-@router.post("/register")
+@router.post("/register", response_model=ApiResponse[UserPublic])
 def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> dict:
     data = AuthService(db).register(payload)
     return success(data=data.model_dump(mode="json"))
@@ -48,7 +49,7 @@ def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)) ->
     return success(data=data.model_dump(mode="json"))
 
 
-@router.patch("/me")
+@router.patch("/me", response_model=ApiResponse[UserPublic])
 def update_me(
     payload: UserUpdateRequest,
     user: User = Depends(get_current_user),
@@ -58,7 +59,7 @@ def update_me(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/me/password")
+@router.post("/me/password", response_model=ApiResponse[TokenData])
 def change_password(
     payload: PasswordChangeRequest,
     user: User = Depends(get_current_user),
@@ -68,7 +69,7 @@ def change_password(
     return success(data=data.model_dump())
 
 
-@router.get("/me/work-summary")
+@router.get("/me/work-summary", response_model=ApiResponse[WorkSummaryResponse])
 def work_summary(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -77,7 +78,7 @@ def work_summary(
     return success(data=data.model_dump(mode="json"))
 
 
-@router.post("/me/avatar")
+@router.post("/me/avatar", response_model=ApiResponse[UserPublic])
 async def upload_avatar(
     file: UploadFile = File(...),
     user: User = Depends(get_current_user),
