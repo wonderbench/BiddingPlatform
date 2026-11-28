@@ -4,9 +4,10 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { ProposalMappingItem } from './proposalMappingItem';
 
 /**
- * 上传已有方案 Markdown：按标题映射到目录叶子，未匹配进 pending。
+ * 确认映射后写入；items 缺省时按自动匹配结果写入且冲突一律保留原文。
  */
 export interface ProposalImportRequest {
   /**
@@ -14,4 +15,5 @@ export interface ProposalImportRequest {
      * @maxLength 2000000
      */
   content_md: string;
+  items?: ProposalMappingItem[] | null;
 }
