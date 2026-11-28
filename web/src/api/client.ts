@@ -8,6 +8,10 @@ import type {
   ChapterQcPublic as ChapterQcPublicGenerated,
   ChapterPublic as ChapterPublicGenerated,
   ChapterStatus,
+  CostBreakdownItem as CostBreakdownItemGenerated,
+  CostReportData as CostReportDataGenerated,
+  ModelPriceItem as ModelPriceItemGenerated,
+  ProjectCostItem as ProjectCostItemGenerated,
   DiagramProjectDetail as DiagramProjectDetailGenerated,
   DiagramProjectListItem as DiagramProjectListItemGenerated,
   DiagramProjectListPublic as DiagramProjectListPublicGenerated,
@@ -222,6 +226,47 @@ export type StorageIntegrityReport = {
   checked_at?: string;
   items?: Array<Record<string, unknown>>;
 };
+
+export type CostReportData = CostReportDataGenerated;
+export type ProjectCostItem = ProjectCostItemGenerated;
+export type CostBreakdownItem = CostBreakdownItemGenerated;
+export type ModelPriceItem = ModelPriceItemGenerated;
+
+export function fetchCostReport(params?: { from?: string; to?: string }): Promise<CostReportData> {
+  const q = new URLSearchParams();
+  if (params?.from) q.set('from', params.from);
+  if (params?.to) q.set('to', params.to);
+  const suffix = q.toString() ? `?${q.toString()}` : '';
+  return apiRequest<CostReportData>(`/admin/cost/report${suffix}`);
+}
+
+export function listModelPrices(): Promise<ModelPriceItem[]> {
+  return apiRequest<ModelPriceItem[]>('/admin/cost/prices');
+}
+
+export function upsertModelPrice(payload: {
+  model: string;
+  input_per_1m_cny: number;
+  output_per_1m_cny: number;
+}): Promise<ModelPriceItem[]> {
+  return apiRequest<ModelPriceItem[]>('/admin/cost/prices', { method: 'PUT', body: payload });
+}
+
+export function deleteModelPrice(model: string): Promise<ModelPriceItem[]> {
+  return apiRequest<ModelPriceItem[]>(`/admin/cost/prices?model=${encodeURIComponent(model)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function setProjectBudget(
+  projectId: string,
+  budgetCny: number | null,
+): Promise<{ project_id: string; budget_cny: number | null }> {
+  return apiRequest(`/admin/cost/budgets/${projectId}`, {
+    method: 'PUT',
+    body: { budget_cny: budgetCny },
+  });
+}
 
 export function listAdminUsers(): Promise<AdminUserItem[]> {
   return apiRequest<AdminUserItem[]>('/admin/users');

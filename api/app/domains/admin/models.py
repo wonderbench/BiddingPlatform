@@ -89,3 +89,5 @@ class UsageLog(Base):
         nullable=False,
         index=True,
     )
+
+from app.domains.admin.cost_models import LlmModelPrice, ProjectCostBudget  # noqa: E402,F401
