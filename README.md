@@ -47,10 +47,26 @@ Docker：`docker compose up --build api worker`（数据目录 `./data`）
 
 ```bash
 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
-# 备份 / 恢复演练
-bash scripts/backup.sh
-bash scripts/restore_drill.sh
+# 备份 / 恢复演练（生产数据在命名卷 bid_data，必须加 --compose；默认读取仓库根 .env.prod）
+bash scripts/backup.sh --compose
+bash scripts/restore_drill.sh --compose
+# 恢复（停 api/worker → 写卷 → 重新 up；旧数据保留为 *.pre-restore-<时间戳>）
+bash scripts/restore.sh <stamp> --compose
 ```
+
+备份产物在 `data/backups/<stamp>/`（`bid.db`、`files.tgz`、带 sha256 与 alembic 版本的 `MANIFEST.txt`）。
+找不到数据库、校验失败等任何异常都会以非 0 退出，并删除未完成的备份目录。宿主机需要 Python 3。
+裸跑或 `docker-compose.yml`（`./data` 绑定挂载）时不加 `--compose`。
+
+## CI
+
+`.github/workflows/ci.yml`，在 push master 与 PR 时运行：
+
+| Job | 内容 |
+|---|---|
+| `api` | `uv sync --frozen` → 空库 `alembic upgrade head` 且只有一个 head → pytest → 本地模式备份/演练/恢复 |
+| `web` | `npm ci` → oxlint → `tsc -b && vite build` → vitest → `check:api`（契约漂移） |
+| `prod-compose` | 生产 Compose 构建并等待 healthy → nginx 健康检查 → bootstrap-admin 并登录 → compose 模式备份/演练/恢复 |
 
 ## 文档入口
 

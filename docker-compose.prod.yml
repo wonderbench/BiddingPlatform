@@ -52,6 +52,9 @@ services:
       # Job 内 LLM HTTP 并行度（默认 2，上限代码侧钳到 3）
       LLM_JOB_PARALLELISM: "2"
     command: uv run python -m app.worker
+    # 镜像 HEALTHCHECK 探测 :8000，worker 不监听端口，会被误报 unhealthy（与 docker-compose.yml 一致）
+    healthcheck:
+      disable: true
     depends_on:
       api:
         condition: service_healthy
