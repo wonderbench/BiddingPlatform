@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 from collections.abc import Callable
 from difflib import SequenceMatcher
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from io import BytesIO
+from uuid import uuid4
 
 from docx import Document
 from docx.enum.section import WD_SECTION
@@ -1385,4 +1388,14 @@ def build_project_docx(
 
 def save_docx(doc: Document, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    doc.save(str(path))
+    buffer = BytesIO()
+    doc.save(buffer)
+    tmp_path = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
+    try:
+        with tmp_path.open("wb") as fh:
+            fh.write(buffer.getvalue())
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, path)
+    finally:
+        tmp_path.unlink(missing_ok=True)

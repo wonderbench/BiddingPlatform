@@ -1,20 +1,24 @@
 """标书审核 HTTP。"""
 
 import json
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.response import success
+from app.core.uploads import stage_upload
 from app.domains.audit.schemas import (
     AuditFindingUpdateRequest,
     AuditFrameworkConfirmRequest,
     AuditFrameworkUpdateRequest,
     AuditProjectCreateRequest,
 )
-from app.domains.audit.service import AuditService
+from app.domains.audit.errors import AuditUploadError
+from app.domains.audit.service import MAX_UPLOAD_BYTES, AuditService
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
 
@@ -77,13 +81,18 @@ async def upload_audit_tender(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    content = await file.read()
-    data = AuditService(db).upload_tender(
-        user,
-        project_id,
-        filename=file.filename or "tender.bin",
-        content=content,
+    filename = file.filename or "tender.bin"
+    staged = await stage_upload(
+        file,
+        Path(get_settings().FILES_ROOT),
+        max_bytes=MAX_UPLOAD_BYTES,
+        too_large=lambda: AuditUploadError("单文件最大 50MB"),
+        suffix=Path(filename).suffix.lower(),
     )
+    try:
+        data = AuditService(db).upload_tender(user, project_id, filename=filename, staged=staged)
+    finally:
+        staged.discard()
     return success(data=data.model_dump(mode="json"))
 
 
@@ -95,19 +104,29 @@ async def upload_audit_bid(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    content = await file.read()
-    try:
-        parsed = json.loads(check_types)
-        types_list = parsed if isinstance(parsed, list) else ["content"]
-    except json.JSONDecodeError:
-        types_list = ["content"]
-    data = AuditService(db).upload_bid(
-        user,
-        project_id,
-        filename=file.filename or "bid.bin",
-        content=content,
-        check_types=[str(t) for t in types_list],
+    filename = file.filename or "bid.bin"
+    staged = await stage_upload(
+        file,
+        Path(get_settings().FILES_ROOT),
+        max_bytes=MAX_UPLOAD_BYTES,
+        too_large=lambda: AuditUploadError("单文件最大 50MB"),
+        suffix=Path(filename).suffix.lower(),
     )
+    try:
+        try:
+            parsed = json.loads(check_types)
+            types_list = parsed if isinstance(parsed, list) else ["content"]
+        except json.JSONDecodeError:
+            types_list = ["content"]
+        data = AuditService(db).upload_bid(
+            user,
+            project_id,
+            filename=filename,
+            staged=staged,
+            check_types=[str(t) for t in types_list],
+        )
+    finally:
+        staged.discard()
     return success(data=data.model_dump(mode="json"))
 
 

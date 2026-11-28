@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.crypto import decrypt_secret
+from app.core.files import atomic_publish_text
 from app.domains.admin.logging import record_usage
 from app.domains.auth.models import User
 from app.domains.audit.text_extract import _docx_plain
@@ -344,9 +345,7 @@ def handle_parse_knowledge(db: Session, job: Job, claim: ExecutionClaim) -> dict
 
     owner = item.user_id or user_id or "_anon"
     md_rel = f"knowledge/{owner}/{item.id}_parsed.md"
-    md_abs = files_root / md_rel
-    md_abs.parent.mkdir(parents=True, exist_ok=True)
-    md_abs.write_text(md_text, encoding="utf-8")
+    atomic_publish_text(files_root, md_rel, md_text)
 
     _assert_publish(db, job, claim)
     item.parsed_md_path = md_rel

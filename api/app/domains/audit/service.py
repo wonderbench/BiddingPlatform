@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -12,6 +11,8 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.files import atomic_publish_text
+from app.core.uploads import StagedUpload
 from app.domains.audit.access import assert_audit_project_access
 from app.domains.audit.enums import (
     AuditFindingSeverity,
@@ -170,9 +171,7 @@ class AuditService:
         audit_id = str(uuid4())
         title = (writing.title or "未命名标书").strip()[:200] or "未命名标书"
         bid_rel = f"audit/{user.id}/{audit_id}/bid_from_writing.md"
-        bid_abs = self._files_root / bid_rel
-        bid_abs.parent.mkdir(parents=True, exist_ok=True)
-        bid_abs.write_text(bid_md, encoding="utf-8")
+        atomic_publish_text(self._files_root, bid_rel, bid_md)
 
         row = AuditProject(
             id=audit_id,
@@ -234,7 +233,7 @@ class AuditService:
         user: User,
         project_id: str,
         filename: str,
-        content: bytes,
+        staged: StagedUpload,
     ) -> AuditProjectPublic:
         row = assert_audit_project_access(self._db, user, project_id, write=True)
         if row.status not in (
@@ -245,7 +244,7 @@ class AuditService:
         ):
             raise AuditStateError("已上传招文后请删除项目重建，或等待当前流程结束")
 
-        rel_path = self._save_file(row.user_id, project_id, "tender", filename, content)
+        rel_path = self._save_file(row.user_id, project_id, "tender", filename, staged)
         row.tender_path = rel_path
         row.tender_name = Path(filename).name[:512]
         row.framework_json = None
@@ -323,7 +322,7 @@ class AuditService:
         user: User,
         project_id: str,
         filename: str,
-        content: bytes,
+        staged: StagedUpload,
         check_types: list[str],
     ) -> AuditProjectPublic:
         row = assert_audit_project_access(self._db, user, project_id, write=True)
@@ -334,7 +333,7 @@ class AuditService:
         if not check_types:
             raise AuditUploadError("请至少选择一种质检类型")
 
-        rel_path = self._save_file(row.user_id, project_id, "bid", filename, content)
+        rel_path = self._save_file(row.user_id, project_id, "bid", filename, staged)
         row.bid_path = rel_path
         row.bid_name = Path(filename).name[:512]
         row.check_types_json = json.dumps(check_types, ensure_ascii=False)
@@ -453,11 +452,11 @@ class AuditService:
         project_id: str,
         kind: str,
         filename: str,
-        content: bytes,
+        staged: StagedUpload,
     ) -> str:
-        if not content:
+        if staged.size == 0:
             raise AuditUploadError("文件内容为空")
-        if len(content) > MAX_UPLOAD_BYTES:
+        if staged.size > MAX_UPLOAD_BYTES:
             raise AuditUploadError("单文件最大 50MB")
         ext = Path(filename).suffix.lower()
         if ext not in ALLOWED_EXT:
@@ -465,16 +464,10 @@ class AuditService:
 
         safe = self._safe_filename(filename)
         rel = f"audit/{user_id}/{project_id}/{kind}_{safe}"
-        formal = self._files_root / rel
-        tmp_dir = self._files_root / "tmp"
-        tmp_dir.mkdir(parents=True, exist_ok=True)
-        formal.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = tmp_dir / f"{uuid4()}{ext}"
         try:
-            tmp_path.write_bytes(content)
-            shutil.move(str(tmp_path), str(formal))
+            staged.promote(self._files_root, rel)
         except OSError as exc:
-            tmp_path.unlink(missing_ok=True)
+            staged.discard()
             raise AuditUploadError(f"文件写入失败: {exc}") from exc
         return rel
 

@@ -1,14 +1,19 @@
 """知识库 HTTP。"""
 
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.response import success
+from app.core.uploads import stage_upload
 from app.domains.auth.deps import get_current_user, require_roles
 from app.domains.auth.enums import UserRole
 from app.domains.auth.models import User
-from app.domains.knowledge.service import KnowledgeService
+from app.domains.knowledge.errors import KnowledgeUploadError
+from app.domains.knowledge.service import MAX_UPLOAD_BYTES, KnowledgeService
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 
@@ -63,13 +68,23 @@ async def upload_knowledge(
     user: User = Depends(_writer),
     db: Session = Depends(get_db),
 ) -> dict:
-    content = await file.read()
-    data = KnowledgeService(db).upload(
-        user.id,
-        filename=file.filename or "upload.bin",
-        content=content,
-        category=category,
+    filename = file.filename or "upload.bin"
+    staged = await stage_upload(
+        file,
+        Path(get_settings().FILES_ROOT),
+        max_bytes=MAX_UPLOAD_BYTES,
+        too_large=lambda: KnowledgeUploadError("单文件最大 100MB"),
+        suffix=Path(filename).suffix.lower(),
     )
+    try:
+        data = KnowledgeService(db).upload(
+            user.id,
+            filename=filename,
+            staged=staged,
+            category=category,
+        )
+    finally:
+        staged.discard()
     return success(data=data.model_dump(mode="json"))
 
 

@@ -6,6 +6,8 @@ import re
 import zipfile
 from pathlib import Path
 
+from app.core.files import atomic_publish_text
+
 LLM_TEXT_LIMIT = 20_000
 
 
@@ -44,11 +46,8 @@ def truncate_for_llm(text: str, limit: int = LLM_TEXT_LIMIT) -> str:
 
 def write_extracted_text(files_root: Path, rel_path: str, text: str) -> str:
     """将抽取文本写入 FILES_ROOT 下相对路径，返回相对路径。"""
-    out_rel = rel_path
-    abs_path = files_root / out_rel
-    abs_path.parent.mkdir(parents=True, exist_ok=True)
-    abs_path.write_text(text, encoding="utf-8")
-    return out_rel
+    atomic_publish_text(files_root, rel_path, text)
+    return rel_path
 
 
 def read_stored_text(files_root: Path, rel_path: str | None) -> str:

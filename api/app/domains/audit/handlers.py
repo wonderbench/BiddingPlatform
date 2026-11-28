@@ -371,7 +371,6 @@ def handle_audit_content_qc(db: Session, job: Job, claim: ExecutionClaim) -> dic
     row.step = 3
 
     report_rel = f"audit/{row.user_id}/{project_id}/report_{uuid4().hex[:8]}.docx"
-    report_path = files_root / report_rel
     doc = build_audit_report_docx(
         project_name=row.name,
         conclusion=summary["conclusion"],
@@ -386,7 +385,7 @@ def handle_audit_content_qc(db: Session, job: Job, claim: ExecutionClaim) -> dic
             for f in findings
         ],
     )
-    save_audit_report_docx(doc, report_path)
+    save_audit_report_docx(doc, files_root, report_rel)
     row.report_docx_path = report_rel
 
     db.commit()

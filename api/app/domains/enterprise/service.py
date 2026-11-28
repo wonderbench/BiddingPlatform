@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 from pathlib import Path
 from uuid import uuid4
 
@@ -12,6 +11,7 @@ from urllib.parse import quote
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.uploads import StagedUpload
 from app.domains.auth.enums import UserRole
 from app.domains.auth.errors import ViewerWriteForbiddenError
 from app.domains.auth.models import User
@@ -74,13 +74,13 @@ class EnterpriseService:
         user: User,
         field: str,
         filename: str,
-        content: bytes,
+        staged: StagedUpload,
     ) -> EnterpriseAssetPublic:
         if user.role == UserRole.VIEWER.value:
             raise ViewerWriteForbiddenError()
-        if not content:
+        if staged.size == 0:
             raise EnterpriseUploadError("文件内容为空")
-        if len(content) > MAX_ASSET_BYTES:
+        if staged.size > MAX_ASSET_BYTES:
             raise EnterpriseUploadError("单文件最大 10MB")
 
         ext = Path(filename).suffix.lower()
@@ -91,19 +91,11 @@ class EnterpriseService:
         asset_id = str(uuid4())
         safe_name = self._safe_filename(filename)
         rel_path = f"enterprise/{user.id}/{safe_field}_{asset_id}_{safe_name}"
-        abs_path = self._files_root / rel_path
-
-        tmp_dir = self._files_root / "tmp"
-        tmp_dir.mkdir(parents=True, exist_ok=True)
-        abs_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = tmp_dir / f"{asset_id}{ext}"
 
         try:
-            tmp_path.write_bytes(content)
-            shutil.move(str(tmp_path), str(abs_path))
+            staged.promote(self._files_root, rel_path)
         except OSError as exc:
-            if tmp_path.exists():
-                tmp_path.unlink(missing_ok=True)
+            staged.discard()
             raise EnterpriseUploadError(f"文件写入失败: {exc}") from exc
 
         url = self._asset_download_url(rel_path)

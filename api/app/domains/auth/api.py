@@ -1,11 +1,15 @@
 """鉴权 HTTP 接口。"""
 
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, File, Request, UploadFile
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.errors import AppError
 from app.core.response import ApiResponse, success
+from app.core.uploads import stage_upload
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
 from app.domains.auth.schemas import (
@@ -16,7 +20,7 @@ from app.domains.auth.schemas import (
     UserPublic,
     UserUpdateRequest,
 )
-from app.domains.auth.service import AuthService
+from app.domains.auth.service import _AVATAR_MAX_BYTES, AuthService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -79,14 +83,25 @@ async def upload_avatar(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data_bytes = await file.read()
+    filename = file.filename or "avatar"
+    staged = None
     try:
+        staged = await stage_upload(
+            file,
+            Path(get_settings().FILES_ROOT),
+            max_bytes=_AVATAR_MAX_BYTES,
+            too_large=lambda: ValueError("头像文件不能超过 2MB"),
+            suffix=Path(filename).suffix.lower(),
+        )
         data = AuthService(db).upload_avatar(
             user,
-            filename=file.filename or "avatar",
+            filename=filename,
             content_type=file.content_type,
-            data=data_bytes,
+            staged=staged,
         )
     except ValueError as exc:
         raise AppError(message=str(exc), code=40022, http_status=400) from exc
+    finally:
+        if staged is not None:
+            staged.discard()
     return success(data=data.model_dump(mode="json"))

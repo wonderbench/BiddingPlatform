@@ -1,14 +1,19 @@
 """企业信息 HTTP。"""
 
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.response import success
+from app.core.uploads import stage_upload
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
 from app.domains.enterprise.schemas import EnterpriseProfileUpdateRequest
-from app.domains.enterprise.service import EnterpriseService
+from app.domains.enterprise.errors import EnterpriseUploadError
+from app.domains.enterprise.service import MAX_ASSET_BYTES, EnterpriseService
 
 router = APIRouter(prefix="/enterprise", tags=["enterprise"])
 
@@ -39,13 +44,23 @@ async def upload_enterprise_asset(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    content = await file.read()
-    data = EnterpriseService(db).upload_asset(
-        user,
-        field=field,
-        filename=file.filename or "image.png",
-        content=content,
+    filename = file.filename or "image.png"
+    staged = await stage_upload(
+        file,
+        Path(get_settings().FILES_ROOT),
+        max_bytes=MAX_ASSET_BYTES,
+        too_large=lambda: EnterpriseUploadError("单文件最大 10MB"),
+        suffix=Path(filename).suffix.lower(),
     )
+    try:
+        data = EnterpriseService(db).upload_asset(
+            user,
+            field=field,
+            filename=filename,
+            staged=staged,
+        )
+    finally:
+        staged.discard()
     return success(data=data.model_dump(mode="json"))
 
 

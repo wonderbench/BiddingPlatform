@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import logging
-import shutil
-from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.uploads import StagedUpload
 from app.domains.auth.enums import UserRole
 from app.domains.auth.errors import ViewerWriteForbiddenError
 from app.domains.auth.models import User
@@ -132,13 +131,13 @@ class ImageGalleryService:
         user: User,
         gallery_id: str,
         filename: str,
-        content: bytes,
+        staged: StagedUpload,
         content_type: str | None,
     ) -> GalleryImagePublic:
         gallery = assert_gallery_access(self._db, user, gallery_id, write=True)
-        if not content:
+        if staged.size == 0:
             raise GalleryUploadError("文件内容为空")
-        if len(content) > MAX_IMAGE_BYTES:
+        if staged.size > MAX_IMAGE_BYTES:
             raise GalleryUploadError("单张图片最大 10MB")
 
         ext = Path(filename).suffix.lower()
@@ -152,20 +151,12 @@ class ImageGalleryService:
         # 用户图仍按 owner/gallery 分目录；系统图走 seed，不经此路径
         owner_id = gallery.user_id or user.id
         rel_path = f"galleries/{owner_id}/{gallery_id}/{image_id}_{safe_name}"
-        abs_path = self._files_root / rel_path
-
-        tmp_dir = self._files_root / "tmp"
-        tmp_dir.mkdir(parents=True, exist_ok=True)
-        abs_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = tmp_dir / f"{image_id}{ext}"
 
         status = GalleryImageStatus.READY.value
         try:
-            tmp_path.write_bytes(content)
-            shutil.move(str(tmp_path), str(abs_path))
+            staged.promote(self._files_root, rel_path)
         except OSError as exc:
-            if tmp_path.exists():
-                tmp_path.unlink(missing_ok=True)
+            staged.discard()
             status = GalleryImageStatus.FAILED.value
             raise GalleryUploadError(f"文件写入失败: {exc}") from exc
 
@@ -175,11 +166,11 @@ class ImageGalleryService:
             user_id=gallery.user_id,
             name=Path(filename).stem[:512] or Path(filename).name[:512],
             path=rel_path,
-            size=len(content),
+            size=staged.size,
             status=status,
             category=None,
             content_version=1,
-            sha256=sha256(content).hexdigest(),
+            sha256=staged.sha256,
         )
         try:
             self._repo.add_image(row)
