@@ -1,10 +1,14 @@
 """图片库 HTTP。"""
 
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, File, Form, Header, Query, UploadFile
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.response import success
+from app.core.uploads import stage_upload
 from app.domains.auth.deps import get_current_user
 from app.domains.auth.models import User
 from app.domains.images.diagram_service import DiagramService
@@ -16,7 +20,8 @@ from app.domains.images.schemas import (
     GalleryCreateRequest,
     GalleryUpdateRequest,
 )
-from app.domains.images.service import ImageGalleryService
+from app.domains.images.errors import GalleryUploadError
+from app.domains.images.service import MAX_IMAGE_BYTES, ImageGalleryService
 
 router = APIRouter(prefix="/images", tags=["images"])
 
@@ -157,14 +162,24 @@ async def upload_gallery_image(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    content = await file.read()
-    data = ImageGalleryService(db).upload_image(
-        user,
-        gallery_id,
-        filename=file.filename or "image.png",
-        content=content,
-        content_type=file.content_type,
+    filename = file.filename or "image.png"
+    staged = await stage_upload(
+        file,
+        Path(get_settings().FILES_ROOT),
+        max_bytes=MAX_IMAGE_BYTES,
+        too_large=lambda: GalleryUploadError("单张图片最大 10MB"),
+        suffix=Path(filename).suffix.lower(),
     )
+    try:
+        data = ImageGalleryService(db).upload_image(
+            user,
+            gallery_id,
+            filename=filename,
+            staged=staged,
+            content_type=file.content_type,
+        )
+    finally:
+        staged.discard()
     return success(data=data.model_dump(mode="json"))
 
 

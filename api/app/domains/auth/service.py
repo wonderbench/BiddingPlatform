@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.uploads import StagedUpload
 from app.domains.admin.logging import record_activity
 from app.domains.auth.errors import (
     AccountDisabledError,
@@ -242,9 +243,9 @@ class AuthService:
         *,
         filename: str,
         content_type: str | None,
-        data: bytes,
+        staged: StagedUpload,
     ) -> UserPublic:
-        if len(data) > _AVATAR_MAX_BYTES:
+        if staged.size > _AVATAR_MAX_BYTES:
             msg = "头像文件不能超过 2MB"
             raise ValueError(msg)
         guessed = content_type or mimetypes.guess_type(filename)[0] or ""
@@ -258,11 +259,8 @@ class AuthService:
         }[guessed]
         settings = get_settings()
         rel_dir = Path("avatars") / user.id
-        abs_dir = Path(settings.FILES_ROOT) / rel_dir
-        abs_dir.mkdir(parents=True, exist_ok=True)
         rel_path = rel_dir / f"{uuid4().hex}{ext}"
-        abs_path = Path(settings.FILES_ROOT) / rel_path
-        abs_path.write_bytes(data)
+        staged.promote(Path(settings.FILES_ROOT), rel_path.as_posix())
         user.avatar_url = f"/files/{rel_path.as_posix()}"
         self._db.commit()
         self._db.refresh(user)

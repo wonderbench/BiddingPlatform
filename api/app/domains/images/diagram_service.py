@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 from hashlib import sha256
 from pathlib import Path
@@ -110,7 +111,7 @@ class DiagramService:
         )
         old_path = row.source_path
         try:
-            shutil.move(str(tmp_path), str(final_path))
+            os.replace(tmp_path, final_path)
             if not self._repo.cas_source(row.id, payload.expected_version, path=rel_path, digest=digest):
                 raise DiagramVersionConflictError()
             self._audit(user, "diagram.save", row, "暂存流程图源码", {"source_version": next_version})
@@ -183,7 +184,7 @@ class DiagramService:
         )
         old_path: str | None = None
         try:
-            shutil.move(str(tmp_path), str(final_path))
+            os.replace(tmp_path, final_path)
             if row.publish_version != expected_publish_version:
                 raise DiagramVersionConflictError()
             if row.published_image_id:
@@ -329,7 +330,10 @@ class DiagramService:
         tmp_dir = self._files_root / "tmp" / temp_subdir
         tmp_dir.mkdir(parents=True, exist_ok=True)
         tmp_path = tmp_dir / f"{uuid4().hex}.tmp"
-        tmp_path.write_bytes(content)
+        with tmp_path.open("wb") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
         return tmp_path, final_path
 
     def _read_source(self, rel_path: str | None) -> str:

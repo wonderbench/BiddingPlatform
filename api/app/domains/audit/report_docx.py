@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from io import BytesIO
 from pathlib import Path
 
 from docx import Document
+
+from app.core.files import atomic_publish_bytes
 
 
 def build_audit_report_docx(
@@ -38,6 +41,7 @@ def build_audit_report_docx(
     return doc
 
 
-def save_audit_report_docx(doc: Document, path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    doc.save(str(path))
+def save_audit_report_docx(doc: Document, files_root: Path, rel_path: str) -> None:
+    buffer = BytesIO()
+    doc.save(buffer)
+    atomic_publish_bytes(files_root, rel_path, buffer.getvalue())

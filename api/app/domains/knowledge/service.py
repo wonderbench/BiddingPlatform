@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.uploads import StagedUpload
 from app.domains.jobs.enums import JobType
 from app.domains.jobs.schemas import JobCreateInput
 from app.domains.jobs.service import JobService
@@ -107,13 +107,13 @@ class KnowledgeService:
         self,
         user_id: str,
         filename: str,
-        content: bytes,
+        staged: StagedUpload,
         *,
         category: str | None = None,
     ) -> KnowledgeItemPublic:
-        if not content:
+        if staged.size == 0:
             raise KnowledgeUploadError("文件内容为空")
-        if len(content) > MAX_UPLOAD_BYTES:
+        if staged.size > MAX_UPLOAD_BYTES:
             raise KnowledgeUploadError("单文件最大 100MB")
 
         ext = Path(filename).suffix.lower()
@@ -130,19 +130,11 @@ class KnowledgeService:
         safe_name = self._safe_filename(filename)
         title = Path(filename).stem or safe_name
         formal_rel = f"knowledge/{user_id}/{item_id}_{safe_name}"
-        formal_path = self._files_root / formal_rel
-
-        tmp_dir = self._files_root / "tmp"
-        tmp_dir.mkdir(parents=True, exist_ok=True)
-        formal_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = tmp_dir / f"{item_id}{ext}"
 
         try:
-            tmp_path.write_bytes(content)
-            shutil.move(str(tmp_path), str(formal_path))
+            staged.promote(self._files_root, formal_rel)
         except OSError as exc:
-            if tmp_path.exists():
-                tmp_path.unlink(missing_ok=True)
+            staged.discard()
             raise KnowledgeUploadError(f"文件写入失败: {exc}") from exc
 
         needs_parse = ext in _PARSE_EXT
@@ -163,7 +155,7 @@ class KnowledgeService:
             enrich_status=enrich_status,
             scope=KnowledgeScope.USER.value,
             category=cat,
-            size=len(content),
+            size=staged.size,
         )
         try:
             self._repo.add(row)

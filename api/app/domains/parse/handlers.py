@@ -14,6 +14,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.config import get_settings
 from app.core.crypto import decrypt_secret
+from app.core.files import atomic_publish_text
 from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, require_publish
 from app.domains.jobs.models import Job
 from app.domains.parse.enums import ParseStatus
@@ -872,13 +873,11 @@ def handle_parse_mineru(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     )
 
     md_rel = f"projects/{project_id}/parse_mineru_{uuid4().hex[:8]}.md"
-    md_abs = files_root / md_rel
-    md_abs.parent.mkdir(parents=True, exist_ok=True)
-    md_abs.write_text(md_text, encoding="utf-8")
+    atomic_publish_text(files_root, md_rel, md_text)
     from app.domains.parse.source_set import merge_addendum_markdown
 
     md_text = merge_addendum_markdown(db, project_id, files_root, md_text)
-    md_abs.write_text(md_text, encoding="utf-8")
+    atomic_publish_text(files_root, md_rel, md_text)
 
     structure = extract_structure_from_markdown(md_text, source.original_name)
     structure["quality"]["source"] = "mineru"
