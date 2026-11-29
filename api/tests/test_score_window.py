@@ -124,6 +124,7 @@ def test_quality_multi_chunk_calls_chat_per_piece(monkeypatch) -> None:
             model_id="deepseek-v4-flash",
             base_url="https://example.test",
             api_key="sk-x",
+            protocol="openai",
             model_ref="p:m",
         ),
     )

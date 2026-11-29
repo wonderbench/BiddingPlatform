@@ -113,6 +113,7 @@ def _invoke_chapter_llm(
         model=resolved.model_id,
         base_url=resolved.base_url,
         api_key=resolved.api_key,
+        protocol=resolved.protocol,
         temperature=rendered.temperature,
         max_tokens=rendered.max_tokens,
         on_delta=on_delta,

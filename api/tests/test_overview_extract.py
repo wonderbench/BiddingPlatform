@@ -99,6 +99,7 @@ def _patch_llm_ok(monkeypatch) -> None:
             model_id="deepseek-v4-flash",
             base_url="https://example.test",
             api_key="sk-x",
+            protocol="openai",
             model_ref="p:m",
         ),
     )

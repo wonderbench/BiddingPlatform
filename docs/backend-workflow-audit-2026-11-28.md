@@ -89,7 +89,7 @@
 | 第二批，恢复手工路径与招文依据 | 第 4、6 项分别修规划和解析的任务终态。第 5 项统一补遗参与解析后的文本来源。 | 无外部凭证仍能完成手工作业，重复重抽不漏补遗。 |
 | 第三批，收口分册状态与真实样本验收 | 修第 7 项。增加一套脱敏 PDF、录制的 MinerU 结果及合格 DOCX 样例。 | 离线重放整条链，核对标段、补遗、图片和各分册下载结果。真实服务连通性单独验收。 |
 
-**协议范围也应明确。** 产品基线列有 OpenAI 和 Anthropic 兼容接口。当前创建服务商和生成适配器都只接受 OpenAI 兼容协议，前端也隐藏了 Anthropic 原生选项。仅提供原生协议的部署暂不能接入。建议先明确交付承诺，再决定补原生适配器的流式、错误和计量测试，或同步调整交付文档。[产品范围](标书AI产品功能清单与页面结构.md) · [服务商校验](../api/app/domains/settings_ai/service.py#L53) · [生成适配器校验](../api/app/integrations/llm/credentials.py#L53)
+**协议范围也应明确。** 产品基线列有 OpenAI 和 Anthropic 兼容接口。当前创建服务商和生成适配器都只接受 OpenAI 兼容协议，前端也隐藏了 Anthropic 原生选项。仅提供原生协议的部署暂不能接入。建议先明确交付承诺，再决定补原生适配器的流式、错误和计量测试，或同步调整交付文档。**已补齐（PR 待合并）：** 新增 Anthropic Messages 适配器（`integrations/llm/anthropic_compat.py`），经 `integrations/llm/gateway.py` 按协议分派，并补流式、错误与计量测试，前端已开放 Anthropic 原生选项。[产品范围](标书AI产品功能清单与页面结构.md) · [服务商校验](../api/app/domains/settings_ai/service.py#L53) · [生成适配器校验](../api/app/integrations/llm/credentials.py#L53)
 
 **Windows 本地使用图库时还要留意存储目录深度。** 在较深的临时目录，流程图发布 PNG 的目标绝对路径长 274 个字符，文件发布在 `os.replace` 报 WinError 3。换用短目录后，图库模块 24 项测试全部通过。本机开发可先使用较短的 `FILES_ROOT`，后续给文件发布错误补充可读提示。该现象未在生产 Linux 容器中复测。[流程图发布](../api/app/domains/images/diagram_service.py#L187)
 

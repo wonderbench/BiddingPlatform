@@ -267,7 +267,8 @@ Worker 单循环：`CLAIM` 到期任务 → 执行 → `SUCCEEDED/FAILED`；支�
 integrations/llm/
   base.py          # 统一 chat(messages, model, ...)
   openai_compat.py # DeepSeek / Kimi / 自定义
-  anthropic_compat.py
+  anthropic_compat.py # Anthropic Messages（x-api-key，SSE content_block_delta）
+  gateway.py       # 按 provider.protocol 分派，业务域不分支
 ```
 
 | 约定 | 说明 |

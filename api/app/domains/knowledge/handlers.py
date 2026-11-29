@@ -26,7 +26,7 @@ from app.domains.knowledge.enums import KnowledgeEnrichStatus, KnowledgeStatus
 from app.domains.knowledge.matching import resolve_item_body
 from app.domains.knowledge.models import KnowledgeItem
 from app.domains.settings_ai.repository import SettingsAiRepository
-from app.integrations.llm import openai_compat
+from app.integrations.llm import gateway as llm_gateway
 from app.integrations.llm.base import LlmError
 from app.integrations.llm.credentials import resolve_llm_for_user
 from app.integrations.llm.json_util import extract_and_validate_object
@@ -157,11 +157,12 @@ def handle_enrich_knowledge(db: Session, job: Job, claim: ExecutionClaim) -> dic
         knowledge_body=body,
     )
     try:
-        llm_out = openai_compat.chat(
+        llm_out = llm_gateway.chat(
             messages=list(rendered.messages),
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
+            protocol=resolved.protocol,
             temperature=rendered.temperature,
             max_tokens=rendered.max_tokens,
         )

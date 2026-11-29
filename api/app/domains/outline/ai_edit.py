@@ -132,6 +132,7 @@ def _chat_json_array(
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
+            protocol=resolved.protocol,
             max_tokens=max_tokens,
             temperature=temperature if temperature is not None else 0.2,
             on_delta=_on_delta,

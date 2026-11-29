@@ -21,8 +21,3 @@ class ConnectionTestError(AppError):
 class ApiKeyConfigForbiddenError(AppError):
     def __init__(self) -> None:
         super().__init__(message="仅管理端可配置 API Key", code=40312, http_status=403)
-
-
-class UnsupportedProviderProtocolError(AppError):
-    def __init__(self, message: str = "当前仅支持 OpenAI 兼容协议") -> None:
-        super().__init__(message=message, code=40022, http_status=400)

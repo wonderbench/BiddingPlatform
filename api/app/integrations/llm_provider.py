@@ -28,7 +28,7 @@ async def test_llm_connection(
     elif protocol == ProviderProtocol.ANTHROPIC:
         headers["x-api-key"] = api_key
         headers["anthropic-version"] = "2023-06-01"
-        url = f"{root}/v1/models"
+        url = f"{root}/models" if root.endswith("/v1") else f"{root}/v1/models"
     else:
         return False, f"未知协议: {protocol}", None
 
