@@ -1528,123 +1528,6 @@ button {
   grid-template-columns: 320px 1fr;
 }
 
-/* 规划页：主区不整体滚动；左右等高；上下边距对称 */
-.writing-main:has(.plan-layout) {
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  padding: 16px 20px;
-}
-
-.writing-main:has(.plan-layout) > .plan-spin,
-.writing-main:has(.plan-layout) .plan-spin > .ant-spin-container {
-  flex: 1;
-  min-height: 0;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-
-.plan-layout {
-  flex: 1;
-  height: 100%;
-  min-height: 0;
-  align-items: stretch;
-}
-
-.plan-layout .wc-doc-panel {
-  min-height: 0;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-/* 左栏卡片拉满可用高度，内部自行滚动 */
-.plan-layout .plan-context-nav.wc-side-nav {
-  align-self: stretch;
-  height: 100%;
-  max-height: none;
-  min-height: 0;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-}
-
-.plan-context-nav .wc-side-group-head.is-open {
-  background: var(--color-bg-muted);
-}
-
-.plan-context-body {
-  padding: 4px 8px 12px;
-  max-height: 280px;
-  overflow: auto;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  line-height: 1.6;
-}
-
-.plan-layout .plan-context-body {
-  max-height: min(42vh, 420px);
-}
-
-.plan-context-body.pre {
-  margin: 0;
-  white-space: pre-wrap;
-  font-family: inherit;
-}
-
-.plan-outline-body {
-  max-height: 320px;
-}
-
-.plan-layout .plan-outline-body {
-  max-height: min(48vh, 480px);
-  flex: 1 1 auto;
-}
-
-.plan-outline-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.plan-outline-item {
-  display: block;
-  width: 100%;
-  text-align: left;
-  border: none;
-  background: transparent;
-  padding: 4px 6px;
-  border-radius: var(--radius-sm, 4px);
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.plan-outline-item:hover {
-  background: var(--color-bg-muted);
-  color: var(--color-text-primary);
-}
-
-.plan-outline-item.level-1 {
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-.plan-outline-item.level-2 {
-  padding-left: 14px;
-}
-
-.plan-outline-item.level-3 {
-  padding-left: 26px;
-  font-size: 11px;
-}
-
 /* 规划稿 Markdown 预览：克制纸感；正文区独立滑动 */
 .plan-md-preview {
   flex: 1;
@@ -1655,14 +1538,6 @@ button {
   font-size: 14px;
   line-height: 1.8;
   color: var(--color-text-primary);
-}
-
-.plan-layout .wc-doc-editor {
-  flex: 1 !important;
-  min-height: 0 !important;
-  height: auto !important;
-  max-height: none !important;
-  overflow: auto !important;
 }
 
 .plan-md-preview.is-empty {
