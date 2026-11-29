@@ -13,7 +13,7 @@ from app.domains.chapters.validators import (
     validate_chapter_rewrite,
 )
 from app.domains.outline.models import OutlineNode
-from app.integrations.llm import openai_compat
+from app.integrations.llm import gateway as llm_gateway
 from app.integrations.llm.base import ChatMessage, LlmError, LlmResult
 from app.integrations.llm.credentials import ResolvedLlm
 from app.integrations.llm.prompts.chapter import (
@@ -124,11 +124,12 @@ def _attempt_markdown_repair(
     ]
     # 按 token 预算放宽超时：约 30 token/s 下限 + 缓冲，避免修复把整章打死
     timeout_sec = min(180.0, max(90.0, repair_max / 25.0 + 30.0))
-    llm_out = openai_compat.chat(
+    llm_out = llm_gateway.chat(
         messages=messages,
         model=resolved.model_id,
         base_url=resolved.base_url,
         api_key=resolved.api_key,
+        protocol=resolved.protocol,
         temperature=0.1,
         max_tokens=repair_max,
         timeout_sec=timeout_sec,

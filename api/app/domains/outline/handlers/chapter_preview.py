@@ -171,6 +171,7 @@ def handle_gen_outline_chapter_preview(db: Session, job: Job, claim: ExecutionCl
             model=resolved.model_id,
             base_url=resolved.base_url,
             api_key=resolved.api_key,
+            protocol=resolved.protocol,
             temperature=rendered.temperature,
             max_tokens=rendered.max_tokens,
             on_delta=_on_preview_delta,

@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.crypto import decrypt_secret
-from app.domains.settings_ai.enums import ProviderProtocol
 from app.domains.settings_ai.repository import SettingsAiRepository
 from app.integrations.llm.base import LlmError
 
@@ -49,9 +48,6 @@ def resolve_llm_for_user(
     model_row = repo.get_model(provider_model_row_id, provider_id)
     if model_row is None or not model_row.enabled:
         raise LlmError("所选模型不存在或已禁用")
-
-    if provider.protocol not in (ProviderProtocol.OPENAI.value,):
-        raise LlmError("当前仅支持 OpenAI 兼容协议生成，请更换服务商或手动编辑")
 
     settings = get_settings()
     try:

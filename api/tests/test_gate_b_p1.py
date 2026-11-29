@@ -1,4 +1,4 @@
-"""Gate B / P1：viewer 章节只读、撰写门禁、Anthropic 拒绝、导出图库断言。"""
+"""Gate B / P1：viewer 章节只读、撰写门禁、Anthropic 服务商创建、导出图库断言。"""
 
 from __future__ import annotations
 
@@ -131,7 +131,7 @@ def test_write_gate_blocks_before_outline_confirm(client: TestClient) -> None:
     assert listed.json()["data"]["chapters"] == []
 
 
-def test_reject_anthropic_provider_create(client: TestClient) -> None:
+def test_create_anthropic_provider(client: TestClient) -> None:
     factory = client.sync_session_factory  # type: ignore[attr-defined]
     session = factory()
     try:
@@ -143,14 +143,14 @@ def test_reject_anthropic_provider_create(client: TestClient) -> None:
         "/api/v1/settings/providers",
         headers=headers,
         json={
-            "name": "Anthropic 不可用",
+            "name": "Anthropic 原生",
             "protocol": "anthropic",
             "base_url": "https://api.anthropic.com",
             "api_key": "sk-ant-test",
         },
     )
-    assert resp.status_code == 400
-    assert resp.json()["code"] == 40022
+    assert resp.status_code == 200
+    assert resp.json()["data"]["protocol"] == "anthropic"
 
 
 def test_export_gallery_resolver_denies_foreign_private(client: TestClient) -> None:

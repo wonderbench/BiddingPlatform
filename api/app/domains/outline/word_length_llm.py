@@ -89,6 +89,7 @@ def _invoke_word_length_llm(*, rendered: RenderedPrompt, resolved: Any) -> LlmRe
         model=resolved.model_id,
         base_url=resolved.base_url,
         api_key=resolved.api_key,
+        protocol=resolved.protocol,
         temperature=rendered.temperature,
         max_tokens=rendered.max_tokens,
         want_json=True,

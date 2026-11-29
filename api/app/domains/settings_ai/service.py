@@ -14,7 +14,6 @@ from app.domains.settings_ai.errors import (
     ConnectionTestError,
     ModelNotFoundError,
     ProviderNotFoundError,
-    UnsupportedProviderProtocolError,
 )
 from app.domains.settings_ai.models import MINERU_SYSTEM_ID, AiProvider, AiProviderModel, MineruSettings, UserAiDefaults
 from app.domains.settings_ai.repository import SettingsAiRepository
@@ -50,16 +49,7 @@ class SettingsAiService:
             return [self._to_provider_public(p) for p in providers]
         return [self._to_provider_worker_public(p) for p in providers]
 
-    def _reject_unsupported_protocol(self, protocol: ProviderProtocol | str) -> None:
-        # 生成链路仅 OpenAI 兼容；拒绝 Anthropic 以免「保存成功、生成必败」
-        value = protocol.value if isinstance(protocol, ProviderProtocol) else str(protocol)
-        if value != ProviderProtocol.OPENAI.value:
-            raise UnsupportedProviderProtocolError(
-                "当前仅支持 OpenAI 兼容协议，请改用 DeepSeek/Kimi 等兼容端点"
-            )
-
     def create_provider(self, user: User, payload: ProviderCreateRequest) -> ProviderPublic:
-        self._reject_unsupported_protocol(payload.protocol)
         enc = encrypt_secret(payload.api_key, self._settings.credential_encryption_key)
         provider = AiProvider(
             id=str(uuid4()),
@@ -94,7 +84,6 @@ class SettingsAiService:
         provider = self._require_provider(provider_id)
         data = payload.model_dump(exclude_unset=True)
         if "protocol" in data and data["protocol"] is not None:
-            self._reject_unsupported_protocol(data["protocol"])
             provider.protocol = data["protocol"].value
         if "name" in data and data["name"] is not None:
             provider.name = data["name"].strip()

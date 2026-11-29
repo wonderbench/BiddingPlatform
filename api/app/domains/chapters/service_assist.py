@@ -27,7 +27,7 @@ from app.domains.chapters.text_transform import build_text_transform_rendered, c
 from app.domains.chapters.write_assist import build_write_assist_rendered, cap_assist_text
 from app.domains.outline.models import OutlineNode
 from app.domains.settings_ai.repository import SettingsAiRepository
-from app.integrations.llm import openai_compat
+from app.integrations.llm import gateway as llm_gateway
 from app.integrations.llm.base import LlmError
 from app.integrations.llm.credentials import resolve_llm_for_user
 
@@ -161,11 +161,12 @@ class ChapterAssistMixin:
             biz_detail=getattr(project, "biz_detail", None) if project else None,
         )
         try:
-            llm_out = openai_compat.chat(
+            llm_out = llm_gateway.chat(
                 messages=list(rendered.messages),
                 model=resolved.model_id,
                 base_url=resolved.base_url,
                 api_key=resolved.api_key,
+                protocol=resolved.protocol,
                 max_tokens=rendered.max_tokens,
                 temperature=rendered.temperature,
                 timeout_sec=30.0,
@@ -265,11 +266,12 @@ class ChapterAssistMixin:
             biz_detail=getattr(project, "biz_detail", None) if project else None,
         )
         try:
-            llm_out = openai_compat.chat(
+            llm_out = llm_gateway.chat(
                 messages=list(rendered.messages),
                 model=resolved.model_id,
                 base_url=resolved.base_url,
                 api_key=resolved.api_key,
+                protocol=resolved.protocol,
                 max_tokens=rendered.max_tokens,
                 temperature=rendered.temperature,
                 timeout_sec=30.0,
@@ -367,12 +369,13 @@ class ChapterAssistMixin:
         try:
             from app.integrations.llm.structured_chat import chat_structured
 
-            # 插图关键词为 JSON 对象；正文撰写等自由文本仍走 openai_compat
+            # 插图关键词为 JSON 对象；正文撰写等自由文本走 gateway.chat
             llm_out = chat_structured(
                 messages=list(rendered.messages),
                 model=resolved.model_id,
                 base_url=resolved.base_url,
                 api_key=resolved.api_key,
+                protocol=resolved.protocol,
                 max_tokens=rendered.max_tokens,
                 temperature=rendered.temperature,
                 timeout_sec=30.0,

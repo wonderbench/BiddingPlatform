@@ -21,7 +21,7 @@ from app.domains.auth.models import User
 from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, require_publish
 from app.domains.jobs.models import Job
 from app.domains.settings_ai.repository import SettingsAiRepository
-from app.integrations.llm import openai_compat
+from app.integrations.llm import gateway as llm_gateway
 from app.integrations.llm.base import ChatMessage, LlmError
 from app.integrations.llm.credentials import resolve_llm_for_user
 from app.integrations.llm.json_util import extract_json_array, extract_json_object
@@ -152,11 +152,12 @@ def handle_audit_extract_framework(db: Session, job: Job, claim: ExecutionClaim)
             ),
         ]
         try:
-            llm_out = openai_compat.chat(
+            llm_out = llm_gateway.chat(
                 messages=messages,
                 model=resolved.model_id,
                 base_url=resolved.base_url,
                 api_key=resolved.api_key,
+                protocol=resolved.protocol,
                 max_tokens=4000,
                 timeout_sec=90.0,
             )
@@ -264,11 +265,12 @@ def handle_audit_content_qc(db: Session, job: Job, claim: ExecutionClaim) -> dic
             ),
         ]
         try:
-            llm_out = openai_compat.chat(
+            llm_out = llm_gateway.chat(
                 messages=messages,
                 model=resolved.model_id,
                 base_url=resolved.base_url,
                 api_key=resolved.api_key,
+                protocol=resolved.protocol,
                 max_tokens=6000,
                 timeout_sec=120.0,
             )

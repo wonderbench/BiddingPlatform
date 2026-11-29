@@ -110,6 +110,7 @@ def test_outline_tree_batches_invoke_in_parallel(
                 "model_id": "deepseek-v4-flash",
                 "base_url": "https://example.invalid",
                 "api_key": "sk-test",
+                "protocol": "openai",
             },
         )(),
     )
@@ -234,6 +235,7 @@ def test_outline_tree_single_pending_stays_serial(
                 "model_id": "deepseek-v4-flash",
                 "base_url": "https://example.invalid",
                 "api_key": "sk-test",
+                "protocol": "openai",
             },
         )(),
     )

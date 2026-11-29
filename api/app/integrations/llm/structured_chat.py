@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from app.integrations.llm import openai_compat
+from app.integrations.llm import gateway, openai_compat  # noqa: F401 — 测试 monkeypatch 入口
 from app.integrations.llm.base import ChatMessage, LlmCancelled, LlmError, LlmResult
 from app.integrations.llm.openai_compat import THINKING_DISABLED
 
@@ -71,6 +71,7 @@ def _build_kwargs(
     model: str,
     base_url: str,
     api_key: str,
+    protocol: str = "openai",
     temperature: float,
     max_tokens: int | None,
     timeout_sec: float,
@@ -85,6 +86,7 @@ def _build_kwargs(
         "model": model,
         "base_url": base_url,
         "api_key": api_key,
+        "protocol": protocol,
         "temperature": temperature,
         "max_tokens": max_tokens,
         "timeout_sec": timeout_sec,
@@ -128,6 +130,7 @@ def chat_structured(
     model: str,
     base_url: str,
     api_key: str,
+    protocol: str = "openai",
     temperature: float = 0.4,
     max_tokens: int | None = None,
     timeout_sec: float = 120.0,
@@ -140,6 +143,7 @@ def chat_structured(
         model=model,
         base_url=base_url,
         api_key=api_key,
+        protocol=protocol,
         temperature=temperature,
         max_tokens=max_tokens,
         timeout_sec=timeout_sec,
@@ -148,9 +152,9 @@ def chat_structured(
         stream=False,
     )
     try:
-        return openai_compat.chat(**kwargs)
+        return gateway.chat(**kwargs)
     except LlmError as exc:
-        return _retry_without_unsupported(call=openai_compat.chat, kwargs=kwargs, exc=exc)
+        return _retry_without_unsupported(call=gateway.chat, kwargs=kwargs, exc=exc)
 
 
 def chat_structured_stream(
@@ -159,6 +163,7 @@ def chat_structured_stream(
     model: str,
     base_url: str,
     api_key: str,
+    protocol: str = "openai",
     temperature: float = 0.4,
     max_tokens: int | None = None,
     timeout_sec: float = 120.0,
@@ -173,6 +178,7 @@ def chat_structured_stream(
         model=model,
         base_url=base_url,
         api_key=api_key,
+        protocol=protocol,
         temperature=temperature,
         max_tokens=max_tokens,
         timeout_sec=timeout_sec,
@@ -183,10 +189,10 @@ def chat_structured_stream(
         stream=True,
     )
     try:
-        return openai_compat.chat_stream(**kwargs)
+        return gateway.chat_stream(**kwargs)
     except LlmCancelled:
         raise
     except LlmError as exc:
         return _retry_without_unsupported(
-            call=openai_compat.chat_stream, kwargs=kwargs, exc=exc
+            call=gateway.chat_stream, kwargs=kwargs, exc=exc
         )
