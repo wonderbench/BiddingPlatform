@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "oxlint",
+    "lint": "oxlint --deny-warnings",
     "preview": "vite preview",
     "gen:api": "orval --config orval.config.ts",
     "check:api": "npm run gen:api && node scripts/normalize-generated-eol.mjs && git diff --exit-code -- src/api/generated/models",
