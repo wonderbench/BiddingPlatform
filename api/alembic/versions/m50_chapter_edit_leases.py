@@ -1,6 +1,6 @@
-"""m49: chapter_edit_leases 章节软编辑租约。
+"""m50: chapter_edit_leases 章节软编辑租约。
 
-注意：依赖 m48_llm_cost_prices。
+注意：依赖 m49_gallery_image_meta。
 """
 
 from __future__ import annotations
@@ -10,8 +10,8 @@ from typing import Sequence, Union
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "m49_chapter_edit_leases"
-down_revision: Union[str, None] = "m48_llm_cost_prices"
+revision: str = "m50_chapter_edit_leases"
+down_revision: Union[str, None] = "m49_gallery_image_meta"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
