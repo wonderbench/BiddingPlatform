@@ -88,6 +88,7 @@ def test_gen_outline_aborts_when_stream_cancelled(
                 "model_id": "deepseek-v4-flash",
                 "base_url": "https://example.invalid",
                 "api_key": "sk",
+                "protocol": "openai",
             },
         )(),
     )
