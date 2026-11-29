@@ -8,7 +8,7 @@ import {
   retryAdminJob,
   type AdminJobItem,
 } from '../../api/client';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 
 const STATUS_OPTIONS = [
   { value: '', label: '全部状态' },

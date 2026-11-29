@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
-import { AuthDegradedPanel, useAuth } from '../contexts/AuthContext';
+import { AuthDegradedPanel } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 
 /** 首登强制改密：除个人中心外禁止访问其他路由；网络降级显示可重试页 */
 export function RequirePasswordChanged() {

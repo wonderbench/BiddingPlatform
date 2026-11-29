@@ -2,7 +2,7 @@
 export function extractImageKeywords(title: string, content: string, limit = 16): string[] {
   const seeds: string[] = [];
   const push = (raw: string) => {
-    const t = raw.replace(/[#>*_`|\[\](){}！？。，、；：""'']/g, ' ').trim();
+    const t = raw.replace(/[#>*_`|[\](){}！？。，、；：""'']/g, ' ').trim();
     if (t.length >= 2 && t.length <= 16) seeds.push(t);
   };
   push(title);
@@ -16,7 +16,7 @@ export function extractImageKeywords(title: string, content: string, limit = 16)
     const text = content
       .replace(/```[\s\S]*?```/g, ' ')
       .replace(/!\[[^\]]*]\([^)]*\)/g, ' ')
-      .replace(/[#>*_`|\[\](){}]/g, ' ');
+      .replace(/[#>*_`|[\](){}]/g, ' ');
     for (const w of text.match(/[\u4e00-\u9fff]{2,8}/g) ?? []) push(w);
   }
   const seen = new Set<string>();

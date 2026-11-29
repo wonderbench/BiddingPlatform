@@ -1,6 +1,6 @@
 import { Tabs } from 'antd';
 import { useMemo } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { ActivitiesPanel } from './ActivitiesPage';
 import { AdminJobsPanel } from './AdminJobsPage';
 import { AdminUsersPanel } from './AdminUsersPage';

@@ -9,7 +9,7 @@ import {
   setStoredToken,
   updateMe,
 } from '../../api/client';
-import { useAuth, userRoleLabel } from '../../contexts/AuthContext';
+import { useAuth, userRoleLabel } from '../../contexts/useAuth';
 import { useUserAvatar } from '../../hooks/useUserAvatar';
 import styles from './AccountPage.module.css';
 

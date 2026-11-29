@@ -24,7 +24,7 @@ import {
   type DiagramProjectListPublic,
   type GalleryPublic,
 } from '../../../api/client';
-import { useAuth } from '../../../contexts/AuthContext';
+import { useAuth } from '../../../contexts/useAuth';
 import styles from './DiagramWorkspace.module.css';
 import { renderMermaid, svgToPng, validateMermaidSource } from './mermaidRuntime';
 

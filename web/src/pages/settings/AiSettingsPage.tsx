@@ -30,7 +30,7 @@ import {
   type ProviderPublic,
 } from '../../api/client';
 import { ModelSelect } from '../../components/ModelSelect';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 
 const PROTOCOL_OPTIONS = [
   { label: 'OpenAI 兼容', value: 'openai' },

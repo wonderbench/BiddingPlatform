@@ -2,7 +2,8 @@ import { ConfigProvider, App as AntApp } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import { useMemo, type ReactNode } from 'react';
 import { getAntdTheme } from './antdTheme';
-import { ThemeProvider, useThemeMode } from './ThemeProvider';
+import { ThemeProvider } from './ThemeProvider';
+import { useThemeMode } from './useThemeMode';
 
 function ThemedApp({ children }: { children: ReactNode }) {
   const { mode } = useThemeMode();

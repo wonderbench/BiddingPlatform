@@ -58,7 +58,7 @@ const STOP = new Set([
   '项目',
 ]);
 
-const SPLIT_RE = /[\s,，。；;：:、（）()【】\[\]《》<>／/\-—_|]+/;
+const SPLIT_RE = /[\s,，。；;：:、（）()【】[\]《》<>／/\-—_|]+/;
 
 /** 从评分项名称/细则抽出用于正文检索的提示语。 */
 export function extractCoverageCues(item: ScoreItem): string[] {

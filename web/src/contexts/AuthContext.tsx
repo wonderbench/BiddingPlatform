@@ -1,20 +1,7 @@
 import { Button, Result } from 'antd';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, clearStoredToken, fetchMe, type UserPublic } from '../api/client';
-
-export type UserRole = 'admin' | 'viewer' | 'worker';
-
-export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated' | 'degraded';
-
-type AuthContextValue = {
-  user: UserPublic | null;
-  loading: boolean;
-  status: AuthStatus;
-  authError: string | null;
-  refreshMe: () => Promise<UserPublic | null>;
-};
-
-const AuthContext = createContext<AuthContextValue | null>(null);
+import { AuthContext, type AuthStatus } from './useAuth';
 
 function isUnauthorized(err: unknown): boolean {
   return (
@@ -68,21 +55,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-}
-
-export function useAuth(): AuthContextValue {
-  const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error('useAuth must be used within AuthProvider');
-  }
-  return ctx;
-}
-
-export function userRoleLabel(role: string): string {
-  if (role === 'admin') return '管理员';
-  if (role === 'viewer') return '观察员';
-  if (role === 'worker') return '工作端';
-  return role;
 }
 
 /** 鉴权降级可重试面板（供路由守卫复用） */

@@ -14,7 +14,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError, deleteProject, listProjects, type ProjectPublic } from '../../api/client';
 import { EngineeringIndustry } from '../../api/generated/models/engineeringIndustry';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { EmptyGuide } from '../../components/EmptyGuide';
 import { StageTag } from '../../components/StatusTag';
 import { STAGE_ROUTE, type BidProject, type BidStage } from '../../data/bidStage';
