@@ -5,17 +5,14 @@ import { AuthProvider } from '../contexts/AuthContext';
 
 export function RequireAuth() {
   const location = useLocation();
-  const [ready, setReady] = useState(false);
+  // 本地无 token 时直接判定未登录，无需等待校验
+  const [ready, setReady] = useState(() => !isAuthenticated());
   const [authed, setAuthed] = useState(isAuthenticated());
 
   // 仅挂载时校验一次；瞬时网络失败不登出，仅 401 清 token
   useEffect(() => {
     let cancelled = false;
-    if (!isAuthenticated()) {
-      setAuthed(false);
-      setReady(true);
-      return;
-    }
+    if (!isAuthenticated()) return;
     (async () => {
       try {
         await fetchMe();

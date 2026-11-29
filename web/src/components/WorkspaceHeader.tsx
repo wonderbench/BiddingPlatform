@@ -16,25 +16,23 @@ export function WorkspaceHeader({ bidId, extra }: WorkspaceHeaderProps) {
   const navigate = useNavigate();
   const [title, setTitle] = useState('未命名标书');
   const [editing, setEditing] = useState(false);
-  const [loadingTitle, setLoadingTitle] = useState(true);
+  // 已完成加载的 bidId：与当前 bidId 不一致即处于加载中，切换项目无需在 effect 里同步置位
+  const [loadedBidId, setLoadedBidId] = useState<string | null>(null);
+  const loadingTitle = loadedBidId !== bidId;
 
   useEffect(() => {
     let cancelled = false;
-    setLoadingTitle(true);
     fetchProject(bidId)
       .then((project) => {
         if (!cancelled) {
           setTitle(project.title || '未命名标书');
+          setLoadedBidId(bidId);
         }
       })
       .catch(() => {
         if (!cancelled) {
           setTitle('未命名标书');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoadingTitle(false);
+          setLoadedBidId(bidId);
         }
       });
     return () => {

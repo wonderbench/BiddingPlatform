@@ -1,6 +1,7 @@
 import { RightOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { Button, Empty, Input, InputNumber, Modal, Select, message } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useResetKey } from '../hooks/useResetKey';
 import {
   ApiError,
   outlineAiDiff,
@@ -60,7 +61,12 @@ type Props = {
   onApply: (preview: OutlineAiPreviewNode[], mode: OutlineAiEditMode, nodeId: string | null) => void;
 };
 
-export function OutlineAiEditModal({
+export function OutlineAiEditModal(props: Props) {
+  const key = useResetKey(props.open, [props.mode, props.nodeId, props.sourceNode?.level]);
+  return <OutlineAiEditModalContent key={key} {...props} />;
+}
+
+function OutlineAiEditModalContent({
   open,
   projectId,
   mode,
@@ -74,7 +80,8 @@ export function OutlineAiEditModal({
   const [userRequire, setUserRequire] = useState('');
   const [maxDepth, setMaxDepth] = useState(2);
   const [count, setCount] = useState(3);
-  const [startLevel, setStartLevel] = useState(1);
+  // 外层以 key 在打开/模式/节点变化时重挂载，初值即重置结果
+  const [startLevel, setStartLevel] = useState(sourceNode?.level ?? 1);
   const [preview, setPreview] = useState<OutlineAiPreviewNode[]>([]);
   const [generating, setGenerating] = useState(false);
 
@@ -83,16 +90,6 @@ export function OutlineAiEditModal({
   const isCompare = mode === 'optimize' || isDiff;
   const busy = generating;
   const anchorLevel = sourceNode?.level ?? 1;
-
-  useEffect(() => {
-    if (!open) return;
-    setCatalogStyle('通用');
-    setUserRequire('');
-    setMaxDepth(2);
-    setCount(3);
-    setStartLevel(sourceNode?.level ?? 1);
-    setPreview([]);
-  }, [open, mode, nodeId, sourceNode?.level]);
 
   const originalMini = useMemo((): MiniNode[] => {
     if (isDiff && !nodeId) return toMiniNodes(sourceTree);
