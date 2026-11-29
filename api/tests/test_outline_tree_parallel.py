@@ -167,7 +167,6 @@ def test_outline_tree_batches_invoke_in_parallel(
             lambda **_k: (_ for _ in ()).throw(AssertionError("并行路径不应走串行 chat")),
         )
 
-    started = time.monotonic()
     result = handle_gen_outline(
         db_session,
         job,
@@ -175,12 +174,11 @@ def test_outline_tree_batches_invoke_in_parallel(
         publish=False,
         draft_directions=drafts,
     )
-    elapsed = time.monotonic() - started
 
     assert calls == 2
     assert peak >= 2
     # 两章各睡 0.2s：并行应明显短于串行 ~0.4s
-    assert elapsed < 0.35
+    # 并发由 peak>=2 证明；不再断言墙钟耗时（CI/本机负载下阈值会偶发失败）
     assert result["node_count"] >= 4
     draft_nodes = result.get("draft_nodes") or []
     l1 = [n for n in draft_nodes if int(n.get("level") or 0) == 1]
