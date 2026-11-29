@@ -569,7 +569,7 @@ def test_write_assist_direction_mocked_llm(
 
     monkeypatch.setattr(openai_compat, "chat", fake_chat)
     monkeypatch.setattr(
-        "app.domains.chapters.service.resolve_llm_for_user",
+        "app.domains.chapters.service_assist.resolve_llm_for_user",
         lambda *args, **kwargs: ResolvedLlm(
             model_ref="p:m",
             model_id="deepseek-v4-flash",
@@ -607,7 +607,7 @@ def test_text_transform_expand_mocked_llm(
 
     monkeypatch.setattr(openai_compat, "chat", fake_chat)
     monkeypatch.setattr(
-        "app.domains.chapters.service.resolve_llm_for_user",
+        "app.domains.chapters.service_assist.resolve_llm_for_user",
         lambda *args, **kwargs: ResolvedLlm(
             model_ref="p:m",
             model_id="deepseek-v4-flash",
@@ -646,7 +646,7 @@ def test_image_keywords_mocked_llm(
 
     monkeypatch.setattr(openai_compat, "chat", fake_chat)
     monkeypatch.setattr(
-        "app.domains.chapters.service.resolve_llm_for_user",
+        "app.domains.chapters.service_assist.resolve_llm_for_user",
         lambda *args, **kwargs: ResolvedLlm(
             model_ref="p:m",
             model_id="deepseek-v4-flash",
