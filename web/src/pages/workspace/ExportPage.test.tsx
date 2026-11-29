@@ -1,5 +1,5 @@
-import { message } from 'antd'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { App } from 'antd'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -38,9 +38,11 @@ function preflight(qcErrors: number): ExportPreflightPublic {
 function renderPage() {
   render(
     <MemoryRouter initialEntries={['/bids/p1/export']}>
-      <Routes>
-        <Route path="/bids/:id/export" element={<ExportPage />} />
-      </Routes>
+      <App>
+        <Routes>
+          <Route path="/bids/:id/export" element={<ExportPage />} />
+        </Routes>
+      </App>
     </MemoryRouter>,
   )
 }
@@ -70,14 +72,7 @@ describe('ExportPage 质检门禁', () => {
     vi.mocked(client.pollExportUntilDone).mockResolvedValue({ status: 'done' } as never)
     startMock.mockResolvedValue({ export_id: 'e1', job_id: 'j1' } as never)
   })
-  afterEach(async () => {
-    // 页面使用静态 message（独立 React root）：先卸载、销毁，再在 act 内等调度收尾，
-    // 避免调度任务在 jsdom 环境销毁后才触发
-    cleanup()
-    message.destroy()
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 100))
-    })
+  afterEach(() => {
     vi.clearAllMocks()
   })
 

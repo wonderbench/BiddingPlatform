@@ -1,7 +1,7 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { App, Modal, message } from 'antd'
+import { App } from 'antd'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GalleryImagePublic, GalleryPublic } from '../../api/client'
 import * as client from '../../api/client'
@@ -85,15 +85,7 @@ describe('图库元数据', () => {
       ],
     } as never)
   })
-  afterEach(async () => {
-    // 静态 Modal.confirm / message 是独立 React root，不随 RTL 卸载：先卸载、销毁，
-    // 再在 act 内等其动画/调度收尾，避免调度任务在 jsdom 环境销毁后才触发
-    cleanup()
-    Modal.destroyAll()
-    message.destroy()
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 100))
-    })
+  afterEach(() => {
     vi.clearAllMocks()
   })
 
@@ -160,7 +152,7 @@ describe('图库元数据', () => {
     await renderPanel()
     await userEvent.click(await screen.findByRole('button', { name: /编辑模式/ }))
     await userEvent.click(screen.getByRole('button', { name: '删除' }))
-    // Modal.confirm 未包 ConfigProvider locale，确认钮为英文 OK
+    // 测试未包中文 locale 的 ConfigProvider，确认钮为英文 OK
     await userEvent.click(await screen.findByRole('button', { name: 'OK' }))
 
     await waitFor(() => expect(client.listImageUsage).toHaveBeenCalledWith('i1'))

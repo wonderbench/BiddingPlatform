@@ -7,15 +7,14 @@ import {
 } from '@ant-design/icons';
 import {
   Alert,
+  App,
   Button,
   Empty,
   Form,
-  Modal,
   Pagination,
   Spin,
   Tag,
   Upload,
-  message,
 } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -47,6 +46,7 @@ import {
 import { useImageLibraryImages } from './useImageLibraryImages';
 
 export function GalleryLibraryPanel() {
+  const { message, modal } = App.useApp();
   const [loading, setLoading] = useState(true);
   const [galleries, setGalleries] = useState<ImageGallery[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -75,7 +75,7 @@ export function GalleryLibraryPanel() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [message]);
 
   useEffect(() => {
     void loadGalleries();
@@ -134,7 +134,7 @@ export function GalleryLibraryPanel() {
       message.warning('系统图库不可删除');
       return;
     }
-    Modal.confirm({
+    modal.confirm({
       title: '删除图库',
       content: '删除后图库内图片将一并移除，是否继续？',
       okType: 'danger',
@@ -175,7 +175,7 @@ export function GalleryLibraryPanel() {
       message.warning('系统图库图片不可删除');
       return;
     }
-    Modal.confirm({
+    modal.confirm({
       title: '删除图片',
       content: '确认删除该图片？',
       okType: 'danger',
