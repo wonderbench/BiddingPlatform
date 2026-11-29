@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react'
 /** 与 vite.config 解耦，避免 defineConfig(test) 触发 tsc -b 类型错误 */
 export default defineConfig({
   plugins: [react()],
+  define: { __VDITOR_VERSION__: JSON.stringify('test') },
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
