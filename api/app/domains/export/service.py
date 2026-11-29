@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
@@ -62,6 +63,15 @@ _REASON_LABEL = {
     "file_missing": "图片文件缺失",
     "inaccessible": "无权限访问",
 }
+
+
+def export_content_fingerprint(flat: list, chapters: list) -> str:
+    """参与渲染的目录与正文指纹：入队时记录，Worker 渲染前比对，防止导出未经预检的新稿。"""
+    by_node = {c.outline_node_id: c.content_md or "" for c in chapters}
+    rows = [
+        [n.id, n.parent_id, int(n.level), n.title or "", by_node.get(n.id, "")] for n in flat
+    ]
+    return sha256(json.dumps(rows, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
 class ExportService:
@@ -171,6 +181,11 @@ class ExportService:
         if body and body.save_as_prefs:
             self._save_project_prefs(project, options)
 
+        # 放行范围随 Job 固化：Worker 据此复核，超出即终止而不是照常出稿
+        release_scope = {
+            "content_fingerprint": export_content_fingerprint(flat, chapters),
+            "acknowledged_qc_errors": qc_errors,
+        }
         l1_nodes = [n for n in flat if int(n.level) == 1]
         # 分册：每个 L1 一条 Export；无 L1 时回退单文件
         if options.split_by_l1 and l1_nodes:
@@ -211,6 +226,7 @@ class ExportService:
                         "blind_mode": options.blind_mode,
                         "options": options_to_payload(options),
                         "allow_image_placeholder": allow_placeholder,
+                        **release_scope,
                     },
                 )
             )
@@ -256,6 +272,7 @@ class ExportService:
                     "blind_mode": options.blind_mode,
                     "options": options_to_payload(options),
                     "allow_image_placeholder": allow_placeholder,
+                    **release_scope,
                 },
             )
         )

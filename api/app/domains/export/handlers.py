@@ -18,7 +18,8 @@ from app.domains.export.enums import ExportStatus
 from app.domains.export.models import Export
 from app.domains.export.options import options_from_payload
 from app.domains.export.score_index import build_score_index_rows, load_scores_from_parse_row
-from app.domains.export.service import ExportService
+from app.domains.chapters.qc import run_project_qc_unchecked
+from app.domains.export.service import ExportService, export_content_fingerprint
 from app.domains.export.split import (
     Section,
     apply_promoted_heading_numbers,
@@ -27,7 +28,7 @@ from app.domains.export.split import (
 )
 from app.domains.images.access import assert_gallery_image_access
 from app.domains.images.errors import GalleryImageNotFoundError, GalleryNotFoundError
-from app.domains.images.refs import GALLERY_FILE_RE
+from app.domains.images.refs import GALLERY_FILE_RE, scan_export_image_issues
 from app.domains.jobs.fencing import ExecutionClaim, LeaseLostError, require_publish
 from app.domains.jobs.models import Job
 from app.domains.outline.repository import OutlineRepository
@@ -39,8 +40,11 @@ logger = logging.getLogger(__name__)
 
 
 class ExportJobError(Exception):
-    def __init__(self, message: str) -> None:
+    """导出 Job 业务失败。retryable=False 表示确定性错误（如内容已变更），勿原样重试。"""
+
+    def __init__(self, message: str, *, retryable: bool = True) -> None:
         self.message = message
+        self.retryable = retryable
         super().__init__(message)
 
 
@@ -154,6 +158,31 @@ def _parse_export_items(payload: dict) -> list[dict]:
     return [{"export_id": export_id, "l1_node_id": None, "title": None}]
 
 
+def _release_scope_violation(
+    db: Session,
+    payload: dict,
+    project_id: str,
+    actor: User,
+    files_root: Path,
+    flat: list,
+    chapters: list,
+) -> str | None:
+    """按实际渲染输入复核入队时的预检放行范围；返回终止原因，None 表示可渲染。"""
+    expected = payload.get("content_fingerprint")
+    # 旧 Job 无指纹：仍复核图片与质检，只跳过正文比对
+    if expected and expected != export_content_fingerprint(flat, chapters):
+        return "内容已变更，请重新预检后导出"
+    if not payload.get("allow_image_placeholder"):
+        titles = {n.id: n.title for n in flat}
+        if scan_export_image_issues(db, actor, files_root, chapters, titles):
+            return "正文图片已不可用，请重新预检后导出"
+    acknowledged = payload.get("acknowledged_qc_errors")
+    if acknowledged is not None:
+        if run_project_qc_unchecked(db, project_id).error_count > int(acknowledged):
+            return "质检出现新的严重问题，请重新预检后导出"
+    return None
+
+
 def handle_export_docx(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     from app.domains.jobs.fencing import resume_formal_result
 
@@ -239,6 +268,14 @@ def handle_export_docx(db: Session, job: Job, claim: ExecutionClaim) -> dict:
             raise ExportJobError("导出用户不存在")
 
         files_root = Path(get_settings().FILES_ROOT)
+        blocked = _release_scope_violation(
+            db, payload, project_id, actor, files_root, flat, chapters
+        )
+        if blocked:
+            for row in export_rows:
+                _fail_export(row, blocked)
+            db.commit()
+            raise ExportJobError(blocked, retryable=False)
         resolve_image = _make_gallery_image_resolver(db, files_root, actor)
         header_background = _resolve_header_background(
             db,

@@ -56,8 +56,12 @@ def _mark_generation_failed(
     fail_reason: str,
     draft_raw: str | None = None,
     clear_progress: bool = True,
+    commit: bool = True,
 ) -> None:
-    """失败落库：恢复正式稿，保留 draft_raw，清除进度占位符。"""
+    """失败落库：恢复正式稿，保留 draft_raw，清除进度占位符。
+
+    commit=False 供取消 finalizer 在置 cancelled 的同一事务内调用。
+    """
     import hashlib
 
     row = db.get(WritingPlan, project_id)
@@ -109,7 +113,8 @@ def _mark_generation_failed(
     meta["failed"] = True
     meta["fail_reason"] = fail_reason
     row.meta_json = json.dumps(meta, ensure_ascii=False)
-    db.commit()
+    if commit:
+        db.commit()
 
 
 class PlanJobError(Exception):
@@ -149,7 +154,12 @@ def handle_gen_plan(db: Session, job: Job, claim: ExecutionClaim) -> dict:
             default_ref=default_ref,
         )
     except LlmError as exc:
-        raise PlanJobError(exc.message) from exc
+        # 模型未配置 / 不可用属确定性错误：清掉「生成中」并直接失败，用户可手工编写保存
+        _mark_generation_failed(db, project_id, fail_reason="model_config")
+        raise PlanJobError(
+            f"{exc.message}。请到「AI 设置」配置规划模型，或直接手工编写规划后保存",
+            retryable=False,
+        ) from exc
 
     # 先占位已由 PlanService.generate 完成；此处确保 Worker 侧仍有 generating 行
     repo = PlanRepository(db)
@@ -190,7 +200,8 @@ def handle_gen_plan(db: Session, job: Job, claim: ExecutionClaim) -> dict:
     try:
         snapshot = resolve_job_prompt_snapshot(payload, "plan.generate")
     except PromptVersionUnavailableError as exc:
-        raise PlanJobError(exc.message) from exc
+        _mark_generation_failed(db, project_id, fail_reason="prompt_unavailable")
+        raise PlanJobError(exc.message, retryable=False) from exc
 
     inputs = build_plan_prompt_inputs(db, project_id)
     # Worker 使用快照中的行业字段；无快照时才回退当前项目类别

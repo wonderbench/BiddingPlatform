@@ -153,8 +153,8 @@ class PlanService:
         # 不在此处清空 content_md：Worker 成功发布前正式稿保持可读
         row.confirmed = False
         row.meta_json = json.dumps(meta, ensure_ascii=False)
+        # 占位与入队同一事务提交：入队失败时不留下无 Job 认领的「生成中」
         self._plans.upsert(row)
-        self._db.commit()
 
         job_payload: dict = {}
         if payload.model_ref:
@@ -212,8 +212,10 @@ class PlanService:
             raise PlanGenerateError("规划内容不能为空")
 
         incoming = (payload.content_md or "").strip()
+        # 仅真有失败草稿时校验草稿版本；缺模型、未出稿即取消等失败无草稿，按正式版本保存
+        has_failed_draft = bool(meta_pre.get("unpublished_draft"))
         # 失败草稿：先比原始输入与 preview hash，再截断
-        if bool(meta_pre.get("failed")) or bool(meta_pre.get("unpublished_draft")):
+        if has_failed_draft:
             # 存在失败草稿时必须携带 expected_draft_revision，禁止省略绕过
             if payload.expected_draft_revision is None:
                 raise PlanVersionConflictError()
@@ -247,7 +249,7 @@ class PlanService:
 
         content, truncated = truncate_plan_markdown(incoming)
         # 正式化前：结构 + 篇幅门禁（防「改一字」绕过）
-        if bool(meta_pre.get("failed")) or bool(meta_pre.get("unpublished_draft")):
+        if has_failed_draft:
             from app.domains.plan.validators import validate_plan_markdown
 
             validation = validate_plan_markdown(
