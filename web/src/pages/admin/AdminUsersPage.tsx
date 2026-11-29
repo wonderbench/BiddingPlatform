@@ -170,26 +170,26 @@ export function AdminUsersPanel() {
           setCreateOpen(false);
           form.resetFields();
         }}
-        onOk={() => {
-          void form.validateFields().then(async (values) => {
-            setCreating(true);
-            try {
-              await createAdminUser({
-                username: values.username,
-                password: values.password,
-                role: values.role,
-                nickname: values.nickname,
-              });
-              message.success('用户已创建，首次登录须修改密码');
-              setCreateOpen(false);
-              form.resetFields();
-              await load();
-            } catch (err) {
-              message.error(err instanceof ApiError ? err.message : '创建失败');
-            } finally {
-              setCreating(false);
-            }
-          });
+        onOk={async () => {
+          const values = await form.validateFields().catch(() => null);
+          if (!values) return;
+          setCreating(true);
+          try {
+            await createAdminUser({
+              username: values.username,
+              password: values.password,
+              role: values.role,
+              nickname: values.nickname,
+            });
+            message.success('用户已创建，首次登录须修改密码');
+            setCreateOpen(false);
+            form.resetFields();
+            await load();
+          } catch (err) {
+            message.error(err instanceof ApiError ? err.message : '创建失败');
+          } finally {
+            setCreating(false);
+          }
         }}
       >
         <Form form={form} layout="vertical" initialValues={{ role: 'worker' }}>
@@ -227,22 +227,22 @@ export function AdminUsersPanel() {
           setResetTarget(null);
           resetForm.resetFields();
         }}
-        onOk={() => {
-          void resetForm.validateFields().then(async (values) => {
-            if (!resetTarget) return;
-            setResetting(true);
-            try {
-              await resetAdminUserPassword(resetTarget.id, values.password);
-              message.success('口令已重置，用户须重新登录并改密');
-              setResetTarget(null);
-              resetForm.resetFields();
-              await load();
-            } catch (err) {
-              message.error(err instanceof ApiError ? err.message : '重置失败');
-            } finally {
-              setResetting(false);
-            }
-          });
+        onOk={async () => {
+          const values = await resetForm.validateFields().catch(() => null);
+          if (!values) return;
+          if (!resetTarget) return;
+          setResetting(true);
+          try {
+            await resetAdminUserPassword(resetTarget.id, values.password);
+            message.success('口令已重置，用户须重新登录并改密');
+            setResetTarget(null);
+            resetForm.resetFields();
+            await load();
+          } catch (err) {
+            message.error(err instanceof ApiError ? err.message : '重置失败');
+          } finally {
+            setResetting(false);
+          }
         }}
       >
         <Form form={resetForm} layout="vertical">

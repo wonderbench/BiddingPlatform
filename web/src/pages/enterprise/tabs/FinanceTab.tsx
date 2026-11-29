@@ -166,27 +166,27 @@ export function FinanceTab() {
             <Button onClick={() => setOpen(false)}>取消</Button>
             <Button
               type="primary"
-              onClick={() => {
-                form.validateFields().then((values) => {
-                  const time = values.time as dayjs.Dayjs;
-                  const row: FinanceRow = {
-                    id: editing?.id || `f-${Date.now()}`,
-                    category: values.category,
-                    name: values.name,
-                    time: time.format('YYYY-MM-DD'),
-                    remark: values.remark,
-                    attachment: values.attachment,
-                    createdAt: editing?.createdAt || dayjs().format('YYYY-MM-DD HH:mm'),
-                  };
-                  if (editing) {
-                    setList((prev) => prev.map((i) => (i.id === editing.id ? row : i)));
-                    message.success('已更新');
-                  } else {
-                    setList((prev) => [row, ...prev]);
-                    message.success('已新增');
-                  }
-                  setOpen(false);
-                });
+              onClick={async () => {
+                const values = await form.validateFields().catch(() => null);
+                if (!values) return;
+                const time = values.time as dayjs.Dayjs;
+                const row: FinanceRow = {
+                  id: editing?.id || `f-${Date.now()}`,
+                  category: values.category,
+                  name: values.name,
+                  time: time.format('YYYY-MM-DD'),
+                  remark: values.remark,
+                  attachment: values.attachment,
+                  createdAt: editing?.createdAt || dayjs().format('YYYY-MM-DD HH:mm'),
+                };
+                if (editing) {
+                  setList((prev) => prev.map((i) => (i.id === editing.id ? row : i)));
+                  message.success('已更新');
+                } else {
+                  setList((prev) => [row, ...prev]);
+                  message.success('已新增');
+                }
+                setOpen(false);
               }}
             >
               保存

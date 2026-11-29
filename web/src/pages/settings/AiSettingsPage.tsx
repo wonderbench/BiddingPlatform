@@ -114,7 +114,8 @@ export function AiSettingsPage() {
   };
 
   const saveProvider = async () => {
-    const values = await providerForm.validateFields();
+    const values = await providerForm.validateFields().catch(() => null);
+    if (!values) return;
     try {
       if (editingId) {
         const payload: Record<string, unknown> = {
@@ -149,7 +150,10 @@ export function AiSettingsPage() {
 
   const addModelToEditing = async () => {
     if (!editingId) return;
-    const values = await providerForm.validateFields(['new_model_id', 'new_display_name']);
+    const values = await providerForm
+      .validateFields(['new_model_id', 'new_display_name'])
+      .catch(() => null);
+    if (!values) return;
     if (!values.new_model_id || !values.new_display_name) {
       message.warning('填写型号 ID 与显示名');
       return;

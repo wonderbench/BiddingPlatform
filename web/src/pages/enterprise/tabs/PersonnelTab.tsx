@@ -226,25 +226,25 @@ export function PersonnelTab() {
             <Button onClick={() => setOpen(false)}>取消</Button>
             <Button
               type="primary"
-              onClick={() => {
-                form.validateFields().then((values) => {
-                  if (editing) {
-                    setList((prev) =>
-                      prev.map((i) => (i.id === editing.id ? { ...i, ...values } : i)),
-                    );
-                    message.success('已更新');
-                  } else {
-                    setList((prev) => [
-                      {
-                        id: `p-${Date.now()}`,
-                        ...values,
-                      },
-                      ...prev,
-                    ]);
-                    message.success('已新增');
-                  }
-                  setOpen(false);
-                });
+              onClick={async () => {
+                const values = await form.validateFields().catch(() => null);
+                if (!values) return;
+                if (editing) {
+                  setList((prev) =>
+                    prev.map((i) => (i.id === editing.id ? { ...i, ...values } : i)),
+                  );
+                  message.success('已更新');
+                } else {
+                  setList((prev) => [
+                    {
+                      id: `p-${Date.now()}`,
+                      ...values,
+                    },
+                    ...prev,
+                  ]);
+                  message.success('已新增');
+                }
+                setOpen(false);
               }}
             >
               保存

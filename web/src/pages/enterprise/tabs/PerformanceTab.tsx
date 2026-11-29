@@ -178,27 +178,27 @@ export function PerformanceTab() {
             <Button onClick={() => setOpen(false)}>取消</Button>
             <Button
               type="primary"
-              onClick={() => {
-                form.validateFields().then((values) => {
-                  const row: PerformanceRow = {
-                    id: editing?.id || `pf-${Date.now()}`,
-                    projectCode: values.projectCode || '',
-                    projectName: values.projectName,
-                    contractAmount: values.contractAmount,
-                    constructionUnit: values.constructionUnit,
-                    projectLeader: values.projectLeader,
-                    techLeader: values.techLeader,
-                    category: values.category,
-                  };
-                  if (editing) {
-                    setList((prev) => prev.map((i) => (i.id === editing.id ? row : i)));
-                    message.success('已更新');
-                  } else {
-                    setList((prev) => [row, ...prev]);
-                    message.success('已新增');
-                  }
-                  setOpen(false);
-                });
+              onClick={async () => {
+                const values = await form.validateFields().catch(() => null);
+                if (!values) return;
+                const row: PerformanceRow = {
+                  id: editing?.id || `pf-${Date.now()}`,
+                  projectCode: values.projectCode || '',
+                  projectName: values.projectName,
+                  contractAmount: values.contractAmount,
+                  constructionUnit: values.constructionUnit,
+                  projectLeader: values.projectLeader,
+                  techLeader: values.techLeader,
+                  category: values.category,
+                };
+                if (editing) {
+                  setList((prev) => prev.map((i) => (i.id === editing.id ? row : i)));
+                  message.success('已更新');
+                } else {
+                  setList((prev) => [row, ...prev]);
+                  message.success('已新增');
+                }
+                setOpen(false);
               }}
             >
               保存
