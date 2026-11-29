@@ -16,7 +16,7 @@ from app.domains.auth.enums import UserRole
 from app.domains.jobs.enums import JobStatus, JobType
 from app.domains.jobs.fencing import ExecutionClaim
 from app.domains.jobs.models import Job
-from app.domains.parse import handlers as parse_handlers
+from app.domains.parse.handlers import enrich as enrich_mod, postprocess as postprocess_mod
 from app.domains.projects.models import Project
 from app.models import Base
 from tests.auth_helpers import create_user
@@ -69,14 +69,14 @@ def test_enrich_overview_scores_run_in_parallel(
     db_session.add(job)
     db_session.commit()
 
-    monkeypatch.setattr(parse_handlers, "_checkpoint", lambda *_a, **_k: None)
-    monkeypatch.setattr(parse_handlers, "publish_parse_preview", lambda *_a, **_k: None)
+    monkeypatch.setattr(enrich_mod, "_checkpoint", lambda *_a, **_k: None)
+    monkeypatch.setattr(enrich_mod, "publish_parse_preview", lambda *_a, **_k: None)
+    monkeypatch.setattr(postprocess_mod, "publish_parse_preview", lambda *_a, **_k: None)
     monkeypatch.setattr(
-        parse_handlers, "_preserve_user_overview_fields", lambda structure, _ex: structure
+        enrich_mod, "_preserve_user_overview_fields", lambda structure, _ex: structure
     )
-    monkeypatch.setattr(
-        parse_handlers, "_annotate_absent_modules", lambda structure: structure
-    )
+    monkeypatch.setattr(enrich_mod, "_annotate_absent_modules", lambda structure: structure)
+    monkeypatch.setattr(postprocess_mod, "_annotate_absent_modules", lambda structure: structure)
 
     lock = threading.Lock()
     active = 0
@@ -124,10 +124,10 @@ def test_enrich_overview_scores_run_in_parallel(
         return structure
 
     # sidecar 直接调 enrich_fn；patch 模块级引用
-    monkeypatch.setattr(parse_handlers, "enrich_structure_with_llm_overview", fake_overview)
-    monkeypatch.setattr(parse_handlers, "enrich_structure_with_llm_scores", fake_scores)
+    monkeypatch.setattr(enrich_mod, "enrich_structure_with_llm_overview", fake_overview)
+    monkeypatch.setattr(enrich_mod, "enrich_structure_with_llm_scores", fake_scores)
 
-    out = parse_handlers._enrich_after_heuristic(
+    out = enrich_mod._enrich_after_heuristic(
         db_session,
         job=job,
         claim=ExecutionClaim.from_job(job),
@@ -192,14 +192,14 @@ def test_enrich_refresh_scores_stays_serial(
     db_session.add(job)
     db_session.commit()
 
-    monkeypatch.setattr(parse_handlers, "_checkpoint", lambda *_a, **_k: None)
-    monkeypatch.setattr(parse_handlers, "publish_parse_preview", lambda *_a, **_k: None)
+    monkeypatch.setattr(enrich_mod, "_checkpoint", lambda *_a, **_k: None)
+    monkeypatch.setattr(enrich_mod, "publish_parse_preview", lambda *_a, **_k: None)
+    monkeypatch.setattr(postprocess_mod, "publish_parse_preview", lambda *_a, **_k: None)
     monkeypatch.setattr(
-        parse_handlers, "_preserve_user_overview_fields", lambda structure, _ex: structure
+        enrich_mod, "_preserve_user_overview_fields", lambda structure, _ex: structure
     )
-    monkeypatch.setattr(
-        parse_handlers, "_annotate_absent_modules", lambda structure: structure
-    )
+    monkeypatch.setattr(enrich_mod, "_annotate_absent_modules", lambda structure: structure)
+    monkeypatch.setattr(postprocess_mod, "_annotate_absent_modules", lambda structure: structure)
 
     order: list[str] = []
 
@@ -216,10 +216,10 @@ def test_enrich_refresh_scores_stays_serial(
         structure["quality"] = quality
         return structure
 
-    monkeypatch.setattr(parse_handlers, "enrich_structure_with_llm_overview", fake_overview)
-    monkeypatch.setattr(parse_handlers, "enrich_structure_with_llm_scores", fake_scores)
+    monkeypatch.setattr(enrich_mod, "enrich_structure_with_llm_overview", fake_overview)
+    monkeypatch.setattr(enrich_mod, "enrich_structure_with_llm_scores", fake_scores)
 
-    out = parse_handlers._enrich_after_heuristic(
+    out = enrich_mod._enrich_after_heuristic(
         db_session,
         job=job,
         claim=ExecutionClaim.from_job(job),
