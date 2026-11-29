@@ -168,7 +168,7 @@ def _dir_items_body() -> str:
 
 
 def _adaptive_fake():
-    """按 Job 草稿 chapter_key 生成方向/目录假响应（遵守 key 协议）。"""
+    """按 prompt 中的 chapter_key 生成方向/目录假响应（遵守 key 协议）。"""
 
     def fake(**kwargs: object) -> LlmResult:
         import re
