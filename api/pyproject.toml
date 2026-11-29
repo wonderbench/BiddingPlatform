@@ -5,7 +5,7 @@ description = "标书 AI 后端 API + Worker"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi>=0.115.0,<0.116",
+    "fastapi>=0.115.0,<1",
     "uvicorn[standard]>=0.32.0,<0.33",
     "pydantic-settings>=2.6.0,<3",
     "sqlalchemy>=2.0.36,<3",

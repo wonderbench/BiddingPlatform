@@ -4,8 +4,11 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { ValidationErrorCtx } from './validationErrorCtx';
 
 export interface ValidationError {
+  ctx?: ValidationErrorCtx;
+  input?: unknown;
   loc: (string | number)[];
   msg: string;
   type: string;
