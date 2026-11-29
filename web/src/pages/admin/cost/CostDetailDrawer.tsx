@@ -1,5 +1,5 @@
 import { App, Button, Drawer, InputNumber, Space, Table } from 'antd';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ApiError, setProjectBudget, type CostBreakdownItem, type ProjectCostItem } from '../../../api/client';
 import styles from './CostPanel.module.css';
 import { COST_STATUS_LABEL, formatCny, formatTokens, operationLabel } from './costFormat';
@@ -43,9 +43,12 @@ export function CostDetailDrawer({ project, isAdmin, onClose, onBudgetSaved }: P
   const [budget, setBudget] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
+  // 切换/刷新项目时在渲染期同步预算输入框
+  const [prevProject, setPrevProject] = useState(project);
+  if (project !== prevProject) {
+    setPrevProject(project);
     setBudget(project?.budget_cny ?? null);
-  }, [project]);
+  }
 
   const save = async (value: number | null) => {
     if (!project) return;

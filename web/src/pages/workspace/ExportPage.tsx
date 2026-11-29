@@ -103,11 +103,17 @@ export function ExportPage() {
     setOptions((prev) => deepMergeOptions(prev, patch));
   }, []);
 
-  const reloadMeta = useCallback(async () => {
-    if (!id) return;
-    const errors: string[] = [];
+  // 切换项目时在渲染期回到预检加载态，避免在 effect 里同步 setState
+  const [prevId, setPrevId] = useState(id);
+  if (id !== prevId) {
+    setPrevId(id);
     setPreflightLoading(true);
     setPreflightFailed(false);
+  }
+
+  const fetchMeta = useCallback(async () => {
+    if (!id) return;
+    const errors: string[] = [];
     try {
       const prefs = await getExportPrefs(id);
       // 旧 prefs 缺嵌套字段时用默认补齐，再浅合并顶层
@@ -143,11 +149,19 @@ export function ExportPage() {
     }
   }, [id, message]);
 
+  const reloadMeta = useCallback(async () => {
+    if (!id) return;
+    setPreflightLoading(true);
+    setPreflightFailed(false);
+    await fetchMeta();
+  }, [id, fetchMeta]);
+
   useEffect(() => {
-    void reloadMeta().catch((err) => {
+    // 经微任务调度，保证 setState 发生在异步回调而非 effect 同步段
+    void Promise.resolve().then(fetchMeta).catch((err) => {
       message.error(err instanceof ApiError ? err.message : '加载导出信息失败');
     });
-  }, [message, reloadMeta]);
+  }, [fetchMeta, message]);
 
   const startExport = useCallback(async () => {
     if (!id) return;

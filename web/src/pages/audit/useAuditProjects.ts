@@ -38,13 +38,19 @@ export function useAuditProjects(deepLinkId: string | null) {
   }, []);
 
   useEffect(() => {
-    void refreshList();
+    // 经微任务调度，保证 setState 发生在异步回调而非 effect 同步段
+    void Promise.resolve().then(refreshList);
   }, [refreshList]);
 
   // 深链 ?id=：列表加载后自动选中；若列表暂无则拉取详情并并入
+  const [prevDeepLinkId, setPrevDeepLinkId] = useState(deepLinkId);
+  if (deepLinkId !== prevDeepLinkId) {
+    setPrevDeepLinkId(deepLinkId);
+    if (deepLinkId) setSelectedId(deepLinkId);
+  }
+
   useEffect(() => {
     if (!deepLinkId) return;
-    setSelectedId(deepLinkId);
     if (listLoading) return;
     if (projects.some((p) => p.id === deepLinkId)) return;
     void (async () => {

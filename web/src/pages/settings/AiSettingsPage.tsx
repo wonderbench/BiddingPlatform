@@ -65,8 +65,8 @@ export function AiSettingsPage() {
     return items;
   }, []);
 
+  // 仅挂载时调用一次，loading 初值已为 true，无需在 effect 内同步置位
   const loadAll = useCallback(async () => {
-    setLoading(true);
     try {
       const [items, defaults, mineru] = await Promise.all([
         listAiProviders(),
@@ -90,7 +90,8 @@ export function AiSettingsPage() {
   }, [defaultsForm, mineruForm]);
 
   useEffect(() => {
-    loadAll();
+    // 经微任务调度，保证 setState 发生在异步回调而非 effect 同步段
+    void Promise.resolve().then(loadAll);
   }, [loadAll]);
 
   const openCreate = () => {
