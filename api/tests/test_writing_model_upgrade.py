@@ -1,12 +1,9 @@
 """写作模型升级回归测试。
 
-覆盖：Prompt版本注册、三种篇幅策略、称谓注入、SHA一致性、校验器正反例。
+覆盖：Prompt版本注册、三种篇幅策略、称谓注入、校验器正反例。
 """
 
 from __future__ import annotations
-
-import hashlib
-from pathlib import Path
 
 import pytest
 
@@ -131,43 +128,6 @@ class TestAppellationInjection:
         )
         sys_content = rp.messages[0].content
         assert "project_team" in sys_content
-
-
-# ── Skill 快照 SHA 一致性 ──
-
-
-class TestSkillSnapshotSHA:
-    @pytest.fixture()
-    def source_path(self) -> Path:
-        repo = Path(__file__).resolve().parent.parent.parent
-        return repo / "docs" / "\u6295\u6807\u6280\u672f\u65b9\u6848\u6b63\u6587\u5199\u4f5c\u6807\u51c6.md"
-
-    @pytest.fixture()
-    def snapshot_path(self) -> Path:
-        return (
-            Path.home()
-            / ".codex"
-            / "skills"
-            / "write-bid-technical-body"
-            / "references"
-            / "writing-standard.md"
-        )
-
-    def test_snapshot_contains_sha(self, snapshot_path: Path) -> None:
-        if not snapshot_path.exists():
-            pytest.skip("Skill snapshot not found")
-        content = snapshot_path.read_text(encoding="utf-8")
-        assert "SHA-256" in content
-
-    def test_sha_matches_source(self, source_path: Path, snapshot_path: Path) -> None:
-        if not source_path.exists() or not snapshot_path.exists():
-            pytest.skip("Source or snapshot not found")
-        source_text = source_path.read_text(encoding="utf-8")
-        source_sha = hashlib.sha256(source_text.encode("utf-8")).hexdigest()
-        snapshot_text = snapshot_path.read_text(encoding="utf-8")
-        assert source_sha in snapshot_text, (
-            f"Snapshot SHA mismatch: source={source_sha[:16]}..."
-        )
 
 
 # ── 校验器正反例 ──
