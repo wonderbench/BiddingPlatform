@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ApiError,
   fetchProjectKnowledgePolicy,
+  getChapter,
   patchChapter,
   type ChapterPublic,
   type GalleryImagePublic,
@@ -25,10 +26,16 @@ import { WriteChapterScorePanel } from './WriteChapterScorePanel';
 import { WriteSelectionBubble } from './WriteSelectionBubble';
 import { WriteEditorErrorBoundary } from './WriteEditorErrorBoundary';
 import { WriteVditorEditor, type WriteVditorEditorHandle } from './WriteVditorEditor';
+import { ChapterConflictModal } from './ChapterConflictModal';
+import { ChapterLeaseAlert } from './ChapterLeaseAlert';
 import { useChapterContentHistory } from './useChapterContentHistory';
+import { useChapterEditLease } from './useChapterEditLease';
 import { useChapterImageKeywords } from './useChapterImageKeywords';
 import { useChapterSelectionActions } from './useChapterSelectionActions';
 import styles from './WritePage.module.css';
+
+/** 后端 ChapterVersionConflictError 业务码 */
+const CHAPTER_VERSION_CONFLICT_CODE = 40964;
 
 /** 右侧内嵌编辑分栏（对齐小晓 splitter-right，非遮罩 Drawer） */
 export function WriteChapterDrawer({
@@ -74,6 +81,9 @@ export function WriteChapterDrawer({
   const [tableCols, setTableCols] = useState(3);
   const editorRef = useRef<WriteVditorEditorHandle>(null);
   const [editorEpoch, setEditorEpoch] = useState(0);
+  const [conflictMsg, setConflictMsg] = useState<string | null>(null);
+  const [reloading, setReloading] = useState(false);
+  const otherEditor = useChapterEditLease(open, projectId, chapter?.id);
   const { content, applyContent, undo, redo, canUndo, canRedo } =
     useChapterContentHistory(chapter);
   const {
@@ -167,9 +177,30 @@ export function WriteChapterDrawer({
       message.success('已保存');
     } catch (e) {
       setSaveFailed(true);
-      message.error(e instanceof ApiError ? e.message : '保存失败');
+      if (e instanceof ApiError && e.code === CHAPTER_VERSION_CONFLICT_CODE) {
+        setConflictMsg(e.message);
+      } else {
+        message.error(e instanceof ApiError ? e.message : '保存失败');
+      }
     } finally {
       setSaving(false);
+    }
+  };
+
+  const reloadLatest = async () => {
+    if (!chapter) return;
+    setReloading(true);
+    try {
+      const fresh = await getChapter(projectId, chapter.id);
+      onSaved(fresh);
+      // 服务端正文与旧版本相同时 effect 不会触发，显式覆盖编辑区
+      applyContent(fresh.content_md);
+      setSaveFailed(false);
+      setConflictMsg(null);
+    } catch (e) {
+      message.error(e instanceof ApiError ? e.message : '载入失败');
+    } finally {
+      setReloading(false);
     }
   };
 
@@ -285,6 +316,7 @@ export function WriteChapterDrawer({
       ) : (
         <div className={styles.editorMain}>
           <div className={styles.editorScroll}>
+            <ChapterLeaseAlert editor={otherEditor} />
             <div className={styles.drawerTips}>
               <span>{countContentChars(content)} 字</span>
               {scoreItems.length > 0 ? (
@@ -361,6 +393,15 @@ export function WriteChapterDrawer({
           ) : null}
         </div>
       )}
+
+      <ChapterConflictModal
+        open={conflictMsg !== null}
+        message={conflictMsg ?? ''}
+        localContent={content}
+        reloading={reloading}
+        onReload={() => void reloadLatest()}
+        onClose={() => setConflictMsg(null)}
+      />
 
       <Modal
         title="插入表格"

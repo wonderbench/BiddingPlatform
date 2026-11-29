@@ -52,6 +52,8 @@ export type RequestOptions = {
   body?: unknown;
   auth?: boolean;
   signal?: AbortSignal;
+  /** 页面卸载时仍要送达（如释放章节租约） */
+  keepalive?: boolean;
 };
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -71,6 +73,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     signal: options.signal,
+    keepalive: options.keepalive,
   });
 
   let envelope: ApiEnvelope<T> | null = null;
