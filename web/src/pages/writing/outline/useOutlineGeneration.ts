@@ -54,7 +54,9 @@ export function useOutlineGeneration(id: string, data: OutlineData, navigate: Na
   } = data;
   // 挂载引导里 await 之后才读评分项，必须取最新值，否则拿到的是首次渲染的空数组
   const scoreItemsRef = useRef(scoreItems);
-  scoreItemsRef.current = scoreItems;
+  useEffect(() => {
+    scoreItemsRef.current = scoreItems;
+  }, [scoreItems]);
   /** 生成中未发布预览（来自 Job.result 累计快照） */
   const [previewDirections, setPreviewDirections] = useState<OutlineDirectionPublic[]>([]);
   const [previewTree, setPreviewTree] = useState<OutlineNodePublic[]>([]);

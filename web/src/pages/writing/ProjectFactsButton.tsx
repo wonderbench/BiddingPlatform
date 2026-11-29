@@ -124,28 +124,37 @@ function FactRow({
 export function ProjectFactsButton({ projectId }: { projectId: string }) {
   const { message } = App.useApp();
   const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [facts, setFacts] = useState<ProjectFactPublic[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
+  // 切换项目时在渲染期恢复加载态，避免 effect 内同步 setState
+  const [prevProjectId, setPrevProjectId] = useState(projectId);
+  if (projectId !== prevProjectId) {
+    setPrevProjectId(projectId);
     setLoading(true);
     setError(null);
-    try {
-      const data = await listProjectFacts(projectId);
-      setFacts(data.items);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : '加载项目事实失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [projectId]);
+  }
+
+  const load = useCallback(
+    () =>
+      listProjectFacts(projectId)
+        .then((data) => setFacts(data.items))
+        .catch((err) => {
+          setError(err instanceof ApiError ? err.message : '加载项目事实失败');
+        })
+        .finally(() => setLoading(false)),
+    [projectId],
+  );
 
   useEffect(() => {
     void load();
     // 补遗上传后事实候选变化，刷新角标
-    return onProjectFactsChanged(() => void load());
+    return onProjectFactsChanged(() => {
+      setLoading(true);
+      setError(null);
+      void load();
+    });
   }, [load]);
 
   const patch = async (fact: ProjectFactPublic, payload: { fact_value?: string; status?: string }) => {

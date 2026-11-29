@@ -31,10 +31,21 @@ export function EntryKnowledgeSelect({
 }) {
   const { message } = App.useApp();
   const [options, setOptions] = useState<KnowledgeItemPublic[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [mode, setMode] = useState<ProjectKnowledgeMode>('auto');
   const [ids, setIds] = useState<string[]>(value);
+  // 父级值或项目变化时在渲染期同步镜像状态，避免 effect 内同步 setState
+  const [prevValue, setPrevValue] = useState(value);
+  const [prevProjectId, setPrevProjectId] = useState(projectId);
+  if (value !== prevValue) {
+    setPrevValue(value);
+    setIds(value);
+  }
+  if (projectId !== prevProjectId) {
+    setPrevProjectId(projectId);
+    setLoading(true);
+  }
 
   const setBusy = useCallback(
     (busy: boolean) => {
@@ -44,33 +55,30 @@ export function EntryKnowledgeSelect({
     [onBusyChange],
   );
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [items, policy] = await Promise.all([
+  const load = useCallback(
+    () =>
+      Promise.all([
         listKnowledge(),
         projectId ? fetchProjectKnowledgePolicy(projectId) : Promise.resolve(null),
-      ]);
-      setOptions(items.filter((it) => it.status === 'ready'));
-      if (policy) {
-        setMode(policy.mode);
-        setIds(policy.knowledge_ids);
-        onChange(policy.knowledge_ids);
-      }
-    } catch (err) {
-      message.error(err instanceof ApiError ? err.message : '加载知识策略失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [message, onChange, projectId]);
+      ])
+        .then(([items, policy]) => {
+          setOptions(items.filter((it) => it.status === 'ready'));
+          if (policy) {
+            setMode(policy.mode);
+            setIds(policy.knowledge_ids);
+            onChange(policy.knowledge_ids);
+          }
+        })
+        .catch((err) => {
+          message.error(err instanceof ApiError ? err.message : '加载知识策略失败');
+        })
+        .finally(() => setLoading(false)),
+    [message, onChange, projectId],
+  );
 
   useEffect(() => {
     void load();
   }, [load]);
-
-  useEffect(() => {
-    setIds(value);
-  }, [value]);
 
   const persist = async (next: ProjectKnowledgePolicy) => {
     if (!projectId) return;
@@ -82,6 +90,7 @@ export function EntryKnowledgeSelect({
       onChange(updated.knowledge_ids);
     } catch (err) {
       message.error(err instanceof ApiError ? err.message : '保存知识策略失败');
+      setLoading(true);
       await load();
     } finally {
       setBusy(false);
