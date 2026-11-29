@@ -12,8 +12,10 @@ import {
   type OutlineNodePublic,
 } from '../api/client';
 import { formatOutlineText, type OutlinePreviewNode } from '../utils/outlineTreeOps';
-import { OutlineMiniTree, previewToMini, toMiniNodes, type MiniNode } from './OutlineMiniTree';
-import { STYLE_OPTS, StyleCards } from './StyleCards';
+import { OutlineMiniTree } from './OutlineMiniTree';
+import { previewToMini, toMiniNodes, type MiniNode } from './outlineMiniNodes';
+import { StyleCards } from './StyleCards';
+import { STYLE_OPTS } from './styleOptions';
 
 export type OutlineAiEditMode = 'add_child' | 'add_sibling' | 'optimize' | 'diff';
 

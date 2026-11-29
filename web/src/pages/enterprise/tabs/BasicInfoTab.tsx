@@ -2,7 +2,7 @@ import { DatePicker, Form, Input, Radio, Select, Space, message } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useEffect, useState } from 'react';
 import { ApiError } from '../../../api/client';
-import { useEnterpriseProfile } from '../EnterpriseProfileContext';
+import { useEnterpriseProfile } from '../useEnterpriseProfile';
 import { FormActions } from '../components/FormActions';
 import { ImageUploadBox } from '../components/ImageUploadBox';
 import { SuffixedNumber } from '../components/SuffixedNumber';

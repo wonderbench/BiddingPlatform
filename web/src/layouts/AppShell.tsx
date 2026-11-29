@@ -22,9 +22,10 @@ import logo from '../assets/logo.png';
 import { clearStoredToken } from '../api/client';
 import { AiTipBanner } from '../components/AiTipBanner';
 import { useUserAvatar } from '../hooks/useUserAvatar';
-import { useAuth } from '../contexts/AuthContext';
-import { AppSiderProvider, useAppSider } from '../contexts/AppSiderContext';
-import { useThemeMode } from '../theme/ThemeProvider';
+import { useAuth } from '../contexts/useAuth';
+import { AppSiderProvider } from '../contexts/AppSiderContext';
+import { useAppSider } from '../contexts/useAppSider';
+import { useThemeMode } from '../theme/useThemeMode';
 import { P1_NAV_ENABLED } from '../config/capabilities';
 
 const { Header, Sider, Content } = Layout;

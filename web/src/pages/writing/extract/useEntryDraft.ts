@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BoqItem, LotOption } from '../../../api/client';
-import { useAppSider } from '../../../contexts/AppSiderContext';
+import { useAppSider } from '../../../contexts/useAppSider';
 import { formatScoreItemsText, parseScoreTextToItems, type ScoreItem } from '../../../utils/scoreItems';
 import { EngineeringIndustry, type EngineeringIndustryType, type SupervisionTestingSubtypeType } from './bizIndustry';
 import { type BasisMode, basisModes, boqEmptyHint, existingTocHint, techDirEmptyHint } from './entryOptions';

@@ -48,7 +48,7 @@ export function useOutlineData(id: string) {
       }
       setDirections([]);
     }
-  }, [id]);
+  }, [id, message]);
 
   const loadOutline = useCallback(async () => {
     if (!id) return;
@@ -71,7 +71,7 @@ export function useOutlineData(id: string) {
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, message]);
 
   const loadParseContext = useCallback(async () => {
     if (!id) return;

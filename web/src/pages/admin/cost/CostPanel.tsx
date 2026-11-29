@@ -2,7 +2,7 @@ import { Alert, Button, DatePicker, Empty, Table, Tag } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, fetchCostReport, type CostReportData, type ProjectCostItem } from '../../../api/client';
-import { useAuth } from '../../../contexts/AuthContext';
+import { useAuth } from '../../../contexts/useAuth';
 import styles from './CostPanel.module.css';
 import { CostDetailDrawer } from './CostDetailDrawer';
 import { compareCost, formatCny, formatTokens, operationLabel } from './costFormat';

@@ -1,7 +1,5 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useState,
@@ -14,18 +12,7 @@ import {
   putEnterpriseProfile,
   type EnterpriseProfilePublic,
 } from '../../api/client';
-
-type EnterpriseProfileContextValue = {
-  loading: boolean;
-  profile: EnterpriseProfilePublic | null;
-  saveBasicSection: (section: string, values: Record<string, unknown>) => Promise<void>;
-  saveCertificates: (rows: unknown[]) => Promise<void>;
-  savePersonnel: (rows: unknown[]) => Promise<void>;
-  savePerformance: (rows: unknown[]) => Promise<void>;
-  saveFinance: (rows: unknown[]) => Promise<void>;
-};
-
-const EnterpriseProfileContext = createContext<EnterpriseProfileContextValue | null>(null);
+import { EnterpriseProfileContext } from './useEnterpriseProfile';
 
 export function EnterpriseProfileProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
@@ -102,12 +89,4 @@ export function EnterpriseProfileProvider({ children }: { children: ReactNode })
   return (
     <EnterpriseProfileContext.Provider value={value}>{children}</EnterpriseProfileContext.Provider>
   );
-}
-
-export function useEnterpriseProfile(): EnterpriseProfileContextValue {
-  const ctx = useContext(EnterpriseProfileContext);
-  if (!ctx) {
-    throw new Error('useEnterpriseProfile must be used within EnterpriseProfileProvider');
-  }
-  return ctx;
 }

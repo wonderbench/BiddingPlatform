@@ -96,7 +96,7 @@ export function ExportPage() {
       table_style: { ...defaults.table_style },
     });
     message.success('已恢复正式默认版式（可再点「仅保存偏好」写入项目）');
-  }, [message, profile]);
+  }, [profile]);
 
   const patchOptions = useCallback((patch: Partial<ExportOptions>) => {
     setOptions((prev) => deepMergeOptions(prev, patch));

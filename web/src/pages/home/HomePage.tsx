@@ -11,7 +11,7 @@ import {
 } from '../../api/client';
 import { EmptyGuide } from '../../components/EmptyGuide';
 import { StageTag } from '../../components/StatusTag';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { STAGE_ROUTE, type BidStage } from '../../data/bidStage';
 
 dayjs.extend(relativeTime);

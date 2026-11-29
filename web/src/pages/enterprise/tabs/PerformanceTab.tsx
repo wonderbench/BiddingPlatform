@@ -16,7 +16,7 @@ import { useMemo, useState } from 'react';
 import { ImageUploadBox } from '../components/ImageUploadBox';
 import { SuffixedNumber } from '../components/SuffixedNumber';
 import { ENT_EMPTY } from '../components/empty';
-import { useEnterpriseProfile } from '../EnterpriseProfileContext';
+import { useEnterpriseProfile } from '../useEnterpriseProfile';
 import { usePersistedList } from '../usePersistedList';
 
 export interface PerformanceRow {

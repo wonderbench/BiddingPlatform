@@ -89,7 +89,7 @@ jobs:
       - run: npm ci
 
       - name: Lint (oxlint)
-        run: npm run lint
+        run: npx oxlint --deny-warnings
 
       - name: Typecheck + build (tsc -b && vite build)
         run: npm run build

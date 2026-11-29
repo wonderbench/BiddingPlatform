@@ -1,6 +1,7 @@
 import { Spin, Tabs } from 'antd';
 import { useState } from 'react';
-import { EnterpriseProfileProvider, useEnterpriseProfile } from './EnterpriseProfileContext';
+import { EnterpriseProfileProvider } from './EnterpriseProfileContext';
+import { useEnterpriseProfile } from './useEnterpriseProfile';
 import { BasicInfoTab } from './tabs/BasicInfoTab';
 import { CertificatesTab } from './tabs/CertificatesTab';
 import { FinanceTab } from './tabs/FinanceTab';

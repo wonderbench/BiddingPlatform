@@ -1,6 +1,6 @@
 import type { ThemeConfig } from 'antd';
 import { theme as antdThemeToken } from 'antd';
-import type { ThemeMode } from './ThemeProvider';
+import type { ThemeMode } from './useThemeMode';
 
 const sharedToken = {
   colorPrimary: '#3E7BFA',

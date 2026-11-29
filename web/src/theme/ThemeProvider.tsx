@@ -1,25 +1,13 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from 'react';
-
-export type ThemeMode = 'light' | 'dark';
+import { ThemeContext, type ThemeMode } from './useThemeMode';
 
 const STORAGE_KEY = 'bp_theme';
-
-interface ThemeContextValue {
-  mode: ThemeMode;
-  isDark: boolean;
-  setMode: (mode: ThemeMode) => void;
-  toggleMode: () => void;
-}
-
-const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 function readStoredMode(): ThemeMode {
   try {
@@ -71,12 +59,4 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
-}
-
-export function useThemeMode() {
-  const ctx = useContext(ThemeContext);
-  if (!ctx) {
-    throw new Error('useThemeMode must be used within ThemeProvider');
-  }
-  return ctx;
 }

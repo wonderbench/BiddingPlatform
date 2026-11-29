@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { App, Upload } from 'antd';
 import { ApiError, fetchProject, getParseResult, type JobPublic, listProjectActiveJobs, listProjectSources, reExtractParseStructure, startProjectParse, uploadProjectSource, waitJobTerminal } from '../../../api/client';
 import { coerceBizKey, coerceSubtype, EngineeringIndustry, guessBiz } from './bizIndustry';
@@ -253,6 +253,12 @@ export function useEntryParse(
     return false;
   };
 
+  // 恢复流程仅随项目 id 触发；非稳定的回调经 ref 读取最新闭包，避免每次渲染重跑
+  const latestRef = useRef({ applyParseResult, applyJobPreview, finishParseJob });
+  useEffect(() => {
+    latestRef.current = { applyParseResult, applyJobPreview, finishParseJob };
+  });
+
   // 已有项目：回填标题/类型；并恢复源文件与解析结果（避免切页丢失）
   useEffect(() => {
     const id = projectId || routeId;
@@ -286,7 +292,7 @@ export function useEntryParse(
           const result = await getParseResult(id);
           if (cancelled) return;
           const existingBiz = coerceBizKey(project.biz_type) || undefined;
-          applyParseResult(result, primary?.original_name || project.title, {
+          latestRef.current.applyParseResult(result, primary?.original_name || project.title, {
             preferExistingBiz: Boolean(existingBiz && existingBiz !== EngineeringIndustry.其他),
             existingBiz,
             silent: true,
@@ -318,15 +324,15 @@ export function useEntryParse(
           if (parseJob) {
             setRecognizing(true);
             setJobStatus(parseJob.status);
-            applyJobPreview(parseJob);
+            latestRef.current.applyJobPreview(parseJob);
             const job = await waitJobTerminal(parseJob.id, {
               timeoutMs: 12 * 60 * 1000,
               onUpdate: (j) => {
-                if (!cancelled) applyJobPreview(j);
+                if (!cancelled) latestRef.current.applyJobPreview(j);
               },
             });
             if (cancelled) return;
-            await finishParseJob(
+            await latestRef.current.finishParseJob(
               job,
               primary?.original_name || project.title || '招标文件',
               'quality',
@@ -343,7 +349,21 @@ export function useEntryParse(
     return () => {
       cancelled = true;
     };
-  }, [projectId, routeId]);
+  }, [
+    projectId,
+    routeId,
+    setTitle,
+    setBizKey,
+    setBizSubtype,
+    setBizDetail,
+    setKnowledgeIds,
+    setProjectParseStatus,
+    setSourceFileId,
+    setFileName,
+    setSourceKind,
+    setJobStatus,
+    setRecognizing,
+  ]);
 
   return { startOrRetryParse, runReExtractStructure, confirmRefreshScores, onUpload };
 }

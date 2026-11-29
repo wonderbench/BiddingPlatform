@@ -1,5 +1,5 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 
 /** 观察端仅允许首页仪表盘与个人中心，其它路径统一回 /home */
 export function ViewerHomeScope() {

@@ -1,4 +1,4 @@
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { ViewerDashboardPage } from '../observe/ViewerDashboardPage';
 import { HomePage } from './HomePage';
 

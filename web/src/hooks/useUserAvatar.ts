@@ -1,7 +1,7 @@
 import defaultAvatar from '../assets/avatar.jpg';
 import viewerAvatar from '../assets/viewer.jpg';
 import { uploadAvatar } from '../api/client';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 
 export function resolveAvatarSrc(
   avatarUrl: string | null | undefined,
