@@ -120,13 +120,15 @@ class SourceService:
         return self._to_public(row)
 
     def _ingest_addendum_facts(self, row: SourceFile, path: Path) -> None:
-        """补遗为文本类时规则抽取事实并走候选逻辑；PDF/DOCX 待解析为 Markdown 后再接入。失败不影响上传。"""
-        if path.suffix.lower() not in ALLOWED_MD_EXT:
+        """补遗为 md/txt/docx 时规则抽取事实并走候选逻辑；PDF/DOC 需 MinerU 解析，暂不接入。失败不影响上传。"""
+        ext = path.suffix.lower()
+        if ext not in ALLOWED_MD_EXT and ext != ".docx":
             return
         try:
+            from app.domains.audit.text_extract import _docx_plain
             from app.domains.projects.facts_service import ingest_addendum_facts
 
-            text = path.read_text(encoding="utf-8", errors="replace")
+            text = _docx_plain(path) if ext == ".docx" else path.read_text(encoding="utf-8", errors="replace")
             ingest_addendum_facts(self._db, row.project_id, row, text)
             self._db.commit()
         except Exception:  # noqa: BLE001
