@@ -326,9 +326,12 @@ export function useOutlineTreeEdit(data: OutlineData, gen: OutlineGeneration) {
     [displayTree],
   );
 
-  useEffect(() => {
+  // 目录节点集变化时全部展开；渲染期同步（首次也同步一次），避免 effect 内同步 setState
+  const [syncedNodeKeys, setSyncedNodeKeys] = useState<Key[] | null>(null);
+  if (syncedNodeKeys !== allNodeKeys) {
+    setSyncedNodeKeys(allNodeKeys);
     setExpandedKeys(allNodeKeys);
-  }, [allNodeKeys]);
+  }
 
   return {
     aiEditOpen,

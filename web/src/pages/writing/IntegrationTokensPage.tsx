@@ -34,17 +34,21 @@ export function IntegrationTokensPage() {
   const [loading, setLoading] = useState(true);
   const [issuing, setIssuing] = useState(false);
   const [issuedToken, setIssuedToken] = useState<string | null>(null);
-
-  const reload = useCallback(async () => {
-    if (!projectId) return;
+  // 切换项目时在渲染期恢复加载态，避免 effect 内同步 setState
+  const [prevProjectId, setPrevProjectId] = useState(projectId);
+  if (projectId !== prevProjectId) {
+    setPrevProjectId(projectId);
     setLoading(true);
-    try {
-      setItems(await listIntegrationTokens(projectId));
-    } catch (error) {
-      message.error(error instanceof ApiError ? error.message : '加载集成令牌失败');
-    } finally {
-      setLoading(false);
-    }
+  }
+
+  const reload = useCallback(() => {
+    if (!projectId) return Promise.resolve();
+    return listIntegrationTokens(projectId)
+      .then(setItems)
+      .catch((error) => {
+        message.error(error instanceof ApiError ? error.message : '加载集成令牌失败');
+      })
+      .finally(() => setLoading(false));
   }, [message, projectId]);
 
   useEffect(() => {
@@ -60,6 +64,7 @@ export function IntegrationTokensPage() {
       const created = await createIntegrationToken(projectId, values);
       setIssuedToken(created.token);
       form.resetFields();
+      setLoading(true);
       await reload();
     } catch (error) {
       message.error(error instanceof ApiError ? error.message : '签发集成令牌失败');
@@ -82,6 +87,7 @@ export function IntegrationTokensPage() {
     try {
       await revokeIntegrationToken(projectId, tokenId);
       message.success('已撤销');
+      setLoading(true);
       await reload();
     } catch (error) {
       message.error(error instanceof ApiError ? error.message : '撤销失败');

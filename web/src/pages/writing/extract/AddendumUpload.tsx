@@ -16,18 +16,30 @@ export function AddendumUpload({ projectId, disabled }: { projectId: string; dis
   const [items, setItems] = useState<SourceFilePublic[]>([]);
   const [busy, setBusy] = useState(false);
 
-  const reload = useCallback(async () => {
+  // 列表仅作展示，失败返回 null 不阻断主流程
+  const fetchAddenda = useCallback(async () => {
     try {
       const all = await listProjectSources(projectId);
-      setItems(all.filter((s) => s.kind === 'addendum'));
+      return all.filter((s) => s.kind === 'addendum');
     } catch {
-      // 列表仅作展示，失败不阻断主流程
+      return null;
     }
   }, [projectId]);
 
+  const reload = useCallback(async () => {
+    const next = await fetchAddenda();
+    if (next) setItems(next);
+  }, [fetchAddenda]);
+
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    let cancelled = false;
+    void fetchAddenda().then((next) => {
+      if (!cancelled && next) setItems(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchAddenda]);
 
   const onUpload = async (file: File) => {
     setBusy(true);
