@@ -100,6 +100,33 @@ jobs:
       - name: Contract drift (orval models vs contracts/openapi.json)
         run: npm run check:api
 
+  deps-audit:
+    name: deps-audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.5"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # 审计 lockfile 锁定的运行时依赖（含 mcp extra，不含 dev）；豁免项见 api/pip-audit-ignore.txt
+      - name: Python 依赖漏洞（pip-audit）
+        working-directory: api
+        run: |
+          uv export --frozen --extra mcp --no-hashes --no-emit-project -o "$RUNNER_TEMP/req.txt"
+          ignores="$(grep -v '^#' pip-audit-ignore.txt | awk 'NF{printf "--ignore-vuln %s ", $1}')"
+          uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/req.txt" --no-deps --disable-pip $ignores
+
+      - name: Node 运行时依赖漏洞（npm audit，high 及以上失败）
+        working-directory: web
+        run: npm audit --omit=dev --audit-level=high
+
   prod-compose:
     name: prod-compose
     runs-on: ubuntu-latest
