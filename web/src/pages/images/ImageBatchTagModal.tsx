@@ -24,7 +24,9 @@ export function ImageBatchTagModal({
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
-    const values = await form.validateFields();
+    // 校验失败时表单已展示错误，吞掉 reject 避免未处理的 Promise 异常
+    const values = await form.validateFields().catch(() => null);
+    if (!values) return;
     const add = normalizeTags(values.add ?? []);
     const remove = normalizeTags(values.remove ?? []);
     if (add.length === 0 && remove.length === 0) {

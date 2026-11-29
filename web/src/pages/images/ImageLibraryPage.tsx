@@ -93,7 +93,8 @@ export function GalleryLibraryPanel() {
   };
 
   const createGalleryHandler = async () => {
-    const values = await form.validateFields();
+    const values = await form.validateFields().catch(() => null);
+    if (!values) return;
     try {
       const row = await createGallery({ name: values.name.trim() });
       const item = mapGallery(row);
@@ -113,7 +114,8 @@ export function GalleryLibraryPanel() {
 
   const renameGallery = async () => {
     if (!selected || selected.scope === 'system') return;
-    const values = await renameForm.validateFields();
+    const values = await renameForm.validateFields().catch(() => null);
+    if (!values) return;
     try {
       const row = await updateGallery(selected.id, { name: values.name.trim() });
       setGalleries((prev) =>

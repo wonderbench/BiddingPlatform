@@ -115,7 +115,12 @@ export function CostPanel() {
                 dataIndex: 'est_cost_cny',
                 width: 150,
                 defaultSortOrder: 'descend',
-                sorter: (a, b) => compareCost(a.est_cost_cny, b.est_cost_cny),
+                sorter: (a, b, sortOrder) => {
+                  const result = compareCost(a.est_cost_cny, b.est_cost_cny);
+                  // antd 降序会整体取反，未定价行需预先反号才能始终排在已定价之后
+                  const hasUnpriced = a.est_cost_cny === null || b.est_cost_cny === null;
+                  return hasUnpriced && sortOrder === 'descend' ? -result : result;
+                },
                 render: (v: number | null, row) => (
                   <span className={row.over_budget ? styles.over : undefined}>
                     {formatCny(v)}
