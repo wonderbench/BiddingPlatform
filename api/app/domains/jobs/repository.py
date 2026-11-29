@@ -308,6 +308,13 @@ class JobRepository:
             self._db, job.type, job.id, job.project_id
         )
 
+    def _finalize_failed(self, job: Job) -> None:
+        """终态失败：释放目录写锁并同步域侧状态（如项目解析状态）。"""
+        from app.domains.jobs.cancel_finalize import finalize_failed_job
+
+        finalize_failed_job(self._db, job)
+        self._release_outline_lock(job)
+
     def mark_cancelled(
         self,
         job: Job,
@@ -385,7 +392,7 @@ class JobRepository:
             if result.rowcount != 1:
                 self._db.rollback()
                 return
-            self._release_outline_lock(job)
+            self._finalize_failed(job)
             self._db.commit()
             self._db.refresh(job)
             return
@@ -394,7 +401,7 @@ class JobRepository:
         job.lease_owner = None
         job.lease_until = None
         job.updated_at = now
-        self._release_outline_lock(job)
+        self._finalize_failed(job)
         self._db.commit()
 
     def mark_failed_or_retry(
@@ -438,7 +445,7 @@ class JobRepository:
                 self._db.rollback()
                 return
             if next_status == JobStatus.FAILED.value:
-                self._release_outline_lock(job)
+                self._finalize_failed(job)
             self._db.commit()
             self._db.refresh(job)
             return
@@ -448,5 +455,5 @@ class JobRepository:
         job.updated_at = now
         job.status = next_status
         if next_status == JobStatus.FAILED.value:
-            self._release_outline_lock(job)
+            self._finalize_failed(job)
         self._db.commit()

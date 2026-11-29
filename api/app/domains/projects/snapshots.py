@@ -22,6 +22,7 @@ from app.domains.images.models import GalleryImage
 from app.domains.jobs.models import Job
 from app.domains.knowledge.models import KnowledgeItem
 from app.domains.outline.models import OutlineDirection, OutlineNode, OutlineNodeKnowledgeRef
+from app.domains.parse.models import ParseResult
 from app.domains.plan.models import WritingPlan
 from app.domains.projects.access import assert_project_access
 from app.domains.projects.errors import (
@@ -71,6 +72,24 @@ def _dict_to_kwargs(model: type, data: dict[str, Any]) -> dict[str, Any]:
     return kwargs
 
 
+def _lot_state(db: Session, project_id: str) -> tuple[str | None, dict[str, str]]:
+    """当前选中标段 id 与 {标段 id: 名称}；无解析结果或未识别标段时为 (None, {})。"""
+    row = db.get(ParseResult, project_id)
+    try:
+        overview = json.loads(row.overview_json or "{}") if row is not None else {}
+    except json.JSONDecodeError:
+        overview = {}
+    if not isinstance(overview, dict):
+        return None, {}
+    names = {
+        str(lot["id"]): str(lot.get("name") or lot["id"])
+        for lot in overview.get("lots") or []
+        if isinstance(lot, dict) and lot.get("id")
+    }
+    selected = overview.get("selected_lot_id")
+    return (str(selected) if selected else None), names
+
+
 def build_snapshot_payload(db: Session, project_id: str) -> dict[str, Any]:
     nodes = list(db.scalars(select(OutlineNode).where(OutlineNode.project_id == project_id)))
     directions = list(
@@ -113,7 +132,13 @@ def write_snapshot(
     restored_snapshot_id: str | None = None,
 ) -> str:
     payload = build_snapshot_payload(db, project_id)
-    payload["meta"] = {"reason": reason, "restored_snapshot_id": restored_snapshot_id}
+    # 记录快照所属标段：规划 / 目录 / 正文都是按该标段写的，换标段后不得直接恢复
+    selected_lot_id, _names = _lot_state(db, project_id)
+    payload["meta"] = {
+        "reason": reason,
+        "restored_snapshot_id": restored_snapshot_id,
+        "selected_lot_id": selected_lot_id,
+    }
     snap = ProjectRevisionSnapshot(
         id=str(uuid4()),
         project_id=project_id,
@@ -209,7 +234,9 @@ class ProjectSnapshotService:
         if snap is None or snap.project_id != project_id:
             raise ProjectSnapshotNotFoundError()
         data = _load_payload(snap)
+        self._assert_same_lot(project_id, data)
         current_step = project.current_step or snap.from_step
+        chapter_versions = self._chapter_version_high_water(project_id)
 
         pre_id = write_snapshot(
             self._db,
@@ -235,6 +262,8 @@ class ProjectSnapshotService:
                 kwargs["project_id"] = project_id
                 self._db.add(OutlineDirection(**kwargs))
         chapter_ids: set[str] = set()
+        # {章节 id: (快照内版本, 恢复后版本)}，证据按旧版本号挂接，需随之改写
+        version_remap: dict[str, tuple[int, int]] = {}
         for c in data.get("chapters") or []:
             if not isinstance(c, dict) or c.get("outline_node_id") not in node_ids:
                 continue
@@ -246,10 +275,15 @@ class ProjectSnapshotService:
                 kwargs["status"] = (
                     ChapterStatus.DRAFT.value if has_text else ChapterStatus.EMPTY.value
                 )
+            # 版本号越过该章节签发过的所有版本：恢复前打开的编辑窗口提交时必得 409
+            snap_version = int(kwargs.get("version") or 1)
+            new_version = max(snap_version, chapter_versions.get(str(c["id"]), 0)) + 1
+            kwargs["version"] = new_version
+            version_remap[str(c["id"])] = (snap_version, new_version)
             self._db.add(Chapter(**kwargs))
             chapter_ids.add(str(c["id"]))
         self._db.flush()
-        skipped = self._restore_refs(data, node_ids, chapter_ids)
+        skipped = self._restore_refs(data, node_ids, chapter_ids, version_remap)
         restored_plan = self._restore_plan(project_id, data.get("plan"))
 
         project.current_step = snap.from_step
@@ -292,6 +326,56 @@ class ProjectSnapshotService:
             skipped_refs=skipped,
         )
 
+    def _assert_same_lot(self, project_id: str, data: dict[str, Any]) -> None:
+        selected, names = _lot_state(self._db, project_id)
+        meta = data.get("meta") or {}
+        if isinstance(meta, dict) and "selected_lot_id" in meta:
+            snap_lot = meta.get("selected_lot_id") or None
+            if snap_lot != selected:
+
+                def _label(lot_id: str | None) -> str:
+                    return names.get(lot_id, lot_id) if lot_id else "未选标段"
+
+                raise ProjectSnapshotRestoreError(
+                    f"该快照属于「{_label(snap_lot)}」，当前为「{_label(selected)}」；"
+                    f"请先切回「{_label(snap_lot)}」再恢复"
+                )
+        elif len(names) > 1:
+            # 旧快照未记录标段：多标段项目无法确认归属，宁可拒绝也不把他标段正文带回
+            raise ProjectSnapshotRestoreError(
+                "该快照生成时未记录所属标段，多标段项目无法确认归属，不能恢复"
+            )
+
+    def _chapter_version_high_water(self, project_id: str) -> dict[str, int]:
+        """各章节已签发过的最大版本：现行行 + 全部留存快照。"""
+        high: dict[str, int] = {}
+
+        def _bump(chapter_id: Any, version: Any) -> None:
+            try:
+                v = int(version or 0)
+            except (TypeError, ValueError):
+                return
+            key = str(chapter_id)
+            high[key] = max(high.get(key, 0), v)
+
+        for cid, version in self._db.execute(
+            select(Chapter.id, Chapter.version).where(Chapter.project_id == project_id)
+        ):
+            _bump(cid, version)
+        for raw in self._db.scalars(
+            select(ProjectRevisionSnapshot.payload_json).where(
+                ProjectRevisionSnapshot.project_id == project_id
+            )
+        ):
+            try:
+                rows = (json.loads(raw or "{}") or {}).get("chapters") or []
+            except (json.JSONDecodeError, AttributeError):
+                continue
+            for c in rows:
+                if isinstance(c, dict) and c.get("id"):
+                    _bump(c["id"], c.get("version"))
+        return high
+
     def _restore_nodes(self, project_id: str, rows: list[Any]) -> set[str]:
         """父节点先插（自引用 FK）；父节点缺失的孤儿挂到根。"""
         pending = {str(r["id"]): r for r in rows if isinstance(r, dict) and r.get("id")}
@@ -315,7 +399,11 @@ class ProjectSnapshotService:
         return inserted
 
     def _restore_refs(
-        self, data: dict[str, Any], node_ids: set[str], chapter_ids: set[str]
+        self,
+        data: dict[str, Any],
+        node_ids: set[str],
+        chapter_ids: set[str],
+        version_remap: dict[str, tuple[int, int]],
     ) -> int:
         skipped = 0
 
@@ -344,6 +432,9 @@ class ProjectSnapshotService:
             if not isinstance(r, dict) or r.get("chapter_id") not in chapter_ids:
                 continue
             kwargs = _dict_to_kwargs(ChapterKnowledgeEvidence, r)
+            old_new = version_remap.get(str(r["chapter_id"]))
+            if old_new and kwargs.get("chapter_version") == old_new[0]:
+                kwargs["chapter_version"] = old_new[1]
             # SET NULL 语义：引用对象已不在则置空，证据摘录本身保留
             if not _exists(KnowledgeItem, kwargs.get("knowledge_item_id")):
                 kwargs["knowledge_item_id"] = None

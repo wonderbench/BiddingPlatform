@@ -1,4 +1,4 @@
-"""pending/强制取消时的域 finalizer：清理入队前已占位的 busy 状态。
+"""Job 终态的域 finalizer：取消时清理入队前已占位的 busy 状态，失败时同步项目状态。
 
 Worker 不会认领已 cancelled 的 Job，故必须在置 cancelled 的同一事务内清理。
 """
@@ -11,7 +11,7 @@ import logging
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.domains.jobs.enums import JobType
+from app.domains.jobs.enums import JobStatus, JobType
 from app.domains.jobs.models import Job
 
 logger = logging.getLogger(__name__)
@@ -29,11 +29,7 @@ def finalize_cancelled_job(db: Session, job: Job) -> None:
             _finalize_audit_extract(db, job)
         elif job_type == JobType.AUDIT_CONTENT_QC.value:
             _finalize_audit_qc(db, job)
-        elif job_type in (
-            JobType.PARSE_MINERU.value,
-            JobType.PARSE_MARKDOWN.value,
-            JobType.EXTRACT_STRUCTURE.value,
-        ):
+        elif job_type in _PARSE_JOB_TYPES:
             _finalize_parse(db, job)
         elif job_type == JobType.PARSE_KNOWLEDGE.value:
             _finalize_parse_knowledge(db, job)
@@ -54,53 +50,72 @@ def finalize_cancelled_job(db: Session, job: Job) -> None:
         )
 
 
-def _payload(job: Job) -> dict:
+_PARSE_JOB_TYPES = (
+    JobType.PARSE_MINERU.value,
+    JobType.PARSE_MARKDOWN.value,
+    JobType.EXTRACT_STRUCTURE.value,
+)
+
+
+def finalize_failed_job(db: Session, job: Job) -> None:
+    """终态失败时同步域侧状态；目前仅解析需把项目从「待解析」改为「失败」。不 commit。"""
     try:
-        data = json.loads(job.payload_json or "{}")
+        if (job.type or "") in _PARSE_JOB_TYPES:
+            _finalize_parse(db, job)
+    except Exception:  # noqa: BLE001
+        logger.exception("fail finalizer failed job_id=%s type=%s", job.id, job.type)
+
+
+def _loads_dict(raw: str | None) -> dict:
+    try:
+        data = json.loads(raw or "{}")
     except json.JSONDecodeError:
         return {}
     return data if isinstance(data, dict) else {}
 
 
+def _payload(job: Job) -> dict:
+    return _loads_dict(job.payload_json)
+
+
 def _finalize_gen_plan(db: Session, job: Job) -> None:
-    """镜像 plan/handlers 取消清理：恢复 prior 稿并清除 generating。"""
+    """与 Worker 失败落库同一规则：恢复 prior 稿、清除 generating；已有部分草稿则保留并发草稿版本。"""
+    from app.domains.plan.handlers import _mark_generation_failed
     from app.domains.plan.models import WritingPlan
 
     if not job.project_id:
         return
     plan = db.get(WritingPlan, job.project_id)
-    if plan is None:
+    # Worker 侧已落失败态（运行中取消）时不再重复处理，避免草稿版本被二次递增
+    if plan is None or not bool(_loads_dict(plan.meta_json).get("generating")):
         return
-    meta: dict = {}
-    try:
-        parsed = json.loads(plan.meta_json or "{}")
-        if isinstance(parsed, dict):
-            meta = parsed
-    except json.JSONDecodeError:
-        meta = {}
-    prior = meta.get("prior_content_md")
-    if isinstance(prior, str):
-        plan.content_md = prior
-    meta.pop("draft_md", None)
-    meta.pop("prior_content_md", None)
-    meta["generating"] = False
-    meta["failed"] = True
-    plan.meta_json = json.dumps(meta, ensure_ascii=False)
+    # 只清理本任务的占位：同项目另有进行中的规划任务时，generating 属于它
+    other_active = db.scalar(
+        select(Job.id).where(
+            Job.project_id == job.project_id,
+            Job.type == JobType.GEN_PLAN.value,
+            Job.id != job.id,
+            Job.status.in_([JobStatus.PENDING.value, JobStatus.RUNNING.value]),
+        )
+    )
+    if other_active:
+        return
+    _mark_generation_failed(db, job.project_id, fail_reason="cancelled", commit=False)
 
 
 def _finalize_export_docx(db: Session, job: Job) -> None:
     from app.domains.export.enums import ExportStatus
+    from app.domains.export.handlers import _parse_export_items
     from app.domains.export.models import Export
 
-    export_id = _payload(job).get("export_id")
-    if not export_id:
-        return
-    row = db.get(Export, export_id)
-    if row is None:
-        return
-    if row.status in (ExportStatus.PENDING.value, ExportStatus.RUNNING.value):
-        row.status = ExportStatus.FAILED.value
-        row.error = job.error or "用户取消"
+    # 分册任务一次创建多条 Export，须全部终态化，否则其余分册永远停在排队中
+    for item in _parse_export_items(_payload(job)):
+        row = db.get(Export, item["export_id"])
+        if row is None:
+            continue
+        if row.status in (ExportStatus.PENDING.value, ExportStatus.RUNNING.value):
+            row.status = ExportStatus.FAILED.value
+            row.error = job.error or "用户取消"
 
 
 def _finalize_audit_extract(db: Session, job: Job) -> None:
@@ -136,6 +151,17 @@ def _finalize_parse(db: Session, job: Job) -> None:
     from app.domains.projects.models import Project
 
     if not job.project_id:
+        return
+    # 另有进行中的解析任务时，项目状态归它；已成功或已手工补录的状态本就不是待解析，不会被覆盖
+    other_active = db.scalar(
+        select(Job.id).where(
+            Job.project_id == job.project_id,
+            Job.type.in_(_PARSE_JOB_TYPES),
+            Job.id != job.id,
+            Job.status.in_([JobStatus.PENDING.value, JobStatus.RUNNING.value]),
+        )
+    )
+    if other_active:
         return
     project = db.get(Project, job.project_id)
     if project is None:

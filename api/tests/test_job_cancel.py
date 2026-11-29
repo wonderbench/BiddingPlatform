@@ -234,7 +234,10 @@ def test_cancel_pending_gen_plan_clears_generating(client: TestClient) -> None:
         assert meta.get("generating") is False
         assert meta.get("failed") is True
         assert "prior_content_md" not in meta
-        assert "draft_md" not in meta
+        # 已流出的部分草稿保留为未发布草稿，并签发草稿版本供手工接续
+        assert meta.get("draft_md") == "草稿"
+        assert meta.get("unpublished_draft") is True
+        assert meta.get("draft_revision") == 1
     finally:
         session.close()
 
