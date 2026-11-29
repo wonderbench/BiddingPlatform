@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import hashlib
-import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 from uuid import uuid4
 
-from app.core.files import resolve_stored_path
+from app.core.files import replace_file, resolve_stored_path
 
 UPLOAD_CHUNK_BYTES = 1024 * 1024
 _UPLOAD_TMP_SUBDIR = ("tmp", "upload")
@@ -32,7 +31,7 @@ class StagedUpload:
         """os.replace 原子提升到 FILES_ROOT 相对路径；成功后临时文件不再存在。"""
         final_path = resolve_stored_path(files_root, rel_path)
         final_path.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(self.path, final_path)
+        replace_file(self.path, final_path)
         return final_path
 
     def discard(self) -> None:

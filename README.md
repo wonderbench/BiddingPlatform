@@ -39,6 +39,8 @@ npm run dev
 
 浏览器打开 Vite 地址（默认 `http://localhost:5173`）。开发时 `/api` 代理到 `http://127.0.0.1:8000`。
 
+Windows 本地开发请把 `FILES_ROOT` 设在较短的目录（如 `C:id-files`），路径过深会触发发布文件失败（提示「文件保存路径过长」）。
+
 健康检查：`curl -s http://127.0.0.1:8000/api/v1/health`
 
 Docker：`docker compose up --build api worker`（数据目录 `./data`）
