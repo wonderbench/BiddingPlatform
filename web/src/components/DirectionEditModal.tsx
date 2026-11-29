@@ -1,6 +1,7 @@
 import { ReloadOutlined } from '@ant-design/icons';
 import { Button, Empty, Input, Modal, Select, message } from 'antd';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { useResetKey } from '../hooks/useResetKey';
 import {
   ApiError,
   applyOutlineDirectionPreview,
@@ -53,26 +54,22 @@ type Props = {
   onApplied: (direction: OutlineDirectionPublic, outline?: OutlineTreePublic) => void;
 };
 
-export function DirectionEditModal({ open, projectId, direction, onCancel, onApplied }: Props) {
-  const [title, setTitle] = useState('');
-  const [contentMd, setContentMd] = useState('');
-  const [catalogStyle, setCatalogStyle] = useState('通用');
-  const [catalogLevel, setCatalogLevel] = useState(5);
-  const [extraRequire, setExtraRequire] = useState('');
-  const [previewJson, setPreviewJson] = useState<string | null>(null);
+export function DirectionEditModal(props: Props) {
+  const key = useResetKey(props.direction !== null, [props.direction]);
+  return <DirectionEditModalContent key={key} {...props} />;
+}
+
+function DirectionEditModalContent({ open, projectId, direction, onCancel, onApplied }: Props) {
+  // 外层以 key 在 direction 切换时重挂载，初值即重置结果
+  const [title, setTitle] = useState(direction?.title ?? '');
+  const [contentMd, setContentMd] = useState(direction?.content_md ?? '');
+  const [catalogStyle, setCatalogStyle] = useState(direction?.catalog_style?.trim() || '通用');
+  const [catalogLevel, setCatalogLevel] = useState(direction?.catalog_level ?? 5);
+  const [extraRequire, setExtraRequire] = useState(direction?.extra_require ?? '');
+  const [previewJson, setPreviewJson] = useState<string | null>(direction?.preview_json ?? null);
   const [regenLoading, setRegenLoading] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [confirmLoading, setConfirmLoading] = useState(false);
-
-  useEffect(() => {
-    if (!direction) return;
-    setTitle(direction.title);
-    setContentMd(direction.content_md);
-    setCatalogStyle(direction.catalog_style?.trim() || '通用');
-    setCatalogLevel(direction.catalog_level ?? 5);
-    setExtraRequire(direction.extra_require ?? '');
-    setPreviewJson(direction.preview_json ?? null);
-  }, [direction]);
 
   const previewItems = useMemo(() => parsePreviewJson(previewJson), [previewJson]);
 

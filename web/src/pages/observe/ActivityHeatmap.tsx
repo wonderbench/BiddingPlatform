@@ -1,6 +1,6 @@
 import { Slider } from 'antd';
 import ReactECharts from 'echarts-for-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { HeatmapMatrix } from './viewerDashboardData';
 import styles from './ViewerDashboard.module.css';
 
@@ -13,9 +13,12 @@ export function ActivityHeatmap({ matrix, loading }: Props) {
   const max = Math.max(matrix.max, 1);
   const [range, setRange] = useState<[number, number]>([0, max]);
 
-  useEffect(() => {
+  // 数据最大值变化时在渲染期重置滑块范围
+  const [prevMax, setPrevMax] = useState(max);
+  if (max !== prevMax) {
+    setPrevMax(max);
     setRange([0, max]);
-  }, [max]);
+  }
 
   const option = useMemo(() => {
     const dateLabels = matrix.dates.map((d) => d.slice(5));

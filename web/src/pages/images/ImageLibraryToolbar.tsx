@@ -24,9 +24,12 @@ export function ImageLibraryToolbar({
   const [facets, setFacets] = useState<ImageFacetsPublic>({ tags: [], categories: [] });
   const [input, setInput] = useState(filters.q);
 
-  useEffect(() => {
+  // 外部筛选值变化（如重置）时在渲染期同步输入框
+  const [prevQ, setPrevQ] = useState(filters.q);
+  if (filters.q !== prevQ) {
+    setPrevQ(filters.q);
     setInput(filters.q);
-  }, [filters.q]);
+  }
 
   useEffect(() => {
     let cancelled = false;

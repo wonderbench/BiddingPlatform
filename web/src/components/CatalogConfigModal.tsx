@@ -7,7 +7,8 @@ import {
 } from '@ant-design/icons';
 import { Modal, Segmented, Select } from 'antd';
 import type { ReactNode } from 'react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useResetKey } from '../hooks/useResetKey';
 
 /** 与后端 _CATALOG_STYLE_HINTS 码值对齐（存 meta 不带「型」） */
 const STYLE_OPTS: {
@@ -51,7 +52,37 @@ type Props = {
 /**
  * Step2→3 出门：目录风格 / 全局层级 / 分章深度（对齐小晓配置思路，无 VIP）。
  */
-export function CatalogConfigModal({
+export function CatalogConfigModal(props: Props) {
+  const key = useResetKey(props.open, [
+    props.initialStyle,
+    props.initialLevel,
+    props.initialDepths,
+    props.chapters,
+  ]);
+  return <CatalogConfigModalContent key={key} {...props} />;
+}
+
+function buildInitialDepths(
+  chapters: string[],
+  initialDepths: Record<string, number> | null | undefined,
+  globalLevel: number,
+) {
+  const depths: Record<string, number> = {};
+  const overrides = new Set<string>();
+  chapters.forEach((_, idx) => {
+    const key = String(idx);
+    const saved = initialDepths?.[key];
+    if (typeof saved === 'number' && saved >= 3 && saved <= 7) {
+      depths[key] = saved;
+      if (saved !== globalLevel) overrides.add(key);
+    } else {
+      depths[key] = globalLevel;
+    }
+  });
+  return { depths, overrides };
+}
+
+function CatalogConfigModalContent({
   open,
   confirmLoading,
   chapters,
@@ -61,32 +92,14 @@ export function CatalogConfigModal({
   onCancel,
   onOk,
 }: Props) {
-  const [style, setStyle] = useState(initialStyle);
-  const [level, setLevel] = useState(initialLevel);
-  const [depths, setDepths] = useState<Record<string, number>>({});
+  // 外层以 key 在打开/入参变化时重挂载，初值即重置结果
+  const globalLevel = initialLevel >= 3 && initialLevel <= 7 ? initialLevel : 3;
+  const [initial] = useState(() => buildInitialDepths(chapters, initialDepths, globalLevel));
+  const [style, setStyle] = useState(initialStyle || '通用');
+  const [level, setLevel] = useState(globalLevel);
+  const [depths, setDepths] = useState<Record<string, number>>(initial.depths);
   /** 用户手改过的章序，改全局层级时不再覆盖 */
-  const [overrides, setOverrides] = useState<Set<string>>(() => new Set());
-
-  useEffect(() => {
-    if (!open) return;
-    setStyle(initialStyle || '通用');
-    const globalLevel = initialLevel >= 3 && initialLevel <= 7 ? initialLevel : 3;
-    setLevel(globalLevel);
-    const next: Record<string, number> = {};
-    const nextOverrides = new Set<string>();
-    chapters.forEach((_, idx) => {
-      const key = String(idx);
-      const saved = initialDepths?.[key];
-      if (typeof saved === 'number' && saved >= 3 && saved <= 7) {
-        next[key] = saved;
-        if (saved !== globalLevel) nextOverrides.add(key);
-      } else {
-        next[key] = globalLevel;
-      }
-    });
-    setDepths(next);
-    setOverrides(nextOverrides);
-  }, [open, initialStyle, initialLevel, initialDepths, chapters]);
+  const [overrides, setOverrides] = useState<Set<string>>(initial.overrides);
 
   const onGlobalLevel = (value: string | number) => {
     const n = Number(value);

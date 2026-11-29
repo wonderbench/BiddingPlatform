@@ -73,11 +73,12 @@ export function usePlanData(id: string) {
   const generatingRef = useRef(false);
   const activeJobIdRef = useRef<string | null>(null);
 
+  // 非生成态预览与正文同步：渲染期镜像；生成态才节流
+  if (!generating && previewContent !== content) {
+    setPreviewContent(content);
+  }
   useEffect(() => {
-    if (!generating) {
-      setPreviewContent(content);
-      return;
-    }
+    if (!generating) return;
     const t = window.setTimeout(() => setPreviewContent(content), 280);
     return () => window.clearTimeout(t);
   }, [content, generating]);
@@ -274,11 +275,20 @@ export function usePlanData(id: string) {
   };
 
   // 进页：加载；仅明确无规划（404）时自动开流一次；加载失败绝不自动付费
+  // 换项目或手动重试时先清空正文（渲染期复位，避免 effect 内同步 setState）
+  const loadKey = `${id}|${retryNonce}`;
+  const [prevLoadKey, setPrevLoadKey] = useState(loadKey);
+  if (loadKey !== prevLoadKey) {
+    setPrevLoadKey(loadKey);
+    if (id) {
+      setContent('');
+      setSavedContent('');
+      setEmpty(true);
+    }
+  }
+
   useEffect(() => {
     if (!id) return;
-    setContent('');
-    setSavedContent('');
-    setEmpty(true);
     autoStartedRef.current = false;
     let cancelled = false;
     void (async () => {

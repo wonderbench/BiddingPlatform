@@ -1,6 +1,27 @@
-import type { Components } from 'react-markdown';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+
+type HastNode = {
+  type: string;
+  tagName?: string;
+  properties?: Record<string, unknown>;
+  children?: HastNode[];
+};
+
+/** 按文档顺序给 h1–h3 写入 plan-outline-N（纯函数改树，不在渲染期累加外部变量）。 */
+function rehypeOutlineIds() {
+  return (tree: HastNode) => {
+    let idx = 0;
+    const walk = (node: HastNode) => {
+      if (node.type === 'element' && (node.tagName === 'h1' || node.tagName === 'h2' || node.tagName === 'h3')) {
+        node.properties = { ...node.properties, id: `plan-outline-${idx}` };
+        idx += 1;
+      }
+      node.children?.forEach(walk);
+    };
+    walk(tree);
+  };
+}
 
 type Props = {
   content: string;
@@ -21,25 +42,9 @@ export function PlanMarkdownPreview({ content, emptyHint }: Props) {
     );
   }
 
-  let headingIdx = 0;
-  const heading =
-    (Tag: 'h1' | 'h2' | 'h3'): NonNullable<Components['h1']> =>
-    ({ children }) => {
-      const id = `plan-outline-${headingIdx}`;
-      headingIdx += 1;
-      return <Tag id={id}>{children}</Tag>;
-    };
-
   return (
     <div className="plan-md-preview">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          h1: heading('h1'),
-          h2: heading('h2'),
-          h3: heading('h3'),
-        }}
-      >
+      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeOutlineIds]}>
         {content}
       </ReactMarkdown>
     </div>

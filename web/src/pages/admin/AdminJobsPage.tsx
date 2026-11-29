@@ -30,8 +30,15 @@ export function AdminJobsPanel() {
   const [status, setStatus] = useState('');
   const [heartbeat, setHeartbeat] = useState<string>('—');
 
-  const load = useCallback(async () => {
+  // 翻页/筛选变化时在渲染期切回加载态，避免在 effect 里同步 setState
+  const queryKey = `${page}|${status}`;
+  const [prevQueryKey, setPrevQueryKey] = useState(queryKey);
+  if (queryKey !== prevQueryKey) {
+    setPrevQueryKey(queryKey);
     setLoading(true);
+  }
+
+  const load = useCallback(async () => {
     try {
       const data = await listAdminJobs({
         status: status || undefined,
@@ -49,8 +56,14 @@ export function AdminJobsPanel() {
     }
   }, [page, status]);
 
+  const reload = useCallback(() => {
+    setLoading(true);
+    return load();
+  }, [load]);
+
   useEffect(() => {
-    void load();
+    // 经微任务调度，保证 setState 发生在异步回调而非 effect 同步段
+    void Promise.resolve().then(load);
   }, [load]);
 
   return (
@@ -66,7 +79,7 @@ export function AdminJobsPanel() {
               setStatus(v);
             }}
           />
-          <Button onClick={() => void load()}>刷新</Button>
+          <Button onClick={() => void reload()}>刷新</Button>
         </Space>
         <Typography.Text type="secondary">Worker 心跳：{heartbeat}</Typography.Text>
       </div>
@@ -124,7 +137,7 @@ export function AdminJobsPanel() {
                           try {
                             await cancelAdminJob(row.id);
                             message.success('已请求取消');
-                            await load();
+                            await reload();
                           } catch (err) {
                             message.error(err instanceof ApiError ? err.message : '取消失败');
                           }
@@ -142,7 +155,7 @@ export function AdminJobsPanel() {
                           try {
                             await retryAdminJob(row.id);
                             message.success('已重新入队');
-                            await load();
+                            await reload();
                           } catch (err) {
                             message.error(err instanceof ApiError ? err.message : '重试失败');
                           }

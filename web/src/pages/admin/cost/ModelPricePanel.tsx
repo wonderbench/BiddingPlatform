@@ -23,9 +23,8 @@ export function ModelPricePanel({ isAdmin, onChanged }: Props) {
   const [outPrice, setOutPrice] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  // 首次挂载时 loading/error 初值已是加载态，effect 内无需再同步置位
+  const fetchRows = useCallback(async () => {
     try {
       setRows(await listModelPrices());
     } catch (err) {
@@ -35,9 +34,16 @@ export function ModelPricePanel({ isAdmin, onChanged }: Props) {
     }
   }, []);
 
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    await fetchRows();
+  }, [fetchRows]);
+
   useEffect(() => {
-    void load();
-  }, [load]);
+    // 经微任务调度，保证 setState 发生在异步回调而非 effect 同步段
+    void Promise.resolve().then(fetchRows);
+  }, [fetchRows]);
 
   const afterChange = (next: ModelPriceItem[]) => {
     setRows(next);

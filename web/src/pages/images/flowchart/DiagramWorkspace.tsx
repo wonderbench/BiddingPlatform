@@ -70,8 +70,8 @@ export function DiagramWorkspace({ onDirtyChange }: { onDirtyChange?: (dirty: bo
   const readOnly = user?.role === 'viewer';
   const dirty = detail !== null && source !== savedSource;
 
-  const refreshList = useCallback(async (targetPage = 1) => {
-    setListing(true);
+  // 首次挂载时 listing 初值即 true，effect 直接用 fetchList，避免同步 setState
+  const fetchList = useCallback(async (targetPage = 1) => {
     try {
       const data = await listDiagrams(50, (targetPage - 1) * 50);
       const items = data.items ?? [];
@@ -86,6 +86,11 @@ export function DiagramWorkspace({ onDirtyChange }: { onDirtyChange?: (dirty: bo
       setListing(false);
     }
   }, []);
+
+  const refreshList = useCallback(async (targetPage = 1) => {
+    setListing(true);
+    return fetchList(targetPage);
+  }, [fetchList]);
 
   const loadProject = useCallback(async (projectId: string) => {
     setLoading(true);
@@ -113,7 +118,8 @@ export function DiagramWorkspace({ onDirtyChange }: { onDirtyChange?: (dirty: bo
   }, []);
 
   useEffect(() => {
-    void refreshList(1).then(async (items) => {
+    // 经微任务调度，保证 setState 发生在异步回调而非 effect 同步段
+    void Promise.resolve(1).then(fetchList).then(async (items) => {
       try {
         setGalleries(await listGalleries());
       } catch (err) {
@@ -137,7 +143,7 @@ export function DiagramWorkspace({ onDirtyChange }: { onDirtyChange?: (dirty: bo
         }, { replace: true });
       }
     });
-  }, [loadProject, message, refreshList, setParams]);
+  }, [loadProject, message, fetchList, setParams]);
 
   useEffect(() => {
     onDirtyChange?.(dirty);

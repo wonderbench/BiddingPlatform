@@ -38,7 +38,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    setStatus('loading');
+    // status 初值即 'loading'，挂载时无需再置位
+    // oxlint-disable-next-line react/set-state-in-effect -- 会话引导需在挂载时拉取 /me 并回写状态，属外部系统同步
     void refreshMe().finally(() => {
       if (cancelled) return;
     });

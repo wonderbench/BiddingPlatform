@@ -20,9 +20,15 @@ export function CostPanel() {
   const [report, setReport] = useState<CostReportData | null>(null);
   const [active, setActive] = useState<ProjectCostItem | null>(null);
 
-  const load = useCallback(async () => {
+  // 区间变化时在渲染期切回加载态，避免在 effect 里同步 setState
+  const [prevRange, setPrevRange] = useState(range);
+  if (range !== prevRange) {
+    setPrevRange(range);
     setLoading(true);
     setError(null);
+  }
+
+  const fetchReport = useCallback(async () => {
     try {
       setReport(
         await fetchCostReport({
@@ -37,9 +43,16 @@ export function CostPanel() {
     }
   }, [range]);
 
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    await fetchReport();
+  }, [fetchReport]);
+
   useEffect(() => {
-    void load();
-  }, [load]);
+    // 经微任务调度，保证 setState 发生在异步回调而非 effect 同步段
+    void Promise.resolve().then(fetchReport);
+  }, [fetchReport]);
 
   const base = report?.baseline;
 

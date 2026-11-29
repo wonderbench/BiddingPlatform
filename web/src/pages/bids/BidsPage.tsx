@@ -70,8 +70,8 @@ export function BidsPage() {
   const [stage, setStage] = useState<BidStage | '全部'>('全部');
   const [range, setRange] = useState<[dayjs.Dayjs, dayjs.Dayjs] | null>(null);
 
+  // 仅挂载时调用一次，loading 初值已为 true，无需在 effect 内同步置位
   const load = async () => {
-    setLoading(true);
     try {
       const items = await listProjects();
       setList(items.map(toBidProject));
@@ -84,7 +84,8 @@ export function BidsPage() {
   };
 
   useEffect(() => {
-    void load();
+    // 经微任务调度，保证 setState 发生在异步回调而非 effect 同步段
+    void Promise.resolve().then(load);
   }, []);
 
   const filtered = useMemo(() => {

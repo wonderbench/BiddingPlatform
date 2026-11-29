@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { BoqItem, LotOption } from '../../../api/client';
 import { useAppSider } from '../../../contexts/useAppSider';
 import { formatScoreItemsText, parseScoreTextToItems, type ScoreItem } from '../../../utils/scoreItems';
@@ -61,13 +61,16 @@ export function useEntryDraft(routeId: string | undefined) {
   const [manualDirty, setManualDirty] = useState(false);
 
   // 已有项目：同步 routeId；新建页不自动 POST，避免 StrictMode/误入产生孤儿项目
-  useEffect(() => {
+  // 渲染期随 routeId 变化同步，避免 effect 内同步 setState
+  const [prevRouteId, setPrevRouteId] = useState(routeId);
+  if (routeId !== prevRouteId) {
+    setPrevRouteId(routeId);
     if (routeId) {
       setProjectId(routeId);
       setCreateReady(true);
       setCreating(false);
     }
-  }, [routeId]);
+  }
 
   const [basis, setBasis] = useState<BasisMode>(basisModes[0]);
   const [overview, setOverview] = useState('');

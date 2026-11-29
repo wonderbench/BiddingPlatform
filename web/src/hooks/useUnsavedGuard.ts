@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { App } from 'antd';
 import { useBlocker } from 'react-router-dom';
 import { shouldBlockNavigation } from '../utils/unsavedGuard';
@@ -10,8 +10,11 @@ import { shouldBlockNavigation } from '../utils/unsavedGuard';
 export function useUnsavedGuard(dirty: boolean, opts?: { message?: string }) {
   const { modal } = App.useApp();
   const dirtyRef = useRef(dirty);
-  // 渲染时同步更新：页面"保存→立即 navigate"时 blocker 读到的是最新值，避免误拦
-  dirtyRef.current = dirty;
+  // 提交阶段（layout effect）同步更新：先于浏览器绘制与后续 navigate，
+  // 页面"保存→立即 navigate"时 blocker 读到的是最新值，避免误拦
+  useLayoutEffect(() => {
+    dirtyRef.current = dirty;
+  }, [dirty]);
   const confirmingRef = useRef(false);
   const content = opts?.message ?? '离开后，当前页面未保存的内容将丢失。';
 

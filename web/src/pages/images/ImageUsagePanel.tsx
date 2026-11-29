@@ -10,10 +10,16 @@ export function ImageUsagePanel({ imageId }: { imageId: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
+  // 切换图片时在渲染期回到加载态，避免在 effect 里同步 setState
+  const [prevImageId, setPrevImageId] = useState(imageId);
+  if (imageId !== prevImageId) {
+    setPrevImageId(imageId);
     setLoading(true);
     setError(null);
+  }
+
+  useEffect(() => {
+    let cancelled = false;
     void listImageUsage(imageId)
       .then((res) => {
         if (!cancelled) setItems(res.items);

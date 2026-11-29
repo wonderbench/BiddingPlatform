@@ -70,8 +70,7 @@ export function KnowledgePage() {
     return p;
   }, [scope, category, status, query]);
 
-  const loadFacets = useCallback(async () => {
-    setFacetsLoading(true);
+  const fetchFacets = useCallback(async () => {
     try {
       const data = await getKnowledgeFacets();
       setFacets(data);
@@ -89,9 +88,20 @@ export function KnowledgePage() {
     }
   }, [message, searchParams]);
 
-  const reload = useCallback(
+  // URL 参数变化会重新触发分类统计请求，此时在渲染期同步回到加载态
+  const [prevSearchParams, setPrevSearchParams] = useState(searchParams);
+  if (searchParams !== prevSearchParams) {
+    setPrevSearchParams(searchParams);
+    setFacetsLoading(true);
+  }
+
+  const loadFacets = useCallback(async () => {
+    setFacetsLoading(true);
+    await fetchFacets();
+  }, [fetchFacets]);
+
+  const fetchList = useCallback(
     async (quiet = false) => {
-      if (!quiet) setLoading(true);
       try {
         const items = await listKnowledge(listParams);
         setList(items);
@@ -106,13 +116,29 @@ export function KnowledgePage() {
     [listParams, message],
   );
 
-  useEffect(() => {
-    void loadFacets();
-  }, [loadFacets]);
+  // 筛选条件变化会重新触发列表请求，此时在渲染期同步回到加载态
+  const [prevListParams, setPrevListParams] = useState(listParams);
+  if (listParams !== prevListParams) {
+    setPrevListParams(listParams);
+    setLoading(true);
+  }
+
+  const reload = useCallback(
+    async (quiet = false) => {
+      if (!quiet) setLoading(true);
+      await fetchList(quiet);
+    },
+    [fetchList],
+  );
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    // 经微任务调度，保证 setState 发生在异步回调而非 effect 同步段
+    void Promise.resolve().then(fetchFacets);
+  }, [fetchFacets]);
+
+  useEffect(() => {
+    void Promise.resolve().then(() => fetchList());
+  }, [fetchList]);
 
   // URL 同步 scope / category / q（保留 preview 等其它参数）
   useEffect(() => {
@@ -204,6 +230,7 @@ export function KnowledgePage() {
       return;
     }
     previewFromQueryRef.current = previewId;
+    // oxlint-disable-next-line react/set-state-in-effect -- URL 的 preview 参数需在列表加载后同步为抽屉状态，属外部状态同步
     void openPreview(row);
   }, [searchParams, list, loading, message, setSearchParams, openPreview, query, category, status]);
 

@@ -5,7 +5,8 @@ import {
   ReloadOutlined,
 } from '@ant-design/icons';
 import { Button, Collapse, Input, Modal, Tooltip, message } from 'antd';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useResetKey } from '../hooks/useResetKey';
 import {
   ApiError,
   deleteOutlineDirection,
@@ -47,7 +48,12 @@ type Props = {
   onSaved: (items: OutlineDirectionPublic[], regeneratedOutline?: boolean) => void;
 };
 
-export function DirectionsBatchEditModal({
+export function DirectionsBatchEditModal(props: Props) {
+  const key = useResetKey(props.open, [props.directions]);
+  return <DirectionsBatchEditModalContent key={key} {...props} />;
+}
+
+function DirectionsBatchEditModalContent({
   open,
   projectId,
   directions,
@@ -56,21 +62,14 @@ export function DirectionsBatchEditModal({
   onChanged,
   onSaved,
 }: Props) {
-  const [rows, setRows] = useState<DraftRow[]>([]);
-  const [initialIds, setInitialIds] = useState<string[]>([]);
-  const [activeKeys, setActiveKeys] = useState<string[]>([]);
+  // 外层以 key 在打开/directions 变化时重挂载，初值即重置结果
+  const [rows, setRows] = useState<DraftRow[]>(() => toDrafts(directions));
+  const [initialIds, setInitialIds] = useState<string[]>(() => directions.map((d) => d.id));
+  const [activeKeys, setActiveKeys] = useState<string[]>(() =>
+    directions[0] ? [directions[0].id] : [],
+  );
   const [busy, setBusy] = useState(false);
   const [regenAllLoading, setRegenAllLoading] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    const drafts = toDrafts(directions);
-    setRows(drafts);
-    setInitialIds(directions.map((d) => d.id));
-    setActiveKeys(drafts[0] ? [drafts[0].id] : []);
-    setBusy(false);
-    setRegenAllLoading(false);
-  }, [open, directions]);
 
   const patchRow = (id: string, patch: Partial<DraftRow>) => {
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));

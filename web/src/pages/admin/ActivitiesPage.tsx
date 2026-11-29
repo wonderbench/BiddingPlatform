@@ -16,8 +16,15 @@ export function ActivitiesPanel() {
   const [actionFilter, setActionFilter] = useState('');
   const pageSize = 20;
 
-  const load = useCallback(async () => {
+  // 翻页/筛选变化时在渲染期切回加载态，避免在 effect 里同步 setState
+  const queryKey = `${page}|${actionFilter}`;
+  const [prevQueryKey, setPrevQueryKey] = useState(queryKey);
+  if (queryKey !== prevQueryKey) {
+    setPrevQueryKey(queryKey);
     setLoading(true);
+  }
+
+  const load = useCallback(async () => {
     try {
       const data = await fetchAdminActivities({
         page,
@@ -34,7 +41,8 @@ export function ActivitiesPanel() {
   }, [actionFilter, page]);
 
   useEffect(() => {
-    void load();
+    // 经微任务调度，保证 setState 发生在异步回调而非 effect 同步段
+    void Promise.resolve().then(load);
   }, [load]);
 
   return (

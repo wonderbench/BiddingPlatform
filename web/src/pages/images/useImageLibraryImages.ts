@@ -14,26 +14,31 @@ export function useImageLibraryImages(galleryId: string | null) {
   const [pageSize, setPageSize] = useState(20);
   const [items, setItems] = useState<GalleryImage[]>([]);
   const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
+  // 最近一次完成（成功或失败）的请求键；与当前请求键不等即视为加载中
+  const [settledKey, setSettledKey] = useState<string | null>(null);
   const seq = useRef(0);
 
-  useEffect(() => {
-    if (!galleryId) {
-      setItems([]);
-      setTotal(0);
-      setError(null);
-      return;
-    }
-    const current = ++seq.current;
-    setLoading(true);
+  const requestKey = galleryId ? `${galleryId}|${JSON.stringify(filters)}|${page}|${pageSize}|${version}` : null;
+  const loading = requestKey !== null && settledKey !== requestKey;
+
+  // 无图库时在渲染期清空上次结果
+  if (!galleryId && (items.length > 0 || total > 0 || error !== null)) {
+    setItems([]);
+    setTotal(0);
     setError(null);
+  }
+
+  useEffect(() => {
+    if (!galleryId || !requestKey) return;
+    const current = ++seq.current;
     void queryGalleryImages(buildImageQuery(galleryId, filters, page, pageSize))
       .then((res) => {
         if (current !== seq.current) return;
         setItems(res.items.map(mapImage));
         setTotal(res.total);
+        setError(null);
       })
       .catch((err: unknown) => {
         if (current !== seq.current) return;
@@ -42,9 +47,9 @@ export function useImageLibraryImages(galleryId: string | null) {
         setError(err instanceof ApiError ? err.message : '加载图片失败');
       })
       .finally(() => {
-        if (current === seq.current) setLoading(false);
+        if (current === seq.current) setSettledKey(requestKey);
       });
-  }, [galleryId, filters, page, pageSize, version]);
+  }, [galleryId, filters, page, pageSize, version, requestKey]);
 
   const setFilters = useCallback((patch: Partial<ImageFilters>) => {
     setFiltersState((prev) => ({ ...prev, ...patch }));
@@ -63,5 +68,5 @@ export function useImageLibraryImages(galleryId: string | null) {
     setPageSize(nextSize);
   }, []);
 
-  return { filters, setFilters, reset, page, pageSize, changePage, items, total, loading, error, reload };
+  return { filters, setFilters, reset, page, pageSize, changePage, items, total, loading, error: loading ? null : error, reload };
 }
