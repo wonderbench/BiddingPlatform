@@ -5,13 +5,24 @@
 #   bash scripts/backup.sh                 # local：备份宿主机 ./data（裸跑或 docker-compose.yml）
 #   bash scripts/backup.sh --compose       # 生产：经 docker-compose.prod.yml 的 api 容器备份命名卷 /data
 #     [--compose-file FILE] [--env-file .env.prod] [--service api] [--backup-dir DIR]
+#     [--keep N]                         # 成功后仅保留最新 N 份数字时间戳备份；默认全部保留
 #
 # 产物：<backup-dir>/<stamp>/{bid.db, files.tgz?, MANIFEST.txt}，默认 backup-dir=./data/backups
 set -euo pipefail
 # shellcheck source=scripts/_backup_common.sh
 source "$(dirname "$0")/_backup_common.sh"
 bp_parse_common_args "$@"
-[[ ${#BP_ARGS[@]} -eq 0 ]] || bp_die "未知参数: ${BP_ARGS[*]}"
+KEEP=""
+set -- "${BP_ARGS[@]+"${BP_ARGS[@]}"}"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --keep)
+      [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || bp_die "--keep 需要正整数"
+      KEEP="$2"; shift ;;
+    *) bp_die "未知参数: $*" ;;
+  esac
+  shift
+done
 bp_find_python
 
 STAMP="$(date +%Y%m%d%H%M%S)"
@@ -121,3 +132,14 @@ sha256_of() {
 } >"${DEST}/MANIFEST.txt"
 
 echo "backup ok -> ${DEST} (alembic=${ALEMBIC_VERSION}, files=${FILES_COUNT})"
+
+# 保留策略：仅在本次备份成功后清理；只认 14 位数字时间戳目录，_drill_* 与其他目录一概不动
+if [[ -n "${KEEP}" ]]; then
+  idx=0
+  while IFS= read -r name; do
+    idx=$((idx + 1))
+    [[ ${idx} -gt ${KEEP} && "${name}" != "${STAMP}" ]] || continue
+    rm -rf "${BP_BACKUP_DIR:?}/${name}"
+    echo "pruned old backup ${name}"
+  done < <(ls -1 "${BP_BACKUP_DIR}" | grep -E '^[0-9]{14}$' | sort -r)
+fi
