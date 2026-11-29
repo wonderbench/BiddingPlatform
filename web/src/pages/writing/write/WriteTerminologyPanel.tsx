@@ -17,33 +17,45 @@ export function WriteTerminologyPanel({ projectId, currentChapterId }: WriteTerm
   const { message } = App.useApp();
   const [open, setOpen] = useState(false);
   const [scope, setScope] = useState<'project' | 'chapter'>('project');
-  const [loading, setLoading] = useState(false);
+  // 已完成检查的请求键；与当前键不一致即视为加载中（派生，避免在 effect 内同步 setState）
+  const [settledKey, setSettledKey] = useState<string | null>(null);
   const [result, setResult] = useState<TerminologyCheckPublic | null>(null);
 
-  const run = async () => {
-    if (!projectId) return;
-    setLoading(true);
-    try {
-      setResult(await checkChapterTerminology(projectId, scope === 'chapter' && currentChapterId ? { chapter_id: currentChapterId } : undefined));
-    } catch (error) {
-      message.error(error instanceof ApiError ? error.message : '术语检查失败');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const requestKey = `${scope}|${currentChapterId ?? ''}`;
+  const loading = open && !!projectId && settledKey !== requestKey;
 
   useEffect(() => {
-    if (open) void run();
-  // 仅在打开、切换范围或切换当前章后重新检查。
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, scope, currentChapterId]);
+    if (!open || !projectId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const data = await checkChapterTerminology(
+          projectId,
+          scope === 'chapter' && currentChapterId ? { chapter_id: currentChapterId } : undefined,
+        );
+        if (!cancelled) setResult(data);
+      } catch (error) {
+        if (!cancelled) message.error(error instanceof ApiError ? error.message : '术语检查失败');
+      } finally {
+        if (!cancelled) setSettledKey(requestKey);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, projectId, scope, currentChapterId, requestKey, message]);
+
+  const closeModal = () => {
+    setOpen(false);
+    setSettledKey(null);
+  };
 
   return (
     <>
       <Button size="small" icon={<SearchOutlined />} onClick={() => setOpen(true)}>
         术语检查
       </Button>
-      <Modal title="术语检查" open={open} onCancel={() => setOpen(false)} footer={null} width={720}>
+      <Modal title="术语检查" open={open} onCancel={closeModal} footer={null} width={720}>
         <Radio.Group
           value={scope}
           onChange={(event) => setScope(event.target.value)}

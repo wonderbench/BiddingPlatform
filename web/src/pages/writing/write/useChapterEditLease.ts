@@ -16,12 +16,12 @@ export function useChapterEditLease(
   chapterId: string | undefined,
 ): ChapterEditingBy | null {
   const [other, setOther] = useState<ChapterEditingBy | null>(null);
+  const active = open && !!projectId && !!chapterId;
+  // 未持有租约时在渲染期清掉旧提示（避免在 effect 内同步 setState）
+  if (!active && other !== null) setOther(null);
 
   useEffect(() => {
-    if (!open || !projectId || !chapterId) {
-      setOther(null);
-      return;
-    }
+    if (!open || !projectId || !chapterId) return;
     let cancelled = false;
     const beat = () => {
       acquireChapterEditLease(projectId, chapterId)

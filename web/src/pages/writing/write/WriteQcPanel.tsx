@@ -1,6 +1,6 @@
 import { SafetyCertificateOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Drawer, Empty, Radio, Spin, Tag, Typography } from 'antd';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ApiError,
   runChapterQc,
@@ -30,43 +30,53 @@ export function WriteQcPanel({ projectId, currentChapterId, onOpenChapter }: Wri
   const { message } = App.useApp();
   const [open, setOpen] = useState(false);
   const [scope, setScope] = useState<Scope>('project');
-  const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<ProjectQcPublic | null>(null);
+  // 「重新质检」递增；已完成请求键与当前键不一致即视为加载中（派生，避免在 effect 内同步 setState）
+  const [rerunNonce, setRerunNonce] = useState(0);
+  const [settledKey, setSettledKey] = useState<string | null>(null);
+
+  const requestKey = `${scope}|${currentChapterId ?? ''}|${rerunNonce}`;
+  const loading = open && !!projectId && settledKey !== requestKey;
 
   const openWith = (next: Scope) => {
     setScope(next);
+    setSettledKey(null);
     setOpen(true);
   };
 
-  const run = useCallback(async () => {
-    if (!projectId) return;
-    setLoading(true);
-    try {
-      if (scope === 'chapter' && currentChapterId) {
-        const one = await runChapterQc(projectId, currentChapterId);
-        const count = (sev: string) => one.findings?.filter((f) => f.severity === sev).length ?? 0;
-        setResult({
-          chapter_count: 1,
-          total_findings: one.finding_count,
-          error_count: count('error'),
-          warning_count: count('warning'),
-          info_count: count('info'),
-          chapters: [one],
-        });
-      } else {
-        setResult(await runProjectQc(projectId));
-      }
-    } catch (error) {
-      setResult(null);
-      message.error(error instanceof ApiError ? error.message : '质检失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [currentChapterId, message, projectId, scope]);
-
   useEffect(() => {
-    if (open) void run();
-  }, [open, run]);
+    if (!open || !projectId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        let report: ProjectQcPublic;
+        if (scope === 'chapter' && currentChapterId) {
+          const one = await runChapterQc(projectId, currentChapterId);
+          const count = (sev: string) => one.findings?.filter((f) => f.severity === sev).length ?? 0;
+          report = {
+            chapter_count: 1,
+            total_findings: one.finding_count,
+            error_count: count('error'),
+            warning_count: count('warning'),
+            info_count: count('info'),
+            chapters: [one],
+          };
+        } else {
+          report = await runProjectQc(projectId);
+        }
+        if (!cancelled) setResult(report);
+      } catch (error) {
+        if (cancelled) return;
+        setResult(null);
+        message.error(error instanceof ApiError ? error.message : '质检失败');
+      } finally {
+        if (!cancelled) setSettledKey(requestKey);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, projectId, scope, currentChapterId, requestKey, message]);
 
   const groups = useMemo(() => groupQcByChapter(result?.chapters ?? []), [result]);
 
@@ -89,7 +99,7 @@ export function WriteQcPanel({ projectId, currentChapterId, onOpenChapter }: Wri
         onClose={() => setOpen(false)}
         width={480}
         extra={
-          <Button size="small" loading={loading} onClick={() => void run()}>
+          <Button size="small" loading={loading} onClick={() => setRerunNonce((n) => n + 1)}>
             重新质检
           </Button>
         }
