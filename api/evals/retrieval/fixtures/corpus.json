@@ -1,0 +1,141 @@
+{
+  "version": 1,
+  "note": "冻结脱敏合成样本；新增样本只追加，不得为通过阈值改动已有标注。",
+  "users": ["alice", "bob", "carol"],
+  "items": [
+    {"key": "a_road_safety", "owner": "alice", "file": "a_road_safety.md", "upload_name": "道路施工安全管理方案.md"},
+    {"key": "a_long_construction", "owner": "alice", "file": "a_long_construction.txt", "upload_name": "道路工程施工技术交底.txt", "tags": ["long_doc"]},
+    {"key": "a_untitled_note", "owner": "alice", "file": "a_untitled_note.md", "upload_name": "现场笔记.md", "tags": ["untitled"]},
+    {"key": "a_quality", "owner": "alice", "file": "a_quality.docx.txt", "upload_name": "质量保证措施.docx", "format": "docx"},
+    {"key": "a_dup_org_1", "owner": "alice", "file": "a_dup_org_1.md", "upload_name": "施工组织设计参考.md", "tags": ["same_title"]},
+    {"key": "a_dup_org_2", "owner": "alice", "file": "a_dup_org_2.md", "upload_name": "施工组织设计参考.md", "tags": ["same_title"]},
+    {"key": "a_bridge_note", "owner": "alice", "file": "a_bridge_note.md", "upload_name": "桥梁检测技术要点.md"},
+    {"key": "a_maintenance", "owner": "alice", "file": "a_maintenance.md", "upload_name": "道路养护作业指南.md"},
+    {"key": "a_processing", "owner": "alice", "file": "a_processing.md", "upload_name": "管线保护专项补充.md", "final_state": "processing"},
+    {"key": "a_stale", "owner": "alice", "file": "a_stale.md", "upload_name": "古树名木保护专项.md", "final_state": "failed"},
+    {"key": "a_deleted", "owner": "alice", "file": "a_deleted.md", "upload_name": "冬季施工专项.md", "final_state": "deleted"},
+    {"key": "b_welding", "owner": "bob", "file": "b_welding.md", "upload_name": "钢结构焊接工艺.md"},
+    {"key": "b_supervision", "owner": "bob", "file": "b_supervision.md", "upload_name": "监理规划编制要点.md"},
+    {"key": "b_dup_org", "owner": "bob", "file": "b_dup_org.md", "upload_name": "施工组织设计参考.md", "tags": ["same_title"]},
+    {"key": "c_water", "owner": "carol", "file": "c_water.md", "upload_name": "水利工程施工技术.md"},
+    {"key": "c_hydro", "owner": "carol", "file": "c_hydro.docx.txt", "upload_name": "水闸闸门安装与启闭机调试.docx", "format": "docx", "tags": ["untitled"]},
+    {"key": "sys_general_std", "owner": null, "file": "sys_general_std.md", "system": true},
+    {"key": "sys_pending", "owner": null, "file": "sys_pending.md", "system": true, "final_state": "processing"}
+  ],
+  "projects": [
+    {
+      "key": "p_road", "owner": "alice", "title": "某市政道路改造工程", "mode": "auto", "selected": [],
+      "nodes": [
+        {"key": "n1", "title": "交通组织与围挡导改方案", "score": "- 施工期交通组织合理，围挡与导行措施到位（4分）"},
+        {"key": "n2", "title": "应急预案与事故上报流程", "score": "- 应急响应及时，上报机制明确（3分）"},
+        {"key": "n3", "title": "沥青混合料摊铺及碾压温度控制", "score": "- 摊铺碾压工艺参数明确（5分）"},
+        {"key": "n4", "title": "深基坑支护变形监测与报警值", "score": "- 监测方案完整，报警值合理（4分）"},
+        {"key": "n5", "title": "夜间施工噪声控制措施", "score": "- 夜间施工扰民控制措施有效（3分）"},
+        {"key": "n6", "title": "地下管线迁改与保护措施", "score": "- 既有管线保护措施可行（4分）"},
+        {"key": "n7", "title": "质量检验评定依据 JTG F80/1-2017", "score": "- 质量检验依据规范明确（3分）"},
+        {"key": "n8", "title": "混凝土结构保护层厚度验收 GB 50204-2015", "score": "- 钢筋保护层控制措施（3分）"},
+        {"key": "n9", "title": "安全文明施工标准化管理", "score": "- 文明施工现场布置规范（3分）"},
+        {"key": "n10", "title": "古树名木保护措施", "score": "- 环境保护措施完善（2分）"},
+        {"key": "n11", "title": "冬季混凝土防冻施工措施", "score": "- 冬季施工质量保证（2分）"},
+        {"key": "n12", "title": "盾构接收井周边管线沉降控制", "score": "- 周边环境沉降控制（3分）"},
+        {"key": "n13", "title": "钢结构厚板焊接预热温度", "score": "- 焊接工艺控制（3分）"},
+        {"key": "n14", "title": "监理旁站记录填写要求", "score": "- 配合监理工作措施（2分）"},
+        {"key": "n15", "title": "隧道初期支护喷射混凝土回弹率", "score": "- 支护质量控制（3分）"},
+        {"key": "n16", "title": "水闸闸门启闭机调试", "score": "- 设备调试方案（3分）"},
+        {"key": "n17", "title": "无人机倾斜摄影测绘方案", "score": "- 测绘手段先进性（2分）"},
+        {"key": "n18", "title": "BIM 协同管理平台应用", "score": "- 信息化管理手段（2分）"},
+        {"key": "n19", "title": "项目管理机构与岗位职责", "score": "- 人员配置合理（3分）"},
+        {"key": "n20", "title": "大型钢构件双机抬吊方案", "score": "- 大型构件吊装措施（3分）"}
+      ]
+    },
+    {
+      "key": "p_bridge", "owner": "alice", "title": "某桥梁检测项目", "mode": "selected", "selected": ["a_bridge_note", "a_quality"],
+      "nodes": [
+        {"key": "m1", "title": "桥梁混凝土强度回弹检测方法", "score": "- 检测方法规范（5分）"},
+        {"key": "m2", "title": "支座与伸缩缝检查要点", "score": "- 附属设施检查完整（3分）"},
+        {"key": "m3", "title": "质量三检制与检验评定 JTG F80/1-2017", "score": "- 质量保证体系（3分）"},
+        {"key": "m4", "title": "沥青混合料摊铺温度控制", "score": "- 面层施工工艺（3分）"},
+        {"key": "m5", "title": "沥青混合料碾压温度控制", "score": "- 面层施工工艺（3分）", "mode": "selected", "selected": ["a_long_construction"]},
+        {"key": "m6", "title": "回弹法检测混凝土强度补充说明", "score": "- 检测方法规范（2分）", "mode": "none"},
+        {"key": "m7", "title": "路面坑槽修补工艺", "score": "- 养护工艺（3分）", "mode": "selected", "selected": ["a_maintenance"]}
+      ]
+    },
+    {
+      "key": "p_supervision", "owner": "bob", "title": "某工程监理服务", "mode": "auto", "selected": [],
+      "nodes": [
+        {"key": "s1", "title": "旁站监理的关键工序与记录", "score": "- 关键工序旁站措施（4分）"},
+        {"key": "s2", "title": "钢结构焊接预热与层间温度", "score": "- 焊接质量监理要点（3分）"},
+        {"key": "s3", "title": "大型钢构件吊装方案审查", "score": "- 危大工程审查（3分）"},
+        {"key": "s4", "title": "夜间施工噪声控制", "score": "- 环保监理措施（2分）"},
+        {"key": "s5", "title": "安全文明施工标准化管理", "score": "- 文明施工监督（3分）"},
+        {"key": "s6", "title": "监理月报提交时限", "score": "- 监理文件管理（2分）"}
+      ]
+    },
+    {
+      "key": "p_water", "owner": "carol", "title": "某水利枢纽工程", "mode": "auto", "selected": [],
+      "nodes": [
+        {"key": "w1", "title": "土石坝填筑碾压参数", "score": "- 坝体填筑质量控制（5分）"},
+        {"key": "w2", "title": "水闸闸门安装与启闭机试运行", "score": "- 金属结构安装调试（4分）"},
+        {"key": "w3", "title": "堤防护坡结构", "score": "- 护坡结构措施（3分）"},
+        {"key": "w4", "title": "道路交通组织与围挡", "score": "- 交通组织措施（2分）"},
+        {"key": "w5", "title": "混凝土结构保护层厚度验收 GB 50204-2015", "score": "- 钢筋保护层控制措施（3分）"}
+      ]
+    },
+    {
+      "key": "p_none", "owner": "bob", "title": "某工程（不使用知识库）", "mode": "none", "selected": [],
+      "nodes": [
+        {"key": "x1", "title": "旁站监理的关键工序与记录", "score": "- 关键工序旁站措施（4分）"},
+        {"key": "x2", "title": "安全文明施工标准化管理", "score": "- 文明施工监督（3分）"}
+      ]
+    },
+    {
+      "key": "p_stale_sel", "owner": "alice", "title": "某绿化迁移工程（选定资料已失效）", "mode": "selected", "selected": ["a_stale"],
+      "nodes": [
+        {"key": "y1", "title": "古树名木保护措施", "score": "- 环境保护措施完善（2分）"}
+      ]
+    }
+  ],
+  "queries": [
+    {"id": "q01", "project": "p_road", "node": "n1", "expect_items": ["a_road_safety"], "markers": ["反光锥桶"]},
+    {"id": "q02", "project": "p_road", "node": "n2", "expect_items": ["a_road_safety"], "markers": ["30分钟内上报"]},
+    {"id": "q03", "project": "p_road", "node": "n3", "expect_items": ["a_long_construction"], "markers": ["摊铺温度不低于135℃"], "tags": ["long_doc"]},
+    {"id": "q04", "project": "p_road", "node": "n4", "expect_items": ["a_untitled_note"], "markers": ["报警值30mm"], "tags": ["untitled"]},
+    {"id": "q05", "project": "p_road", "node": "n5", "expect_items": ["a_dup_org_2"], "markers": ["昼间不超过70dB"], "tags": ["same_title"]},
+    {"id": "q06", "project": "p_road", "node": "n6", "expect_items": ["a_dup_org_1"], "markers": ["先探挖后施工"], "tags": ["same_title", "stale"]},
+    {"id": "q07", "project": "p_road", "node": "n7", "expect_items": ["a_quality"], "markers": ["JTG F80/1-2017"], "standard": true},
+    {"id": "q08", "project": "p_road", "node": "n8", "expect_items": ["sys_general_std", "a_quality"], "markers": ["GB 50204-2015"], "standard": true, "tags": ["system"]},
+    {"id": "q09", "project": "p_road", "node": "n9", "expect_items": ["sys_general_std"], "markers": ["车辆冲洗平台"], "tags": ["system"]},
+    {"id": "q10", "project": "p_road", "node": "n10", "no_answer": true, "tags": ["stale"]},
+    {"id": "q11", "project": "p_road", "node": "n11", "no_answer": true, "tags": ["deleted"]},
+    {"id": "q12", "project": "p_road", "node": "n12", "no_answer": true, "tags": ["non_ready"]},
+    {"id": "q13", "project": "p_road", "node": "n13", "no_answer": true, "tags": ["cross_user"]},
+    {"id": "q14", "project": "p_road", "node": "n14", "no_answer": true, "tags": ["cross_user"]},
+    {"id": "q15", "project": "p_road", "node": "n15", "no_answer": true, "tags": ["non_ready", "system"]},
+    {"id": "q16", "project": "p_road", "node": "n16", "no_answer": true, "tags": ["cross_user"]},
+    {"id": "q17", "project": "p_road", "node": "n17", "no_answer": true},
+    {"id": "q18", "project": "p_road", "node": "n18", "no_answer": true},
+    {"id": "q19", "project": "p_road", "node": "n19", "no_answer": true},
+    {"id": "q20", "project": "p_road", "node": "n20", "no_answer": true, "tags": ["cross_user", "same_title"]},
+    {"id": "q21", "project": "p_bridge", "node": "m1", "expect_items": ["a_bridge_note"], "markers": ["弹击16点"]},
+    {"id": "q22", "project": "p_bridge", "node": "m2", "expect_items": ["a_bridge_note"], "markers": ["剪切变形"]},
+    {"id": "q23", "project": "p_bridge", "node": "m3", "expect_items": ["a_quality"], "markers": ["JTG F80/1-2017"], "standard": true},
+    {"id": "q24", "project": "p_bridge", "node": "m4", "no_answer": true, "tags": ["strict_selected"]},
+    {"id": "q25", "project": "p_bridge", "node": "m5", "expect_items": ["a_long_construction"], "markers": ["碾压终了温度不低于70℃"], "tags": ["long_doc", "node_selected"]},
+    {"id": "q26", "project": "p_bridge", "node": "m6", "no_answer": true, "expect_reason": "mode_none", "tags": ["node_none"]},
+    {"id": "q27", "project": "p_bridge", "node": "m7", "expect_items": ["a_maintenance"], "markers": ["涂刷粘层油"], "tags": ["node_selected"]},
+    {"id": "q28", "project": "p_supervision", "node": "s1", "expect_items": ["b_supervision"], "markers": ["旁站记录"]},
+    {"id": "q29", "project": "p_supervision", "node": "s2", "expect_items": ["b_welding"], "markers": ["预热温度不低于100℃"]},
+    {"id": "q30", "project": "p_supervision", "node": "s3", "expect_items": ["b_dup_org"], "markers": ["双机抬吊"], "tags": ["same_title"]},
+    {"id": "q31", "project": "p_supervision", "node": "s4", "no_answer": true, "tags": ["cross_user"]},
+    {"id": "q32", "project": "p_supervision", "node": "s5", "expect_items": ["sys_general_std"], "markers": ["车辆冲洗平台"], "tags": ["system"]},
+    {"id": "q33", "project": "p_supervision", "node": "s6", "expect_items": ["b_supervision"], "markers": ["次月5日前"]},
+    {"id": "q34", "project": "p_water", "node": "w1", "expect_items": ["c_water"], "markers": ["碾压8遍"]},
+    {"id": "q35", "project": "p_water", "node": "w2", "expect_items": ["c_hydro"], "markers": ["空载试运行不少于3次"], "tags": ["untitled"]},
+    {"id": "q36", "project": "p_water", "node": "w3", "expect_items": ["c_water"], "markers": ["抛石固脚"]},
+    {"id": "q37", "project": "p_water", "node": "w4", "no_answer": true, "tags": ["cross_user"]},
+    {"id": "q38", "project": "p_water", "node": "w5", "expect_items": ["sys_general_std"], "markers": ["GB 50204-2015"], "standard": true, "tags": ["system"]},
+    {"id": "q39", "project": "p_none", "node": "x1", "no_answer": true, "expect_reason": "mode_none", "tags": ["project_none"]},
+    {"id": "q40", "project": "p_none", "node": "x2", "no_answer": true, "expect_reason": "mode_none", "tags": ["project_none"]},
+    {"id": "q41", "project": "p_stale_sel", "node": "y1", "no_answer": true, "expect_reason": "no_visible_items", "tags": ["stale", "strict_selected"]}
+  ]
+}
