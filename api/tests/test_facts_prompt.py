@@ -49,7 +49,10 @@ def fake_llm(monkeypatch: pytest.MonkeyPatch) -> list:
     monkeypatch.setattr(openai_compat, "chat_stream", fake_stream)
     monkeypatch.setattr(openai_compat, "chat", fake_stream)
     monkeypatch.setattr(
-        "app.domains.chapters.handlers.resolve_llm_for_user", lambda *a, **k: _RESOLVED
+        "app.domains.chapters.handlers.prepare.resolve_llm_for_user", lambda *a, **k: _RESOLVED
+    )
+    monkeypatch.setattr(
+        "app.domains.chapters.handlers.write_chapters.resolve_llm_for_user", lambda *a, **k: _RESOLVED
     )
     return captured
 

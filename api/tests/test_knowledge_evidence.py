@@ -178,7 +178,7 @@ def _fake_llm(monkeypatch: pytest.MonkeyPatch, *, capture: list | None = None) -
 
     monkeypatch.setattr(openai_compat, "chat_stream", fake_stream)
     monkeypatch.setattr(
-        "app.domains.chapters.handlers.resolve_llm_for_user",
+        "app.domains.chapters.handlers.prepare.resolve_llm_for_user",
         lambda *args, **kwargs: ResolvedLlm(
             model_ref="prov:model-write",
             model_id="deepseek-v4-flash",
@@ -188,7 +188,21 @@ def _fake_llm(monkeypatch: pytest.MonkeyPatch, *, capture: list | None = None) -
         ),
     )
     monkeypatch.setattr(
-        "app.domains.chapters.handlers.require_publish",
+        "app.domains.chapters.handlers.write_chapters.resolve_llm_for_user",
+        lambda *args, **kwargs: ResolvedLlm(
+            model_ref="prov:model-write",
+            model_id="deepseek-v4-flash",
+            base_url="https://api.deepseek.com",
+            api_key="sk-test",
+            protocol="openai",
+        ),
+    )
+    monkeypatch.setattr(
+        "app.domains.chapters.handlers.write_chapters.require_publish",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        "app.domains.chapters.handlers.rewrite_chapter.require_publish",
         lambda *args, **kwargs: None,
     )
 
@@ -282,7 +296,7 @@ def test_failed_write_leaves_no_evidence(
 
     monkeypatch.setattr(openai_compat, "chat_stream", boom)
     monkeypatch.setattr(
-        "app.domains.chapters.handlers.resolve_llm_for_user",
+        "app.domains.chapters.handlers.prepare.resolve_llm_for_user",
         lambda *args, **kwargs: ResolvedLlm(
             model_ref="prov:model-write",
             model_id="deepseek-v4-flash",
@@ -292,7 +306,21 @@ def test_failed_write_leaves_no_evidence(
         ),
     )
     monkeypatch.setattr(
-        "app.domains.chapters.handlers.require_publish",
+        "app.domains.chapters.handlers.write_chapters.resolve_llm_for_user",
+        lambda *args, **kwargs: ResolvedLlm(
+            model_ref="prov:model-write",
+            model_id="deepseek-v4-flash",
+            base_url="https://api.deepseek.com",
+            api_key="sk-test",
+            protocol="openai",
+        ),
+    )
+    monkeypatch.setattr(
+        "app.domains.chapters.handlers.write_chapters.require_publish",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        "app.domains.chapters.handlers.rewrite_chapter.require_publish",
         lambda *args, **kwargs: None,
     )
 

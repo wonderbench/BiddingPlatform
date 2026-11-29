@@ -315,12 +315,19 @@ def test_write_job_skips_locked_chapters_unless_forced(
 
     monkeypatch.setattr(openai_compat, "chat_stream", fake_stream)
     monkeypatch.setattr(
-        "app.domains.chapters.handlers.resolve_llm_for_user",
+        "app.domains.chapters.handlers.prepare.resolve_llm_for_user",
         lambda *a, **k: ResolvedLlm(
             model_ref="prov:m", model_id="deepseek-v4-flash", base_url="https://x", api_key="sk-test", protocol="openai"
         ),
     )
-    monkeypatch.setattr("app.domains.chapters.handlers.require_publish", lambda *a, **k: None)
+    monkeypatch.setattr(
+        "app.domains.chapters.handlers.write_chapters.resolve_llm_for_user",
+        lambda *a, **k: ResolvedLlm(
+            model_ref="prov:m", model_id="deepseek-v4-flash", base_url="https://x", api_key="sk-test", protocol="openai"
+        ),
+    )
+    monkeypatch.setattr("app.domains.chapters.handlers.write_chapters.require_publish", lambda *a, **k: None)
+    monkeypatch.setattr("app.domains.chapters.handlers.rewrite_chapter.require_publish", lambda *a, **k: None)
 
     headers, base, project_id, leaf_id, extra = _setup(client)
     client.post(f"{base}/chapters/import-proposal", headers=headers, json={"content_md": MD})

@@ -287,7 +287,17 @@ def test_generate_chapter_injects_score_section(
 
     monkeypatch.setattr(openai_compat, "chat_stream", fake_stream)
     monkeypatch.setattr(
-        "app.domains.chapters.handlers.resolve_llm_for_user",
+        "app.domains.chapters.handlers.prepare.resolve_llm_for_user",
+        lambda *args, **kwargs: ResolvedLlm(
+            model_ref="p:m",
+            model_id="deepseek-v4-flash",
+            base_url="https://api.deepseek.com",
+            api_key="sk-test",
+            protocol="openai",
+        ),
+    )
+    monkeypatch.setattr(
+        "app.domains.chapters.handlers.write_chapters.resolve_llm_for_user",
         lambda *args, **kwargs: ResolvedLlm(
             model_ref="p:m",
             model_id="deepseek-v4-flash",
@@ -399,7 +409,17 @@ def test_generate_chapter_injects_write_meta(
 
     monkeypatch.setattr(openai_compat, "chat_stream", fake_stream)
     monkeypatch.setattr(
-        "app.domains.chapters.handlers.resolve_llm_for_user",
+        "app.domains.chapters.handlers.prepare.resolve_llm_for_user",
+        lambda *args, **kwargs: ResolvedLlm(
+            model_ref="p:m",
+            model_id="deepseek-v4-flash",
+            base_url="https://api.deepseek.com",
+            api_key="sk-test",
+            protocol="openai",
+        ),
+    )
+    monkeypatch.setattr(
+        "app.domains.chapters.handlers.write_chapters.resolve_llm_for_user",
         lambda *args, **kwargs: ResolvedLlm(
             model_ref="p:m",
             model_id="deepseek-v4-flash",
@@ -549,7 +569,7 @@ def test_write_assist_direction_mocked_llm(
 
     monkeypatch.setattr(openai_compat, "chat", fake_chat)
     monkeypatch.setattr(
-        "app.domains.chapters.service.resolve_llm_for_user",
+        "app.domains.chapters.service_assist.resolve_llm_for_user",
         lambda *args, **kwargs: ResolvedLlm(
             model_ref="p:m",
             model_id="deepseek-v4-flash",
@@ -587,7 +607,7 @@ def test_text_transform_expand_mocked_llm(
 
     monkeypatch.setattr(openai_compat, "chat", fake_chat)
     monkeypatch.setattr(
-        "app.domains.chapters.service.resolve_llm_for_user",
+        "app.domains.chapters.service_assist.resolve_llm_for_user",
         lambda *args, **kwargs: ResolvedLlm(
             model_ref="p:m",
             model_id="deepseek-v4-flash",
@@ -626,7 +646,7 @@ def test_image_keywords_mocked_llm(
 
     monkeypatch.setattr(openai_compat, "chat", fake_chat)
     monkeypatch.setattr(
-        "app.domains.chapters.service.resolve_llm_for_user",
+        "app.domains.chapters.service_assist.resolve_llm_for_user",
         lambda *args, **kwargs: ResolvedLlm(
             model_ref="p:m",
             model_id="deepseek-v4-flash",
@@ -675,7 +695,7 @@ def test_handle_write_chapters_persists_model_used_after_refresh(
 
     monkeypatch.setattr(openai_compat, "chat_stream", fake_stream)
     monkeypatch.setattr(
-        "app.domains.chapters.handlers.resolve_llm_for_user",
+        "app.domains.chapters.handlers.prepare.resolve_llm_for_user",
         lambda *args, **kwargs: ResolvedLlm(
             model_ref="prov:model-write",
             model_id="deepseek-v4-flash",
@@ -685,7 +705,21 @@ def test_handle_write_chapters_persists_model_used_after_refresh(
         ),
     )
     monkeypatch.setattr(
-        "app.domains.chapters.handlers.require_publish",
+        "app.domains.chapters.handlers.write_chapters.resolve_llm_for_user",
+        lambda *args, **kwargs: ResolvedLlm(
+            model_ref="prov:model-write",
+            model_id="deepseek-v4-flash",
+            base_url="https://api.deepseek.com",
+            api_key="sk-test",
+            protocol="openai",
+        ),
+    )
+    monkeypatch.setattr(
+        "app.domains.chapters.handlers.write_chapters.require_publish",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        "app.domains.chapters.handlers.rewrite_chapter.require_publish",
         lambda *args, **kwargs: None,
     )
 
