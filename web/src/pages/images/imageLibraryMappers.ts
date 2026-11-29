@@ -16,6 +16,9 @@ export interface GalleryImage {
   url: string;
   size: string;
   category: string | null;
+  description: string | null;
+  tags: string[];
+  usageCount: number;
   createdAt: string;
   status: 'ready' | 'parsing' | 'failed';
 }
@@ -48,6 +51,9 @@ export function mapImage(row: GalleryImagePublic): GalleryImage {
     url: row.url,
     size: formatSize(row.size),
     category: row.category,
+    description: row.description,
+    tags: row.tags,
+    usageCount: row.usage_count,
     createdAt: dayjs(row.created_at).format('YYYY-MM-DD HH:mm:ss'),
     status: row.status === 'failed' ? 'failed' : 'ready',
   };

@@ -14,6 +14,7 @@ export interface ImageReferencePublic {
   chapter_title: string;
   created_at: string;
   image_id: string;
+  outline_path?: string[];
   project_id: string;
   project_title: string;
 }

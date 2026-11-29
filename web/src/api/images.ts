@@ -6,14 +6,29 @@ import type {
   DiagramProjectListPublic as DiagramProjectListPublicGenerated,
   DiagramPublishResult as DiagramPublishResultGenerated,
   DiagramSourceSaveResult as DiagramSourceSaveResultGenerated,
+  GalleryImageBatchTagsRequest as GalleryImageBatchTagsRequestGenerated,
+  GalleryImageListPublic as GalleryImageListPublicGenerated,
   GalleryImagePublic as GalleryImagePublicGenerated,
+  GalleryImageUpdateRequest as GalleryImageUpdateRequestGenerated,
   GalleryPublic as GalleryPublicGenerated,
+  ImageFacetsPublic as ImageFacetsPublicGenerated,
+  ImageReferencePublic as ImageReferencePublicGenerated,
 } from './generated/models';
 import { apiMultipart, apiRequest } from './request';
 
 export type GalleryPublic = GalleryPublicGenerated;
 
 export type GalleryImagePublic = GalleryImagePublicGenerated;
+
+export type GalleryImageListPublic = GalleryImageListPublicGenerated;
+
+export type GalleryImageUpdateRequest = GalleryImageUpdateRequestGenerated;
+
+export type GalleryImageBatchTagsRequest = GalleryImageBatchTagsRequestGenerated;
+
+export type ImageFacetsPublic = ImageFacetsPublicGenerated;
+
+export type ImageReferencePublic = ImageReferencePublicGenerated;
 
 export type DiagramProjectDetail = DiagramProjectDetailGenerated;
 
@@ -29,12 +44,51 @@ export function listGalleries(): Promise<GalleryPublic[]> {
   return apiRequest<GalleryPublic[]>('/images/galleries');
 }
 
-export function searchGalleryImages(query?: string, limit = 24): Promise<GalleryImagePublic[]> {
-  const params = new URLSearchParams();
-  if (query?.trim()) params.set('q', query.trim());
-  params.set('limit', String(limit));
-  const qs = params.toString();
-  return apiRequest<GalleryImagePublic[]>(`/images/search?${qs}`);
+export function searchGalleryImages(params: {
+  q?: string;
+  tag?: string;
+  limit?: number;
+}): Promise<GalleryImagePublic[]> {
+  const query = new URLSearchParams();
+  if (params.q?.trim()) query.set('q', params.q.trim());
+  if (params.tag) query.set('tag', params.tag);
+  query.set('limit', String(params.limit ?? 24));
+  return apiRequest<GalleryImagePublic[]>(`/images/search?${query.toString()}`);
+}
+
+export function queryGalleryImages(
+  params: Record<string, string>,
+): Promise<GalleryImageListPublic> {
+  return apiRequest<GalleryImageListPublic>(
+    `/images/images?${new URLSearchParams(params).toString()}`,
+  );
+}
+
+export function getImageFacets(): Promise<ImageFacetsPublic> {
+  return apiRequest<ImageFacetsPublic>('/images/facets');
+}
+
+export function updateGalleryImage(
+  imageId: string,
+  payload: GalleryImageUpdateRequest,
+): Promise<GalleryImagePublic> {
+  return apiRequest<GalleryImagePublic>(`/images/images/${imageId}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export function batchEditImageTags(
+  payload: GalleryImageBatchTagsRequest,
+): Promise<GalleryImagePublic[]> {
+  return apiRequest<GalleryImagePublic[]>('/images/images/batch-tags', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function listImageUsage(imageId: string): Promise<{ items: ImageReferencePublic[] }> {
+  return apiRequest<{ items: ImageReferencePublic[] }>(`/images/images/${imageId}/references`);
 }
 
 export function createGallery(payload: { name: string }): Promise<GalleryPublic> {
