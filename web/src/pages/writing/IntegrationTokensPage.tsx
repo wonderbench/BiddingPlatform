@@ -58,7 +58,8 @@ export function IntegrationTokensPage() {
   if (!projectId) return null;
 
   const issue = async () => {
-    const values = await form.validateFields();
+    const values = await form.validateFields().catch(() => null);
+    if (!values) return;
     setIssuing(true);
     try {
       const created = await createIntegrationToken(projectId, values);

@@ -200,40 +200,40 @@ export function CertificatesTab() {
             <Button onClick={() => setOpen(false)}>取消</Button>
             <Button
               type="primary"
-              onClick={() => {
-                form.validateFields().then((values) => {
-                  const range = values.validRange as
-                    | [import('dayjs').Dayjs, import('dayjs').Dayjs]
-                    | undefined;
-                  const issueDate = values.issueDate as
-                    | import('dayjs').Dayjs
-                    | undefined;
-                  const row: CertificateRow = {
-                    id: editing?.id || `c-${Date.now()}`,
-                    code: values.code || '',
-                    name: values.name,
-                    category: values.category,
-                    authority: values.authority,
-                    validityType: values.validityType,
-                    attachment: values.attachment,
-                    status: values.status || '有效',
-                    issueDate: issueDate
-                      ? issueDate.format('YYYY-MM-DD')
-                      : range?.[0]?.format('YYYY-MM-DD'),
-                    validDate:
-                      values.validityType === 'unlimited'
-                        ? '长期'
-                        : range?.[1]?.format('YYYY-MM-DD'),
-                  };
-                  if (editing) {
-                    setList((prev) => prev.map((i) => (i.id === editing.id ? row : i)));
-                    message.success('已更新');
-                  } else {
-                    setList((prev) => [row, ...prev]);
-                    message.success('已新增');
-                  }
-                  setOpen(false);
-                });
+              onClick={async () => {
+                const values = await form.validateFields().catch(() => null);
+                if (!values) return;
+                const range = values.validRange as
+                  | [import('dayjs').Dayjs, import('dayjs').Dayjs]
+                  | undefined;
+                const issueDate = values.issueDate as
+                  | import('dayjs').Dayjs
+                  | undefined;
+                const row: CertificateRow = {
+                  id: editing?.id || `c-${Date.now()}`,
+                  code: values.code || '',
+                  name: values.name,
+                  category: values.category,
+                  authority: values.authority,
+                  validityType: values.validityType,
+                  attachment: values.attachment,
+                  status: values.status || '有效',
+                  issueDate: issueDate
+                    ? issueDate.format('YYYY-MM-DD')
+                    : range?.[0]?.format('YYYY-MM-DD'),
+                  validDate:
+                    values.validityType === 'unlimited'
+                      ? '长期'
+                      : range?.[1]?.format('YYYY-MM-DD'),
+                };
+                if (editing) {
+                  setList((prev) => prev.map((i) => (i.id === editing.id ? row : i)));
+                  message.success('已更新');
+                } else {
+                  setList((prev) => [row, ...prev]);
+                  message.success('已新增');
+                }
+                setOpen(false);
               }}
             >
               保存
