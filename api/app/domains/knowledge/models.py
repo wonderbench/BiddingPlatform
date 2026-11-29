@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -45,13 +45,16 @@ class KnowledgeChunk(Base):
     """入库预分块派生数据；可按条目全文重建，非正式原文。"""
 
     __tablename__ = "knowledge_chunks"
+    __table_args__ = (
+        # 复合索引以 knowledge_item_id 开头，已覆盖按条目查询
+        Index("ix_knowledge_chunks_item_ordinal", "knowledge_item_id", "chunk_index"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     knowledge_item_id: Mapped[str] = mapped_column(
         String(36),
         ForeignKey("knowledge_items.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     heading_path: Mapped[str] = mapped_column(String(512), nullable=False, default="")
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

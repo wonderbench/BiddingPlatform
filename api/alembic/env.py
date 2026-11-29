@@ -41,11 +41,22 @@ config.set_main_option("sqlalchemy.url", settings.sqlite_url)
 Path(settings.SQLITE_PATH).parent.mkdir(parents=True, exist_ok=True)
 
 
+# FTS5 虚表及其影子表由迁移/运行时用原生 SQL 创建，不是 ORM 模型，autogenerate 须忽略
+_FTS_PREFIXES = ("knowledge_fts", "knowledge_chunk_fts")
+
+
+def include_object(obj, name, type_, reflected, compare_to) -> bool:
+    if type_ == "table" and name is not None and name.startswith(_FTS_PREFIXES):
+        return False
+    return True
+
+
 def run_migrations_offline() -> None:
     url = config.get_main_option("sqlalchemy.url")
     context.configure(
         url=url,
         target_metadata=target_metadata,
+        include_object=include_object,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )
@@ -62,7 +73,11 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            include_object=include_object,
+        )
 
         with context.begin_transaction():
             context.run_migrations()

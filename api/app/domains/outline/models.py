@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -10,6 +10,16 @@ from app.models.base import Base
 
 class OutlineNode(Base):
     __tablename__ = "outline_nodes"
+    __table_args__ = (
+        # 仅一级节点要求 chapter_key 项目内唯一（m40 迁移）
+        Index(
+            "uq_outline_nodes_l1_project_chapter_key",
+            "project_id",
+            "chapter_key",
+            unique=True,
+            sqlite_where=text("level = 1 AND chapter_key IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     project_id: Mapped[str] = mapped_column(
@@ -42,6 +52,7 @@ class OutlineNodeKnowledgeRef(Base):
     """章节选定知识资料（selected 模式白名单）。"""
 
     __tablename__ = "outline_node_knowledge_refs"
+    __table_args__ = (Index("ix_outline_node_knowledge_refs_item", "knowledge_item_id"),)
 
     outline_node_id: Mapped[str] = mapped_column(
         String(36),
@@ -66,6 +77,15 @@ class OutlineDirection(Base):
     """章级编写方向（Step3 左栏）；与预览树分表。"""
 
     __tablename__ = "outline_directions"
+    __table_args__ = (
+        Index(
+            "uq_outline_directions_project_chapter_key",
+            "project_id",
+            "chapter_key",
+            unique=True,
+            sqlite_where=text("chapter_key IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     project_id: Mapped[str] = mapped_column(
