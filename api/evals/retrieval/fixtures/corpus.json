@@ -1,7 +1,7 @@
 {
   "version": 1,
   "note": "冻结脱敏合成样本；新增样本只追加，不得为通过阈值改动已有标注。",
-  "users": ["alice", "bob", "carol"],
+  "users": ["alice", "bob", "carol", "dave"],
   "items": [
     {"key": "a_road_safety", "owner": "alice", "file": "a_road_safety.md", "upload_name": "道路施工安全管理方案.md"},
     {"key": "a_long_construction", "owner": "alice", "file": "a_long_construction.txt", "upload_name": "道路工程施工技术交底.txt", "tags": ["long_doc"]},
@@ -19,6 +19,7 @@
     {"key": "b_dup_org", "owner": "bob", "file": "b_dup_org.md", "upload_name": "施工组织设计参考.md", "tags": ["same_title"]},
     {"key": "c_water", "owner": "carol", "file": "c_water.md", "upload_name": "水利工程施工技术.md"},
     {"key": "c_hydro", "owner": "carol", "file": "c_hydro.docx.txt", "upload_name": "水闸闸门安装与启闭机调试.docx", "format": "docx", "tags": ["untitled"]},
+    {"key": "d_std_parts", "owner": "dave", "file": "d_std_parts.md", "upload_name": "检验评定标准要点.md", "tags": ["standard_parts"]},
     {"key": "sys_general_std", "owner": null, "file": "sys_general_std.md", "system": true},
     {"key": "sys_pending", "owner": null, "file": "sys_pending.md", "system": true, "final_state": "processing"}
   ],
@@ -89,6 +90,12 @@
       ]
     },
     {
+      "key": "p_std", "owner": "dave", "title": "某公路工程（标准分部同题干扰）", "mode": "auto", "selected": [],
+      "nodes": [
+        {"key": "z1", "title": "公路工程质量检验评定实测项目抽检频率 JTG F80/1-2017", "score": "- 质量检验评定依据明确（3分）"}
+      ]
+    },
+    {
       "key": "p_stale_sel", "owner": "alice", "title": "某绿化迁移工程（选定资料已失效）", "mode": "selected", "selected": ["a_stale"],
       "nodes": [
         {"key": "y1", "title": "古树名木保护措施", "score": "- 环境保护措施完善（2分）"}
@@ -136,6 +143,7 @@
     {"id": "q38", "project": "p_water", "node": "w5", "expect_items": ["sys_general_std"], "markers": ["GB 50204-2015"], "standard": true, "tags": ["system"]},
     {"id": "q39", "project": "p_none", "node": "x1", "no_answer": true, "expect_reason": "mode_none", "tags": ["project_none"]},
     {"id": "q40", "project": "p_none", "node": "x2", "no_answer": true, "expect_reason": "mode_none", "tags": ["project_none"]},
-    {"id": "q41", "project": "p_stale_sel", "node": "y1", "no_answer": true, "expect_reason": "no_visible_items", "tags": ["stale", "strict_selected"]}
+    {"id": "q42", "project": "p_std", "node": "z1", "expect_items": ["d_std_parts"], "markers": ["土建工程分项工程"], "standard": true, "rank1": true, "tags": ["standard_parts"]},
+    {"id": "q41","project": "p_stale_sel", "node": "y1", "no_answer": true, "expect_reason": "no_visible_items", "tags": ["stale", "strict_selected"]}
   ]
 }

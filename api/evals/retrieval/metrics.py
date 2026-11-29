@@ -35,7 +35,9 @@ def _top(result: QueryResult):
 
 def _marker_hit(result: QueryResult) -> bool:
     markers = result.spec.get("markers", [])
-    return any(m in f.body for f in _top(result) for m in markers)
+    # rank1：同题干扰仅靠标准编号区分时，正确片段必须排第一
+    frags = result.fragments[:1] if result.spec.get("rank1") else _top(result)
+    return any(m in f.body for f in frags for m in markers)
 
 
 def _answerable(run: EvalRun) -> list[QueryResult]:

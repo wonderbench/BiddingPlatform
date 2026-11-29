@@ -311,7 +311,7 @@ def run_eval(workdir: Path | None = None) -> EvalRun:
     """建库 → 入库 → 策略 → 失效 → 逐查询检索；workdir 为空时用临时目录。"""
     own_tmp = None
     if workdir is None:
-        own_tmp = tempfile.TemporaryDirectory(prefix="g1_retrieval_")
+        own_tmp = tempfile.TemporaryDirectory(prefix="g1_retrieval_", ignore_cleanup_errors=True)
         workdir = Path(own_tmp.name)
     try:
         with _isolated_env(workdir):

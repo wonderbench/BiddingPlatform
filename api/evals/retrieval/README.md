@@ -29,7 +29,7 @@ uv run python -m pytest -q evals/test_retrieval_g1.py
 - `corpus.json`：
   - `items`：`key`、`owner`（`users` 中的名字；系统预置 `owner:null,system:true`）、`file`、`upload_name`（即标题，同名干扰就是多条用同一个）、可选 `final_state`、`tags`。
   - `projects`：`mode`/`selected`、`nodes`（`title`、`score`，可选节点 `mode`/`selected`）。
-  - `queries`：`project`+`node`；可回答的写 `expect_items`（相关资料 key）与 `markers`（答案标记串，任一出现在 Top-3 片段正文即算召回）；无答案写 `no_answer:true`；可选 `expect_reason`（预期未使用原因）、`standard:true`（含标准编号）。
+  - `queries`：`project`+`node`；可回答的写 `expect_items`（相关资料 key）与 `markers`（答案标记串，任一出现在 Top-3 片段正文即算召回）；无答案写 `no_answer:true`；可选 `expect_reason`（预期未使用原因）、`standard:true`（含标准编号）、`rank1:true`（答案标记必须在第 1 个片段，用于同题干扰仅靠标准编号区分的场景）。
 - 只追加新样本；不得为通过门槛改动已有标注。`test_sample_set_size_and_coverage` 会校验样本规模、场景标签齐全、标记真实存在于预期资料。
 
 ## 指标含义

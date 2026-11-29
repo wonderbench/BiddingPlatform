@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -54,17 +55,30 @@ _STOP_BIGRAMS = frozenset(
         "合理",
     }
 )
-# 标准编号廉价精确匹配（GB/T、JTG、CJJ 等）
+# 标准编号廉价精确匹配（GB/T、JTG、CJJ 等）；分部号（/1）与年份属于编号身份，不可截断
+_PART_YEAR = r"(?:\.[0-9]+)?(?:/[0-9]+)?(?:-[0-9]{2,4})?"
 _STANDARD_NO = re.compile(
     r"(?:"
-    r"GB/?T?\s*[0-9]{1,5}(?:\.[0-9]+)?(?:-[0-9]{2,4})?"
-    r"|JTG[/\s]?[A-Z]?\s*[0-9]{1,4}(?:\.[0-9]+)?(?:-[0-9]{2,4})?"
-    r"|CJJ[/\s]?[A-Z]?\s*[0-9]{1,4}(?:\.[0-9]+)?(?:-[0-9]{2,4})?"
-    r"|JT/?T\s*[0-9]{1,4}(?:\.[0-9]+)?(?:-[0-9]{2,4})?"
-    r"|SL\s*[0-9]{1,4}(?:\.[0-9]+)?(?:-[0-9]{2,4})?"
+    rf"GB/?T?\s*[0-9]{{1,5}}{_PART_YEAR}"
+    rf"|JTG[/\s]?[A-Z]?\s*[0-9]{{1,4}}{_PART_YEAR}"
+    rf"|CJJ[/\s]?[A-Z]?\s*[0-9]{{1,4}}{_PART_YEAR}"
+    rf"|JT/?T\s*[0-9]{{1,4}}{_PART_YEAR}"
+    rf"|SL\s*[0-9]{{1,4}}{_PART_YEAR}"
     r")",
     re.IGNORECASE,
 )
+# NFKC 不处理的各类破折号，统一为半角连字符
+_DASH_TABLE = str.maketrans({c: "-" for c in "‐‑‒–—―−"})
+
+
+def _fold_width(text: str) -> str:
+    """全角转半角并统一破折号；保留空白以便词边界识别。"""
+    return unicodedata.normalize("NFKC", text or "").translate(_DASH_TABLE)
+
+
+def _normalize_for_standard(text: str) -> str:
+    """标准编号比较用归一形：半角、大写、去全部空白。查询侧与片段侧共用。"""
+    return re.sub(r"\s+", "", _fold_width(text)).upper()
 
 
 @dataclass
@@ -127,12 +141,11 @@ def _extract_terms(text: str) -> list[str]:
 def _extract_standard_nos(text: str) -> list[str]:
     found: list[str] = []
     seen: set[str] = set()
-    for match in _STANDARD_NO.finditer(text or ""):
-        raw = re.sub(r"\s+", "", match.group(0)).upper().replace("GB/T", "GB/T")
-        key = raw.lower()
-        if key in seen:
+    for match in _STANDARD_NO.finditer(_fold_width(text)):
+        raw = _normalize_for_standard(match.group(0))
+        if raw in seen:
             continue
-        seen.add(key)
+        seen.add(raw)
         found.append(raw)
     return found
 
@@ -314,13 +327,12 @@ def match_knowledge_excerpts(
             std_chunks = (
                 chunking.list_chunks_for_items(db, hit_item_ids) if hit_item_ids else []
             )
-            std_lower = [s.lower() for s in standards]
             seen = {c.id for c in candidates}
             for chunk in std_chunks:
                 if chunk.id in seen:
                     continue
-                hay = f"{chunk.heading_path}\n{chunk.body_text}".lower()
-                if any(s in hay for s in std_lower):
+                hay = _normalize_for_standard(f"{chunk.heading_path}\n{chunk.body_text}")
+                if any(s in hay for s in standards):
                     candidates.append(chunk)
                     seen.add(chunk.id)
 
@@ -340,9 +352,9 @@ def match_knowledge_excerpts(
             continue
         score = _score_chunk(query, terms, chunk.heading_path, chunk.body_text)
         if standards:
-            hay = f"{chunk.heading_path}\n{chunk.body_text}".lower()
+            hay = _normalize_for_standard(f"{chunk.heading_path}\n{chunk.body_text}")
             for std in standards:
-                if std.lower() in hay:
+                if std in hay:
                     score += 12
         if score >= MIN_CHUNK_SCORE:
             scored.append((score, chunk, item))
