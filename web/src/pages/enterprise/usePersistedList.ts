@@ -10,16 +10,19 @@ export function usePersistedList<T extends { id: string }>(
   source: unknown[] | undefined,
   persist: (rows: unknown[]) => Promise<void>,
 ): [T[], (updater: T[] | ((prev: T[]) => T[])) => void] {
-  const [list, setList] = useState<T[]>([]);
+  const [list, setList] = useState<T[]>((source as T[] | undefined) ?? []);
   const chainRef = useRef(Promise.resolve());
   const committedRef = useRef<T[]>([]);
 
+  // 服务端数据到达/刷新时在渲染期同步本地列表
+  const [prevSource, setPrevSource] = useState(source);
+  if (source !== prevSource) {
+    setPrevSource(source);
+    if (source) setList(source as T[]);
+  }
+
   useEffect(() => {
-    if (source) {
-      const rows = source as T[];
-      setList(rows);
-      committedRef.current = rows;
-    }
+    if (source) committedRef.current = source as T[];
   }, [source]);
 
   const setListPersist = useCallback(

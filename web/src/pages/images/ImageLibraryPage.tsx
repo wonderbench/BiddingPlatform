@@ -59,8 +59,8 @@ export function GalleryLibraryPanel() {
   const [form] = Form.useForm();
   const [renameForm] = Form.useForm();
 
+  // 仅挂载时调用一次，loading 初值已为 true，无需同步置位
   const loadGalleries = useCallback(async () => {
-    setLoading(true);
     try {
       const rows = await listGalleries();
       const mapped = rows.map(mapGallery);
@@ -78,7 +78,8 @@ export function GalleryLibraryPanel() {
   }, [message]);
 
   useEffect(() => {
-    void loadGalleries();
+    // 经微任务调度，保证 setState 发生在异步回调而非 effect 同步段
+    void Promise.resolve().then(loadGalleries);
   }, [loadGalleries]);
 
   const selected = galleries.find((g) => g.id === selectedId) ?? null;

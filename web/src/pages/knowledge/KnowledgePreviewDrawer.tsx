@@ -1,6 +1,6 @@
 import { FullscreenExitOutlined, FullscreenOutlined } from '@ant-design/icons';
 import { Button, Drawer } from 'antd';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { PlanMarkdownPreview } from '../../components/PlanMarkdownPreview';
 import { extractPlanOutline } from '../../utils/planOutline';
 import styles from './KnowledgePreviewDrawer.module.css';
@@ -18,9 +18,8 @@ export function KnowledgePreviewDrawer({ open, title, content, loading, onClose 
   const contentRef = useRef<HTMLDivElement>(null);
   const outline = useMemo(() => extractPlanOutline(content), [content]);
 
-  useEffect(() => {
-    if (!open) setFullscreen(false);
-  }, [open]);
+  // 抽屉关闭时在渲染期退出全屏
+  if (!open && fullscreen) setFullscreen(false);
 
   const jumpToOutline = (index: number) => {
     contentRef.current

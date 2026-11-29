@@ -32,8 +32,8 @@ export function AdminUsersPanel() {
   }>();
   const [resetForm] = Form.useForm<{ password: string }>();
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // 首次挂载时 loading 初值即 true，effect 内无需再同步置位
+  const fetchRows = useCallback(async () => {
     try {
       const items = await listAdminUsers();
       setRows(items);
@@ -44,9 +44,15 @@ export function AdminUsersPanel() {
     }
   }, []);
 
+  const load = useCallback(async () => {
+    setLoading(true);
+    await fetchRows();
+  }, [fetchRows]);
+
   useEffect(() => {
-    void load();
-  }, [load]);
+    // 经微任务调度，保证 setState 发生在异步回调而非 effect 同步段
+    void Promise.resolve().then(fetchRows);
+  }, [fetchRows]);
 
   const toggleActive = useCallback(
     async (row: AdminUserItem, active: boolean) => {

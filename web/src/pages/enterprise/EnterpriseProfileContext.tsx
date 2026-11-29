@@ -18,8 +18,8 @@ export function EnterpriseProfileProvider({ children }: { children: ReactNode })
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<EnterpriseProfilePublic | null>(null);
 
+  // 仅挂载时调用一次，loading 初值已为 true，无需在 effect 内同步置位
   const reload = useCallback(async () => {
-    setLoading(true);
     try {
       const data = await getEnterpriseProfile();
       setProfile(data);
@@ -32,7 +32,8 @@ export function EnterpriseProfileProvider({ children }: { children: ReactNode })
   }, []);
 
   useEffect(() => {
-    void reload();
+    // 经微任务调度，保证 setState 发生在异步回调而非 effect 同步段
+    void Promise.resolve().then(reload);
   }, [reload]);
 
   const saveBasicSection = useCallback(
