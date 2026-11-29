@@ -3,7 +3,6 @@ import { useUnsavedGuard } from '../../../hooks/useUnsavedGuard';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ApiError,
-  fetchImageKeywords,
   fetchProjectKnowledgePolicy,
   patchChapter,
   type ChapterPublic,
@@ -17,33 +16,19 @@ import {
 } from '../../../utils/scoreResponseScan';
 import type { ScoreItem } from '../../../utils/scoreItems';
 import { countContentChars } from '../../../utils/outlineTreeOps';
-import {
-  canAutoFetchImageKeywords,
-  extractImageKeywords,
-  getCachedImageKeywords,
-  imageKeywordsCacheKey,
-  markdownTableTemplate,
-  markAutoFetchedImageKeywords,
-  setCachedImageKeywords,
-  stripMarkdownMedia,
-} from './editorMediaOps';
+import { markdownTableTemplate, stripMarkdownMedia } from './editorMediaOps';
 import { WriteEditorToolbar, type EditorToolPanel } from './WriteEditorToolbar';
 import { WriteImageInsertPanel } from './WriteImageInsertPanel';
 import { WriteKnowledgeHitsPanel } from './WriteKnowledgeHitsPanel';
 import { WriteProjectKnowledgeField } from './WriteProjectKnowledgeField';
 import { WriteChapterScorePanel } from './WriteChapterScorePanel';
-import { WriteSelectionBubble, type WriteSelectionBubbleAction } from './WriteSelectionBubble';
+import { WriteSelectionBubble } from './WriteSelectionBubble';
 import { WriteEditorErrorBoundary } from './WriteEditorErrorBoundary';
 import { WriteVditorEditor, type WriteVditorEditorHandle } from './WriteVditorEditor';
-import {
-  runParagraphOpOnContent,
-  runTextTransformOnSelection,
-  textTransformActionFor,
-} from './writeSelectionActions';
+import { useChapterContentHistory } from './useChapterContentHistory';
+import { useChapterImageKeywords } from './useChapterImageKeywords';
+import { useChapterSelectionActions } from './useChapterSelectionActions';
 import styles from './WritePage.module.css';
-
-const HISTORY_CAP = 50;
-
 
 /** 右侧内嵌编辑分栏（对齐小晓 splitter-right，非遮罩 Drawer） */
 export function WriteChapterDrawer({
@@ -77,7 +62,6 @@ export function WriteChapterDrawer({
   openImagesToken?: number;
 }) {
   const { message, modal } = App.useApp();
-  const [content, setContent] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [savingKb, setSavingKb] = useState(false);
@@ -85,34 +69,37 @@ export function WriteChapterDrawer({
   const [kbMode, setKbMode] = useState<ProjectKnowledgeMode>('auto');
   const [activePanel, setActivePanel] = useState<EditorToolPanel>(null);
   const [fullscreen, setFullscreen] = useState(false);
-  const [history, setHistory] = useState<string[]>([]);
-  const [future, setFuture] = useState<string[]>([]);
   const [tableOpen, setTableOpen] = useState(false);
   const [tableRows, setTableRows] = useState(2);
   const [tableCols, setTableCols] = useState(3);
-  const [keywords, setKeywords] = useState<string[]>([]);
-  const [kwLoading, setKwLoading] = useState(false);
-  const applyingHistoryRef = useRef(false);
   const editorRef = useRef<WriteVditorEditorHandle>(null);
   const [editorEpoch, setEditorEpoch] = useState(0);
-  const [selectionBubble, setSelectionBubble] = useState<{
-    text: string;
-    rect: DOMRect | null;
-  } | null>(null);
-  const [selectionBusy, setSelectionBusy] = useState(false);
+  const { content, applyContent, undo, redo, canUndo, canRedo } =
+    useChapterContentHistory(chapter);
+  const {
+    selectionBubble,
+    setSelectionBubble,
+    selectionBusy,
+    clearSelectionBubble,
+    handleSelectionBubbleAction,
+  } = useChapterSelectionActions({
+    projectId,
+    chapter,
+    content,
+    editorRef,
+    applyContent,
+    setActivePanel,
+  });
 
+  const chapterId = chapter?.id;
+  const chapterMd = chapter?.content_md;
   useEffect(() => {
-    if (!chapter) return;
-    applyingHistoryRef.current = true;
-    setContent(chapter.content_md);
-    setHistory([]);
-    setFuture([]);
+    if (chapterId === undefined) return;
     setActivePanel(null);
     setFullscreen(false);
     setTableOpen(false);
-    setKeywords([]);
     setSelectionBubble(null);
-  }, [chapter?.id, chapter?.content_md]);
+  }, [chapterId, chapterMd, setSelectionBubble]);
 
   useEffect(() => {
     if (!open) {
@@ -121,7 +108,7 @@ export function WriteChapterDrawer({
       setTableOpen(false);
       setSelectionBubble(null);
     }
-  }, [open]);
+  }, [open, setSelectionBubble]);
 
   useEffect(() => {
     if (open && openImagesToken > 0) {
@@ -153,81 +140,18 @@ export function WriteChapterDrawer({
   );
   const summary = useMemo(() => summarizeChapterResponses(hits), [hits]);
 
-  const loadKeywords = async (force = false) => {
-    if (!projectId || !chapter) return;
-    const excerpt = content.slice(0, 3000);
-    const cacheKey = imageKeywordsCacheKey(projectId, chapter.outline_node_id, excerpt);
-    const cached = getCachedImageKeywords(cacheKey);
-    if (!force && cached?.length) {
-      setKeywords(cached);
-      return;
-    }
-    // 自动打开节流：短时间内改用本地粗提，避免反复同步打 LLM
-    if (!force && !canAutoFetchImageKeywords(chapter.id)) {
-      setKeywords(extractImageKeywords(chapter.title, content));
-      return;
-    }
-
-    setKwLoading(true);
-    try {
-      if (!force) markAutoFetchedImageKeywords(chapter.id);
-      const res = await fetchImageKeywords(projectId, {
-        outline_node_id: chapter.outline_node_id,
-        content_excerpt: excerpt || undefined,
-      });
-      const list = res.keywords.filter(Boolean);
-      const next = list.length ? list : extractImageKeywords(chapter.title, content);
-      setKeywords(next);
-      setCachedImageKeywords(cacheKey, next);
-    } catch (e) {
-      const fallback = extractImageKeywords(chapter.title, content);
-      setKeywords(fallback);
-      if (force) {
-        message.warning(e instanceof ApiError ? e.message : '关键词生成失败，已用本地提取');
-      }
-    } finally {
-      setKwLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (activePanel !== 'images' || !chapter) return;
-    void loadKeywords(false);
-  }, [activePanel, chapter?.id]);
+  const { keywords, kwLoading, loadKeywords } = useChapterImageKeywords(
+    projectId,
+    chapter,
+    content,
+    activePanel,
+  );
 
   // Hook 须在 `if (!open) return null` 之前调用，保证每次渲染顺序一致
   const contentDirty = open && Boolean(chapter) && content !== (chapter?.content_md ?? '');
   useUnsavedGuard(contentDirty, { message: '当前章节正文尚未保存，离开后修改将丢失。' });
 
   if (!open) return null;
-
-  const applyContent = (next: string, opts?: { recordHistory?: boolean }) => {
-    const record = opts?.recordHistory !== false;
-    if (record && !applyingHistoryRef.current && next !== content) {
-      setHistory((h) => [...h.slice(-(HISTORY_CAP - 1)), content]);
-      setFuture([]);
-    }
-    applyingHistoryRef.current = false;
-    setContent(next);
-  };
-
-  const undo = () => {
-    if (!history.length) return;
-    const prev = history[history.length - 1];
-    setFuture((f) => [content, ...f].slice(0, HISTORY_CAP));
-    setHistory((h) => h.slice(0, -1));
-    applyingHistoryRef.current = true;
-    setContent(prev);
-  };
-
-  const redo = () => {
-    if (!future.length) return;
-    const [next, ...rest] = future;
-    setHistory((h) => [...h.slice(-(HISTORY_CAP - 1)), content]);
-    setFuture(rest);
-    applyingHistoryRef.current = true;
-    setContent(next);
-  };
 
   const save = async () => {
     if (!projectId || !chapter) return;
@@ -302,51 +226,6 @@ export function WriteChapterDrawer({
     message.success('已在光标处插入图片');
   };
 
-  const clearSelectionBubble = () => setSelectionBubble(null);
-
-  const handleSelectionBubbleAction = async (action: WriteSelectionBubbleAction) => {
-    if (!chapter || !selectionBubble?.text.trim()) return;
-    const selected = selectionBubble.text;
-
-    if (action === 'summarize_image') {
-      setActivePanel('images');
-      clearSelectionBubble();
-      return;
-    }
-
-    if (action === 'up' || action === 'down' || action === 'delete') {
-      const next = runParagraphOpOnContent(content, selected, action);
-      if (next === null) {
-        message.warning(action === 'delete' ? '未找到对应段落' : '无法移动该段落');
-        return;
-      }
-      applyContent(next);
-      clearSelectionBubble();
-      return;
-    }
-
-    const transformAction = textTransformActionFor(action);
-    const editor = editorRef.current;
-    if (!transformAction || !editor) return;
-
-    setSelectionBusy(true);
-    try {
-      const next = await runTextTransformOnSelection(
-        projectId,
-        chapter.outline_node_id,
-        transformAction,
-        selected,
-        editor,
-      );
-      applyContent(next);
-      clearSelectionBubble();
-    } catch (e) {
-      message.error(e instanceof ApiError ? e.message : 'AI 改写失败');
-    } finally {
-      setSelectionBusy(false);
-    }
-  };
-
   const clearMedia = () => {
     modal.confirm({
       title: '清除本段图表？',
@@ -379,8 +258,8 @@ export function WriteChapterDrawer({
         saving={saving}
         fullscreen={fullscreen}
         activePanel={activePanel}
-        canUndo={history.length > 0}
-        canRedo={future.length > 0}
+        canUndo={canUndo}
+        canRedo={canRedo}
         onRewrite={() => {
           if (aiBlocked) {
             if (contentDirty) message.warning('请先保存正文后再生成');
