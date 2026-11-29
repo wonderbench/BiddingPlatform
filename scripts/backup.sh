@@ -27,7 +27,10 @@ bp_find_python
 
 STAMP="$(date +%Y%m%d%H%M%S)"
 DEST="${BP_BACKUP_DIR}/${STAMP}"
-mkdir -p "${DEST}"
+mkdir -p "${BP_BACKUP_DIR}"
+# 目录名精确到秒：同一秒已有备份时直接退出，且必须在挂失败清理钩子之前，
+# 否则本次失败会把同名的已有有效备份一并删除
+mkdir "${DEST}" 2>/dev/null || bp_die "备份目录已存在（同一秒内重复备份）: ${DEST}，请稍后重试"
 # 失败时清掉半成品目录，避免被 restore / drill 误选为"最新备份"
 cleanup_on_fail() {
   local rc=$?
