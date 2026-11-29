@@ -375,6 +375,7 @@ export * from './usageLogListResponse';
 export * from './userPublic';
 export * from './userUpdateRequest';
 export * from './validationError';
+export * from './validationErrorCtx';
 export * from './workSummaryResponse';
 export * from './workSummaryResponseActiveJobsItem';
 export * from './workSummaryResponseFailedJobsItem';
