@@ -17,6 +17,9 @@ from sqlalchemy.pool import StaticPool
 from app.core.config import get_settings
 from app.domains.auth.enums import UserRole
 from app.domains.chapters import handlers as chapters_handlers
+from app.domains.chapters.handlers import generate as h_generate
+from app.domains.chapters.handlers import prepare as h_prepare
+from app.domains.chapters.handlers import write_chapters as h_write
 from app.domains.chapters.enums import ChapterStatus
 from app.domains.chapters.handlers import ChapterJobError, handle_write_chapters
 from app.domains.chapters.models import Chapter
@@ -115,7 +118,7 @@ def test_write_chapters_batch_invokes_in_parallel(
     )
 
     monkeypatch.setattr(
-        chapters_handlers,
+        h_prepare,
         "resolve_llm_for_user",
         lambda *_a, **_k: SimpleNamespace(
             model_ref="p:m",
@@ -124,7 +127,17 @@ def test_write_chapters_batch_invokes_in_parallel(
             api_key="sk-test",
         ),
     )
-    monkeypatch.setattr(chapters_handlers, "require_publish", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        h_write,
+        "resolve_llm_for_user",
+        lambda *_a, **_k: SimpleNamespace(
+            model_ref="p:m",
+            model_id="deepseek-v4-flash",
+            base_url="https://example.invalid",
+            api_key="sk-test",
+        ),
+    )
+    monkeypatch.setattr(h_write, "require_publish", lambda *_a, **_k: None)
 
     lock = threading.Lock()
     active = 0
@@ -145,10 +158,11 @@ def test_write_chapters_batch_invokes_in_parallel(
             usage=LlmUsage(prompt_tokens=1, completion_tokens=1, total_tokens=2),
         )
 
-    monkeypatch.setattr(chapters_handlers, "_invoke_chapter_llm", fake_invoke)
+    monkeypatch.setattr(h_generate, "_invoke_chapter_llm", fake_invoke)
+    monkeypatch.setattr(h_write, "_invoke_chapter_llm", fake_invoke)
     # 并行路径不应回退到串行编排（带流式 on_delta）
     monkeypatch.setattr(
-        chapters_handlers,
+        h_write,
         "_generate_chapter_content",
         lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("串行路径不应触发")),
     )
@@ -174,7 +188,7 @@ def test_write_chapters_cancel_keeps_completed_draft(
     )
 
     monkeypatch.setattr(
-        chapters_handlers,
+        h_prepare,
         "resolve_llm_for_user",
         lambda *_a, **_k: SimpleNamespace(
             model_ref="p:m",
@@ -183,7 +197,17 @@ def test_write_chapters_cancel_keeps_completed_draft(
             api_key="sk-test",
         ),
     )
-    monkeypatch.setattr(chapters_handlers, "require_publish", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        h_write,
+        "resolve_llm_for_user",
+        lambda *_a, **_k: SimpleNamespace(
+            model_ref="p:m",
+            model_id="deepseek-v4-flash",
+            base_url="https://example.invalid",
+            api_key="sk-test",
+        ),
+    )
+    monkeypatch.setattr(h_write, "require_publish", lambda *_a, **_k: None)
 
     def fake_invoke(*, rendered, resolved, should_abort=None, on_delta=None) -> LlmResult:  # noqa: ARG001
         time.sleep(0.05)
@@ -192,7 +216,8 @@ def test_write_chapters_cancel_keeps_completed_draft(
             usage=LlmUsage(prompt_tokens=1, completion_tokens=1, total_tokens=2),
         )
 
-    monkeypatch.setattr(chapters_handlers, "_invoke_chapter_llm", fake_invoke)
+    monkeypatch.setattr(h_generate, "_invoke_chapter_llm", fake_invoke)
+    monkeypatch.setattr(h_write, "_invoke_chapter_llm", fake_invoke)
 
     finalize_n = {"n": 0}
     orig_finalize = chapters_handlers._finalize_chapter_generation
@@ -208,7 +233,8 @@ def test_write_chapters_cancel_keeps_completed_draft(
             db.commit()
         return out
 
-    monkeypatch.setattr(chapters_handlers, "_finalize_chapter_generation", wrap_finalize)
+    monkeypatch.setattr(h_generate, "_finalize_chapter_generation", wrap_finalize)
+    monkeypatch.setattr(h_write, "_finalize_chapter_generation", wrap_finalize)
 
     with pytest.raises(ChapterJobError, match="用户取消"):
         handle_write_chapters(db_session, job, ExecutionClaim.from_job(job))
