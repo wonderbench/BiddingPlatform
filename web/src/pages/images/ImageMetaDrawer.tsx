@@ -44,7 +44,9 @@ export function ImageMetaDrawer({
 
   const save = async () => {
     if (!image) return;
-    const values = await form.validateFields();
+    // 校验失败时表单已展示错误，吞掉 reject 避免未处理的 Promise 异常
+    const values = await form.validateFields().catch(() => null);
+    if (!values) return;
     try {
       const row = await updateGalleryImage(image.id, {
         name: values.name.trim(),
