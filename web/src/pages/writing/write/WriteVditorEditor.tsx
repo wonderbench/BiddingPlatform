@@ -5,6 +5,7 @@ import {
   useRef,
 } from 'react';
 import Vditor from 'vditor';
+import { vditorCdnBase } from '../../../utils/vditorCdn';
 import 'vditor/dist/index.css';
 import { hydrateGalleryAuthImages, sanitizeGalleryBlobMarkdown } from './hydrateGalleryAuthImages';
 import styles from './WritePage.module.css';
@@ -98,6 +99,8 @@ export const WriteVditorEditor = forwardRef<
     const vd = new Vditor(host, {
       value: initialValueRef.current,
       mode: 'ir',
+      // 资源同源托管（构建/开发期由 vite 提供），不依赖 unpkg，内网可用
+      cdn: vditorCdnBase(__VDITOR_VERSION__),
       height: '100%',
       placeholder: '在此编辑章节 Markdown 正文…',
       cache: { enable: false },
