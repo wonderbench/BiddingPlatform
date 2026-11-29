@@ -115,13 +115,12 @@ jobs:
         with:
           node-version: 22
 
-      # 审计 lockfile 锁定的运行时依赖（含 mcp extra，不含 dev）；豁免项见 api/pip-audit-ignore.txt
+      # 审计 lockfile 锁定的运行时依赖（含 mcp extra，不含 dev）
       - name: Python 依赖漏洞（pip-audit）
         working-directory: api
         run: |
           uv export --frozen --extra mcp --no-hashes --no-emit-project -o "$RUNNER_TEMP/req.txt"
-          ignores="$(grep -v '^#' pip-audit-ignore.txt | awk 'NF{printf "--ignore-vuln %s ", $1}')"
-          uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/req.txt" --no-deps --disable-pip $ignores
+          uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/req.txt" --no-deps --disable-pip
 
       - name: Node 运行时依赖漏洞（npm audit，high 及以上失败）
         working-directory: web

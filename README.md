@@ -74,7 +74,7 @@ bash scripts/restore.sh <stamp> --compose
 |---|---|
 | `api` | `uv sync --frozen` → 空库 `alembic upgrade head` 且只有一个 head → pytest → 本地模式备份/演练/恢复 |
 | `web` | `npm ci` → oxlint → `tsc -b && vite build` → vitest → `check:api`（契约漂移） |
-| `deps-audit` | `pip-audit`（锁定的运行时依赖，豁免见 `api/pip-audit-ignore.txt`）+ `npm audit --omit=dev --audit-level=high`；不在分支保护必选项内 |
+| `deps-audit` | `pip-audit`（锁定的运行时依赖）+ `npm audit --omit=dev --audit-level=high`；不在分支保护必选项内 |
 | `prod-compose` | 生产 Compose 构建并等待 healthy → nginx 健康检查 → bootstrap-admin 并登录 → compose 模式备份/演练/恢复 |
 
 ## 文档入口
