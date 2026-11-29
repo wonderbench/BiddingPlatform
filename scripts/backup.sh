@@ -5,18 +5,32 @@
 #   bash scripts/backup.sh                 # local：备份宿主机 ./data（裸跑或 docker-compose.yml）
 #   bash scripts/backup.sh --compose       # 生产：经 docker-compose.prod.yml 的 api 容器备份命名卷 /data
 #     [--compose-file FILE] [--env-file .env.prod] [--service api] [--backup-dir DIR]
+#     [--keep N]                         # 成功后仅保留最新 N 份数字时间戳备份；默认全部保留
 #
 # 产物：<backup-dir>/<stamp>/{bid.db, files.tgz?, MANIFEST.txt}，默认 backup-dir=./data/backups
 set -euo pipefail
 # shellcheck source=scripts/_backup_common.sh
 source "$(dirname "$0")/_backup_common.sh"
 bp_parse_common_args "$@"
-[[ ${#BP_ARGS[@]} -eq 0 ]] || bp_die "未知参数: ${BP_ARGS[*]}"
+KEEP=""
+set -- "${BP_ARGS[@]+"${BP_ARGS[@]}"}"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --keep)
+      [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || bp_die "--keep 需要正整数"
+      KEEP="$2"; shift ;;
+    *) bp_die "未知参数: $*" ;;
+  esac
+  shift
+done
 bp_find_python
 
 STAMP="$(date +%Y%m%d%H%M%S)"
 DEST="${BP_BACKUP_DIR}/${STAMP}"
-mkdir -p "${DEST}"
+mkdir -p "${BP_BACKUP_DIR}"
+# 目录名精确到秒：同一秒已有备份时直接退出，且必须在挂失败清理钩子之前，
+# 否则本次失败会把同名的已有有效备份一并删除
+mkdir "${DEST}" 2>/dev/null || bp_die "备份目录已存在（同一秒内重复备份）: ${DEST}，请稍后重试"
 # 失败时清掉半成品目录，避免被 restore / drill 误选为"最新备份"
 cleanup_on_fail() {
   local rc=$?
@@ -121,3 +135,14 @@ sha256_of() {
 } >"${DEST}/MANIFEST.txt"
 
 echo "backup ok -> ${DEST} (alembic=${ALEMBIC_VERSION}, files=${FILES_COUNT})"
+
+# 保留策略：仅在本次备份成功后清理；只认 14 位数字时间戳目录，_drill_* 与其他目录一概不动
+if [[ -n "${KEEP}" ]]; then
+  idx=0
+  while IFS= read -r name; do
+    idx=$((idx + 1))
+    [[ ${idx} -gt ${KEEP} && "${name}" != "${STAMP}" ]] || continue
+    rm -rf "${BP_BACKUP_DIR:?}/${name}"
+    echo "pruned old backup ${name}"
+  done < <(ls -1 "${BP_BACKUP_DIR}" | grep -E '^[0-9]{14}$' | sort -r)
+fi

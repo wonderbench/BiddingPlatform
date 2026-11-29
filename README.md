@@ -58,6 +58,14 @@ bash scripts/restore.sh <stamp> --compose
 找不到数据库、校验失败等任何异常都会以非 0 退出，并删除未完成的备份目录。宿主机需要 Python 3。
 裸跑或 `docker-compose.yml`（`./data` 绑定挂载）时不加 `--compose`。
 
+定时备份（Linux cron 示例）：每日备份并只保留最新 14 份，每月做一次恢复演练。
+`--keep N` 仅清理 14 位数字时间戳目录，不动 `_drill_*` 与其他目录；不加则全部保留。
+
+```cron
+0 2 * * *  cd /path/to/BiddingPlatform && bash scripts/backup.sh --compose --keep 14 >>/var/log/bid-backup.log 2>&1
+30 3 1 * * cd /path/to/BiddingPlatform && bash scripts/restore_drill.sh --compose >>/var/log/bid-drill.log 2>&1
+```
+
 ## CI
 
 `.github/workflows/ci.yml`，在 push master 与 PR 时运行：

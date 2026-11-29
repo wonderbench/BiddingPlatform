@@ -80,6 +80,47 @@ def test_addendum_same_value_no_conflict(client: TestClient) -> None:
     assert fact["candidates"] == []
 
 
+def test_addendum_docx_creates_candidate(client: TestClient) -> None:
+    import io
+
+    from docx import Document
+
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    pid, _p, _leaf = _seed_outline_leaves(client, headers)
+    _add_fact(client, pid, "duration", "12个月", FactStatus.CONFIRMED.value)
+    doc = Document()
+    doc.add_paragraph("补遗通知")
+    doc.add_paragraph("工期：18个月")
+    buf = io.BytesIO()
+    doc.save(buf)
+    resp = client.post(
+        f"/api/v1/projects/{pid}/sources",
+        headers=headers,
+        data={"kind": "addendum"},
+        files={"file": ("补遗2.docx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+    )
+    assert resp.status_code == 200, resp.text
+    fact = _facts(client, headers, pid)["duration"]
+    assert fact["status"] == FactStatus.CONFLICT.value
+    assert fact["fact_value"] == "12个月"
+    assert [c["candidate_value"] for c in fact["candidates"]] == ["18个月"]
+    assert fact["candidates"][0]["source_file_name"] == "补遗2.docx"
+
+
+def test_addendum_pdf_upload_ok_without_facts(client: TestClient) -> None:
+    headers = {"Authorization": f"Bearer {_token(client)}"}
+    pid, _p, _leaf = _seed_outline_leaves(client, headers)
+    _add_fact(client, pid, "duration", "12个月", FactStatus.CONFIRMED.value)
+    resp = client.post(
+        f"/api/v1/projects/{pid}/sources",
+        headers=headers,
+        data={"kind": "addendum"},
+        files={"file": ("补遗3.pdf", "%PDF-1.4 工期：18个月".encode("utf-8"), "application/pdf")},
+    )
+    assert resp.status_code == 200, resp.text
+    assert _facts(client, headers, pid)["duration"]["candidates"] == []
+
+
 def test_resolve_with_candidate(client: TestClient) -> None:
     headers, pid, fact_id, first_id, second_id, _leaf = _conflict_setup(client)
     cand_id = _facts(client, headers, pid)["duration"]["candidates"][0]["id"]

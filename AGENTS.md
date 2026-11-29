@@ -2,7 +2,7 @@
 
 ## Scope
 
-- This file applies only to `/Users/wuben/Applications/BiddingPlatform` and its descendants.
+- This file applies only to this repository (仓库根目录及其子目录).
 - It does not apply to the parent directory, sibling repositories, or any other project.
 - A more deeply nested `AGENTS.md` may add narrower instructions for its own subtree. When instructions conflict, the more specific file takes precedence.
 - Direct user instructions take precedence over this file.
@@ -289,7 +289,7 @@ Read `DESIGN.md` before creating or changing a page.
 - 单组件文件建议 **≤ 500 行**；超过必须拆分子组件、自定义 hooks 或纯函数模块（参考 `OutlineAiEditModal` 拆分先例）。
 - **存量巨型文件不得继续扩大**：`WritingEntryPage.tsx`（1800+ 行）、`WritingOutlinePage.tsx`（1100+ 行）等只允许瘦身；新增逻辑走新文件。
 - 页面间公共逻辑（如 `waitJobTerminal`、树遍历 `findOutlineNode`）一律收敛到 `api/client.ts` / `utils/*` 共享实现，**禁止在页面复制**（历史 `waitJob`×4、`findOutlineNode`×2 已收敛）。
-- 新增导出必须被引用；发现无引用导出、整文件死代码（如 `data/mock.ts` 数据数组、`data/userProfile.ts` 类）立即删除。
+- 新增导出必须被引用；发现无引用导出、整文件死代码（如不再被引用的数据数组、类定义）立即删除。
 
 ## 12. Small-Step Delivery and Acceptance Gates
 
