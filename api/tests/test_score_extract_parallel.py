@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.core.config import get_settings
-from app.domains.parse import score_extract as score_mod
+from app.domains.parse.score_extract import enrich as enrich_mod, llm_chunks as chunks_mod
 from app.domains.parse.score_extract import enrich_structure_with_llm_scores
 from app.integrations.llm.base import LlmError, LlmResult, LlmUsage
 from app.integrations.llm.prompts.base import RenderedPrompt
@@ -26,15 +26,15 @@ def _resolved() -> SimpleNamespace:
 
 def _patch_common(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        score_mod,
+        enrich_mod,
         "SettingsAiRepository",
         lambda _db: SimpleNamespace(get_defaults=lambda _uid: None),
     )
-    monkeypatch.setattr(score_mod, "resolve_llm_for_user", lambda *_a, **_k: _resolved())
-    monkeypatch.setattr(score_mod, "record_usage", lambda *_a, **_k: None)
-    monkeypatch.setattr(score_mod, "record_parse_usage", lambda *_a, **_k: None)
+    monkeypatch.setattr(enrich_mod, "resolve_llm_for_user", lambda *_a, **_k: _resolved())
+    monkeypatch.setattr(enrich_mod, "record_usage", lambda *_a, **_k: None)
+    monkeypatch.setattr(chunks_mod, "record_parse_usage", lambda *_a, **_k: None)
     monkeypatch.setattr(
-        score_mod,
+        enrich_mod,
         "_iter_score_chunks",
         lambda _region, **_k: [
             "chunk-a-" + ("x" * 80),
@@ -84,7 +84,9 @@ def test_score_chunks_invoke_in_parallel(monkeypatch: pytest.MonkeyPatch) -> Non
             "pass",
         )
 
-    monkeypatch.setattr(score_mod, "_invoke_score_chunk", fake_invoke)
+    monkeypatch.setattr(enrich_mod, "_invoke_score_chunk", fake_invoke)
+
+    monkeypatch.setattr(chunks_mod, "_invoke_score_chunk", fake_invoke)
 
     out = enrich_structure_with_llm_scores(
         db=SimpleNamespace(get=lambda *_a, **_k: None),  # type: ignore[arg-type]
@@ -113,7 +115,7 @@ def test_score_single_chunk_stays_serial(monkeypatch: pytest.MonkeyPatch) -> Non
     get_settings.cache_clear()
     _patch_common(monkeypatch)
     monkeypatch.setattr(
-        score_mod,
+        enrich_mod,
         "_iter_score_chunks",
         lambda _region, **_k: ["only-one-chunk"],
     )
@@ -145,8 +147,10 @@ def test_score_single_chunk_stays_serial(monkeypatch: pytest.MonkeyPatch) -> Non
             "pass",
         )
 
-    monkeypatch.setattr(score_mod, "_invoke_score_chunk", fake_invoke)
-    monkeypatch.setattr(score_mod, "_chat_extract_chunk", fake_chat_chunk)
+    monkeypatch.setattr(enrich_mod, "_invoke_score_chunk", fake_invoke)
+
+    monkeypatch.setattr(chunks_mod, "_invoke_score_chunk", fake_invoke)
+    monkeypatch.setattr(enrich_mod, "_chat_extract_chunk", fake_chat_chunk)
 
     out = enrich_structure_with_llm_scores(
         db=SimpleNamespace(get=lambda *_a, **_k: None),  # type: ignore[arg-type]
@@ -166,7 +170,7 @@ def test_score_chunk_failure_continues(monkeypatch: pytest.MonkeyPatch) -> None:
     get_settings.cache_clear()
     _patch_common(monkeypatch)
     monkeypatch.setattr(
-        score_mod,
+        enrich_mod,
         "_iter_score_chunks",
         lambda _region, **_k: ["c1", "c2"],
     )
@@ -185,7 +189,9 @@ def test_score_chunk_failure_continues(monkeypatch: pytest.MonkeyPatch) -> None:
             "pass",
         )
 
-    monkeypatch.setattr(score_mod, "_invoke_score_chunk", fake_invoke)
+    monkeypatch.setattr(enrich_mod, "_invoke_score_chunk", fake_invoke)
+
+    monkeypatch.setattr(chunks_mod, "_invoke_score_chunk", fake_invoke)
 
     out = enrich_structure_with_llm_scores(
         db=SimpleNamespace(get=lambda *_a, **_k: None),  # type: ignore[arg-type]
@@ -237,8 +243,10 @@ def test_score_chunk_parallelism_override_disables_pool(
             "pass",
         )
 
-    monkeypatch.setattr(score_mod, "_invoke_score_chunk", fake_invoke)
-    monkeypatch.setattr(score_mod, "_chat_extract_chunk", fake_chat_chunk)
+    monkeypatch.setattr(enrich_mod, "_invoke_score_chunk", fake_invoke)
+
+    monkeypatch.setattr(chunks_mod, "_invoke_score_chunk", fake_invoke)
+    monkeypatch.setattr(enrich_mod, "_chat_extract_chunk", fake_chat_chunk)
 
     out = enrich_structure_with_llm_scores(
         db=SimpleNamespace(get=lambda *_a, **_k: None),  # type: ignore[arg-type]
