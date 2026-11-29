@@ -34,8 +34,13 @@ import { useAuth } from '../../contexts/useAuth';
 
 const PROTOCOL_OPTIONS = [
   { label: 'OpenAI 兼容', value: 'openai' },
-  // Anthropic 暂不可用于生成（仅 OpenAI 兼容）；隐藏以免误配
+  { label: 'Anthropic 原生', value: 'anthropic' },
 ];
+
+const BASE_URL_PLACEHOLDER: Record<string, string> = {
+  openai: 'https://api.example.com/v1',
+  anthropic: 'https://api.anthropic.com',
+};
 
 function protocolLabel(protocol: string): string {
   return PROTOCOL_OPTIONS.find((o) => o.value === protocol)?.label ?? protocol;
@@ -50,6 +55,7 @@ export function AiSettingsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [mineruHint, setMineruHint] = useState('');
   const [providerForm] = Form.useForm();
+  const protocolValue = Form.useWatch('protocol', providerForm) as string | undefined;
   const [mineruForm] = Form.useForm();
   const [defaultsForm] = Form.useForm();
 
@@ -418,7 +424,7 @@ export function AiSettingsPage() {
             <Select options={PROTOCOL_OPTIONS} />
           </Form.Item>
           <Form.Item name="base_url" label="Base URL" rules={[{ required: true }]}>
-            <Input placeholder="https://api.example.com/v1" />
+            <Input placeholder={BASE_URL_PLACEHOLDER[protocolValue ?? 'openai']} />
           </Form.Item>
           {editingId ? (
             <Form.Item name="api_key_hint" label="当前 Key">
