@@ -81,8 +81,8 @@ export function RollbackHistoryButton({ projectId }: { projectId: string }) {
         confirmUnknownLotRestore(snap);
         return;
       }
+      // 已提示错误即可关闭确认框；不再抛出，否则 onOk 返回被拒绝的 Promise 无人处理
       message.error(err instanceof ApiError ? err.message : '恢复失败');
-      throw err;
     }
   };
 
