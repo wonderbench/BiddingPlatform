@@ -134,3 +134,31 @@ class ProposalPendingSection(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class ChapterEditLease(Base):
+    """章节软编辑租约：仅提示并行编辑，不阻断保存（保存仍由 expected_version 保护）。"""
+
+    __tablename__ = "chapter_edit_leases"
+    __table_args__ = (Index("ix_chapter_edit_leases_project_id", "project_id"),)
+
+    chapter_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("chapters.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    project_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    # 快照用户名，列表展示无需联表
+    username: Mapped[str] = mapped_column(String(32), nullable=False)
+    acquired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    heartbeat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

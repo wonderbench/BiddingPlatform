@@ -118,6 +118,11 @@ function mapWriteTree(
             原文
           </Tag>
         ) : null}
+        {isLeaf && chapter?.editing_by ? (
+          <Tag color="orange" style={{ marginInlineEnd: 0 }}>
+            {chapter.editing_by.username} 编辑中
+          </Tag>
+        ) : null}
         <div className={styles.rowMeta}>
           {isLeaf ? (
             <>

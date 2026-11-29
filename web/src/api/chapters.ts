@@ -1,6 +1,8 @@
 /** API：chapters 域（由 client.ts 桶文件统一再导出）。 */
 
 import type {
+  ChapterEditingBy as ChapterEditingByGenerated,
+  ChapterEditLeasePublic as ChapterEditLeasePublicGenerated,
   ChapterStatus,
   ChapterListPublic as ChapterListPublicGenerated,
   ChapterQcPublic as ChapterQcPublicGenerated,
@@ -174,6 +176,32 @@ export function patchChapter(
   return apiRequest<ChapterPublic>(`/projects/${projectId}/chapters/${chapterId}`, {
     method: 'PATCH',
     body: payload,
+  });
+}
+
+export type ChapterEditLeasePublic = ChapterEditLeasePublicGenerated;
+
+export type ChapterEditingBy = ChapterEditingByGenerated;
+
+/** 获取/续约章节软编辑租约；他人持有时返回 held_by_other，不阻断编辑。 */
+export function acquireChapterEditLease(
+  projectId: string,
+  chapterId: string,
+): Promise<ChapterEditLeasePublic> {
+  return apiRequest<ChapterEditLeasePublic>(`/projects/${projectId}/chapters/${chapterId}/edit-lease`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export function releaseChapterEditLease(
+  projectId: string,
+  chapterId: string,
+  options: { keepalive?: boolean } = {},
+): Promise<ChapterEditLeasePublic> {
+  return apiRequest<ChapterEditLeasePublic>(`/projects/${projectId}/chapters/${chapterId}/edit-lease`, {
+    method: 'DELETE',
+    keepalive: options.keepalive,
   });
 }
 

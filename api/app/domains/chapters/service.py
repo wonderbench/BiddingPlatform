@@ -16,9 +16,11 @@ from app.domains.chapters.errors import (
     ChapterNotFoundError,
     ChapterWriteError,
 )
+from app.domains.chapters.lease import ChapterLeaseService
 from app.domains.chapters.models import Chapter
 from app.domains.chapters.repository import ChapterRepository, leaf_outline_nodes
 from app.domains.chapters.schemas import (
+    ChapterEditingBy,
     ChapterJobResponse,
     ChapterListPublic,
     ChapterPublic,
@@ -73,8 +75,9 @@ class ChapterService(ChapterQueryMixin, ChapterPatchMixin, ChapterAssistMixin):
         titles: dict[str, str],
         *,
         summary: bool = False,
+        editing_by: ChapterEditingBy | None = None,
     ) -> ChapterPublic:
-        raw = chapter.content_md or ""
+        raw =chapter.content_md or ""
         content_chars = len("".join(raw.split()))
         return ChapterPublic(
             id=chapter.id,
@@ -91,6 +94,7 @@ class ChapterService(ChapterQueryMixin, ChapterPatchMixin, ChapterAssistMixin):
             content_stale=bool(getattr(chapter, "content_stale", False)),
             locked_from_proposal=bool(getattr(chapter, "locked_from_proposal", False)),
             updated_at=chapter.updated_at,
+            editing_by=editing_by,
         )
 
     def _assert_nodes_idle(self, project_id: str, target_node_ids: set[str]) -> None:
@@ -156,9 +160,13 @@ class ChapterService(ChapterQueryMixin, ChapterPatchMixin, ChapterAssistMixin):
         rows = self._chapters.list_for_project(project_id)
         sort_key = {n.id: (n.sort, n.level) for n in flat}
         rows.sort(key=lambda c: sort_key.get(c.outline_node_id, (9999, 99)))
+        editing = ChapterLeaseService(self._db).editing_by_others(project_id, user.id)
         return ChapterListPublic(
             project_id=project_id,
-            chapters=[self._to_public(c, titles, summary=summary) for c in rows],
+            chapters=[
+                self._to_public(c, titles, summary=summary, editing_by=editing.get(c.id))
+                for c in rows
+            ],
             summary=summary,
         )
 
@@ -168,7 +176,8 @@ class ChapterService(ChapterQueryMixin, ChapterPatchMixin, ChapterAssistMixin):
         if chapter is None:
             raise ChapterNotFoundError()
         titles = {n.id: n.title for n in self._outline.list_flat(project_id)}
-        return self._to_public(chapter, titles)
+        editing = ChapterLeaseService(self._db).editing_by_others(project_id, user.id)
+        return self._to_public(chapter, titles, editing_by=editing.get(chapter.id))
 
     def start_write(
         self,
