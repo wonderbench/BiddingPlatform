@@ -12,19 +12,15 @@ type Props = {
 
 /** 对需鉴权的图片 URL（/api/v1/...）用 Bearer 拉取后展示。 */
 export function AuthImage({ src, alt, className, preview }: Props) {
-  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const isDirect = src.startsWith('blob:') || src.startsWith('data:') || src.startsWith('http');
+  // 记录拉取结果对应的 src：src 变化后旧结果自动失效，无需在 effect 里同步清空
+  const [fetched, setFetched] = useState<{ src: string; url: string | null } | null>(null);
+  const blobUrl = !src ? null : isDirect ? src : fetched?.src === src ? fetched.url : null;
 
   useEffect(() => {
     let cancelled = false;
     let created: string | null = null;
-    if (!src) {
-      setBlobUrl(null);
-      return;
-    }
-    if (src.startsWith('blob:') || src.startsWith('data:') || src.startsWith('http')) {
-      setBlobUrl(src);
-      return;
-    }
+    if (!src || isDirect) return;
     void fetchAuthedBlobUrl(src)
       .then((url) => {
         if (cancelled) {
@@ -32,16 +28,16 @@ export function AuthImage({ src, alt, className, preview }: Props) {
           return;
         }
         created = url;
-        setBlobUrl(url);
+        setFetched({ src, url });
       })
       .catch(() => {
-        if (!cancelled) setBlobUrl(null);
+        if (!cancelled) setFetched({ src, url: null });
       });
     return () => {
       cancelled = true;
       if (created) URL.revokeObjectURL(created);
     };
-  }, [src]);
+  }, [src, isDirect]);
 
   if (!blobUrl) {
     return <div className={className} aria-label={alt || '图片'} />;

@@ -1,6 +1,7 @@
 import { CheckOutlined } from '@ant-design/icons';
 import { Button, Modal, Slider } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useResetKey } from '../hooks/useResetKey';
 import styles from './LengthPresetModal.module.css';
 
 export type WordLengthMode = 'fixed' | 'smart';
@@ -66,7 +67,12 @@ type Props = {
 /**
  * Step3→4：预设篇幅（区间滑轨步进；智能分配按评分权重，无会员锁）。
  */
-export function LengthPresetModal({
+export function LengthPresetModal(props: Props) {
+  const key = useResetKey(props.open, [props.initialMode, props.initialSegmentWords]);
+  return <LengthPresetModalContent key={key} {...props} />;
+}
+
+function LengthPresetModalContent({
   open,
   confirmLoading,
   leafCount,
@@ -76,13 +82,7 @@ export function LengthPresetModal({
   onOk,
 }: Props) {
   const [mode, setMode] = useState<WordLengthMode>(initialMode);
-  const [segment, setSegment] = useState(initialSegmentWords);
-
-  useEffect(() => {
-    if (!open) return;
-    setMode(initialMode);
-    setSegment(normalizeSegment(initialSegmentWords));
-  }, [open, initialMode, initialSegmentWords]);
+  const [segment, setSegment] = useState(normalizeSegment(initialSegmentWords));
 
   const estWords = useMemo(() => {
     if (leafCount <= 0) return 0;
