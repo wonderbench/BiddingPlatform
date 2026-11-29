@@ -1,4 +1,4 @@
-import { Button, message } from 'antd';
+import { App, Button } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -52,6 +52,7 @@ function deepMergeOptions(prev: ExportOptions, patch: Partial<ExportOptions>): E
 export function ExportPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
+  const { message } = App.useApp();
   const [exporting, setExporting] = useState(false);
   const [startingAudit, setStartingAudit] = useState(false);
   const [savingPrefs, setSavingPrefs] = useState(false);
@@ -96,7 +97,7 @@ export function ExportPage() {
       table_style: { ...defaults.table_style },
     });
     message.success('已恢复正式默认版式（可再点「仅保存偏好」写入项目）');
-  }, [profile]);
+  }, [message, profile]);
 
   const patchOptions = useCallback((patch: Partial<ExportOptions>) => {
     setOptions((prev) => deepMergeOptions(prev, patch));
@@ -140,13 +141,13 @@ export function ExportPage() {
     if (errors.length) {
       message.error(errors[0]);
     }
-  }, [id]);
+  }, [id, message]);
 
   useEffect(() => {
     void reloadMeta().catch((err) => {
       message.error(err instanceof ApiError ? err.message : '加载导出信息失败');
     });
-  }, [reloadMeta]);
+  }, [message, reloadMeta]);
 
   const startExport = useCallback(async () => {
     if (!id) return;
@@ -230,6 +231,7 @@ export function ExportPage() {
     acknowledgeQcErrors,
     allowImagePlaceholder,
     id,
+    message,
     options,
     preflight,
     preflightFailed,
@@ -252,7 +254,7 @@ export function ExportPage() {
     } finally {
       setSavingPrefs(false);
     }
-  }, [id, options]);
+  }, [id, message, options]);
 
   const startAudit = useCallback(async () => {
     if (!id) return;
@@ -266,7 +268,7 @@ export function ExportPage() {
     } finally {
       setStartingAudit(false);
     }
-  }, [id, navigate]);
+  }, [id, message, navigate]);
 
   const onDownload = useCallback(
     async (row: ExportPublic) => {
@@ -276,7 +278,7 @@ export function ExportPage() {
         message.error(err instanceof ApiError ? err.message : '下载失败');
       }
     },
-    [projectTitle],
+    [message, projectTitle],
   );
 
   return (

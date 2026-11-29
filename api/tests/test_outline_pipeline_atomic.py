@@ -167,28 +167,15 @@ def _dir_items_body() -> str:
     return _dir_items_for_keys([(str(uuid4()), "章A"), (str(uuid4()), "章B")])
 
 
-def _adaptive_fake(session: Session, job_id: str):
-    """按 Job 草稿 chapter_key 生成方向/目录假响应（遵守 key 协议）。"""
+def _adaptive_fake():
+    """按 prompt 中的 chapter_key 生成方向/目录假响应（遵守 key 协议）。"""
 
     def fake(**kwargs: object) -> LlmResult:
         import re
 
         drafts: list[tuple[str, str]] = []
-        job = session.get(Job, job_id)
-        if job and job.result_json:
-            try:
-                data = json.loads(job.result_json)
-                raw = data.get("draft_directions") or []
-                if isinstance(raw, list):
-                    for d in raw:
-                        if not isinstance(d, dict):
-                            continue
-                        ck = str(d.get("chapter_key") or "").strip()
-                        title = str(d.get("title") or "").strip()
-                        if ck and title:
-                            drafts.append((ck, title))
-            except json.JSONDecodeError:
-                drafts = []
+        # 本替身会在方向/目录线程池的工作线程中被调用，而测试的 Session 绑定 StaticPool 单连接，
+        # 与主线程的进度提交并发使用同一 sqlite3 连接会在 C 层崩溃；故不读库，只从 prompt 取 chapter_key。
         msgs = kwargs.get("messages") or []
         parts: list[str] = []
         for m in msgs:
@@ -301,7 +288,7 @@ def test_pipeline_fail_after_directions_keeps_formal(
         session.add(job)
         session.commit()
         call_n = {"n": 0}
-        base = _adaptive_fake(session, job.id)
+        base = _adaptive_fake()
 
         def fake_stream(**kwargs: object) -> LlmResult:
             call_n["n"] += 1
@@ -351,7 +338,7 @@ def test_pipeline_cancel_marks_cancelled(
         )
         session.add(job)
         session.commit()
-        _patch_llm(monkeypatch, _adaptive_fake(session, job.id))
+        _patch_llm(monkeypatch, _adaptive_fake())
 
         # 第一次（批内）放行；第二次（方向结束后）置取消
         calls = {"n": 0}
@@ -409,7 +396,7 @@ def test_pipeline_success_publishes_directions_and_nodes(
         session.add(job)
         session.commit()
         original_payload = job.payload_json
-        _patch_llm(monkeypatch, _adaptive_fake(session, job.id))
+        _patch_llm(monkeypatch, _adaptive_fake())
 
         result = handle_gen_outline_pipeline(session, job, ExecutionClaim.from_job(job))
         assert result.get("pipeline") is True
@@ -497,7 +484,7 @@ def test_pipeline_replace_all_fail_keeps_formal_directions(
         )
         session.add(job)
         session.commit()
-        _patch_llm(monkeypatch, _adaptive_fake(session, job.id))
+        _patch_llm(monkeypatch, _adaptive_fake())
 
         def boom_replace_all(self: OutlineRepository, project_id: str, nodes: list) -> None:
             raise RuntimeError("模拟 replace_all 失败")
