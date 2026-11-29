@@ -224,7 +224,12 @@ class ProjectSnapshotService:
         )
 
     def restore(
-        self, user: User, project_id: str, snapshot_id: str
+        self,
+        user: User,
+        project_id: str,
+        snapshot_id: str,
+        *,
+        confirm_unknown_lot: bool = False,
     ) -> ProjectSnapshotRestoreResponse:
         # 延迟导入：rollback 依赖本模块
         from app.domains.projects.rollback import ProjectRollbackService
@@ -234,7 +239,9 @@ class ProjectSnapshotService:
         if snap is None or snap.project_id != project_id:
             raise ProjectSnapshotNotFoundError()
         data = _load_payload(snap)
-        self._assert_same_lot(project_id, data)
+        lot_overridden = self._assert_same_lot(
+            project_id, data, confirm_unknown_lot=confirm_unknown_lot
+        )
         current_step = project.current_step or snap.from_step
         chapter_versions = self._chapter_version_high_water(project_id)
 
@@ -313,6 +320,19 @@ class ProjectSnapshotService:
             summary=f"从快照恢复 {current_step} → {snap.from_step}",
             detail=summary,
         )
+        if lot_overridden:
+            # 用户越过「快照未记录标段」的拦截，单独留痕便于事后追查
+            record_activity(
+                self._db,
+                actor_user_id=user.id,
+                actor_username=user.username,
+                action="project.restore_snapshot_unknown_lot",
+                resource_type="project",
+                resource_id=project_id,
+                project_id=project_id,
+                summary="多标段项目确认恢复未记录标段的旧快照",
+                detail={"snapshot_id": snap.id},
+            )
         self._db.commit()
         return ProjectSnapshotRestoreResponse(
             project_id=project_id,
@@ -326,7 +346,10 @@ class ProjectSnapshotService:
             skipped_refs=skipped,
         )
 
-    def _assert_same_lot(self, project_id: str, data: dict[str, Any]) -> None:
+    def _assert_same_lot(
+        self, project_id: str, data: dict[str, Any], *, confirm_unknown_lot: bool
+    ) -> bool:
+        """校验快照标段；返回 True 表示用户确认越过了「未记录标段」拦截。"""
         selected, names = _lot_state(self._db, project_id)
         meta = data.get("meta") or {}
         if isinstance(meta, dict) and "selected_lot_id" in meta:
@@ -338,13 +361,18 @@ class ProjectSnapshotService:
 
                 raise ProjectSnapshotRestoreError(
                     f"该快照属于「{_label(snap_lot)}」，当前为「{_label(selected)}」；"
-                    f"请先切回「{_label(snap_lot)}」再恢复"
+                    f"请先切回「{_label(snap_lot)}」再恢复",
+                    reason="lot_mismatch",
                 )
         elif len(names) > 1:
-            # 旧快照未记录标段：多标段项目无法确认归属，宁可拒绝也不把他标段正文带回
-            raise ProjectSnapshotRestoreError(
-                "该快照生成时未记录所属标段，多标段项目无法确认归属，不能恢复"
-            )
+            # 旧快照未记录标段：多标段项目无法确认归属，默认拒绝；用户明确确认后才放行
+            if not confirm_unknown_lot:
+                raise ProjectSnapshotRestoreError(
+                    "该快照生成时未记录所属标段，多标段项目无法确认归属，不能直接恢复",
+                    reason="lot_unknown",
+                )
+            return True
+        return False
 
     def _chapter_version_high_water(self, project_id: str) -> dict[str, int]:
         """各章节已签发过的最大版本：现行行 + 全部留存快照。"""

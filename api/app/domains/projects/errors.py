@@ -44,5 +44,11 @@ class ProjectSnapshotNotFoundError(AppError):
 
 
 class ProjectSnapshotRestoreError(AppError):
-    def __init__(self, message: str = "快照内容无法恢复") -> None:
-        super().__init__(message=message, code=40922, http_status=409)
+    def __init__(self, message: str = "快照内容无法恢复", reason: str | None = None) -> None:
+        # reason 供前端区分：lot_unknown（可二次确认后恢复）/ lot_mismatch（必须先切回标段）
+        super().__init__(
+            message=message,
+            code=40922,
+            http_status=409,
+            data={"reason": reason} if reason else None,
+        )

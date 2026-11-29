@@ -23,6 +23,13 @@ const REASON_LABEL: Record<string, { text: string; color: string }> = {
   pre_restore: { text: '恢复前', color: 'processing' },
 };
 
+/** 恢复被标段校验拦截时后端给出的原因；其余错误返回 null。 */
+function lotConflictReason(err: unknown): 'lot_unknown' | 'lot_mismatch' | null {
+  if (!(err instanceof ApiError) || err.code !== 40922) return null;
+  const reason = (err.data as { reason?: string } | null | undefined)?.reason;
+  return reason === 'lot_unknown' || reason === 'lot_mismatch' ? reason : null;
+}
+
 function stepLabel(step: string): string {
   return STEP_LABEL[step] ?? step;
 }
@@ -55,28 +62,48 @@ export function RollbackHistoryButton({ projectId }: { projectId: string }) {
     void load();
   };
 
+  const runRestore = async (snap: ProjectSnapshot, confirmUnknownLot: boolean) => {
+    try {
+      const result = confirmUnknownLot
+        ? await restoreRevisionSnapshot(projectId, snap.id, true)
+        : await restoreRevisionSnapshot(projectId, snap.id);
+      for (const kind of ['plan', 'outline', 'write'] as const) clearJob(kind, projectId);
+      message.success(
+        result.skipped_refs > 0
+          ? `已恢复（${result.skipped_refs} 条知识/配图引用的对象已删除，未恢复）`
+          : '已恢复',
+      );
+      // 整页重载：各步骤页面均持有本地状态，统一从服务端重新拉取
+      window.location.assign(`/bids/${projectId}/${result.restored_step}`);
+    } catch (err) {
+      if (!confirmUnknownLot && lotConflictReason(err) === 'lot_unknown') {
+        // 旧快照未记录标段：交给用户二次确认，不直接报错
+        confirmUnknownLotRestore(snap);
+        return;
+      }
+      message.error(err instanceof ApiError ? err.message : '恢复失败');
+      throw err;
+    }
+  };
+
+  const confirmUnknownLotRestore = (snap: ProjectSnapshot) => {
+    modal.confirm({
+      title: '该快照未记录所属标段',
+      content:
+        '多标段项目无法确认这份快照属于哪个标段。若强行恢复，可能把其他标段的规划、目录与正文覆盖到当前标段。恢复前会自动保存当前状态，并记录本次确认。',
+      okText: '仍要恢复',
+      okButtonProps: { danger: true },
+      onOk: () => runRestore(snap, true),
+    });
+  };
+
   const confirmRestore = (snap: ProjectSnapshot) => {
     modal.confirm({
       title: `恢复到「${stepLabel(snap.from_step)}」时的状态？`,
       content:
         '将用该快照覆盖当前的规划、目录与正文，并取消进行中的生成任务。当前状态会先自动保存一份快照，可再恢复回来。',
       okText: '确认恢复',
-      onOk: async () => {
-        try {
-          const result = await restoreRevisionSnapshot(projectId, snap.id);
-          for (const kind of ['plan', 'outline', 'write'] as const) clearJob(kind, projectId);
-          message.success(
-            result.skipped_refs > 0
-              ? `已恢复（${result.skipped_refs} 条知识/配图引用的对象已删除，未恢复）`
-              : '已恢复',
-          );
-          // 整页重载：各步骤页面均持有本地状态，统一从服务端重新拉取
-          window.location.assign(`/bids/${projectId}/${result.restored_step}`);
-        } catch (err) {
-          message.error(err instanceof ApiError ? err.message : '恢复失败');
-          throw err;
-        }
-      },
+      onOk: () => runRestore(snap, false),
     });
   };
 

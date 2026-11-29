@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.domains.admin.models import ActivityLog
 from app.domains.auth.models import User
 from app.domains.chapters.models import Chapter
 from app.domains.export.enums import ExportStatus
@@ -164,6 +165,74 @@ def test_restore_legacy_snapshot_without_lot(
 
     resp = _restore(client, headers, pid, snap_id)
     assert resp.status_code == expected_status, resp.text
+
+
+def _restore_confirm(client: TestClient, headers: dict[str, str], pid: str, snap_id: str):
+    return client.post(
+        f"/api/v1/projects/{pid}/revision-snapshots/{snap_id}/restore",
+        headers=headers,
+        json={"confirm_unknown_lot": True},
+    )
+
+
+def _legacy_snapshot(client: TestClient, pid: str) -> str:
+    session = _session(client)
+    try:
+        snap_id = write_snapshot(session, pid, from_step="write", to_step="outline", actor_user_id=None)
+        row = session.get(ProjectRevisionSnapshot, snap_id)
+        payload = json.loads(row.payload_json)
+        payload["meta"].pop("selected_lot_id")
+        row.payload_json = json.dumps(payload, ensure_ascii=False)
+        session.commit()
+        return snap_id
+    finally:
+        session.close()
+
+
+def _override_activity_count(client: TestClient, pid: str) -> int:
+    session = _session(client)
+    try:
+        return session.query(ActivityLog).filter(
+            ActivityLog.project_id == pid,
+            ActivityLog.action == "project.restore_snapshot_unknown_lot",
+        ).count()
+    finally:
+        session.close()
+
+
+def test_restore_legacy_snapshot_multi_lot_needs_confirmation(client: TestClient) -> None:
+    headers, pid, chapter_id = _seed_write_project(client, "audit_legacy_confirm")
+    _seed_lots(client, pid, chapter_id, lots=_LOTS)
+    snap_id = _legacy_snapshot(client, pid)
+
+    refused = _restore(client, headers, pid, snap_id)
+    assert refused.status_code == 409
+    assert refused.json()["code"] == 40922
+    assert refused.json()["data"] == {"reason": "lot_unknown"}
+    assert _override_activity_count(client, pid) == 0
+
+    allowed = _restore_confirm(client, headers, pid, snap_id)
+    assert allowed.status_code == 200, allowed.text
+    assert _override_activity_count(client, pid) == 1
+
+
+def test_restore_lot_mismatch_not_overridable(client: TestClient) -> None:
+    headers, pid, chapter_id = _seed_write_project(client, "audit_mismatch_confirm")
+    _seed_lots(client, pid, chapter_id, lots=_LOTS)
+    switched = client.patch(
+        f"/api/v1/projects/{pid}/parse-result",
+        headers=headers,
+        json={"overview": {"selected_lot_id": "lot-2"}, "relock_lot": True, "expected_revision": 1},
+    )
+    assert switched.status_code == 200, switched.text
+    snap_id = client.get(f"/api/v1/projects/{pid}/revision-snapshots", headers=headers).json()[
+        "data"
+    ]["items"][0]["id"]
+
+    resp = _restore_confirm(client, headers, pid, snap_id)
+    assert resp.status_code == 409
+    assert resp.json()["data"] == {"reason": "lot_mismatch"}
+    assert _override_activity_count(client, pid) == 0
 
 
 # ---------- 3. 恢复后旧编辑窗口不得覆盖新稿 ----------

@@ -96,4 +96,40 @@ describe('RollbackHistoryButton', () => {
     await waitFor(() => expect(restoreMock).toHaveBeenCalledWith('p1', 'snap-9'))
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/bids/p1/outline'))
   })
+
+  async function openAndRestore() {
+    listMock.mockResolvedValue({ items: [snap({ id: 'snap-9' })], keep_limit: 10 })
+    renderButton()
+    await userEvent.click(screen.getByRole('button', { name: /回退历史/ }))
+    await userEvent.click(await screen.findByRole('button', { name: '恢 复' }))
+    await userEvent.click(await screen.findByRole('button', { name: /确认恢复/ }))
+  }
+
+  it('lot_unknown: asks for a second confirmation and retries with the flag', async () => {
+    restoreMock
+      .mockRejectedValueOnce(new client.ApiError('未记录所属标段', 40922, 409, { reason: 'lot_unknown' }))
+      .mockResolvedValueOnce({ restored_step: 'outline', skipped_refs: 0 } as Awaited<
+        ReturnType<typeof client.restoreRevisionSnapshot>
+      >)
+    await openAndRestore()
+
+    expect((await screen.findAllByText('该快照未记录所属标段')).length).toBeGreaterThan(0)
+    expect(restoreMock).toHaveBeenCalledTimes(1)
+    await userEvent.click(screen.getByRole('button', { name: /仍要恢复/ }))
+
+    await waitFor(() => expect(restoreMock).toHaveBeenLastCalledWith('p1', 'snap-9', true))
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/bids/p1/outline'))
+  })
+
+  it('lot_mismatch: only shows the message, no second confirm', async () => {
+    restoreMock.mockRejectedValueOnce(
+      new client.ApiError('该快照属于「甲标段」，当前为「乙标段」', 40922, 409, { reason: 'lot_mismatch' }),
+    )
+    await openAndRestore()
+
+    expect(await screen.findByText(/该快照属于「甲标段」/)).toBeInTheDocument()
+    expect(screen.queryByText('该快照未记录所属标段')).not.toBeInTheDocument()
+    expect(restoreMock).toHaveBeenCalledTimes(1)
+    expect(assign).not.toHaveBeenCalled()
+  })
 })
