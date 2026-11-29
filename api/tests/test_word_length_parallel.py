@@ -137,7 +137,6 @@ def test_word_length_batches_invoke_in_parallel(
     monkeypatch.setattr(wl_mod, "_invoke_word_length_llm", fake_invoke)
     monkeypatch.setattr(wl_mod, "record_usage", lambda *_a, **_k: None)
 
-    started = time.monotonic()
     result = assign_gears_via_llm(
         db_session,
         job,
@@ -148,10 +147,9 @@ def test_word_length_batches_invoke_in_parallel(
         score_points={},
         load_refs=lambda _j: [],
     )
-    elapsed = time.monotonic() - started
 
     assert calls == 2
     assert peak >= 2
-    assert elapsed < 0.35
+    # 并发由 peak>=2 证明；不再断言墙钟耗时（CI/本机负载下阈值会偶发失败）
     assert result == {}
     get_settings.cache_clear()

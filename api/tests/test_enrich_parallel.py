@@ -127,7 +127,6 @@ def test_enrich_overview_scores_run_in_parallel(
     monkeypatch.setattr(parse_handlers, "enrich_structure_with_llm_overview", fake_overview)
     monkeypatch.setattr(parse_handlers, "enrich_structure_with_llm_scores", fake_scores)
 
-    started = time.monotonic()
     out = parse_handlers._enrich_after_heuristic(
         db_session,
         job=job,
@@ -139,11 +138,10 @@ def test_enrich_overview_scores_run_in_parallel(
         preserve_scores=False,
         refresh_scores=False,
     )
-    elapsed = time.monotonic() - started
 
     assert set(seen) == {"overview", "scores"}
     assert peak >= 2
-    assert elapsed < 0.35
+    # 并发由 peak>=2 证明；不再断言墙钟耗时（CI/本机负载下阈值会偶发失败）
     assert out["overview"]["summary_source"] == "llm"
     assert out["quality"]["overview_extract"] == "llm"
     assert out["quality"]["score_extract"] == "llm"

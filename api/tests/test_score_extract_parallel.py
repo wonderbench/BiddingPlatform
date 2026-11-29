@@ -86,7 +86,6 @@ def test_score_chunks_invoke_in_parallel(monkeypatch: pytest.MonkeyPatch) -> Non
 
     monkeypatch.setattr(score_mod, "_invoke_score_chunk", fake_invoke)
 
-    started = time.monotonic()
     out = enrich_structure_with_llm_scores(
         db=SimpleNamespace(get=lambda *_a, **_k: None),  # type: ignore[arg-type]
         user_id="u1",
@@ -96,11 +95,10 @@ def test_score_chunks_invoke_in_parallel(monkeypatch: pytest.MonkeyPatch) -> Non
         project_id="p1",
         job_id="j1",
     )
-    elapsed = time.monotonic() - started
 
     assert calls == 3
     assert peak >= 2
-    assert elapsed < 0.4  # 串行约 0.45s+
+    # 并发由 peak>=2 证明；不再断言墙钟耗时（CI/本机负载下阈值会偶发失败）
     assert out["quality"]["score_extract"] == "llm"
     assert out["quality"]["score_chunks"] == 3
     assert out["quality"]["score_chunks_ok"] == 3
