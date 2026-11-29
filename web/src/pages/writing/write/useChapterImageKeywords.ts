@@ -1,5 +1,5 @@
 import { App } from 'antd';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError, fetchImageKeywords, type ChapterPublic } from '../../../api/client';
 import {
   canAutoFetchImageKeywords,
@@ -66,10 +66,15 @@ export function useChapterImageKeywords(
     }
   };
 
+  // 仅在打开面板或切换章节时自动加载；经 ref 读取最新闭包，避免正文变化反复触发 LLM 请求
+  const loadKeywordsRef = useRef(loadKeywords);
   useEffect(() => {
-    if (activePanel !== 'images' || !chapter) return;
-    void loadKeywords(false);
-  }, [activePanel, chapter?.id]);
+    loadKeywordsRef.current = loadKeywords;
+  });
+  useEffect(() => {
+    if (activePanel !== 'images' || chapterId === undefined) return;
+    void loadKeywordsRef.current(false);
+  }, [activePanel, chapterId]);
 
   return { keywords, kwLoading, loadKeywords };
 }

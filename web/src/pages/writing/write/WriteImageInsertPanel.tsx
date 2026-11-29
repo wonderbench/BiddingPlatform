@@ -51,7 +51,7 @@ export function WriteImageInsertPanel({
     return () => {
       cancelled = true;
     };
-  }, [activeKw]);
+  }, [activeKw, message]);
 
   return (
     <div className={styles.imageFloat} aria-label="插入图片">

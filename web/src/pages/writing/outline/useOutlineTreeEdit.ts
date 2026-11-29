@@ -131,7 +131,7 @@ export function useOutlineTreeEdit(data: OutlineData, gen: OutlineGeneration) {
       setAiEditOpen(false);
       message.success('已应用到本地目录（请保存）');
     },
-    [tree, setTree, setEmpty],
+    [tree, setTree, setEmpty, message],
   );
 
   // 对齐小晓：仅允许从手柄发起拖拽（捕获阶段拦截，避免 rc-tree 整行 dragging）
@@ -222,7 +222,7 @@ export function useOutlineTreeEdit(data: OutlineData, gen: OutlineGeneration) {
         return next;
       });
     },
-    [generating, setTree],
+    [generating, setTree, message],
   );
 
   const onRemoveNode = useCallback((nodeId: string) => {
@@ -245,7 +245,7 @@ export function useOutlineTreeEdit(data: OutlineData, gen: OutlineGeneration) {
     } else {
       runRemove();
     }
-  }, [tree, setTree, setEmpty]);
+  }, [tree, setTree, setEmpty, modal]);
 
   const onCopyOutline = useCallback(async () => {
     if (displayTree.length === 0) {
@@ -259,7 +259,7 @@ export function useOutlineTreeEdit(data: OutlineData, gen: OutlineGeneration) {
     } catch {
       message.error('复制失败');
     }
-  }, [displayTree]);
+  }, [displayTree, message]);
 
   const onClearOutline = useCallback(() => {
     modal.confirm({

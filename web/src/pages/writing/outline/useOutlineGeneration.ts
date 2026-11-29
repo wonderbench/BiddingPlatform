@@ -52,6 +52,9 @@ export function useOutlineGeneration(id: string, data: OutlineData, navigate: Na
     loadDirections,
     loadParseContext,
   } = data;
+  // 挂载引导里 await 之后才读评分项，必须取最新值，否则拿到的是首次渲染的空数组
+  const scoreItemsRef = useRef(scoreItems);
+  scoreItemsRef.current = scoreItems;
   /** 生成中未发布预览（来自 Job.result 累计快照） */
   const [previewDirections, setPreviewDirections] = useState<OutlineDirectionPublic[]>([]);
   const [previewTree, setPreviewTree] = useState<OutlineNodePublic[]>([]);
@@ -214,7 +217,7 @@ export function useOutlineGeneration(id: string, data: OutlineData, navigate: Na
           const schemeWarn = schemeCoverageWarnText(
             cov.scheme_coverage,
             cov.unmapped_score_ids,
-            scoreItems,
+            scoreItemsRef.current,
           );
           if (schemeWarn || cov.coverage_hint) {
             const hint = schemeWarn || cov.coverage_hint!;
@@ -260,7 +263,23 @@ export function useOutlineGeneration(id: string, data: OutlineData, navigate: Na
         }
       }
     })();
-  }, [id, loadOutline, loadDirections, loadParseContext, navigate]);
+  }, [
+    id,
+    loadOutline,
+    loadDirections,
+    loadParseContext,
+    navigate,
+    message,
+    applyRunSnapshot,
+    setTree,
+    setSavedTreeSig,
+    setDirections,
+    setEmpty,
+    setProjectTitle,
+    setReachedStep,
+    setWordLengthMode,
+    setSegmentWords,
+  ]);
 
   const onCancelGenerate = () => {
     const jobId = activeJobIdRef.current;
