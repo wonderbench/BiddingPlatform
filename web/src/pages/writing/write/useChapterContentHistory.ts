@@ -12,12 +12,19 @@ export function useChapterContentHistory(chapter: ChapterPublic | null) {
 
   const chapterId = chapter?.id;
   const chapterMd = chapter?.content_md;
+  // 章节或服务端正文变化时在渲染期整体重置（避免在 effect 内同步 setState）
+  const [seen, setSeen] = useState<{ id?: string; md?: string }>({});
+  if (seen.id !== chapterId || seen.md !== chapterMd) {
+    setSeen({ id: chapterId, md: chapterMd });
+    if (chapterId !== undefined) {
+      setContent(chapterMd ?? '');
+      setHistory([]);
+      setFuture([]);
+    }
+  }
   useEffect(() => {
-    if (chapterId === undefined) return;
-    applyingHistoryRef.current = true;
-    setContent(chapterMd ?? '');
-    setHistory([]);
-    setFuture([]);
+    // 重置后的首次 applyContent（编辑器回填）不入撤销栈
+    if (chapterId !== undefined) applyingHistoryRef.current = true;
   }, [chapterId, chapterMd]);
 
   const applyContent = (next: string, opts?: { recordHistory?: boolean }) => {

@@ -38,9 +38,12 @@ export function WriteImageInsertPanel({
       .catch(() => undefined);
   }, []);
 
-  useEffect(() => {
+  // 关键词列表变化时默认选中第一个（渲染期调整，避免在 effect 内同步 setState）
+  const [prevKeywords, setPrevKeywords] = useState(keywords);
+  if (prevKeywords !== keywords) {
+    setPrevKeywords(keywords);
     setActiveKw(keywords[0] ?? null);
-  }, [keywords]);
+  }
 
   useEffect(() => {
     let cancelled = false;

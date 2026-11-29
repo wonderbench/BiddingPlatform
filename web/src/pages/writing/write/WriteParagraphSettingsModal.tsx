@@ -117,38 +117,57 @@ export function WriteParagraphSettingsModal({
   const [writingStyle, setWritingStyle] = useState<WritingStyle>('general');
   const [assistField, setAssistField] = useState<WriteAssistField | null>(null);
 
+  // 打开或换节点/初值时在渲染期重置表单（避免在 effect 内同步 setState）
+  const [seen, setSeen] = useState<{
+    open: boolean;
+    node: OutlineNodePublic | null;
+    isLeaf: boolean;
+    initialMeta?: NodeWriteMeta | null;
+  } | null>(null);
+  if (
+    !seen ||
+    seen.open !== open ||
+    seen.node !== node ||
+    seen.isLeaf !== isLeaf ||
+    seen.initialMeta !== initialMeta
+  ) {
+    setSeen({ open, node, isLeaf, initialMeta });
+    if (open && node) {
+      const meta = { ...DEFAULT_NODE_WRITE_META, ...(initialMeta ?? {}) };
+      setTitle(node.title || '');
+      // 枝节点自身字数常为 0，优先用已有 meta 对应叶子或子叶字数作默认档
+      let seedWords = node.target_words || 0;
+      if (!isLeaf && node.children?.length) {
+        const firstLeaf = (() => {
+          const walk = (n: OutlineNodePublic): OutlineNodePublic | null => {
+            if (!n.children?.length) return n;
+            for (const c of n.children) {
+              const hit = walk(c);
+              if (hit) return hit;
+            }
+            return null;
+          };
+          return walk(node);
+        })();
+        if (firstLeaf?.target_words) seedWords = firstLeaf.target_words;
+      }
+      setTargetWords(snapSegmentWords(seedWords || 1200));
+      setChart(meta.chart);
+      setTable(meta.table);
+      setImage(meta.image);
+      setParagraphMode(meta.paragraph_mode);
+      setKnowledgeIds(meta.knowledge_ids ?? []);
+      setKnowledgeMode((meta.knowledge_ids?.length ? 'selected' : 'inherit') as OutlineNodeKnowledgeMode);
+      setDirection(meta.direction ?? '');
+      setDirectionOpen(Boolean((meta.direction ?? '').trim()));
+      setRequire(meta.require ?? '');
+      setWritingStyle(meta.writing_style);
+      setAssistField(null);
+    }
+  }
+
   useEffect(() => {
     if (!open || !node) return;
-    const meta = { ...DEFAULT_NODE_WRITE_META, ...(initialMeta ?? {}) };
-    setTitle(node.title || '');
-    // 枝节点自身字数常为 0，优先用已有 meta 对应叶子或子叶字数作默认档
-    let seedWords = node.target_words || 0;
-    if (!isLeaf && node.children?.length) {
-      const firstLeaf = (() => {
-        const walk = (n: OutlineNodePublic): OutlineNodePublic | null => {
-          if (!n.children?.length) return n;
-          for (const c of n.children) {
-            const hit = walk(c);
-            if (hit) return hit;
-          }
-          return null;
-        };
-        return walk(node);
-      })();
-      if (firstLeaf?.target_words) seedWords = firstLeaf.target_words;
-    }
-    setTargetWords(snapSegmentWords(seedWords || 1200));
-    setChart(meta.chart);
-    setTable(meta.table);
-    setImage(meta.image);
-    setParagraphMode(meta.paragraph_mode);
-    setKnowledgeIds(meta.knowledge_ids ?? []);
-    setKnowledgeMode((meta.knowledge_ids?.length ? 'selected' : 'inherit') as OutlineNodeKnowledgeMode);
-    setDirection(meta.direction ?? '');
-    setDirectionOpen(Boolean((meta.direction ?? '').trim()));
-    setRequire(meta.require ?? '');
-    setWritingStyle(meta.writing_style);
-    setAssistField(null);
     let cancelled = false;
     void (async () => {
       try {

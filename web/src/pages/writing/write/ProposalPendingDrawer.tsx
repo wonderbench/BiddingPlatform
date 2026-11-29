@@ -72,9 +72,19 @@ export function ProposalPendingDrawer({
   }, [projectId]);
 
   useEffect(() => {
-    void reload();
     // 章节列表刷新（含导入完成）时同步拉取待处理区
-  }, [reload, chapterByNode]);
+    let cancelled = false;
+    listProposalPending(projectId)
+      .then((data) => {
+        if (!cancelled) setItems(data.items ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setItems([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, chapterByNode]);
 
   const patchTarget = (id: string, patch: Partial<TargetState>) =>
     setTargets((prev) => ({ ...prev, [id]: { ...prev[id], mode: prev[id]?.mode ?? 'replace', ...patch } }));

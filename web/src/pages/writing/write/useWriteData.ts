@@ -1,5 +1,5 @@
 import type { Key } from 'react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ApiError,
   fetchProject,
@@ -35,7 +35,7 @@ export function useWriteData(id: string) {
   const [knowledgeOptions, setKnowledgeOptions] = useState<KnowledgeItemPublic[]>([]);
   const [writeMeta, setWriteMeta] = useState<Map<string, NodeWriteMeta>>(() => new Map());
   /** 已安排补拉正文的章节，避免 summary 轮询重复打全文接口 */
-  const bodyHydratePending = useRef(new Set<string>()).current;
+  const [bodyHydratePending] = useState(() => new Set<string>());
 
   const chapterByNode = useMemo(() => {
     const m = new Map<string, ChapterPublic>();
@@ -43,10 +43,9 @@ export function useWriteData(id: string) {
     return m;
   }, [chapters]);
 
-  const load = useCallback(async () => {
+  // 拉取并写入全部服务端数据；loading/error 的起始状态由调用方负责置位
+  const fetchAll = useCallback(async () => {
     if (!id) return;
-    setLoading(true);
-    setError(null);
     try {
       const [outline, data, project, kb] = await Promise.all([
         getOutline(id),
@@ -76,9 +75,26 @@ export function useWriteData(id: string) {
     }
   }, [id]);
 
+  // 写作/保存后的统一刷新入口
+  const load = useCallback(async () => {
+    if (!id) return;
+    setLoading(true);
+    setError(null);
+    await fetchAll();
+  }, [id, fetchAll]);
+
+  // 换项目时在渲染期回到加载态（初次挂载的初值已是加载态）
+  const [loadedId, setLoadedId] = useState(id);
+  if (loadedId !== id) {
+    setLoadedId(id);
+    setLoading(true);
+    setError(null);
+  }
+
   useEffect(() => {
-    void load();
-  }, [load]);
+    // oxlint-disable-next-line react/set-state-in-effect -- fetchAll 仅在 await 之后写状态（标准数据拉取），规则无法识别异步边界
+    void fetchAll();
+  }, [fetchAll]);
 
   const leaves = useMemo(() => collectLeafNodes(tree), [tree]);
 

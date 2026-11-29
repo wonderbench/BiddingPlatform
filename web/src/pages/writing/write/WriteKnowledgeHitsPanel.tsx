@@ -40,8 +40,11 @@ export function WriteKnowledgeHitsPanel({
 }) {
   const [items, setItems] = useState<KnowledgeEvidencePublic[]>([]);
   const [unusedReason, setUnusedReason] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
+  // 已完成请求的键与结果；键与当前不一致即视为加载中（派生，避免在 effect 内同步 setState）
+  const [settled, setSettled] = useState<{ key: string; error: boolean } | null>(null);
+  const requestKey = `${projectId}|${chapterId}|${chapterVersion ?? ''}`;
+  const loading = settled?.key !== requestKey;
+  const loadError = settled?.key === requestKey && settled.error;
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewTitle, setPreviewTitle] = useState('');
   const [previewContent, setPreviewContent] = useState('');
@@ -49,9 +52,8 @@ export function WriteKnowledgeHitsPanel({
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setLoadError(false);
     void (async () => {
+      let failed = false;
       try {
         const data = await listChapterKnowledgeEvidence(projectId, chapterId);
         if (cancelled) return;
@@ -59,17 +61,17 @@ export function WriteKnowledgeHitsPanel({
         setUnusedReason(data.unused_reason ?? null);
       } catch {
         if (cancelled) return;
-        setLoadError(true);
         setItems([]);
         setUnusedReason(null);
+        failed = true;
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setSettled({ key: requestKey, error: failed });
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [projectId, chapterId, chapterVersion]);
+  }, [projectId, chapterId, chapterVersion, requestKey]);
 
   const openPreview = async (row: KnowledgeEvidencePublic) => {
     setPreviewTitle(row.knowledge_title_snapshot);

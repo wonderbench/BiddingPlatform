@@ -103,28 +103,31 @@ export function WriteChapterDrawer({
 
   const chapterId = chapter?.id;
   const chapterMd = chapter?.content_md;
-  useEffect(() => {
-    if (chapterId === undefined) return;
-    setActivePanel(null);
-    setFullscreen(false);
-    setTableOpen(false);
-    setSelectionBubble(null);
-  }, [chapterId, chapterMd, setSelectionBubble]);
-
-  useEffect(() => {
-    if (!open) {
+  // 以下三段均在渲染期调整状态（避免在 effect 内同步 setState）
+  // 1) 切章或服务端正文变化：收起面板与浮层
+  const [seenChapter, setSeenChapter] = useState<{ id?: string; md?: string }>({});
+  if (seenChapter.id !== chapterId || seenChapter.md !== chapterMd) {
+    setSeenChapter({ id: chapterId, md: chapterMd });
+    if (chapterId !== undefined) {
       setActivePanel(null);
       setFullscreen(false);
       setTableOpen(false);
       setSelectionBubble(null);
     }
-  }, [open, setSelectionBubble]);
-
-  useEffect(() => {
-    if (open && openImagesToken > 0) {
-      setActivePanel('images');
-    }
-  }, [open, openImagesToken]);
+  }
+  // 2) 抽屉关闭：收起面板与浮层
+  if (!open && (activePanel !== null || fullscreen || tableOpen || selectionBubble !== null)) {
+    setActivePanel(null);
+    setFullscreen(false);
+    setTableOpen(false);
+    setSelectionBubble(null);
+  }
+  // 3) 补充插图入口令牌递增：打开插图面板
+  const [seenImages, setSeenImages] = useState({ open, token: openImagesToken });
+  if (seenImages.open !== open || seenImages.token !== openImagesToken) {
+    setSeenImages({ open, token: openImagesToken });
+    if (open && openImagesToken > 0) setActivePanel('images');
+  }
 
   useEffect(() => {
     if (!open || !projectId) return;

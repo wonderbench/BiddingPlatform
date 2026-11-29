@@ -24,10 +24,12 @@ export function useChapterImageKeywords(
 
   const chapterId = chapter?.id;
   const chapterMd = chapter?.content_md;
-  useEffect(() => {
-    if (chapterId === undefined) return;
-    setKeywords([]);
-  }, [chapterId, chapterMd]);
+  // 章节或正文变化时在渲染期清空关键词（避免在 effect 内同步 setState）
+  const [seen, setSeen] = useState<{ id?: string; md?: string }>({});
+  if (seen.id !== chapterId || seen.md !== chapterMd) {
+    setSeen({ id: chapterId, md: chapterMd });
+    if (chapterId !== undefined) setKeywords([]);
+  }
 
   const loadKeywords = async (force = false) => {
     if (!projectId || !chapter) return;
