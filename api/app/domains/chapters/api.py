@@ -14,10 +14,12 @@ from app.domains.chapters.proposal import (
     list_pending,
     preview_proposal,
 )
+from app.domains.chapters.lease import ChapterLeaseService
 from app.domains.chapters.qc import run_chapter_qc, run_project_qc
 from app.domains.chapters.schemas import (
     ChapterBatchPatchPublic,
     ChapterBatchPatchRequest,
+    ChapterEditLeasePublic,
     ChapterJobResponse,
     ChapterListPublic,
     ChapterPatchRequest,
@@ -90,6 +92,34 @@ def get_chapter(
     db: Session = Depends(get_db),
 ) -> dict:
     data = ChapterService(db).get_chapter(user, project_id, chapter_id)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post(
+    "/{project_id}/chapters/{chapter_id}/edit-lease",
+    response_model=ApiResponse[ChapterEditLeasePublic],
+)
+def acquire_chapter_edit_lease(
+    project_id: str,
+    chapter_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ChapterLeaseService(db).acquire(user, project_id, chapter_id)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.delete(
+    "/{project_id}/chapters/{chapter_id}/edit-lease",
+    response_model=ApiResponse[ChapterEditLeasePublic],
+)
+def release_chapter_edit_lease(
+    project_id: str,
+    chapter_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ChapterLeaseService(db).release(user, project_id, chapter_id)
     return success(data=data.model_dump(mode="json"))
 
 

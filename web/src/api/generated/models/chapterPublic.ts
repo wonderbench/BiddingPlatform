@@ -4,6 +4,7 @@
  * 标书 AI API
  * OpenAPI spec version: 0.1.0
  */
+import type { ChapterEditingBy } from './chapterEditingBy';
 import type { ChapterStatus } from './chapterStatus';
 import type { KnowledgeHitRef } from './knowledgeHitRef';
 
@@ -11,6 +12,7 @@ export interface ChapterPublic {
   content_chars?: number;
   content_md: string;
   content_stale?: boolean;
+  editing_by?: ChapterEditingBy | null;
   id: string;
   knowledge_hits?: KnowledgeHitRef[];
   locked_from_proposal?: boolean;

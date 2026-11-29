@@ -9,6 +9,23 @@ from app.domains.chapters.enums import ChapterStatus
 from app.domains.knowledge.schemas import KnowledgeHitRef
 
 
+class ChapterEditingBy(BaseModel):
+    """正在编辑本章的其他用户（软租约，仅提示）。"""
+
+    user_id: str
+    username: str
+    since: datetime
+
+
+class ChapterEditLeasePublic(BaseModel):
+    chapter_id: str
+    # 当前请求者是否持有租约（释放后为 False）
+    held_by_me: bool
+    # 他人持有未过期租约时给出；此时本次不会抢占，也不阻断编辑
+    held_by_other: ChapterEditingBy | None = None
+    ttl_seconds: int
+
+
 class ChapterPublic(BaseModel):
     id: str
     project_id: str
@@ -24,6 +41,8 @@ class ChapterPublic(BaseModel):
     content_stale: bool = False
     locked_from_proposal: bool = False
     updated_at: datetime
+    # 他人正在编辑（列表/详情填充；保存类响应为空）
+    editing_by: ChapterEditingBy | None = None
 
 
 class ChapterListPublic(BaseModel):

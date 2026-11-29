@@ -11,9 +11,9 @@ from app.domains.chapters.enums import ChapterStatus
 from app.domains.chapters.errors import (
     ChapterBusyError,
     ChapterNotFoundError,
-    ChapterVersionConflictError,
     ChapterWriteError,
 )
+from app.domains.chapters.lease import ChapterLeaseService
 from app.domains.chapters.models import Chapter
 from app.domains.chapters.schemas import (
     ChapterBatchPatchPublic,
@@ -37,7 +37,7 @@ class ChapterPatchMixin:
         if chapter is None:
             raise ChapterNotFoundError()
         if chapter.version != payload.expected_version:
-            raise ChapterVersionConflictError()
+            raise ChapterLeaseService(self._db).conflict_error(chapter.id, user.id)
         # 生成中禁止人工覆盖，避免与 AI 发布竞态
         if chapter.status == ChapterStatus.GENERATING.value:
             raise ChapterBusyError()
@@ -121,7 +121,7 @@ class ChapterPatchMixin:
         for item in payload.changes:
             chapter = by_id[item.chapter_id]
             if chapter.version != item.expected_version:
-                raise ChapterVersionConflictError()
+                raise ChapterLeaseService(self._db).conflict_error(chapter.id, user.id)
             if chapter.status == ChapterStatus.GENERATING.value:
                 raise ChapterBusyError()
 

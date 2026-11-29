@@ -799,6 +799,32 @@
         "title": "ApiResponse[ChapterBatchPatchPublic]",
         "type": "object"
       },
+      "ApiResponse_ChapterEditLeasePublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChapterEditLeasePublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ChapterEditLeasePublic]",
+        "type": "object"
+      },
       "ApiResponse_ChapterJobResponse_": {
         "properties": {
           "code": {
@@ -3832,6 +3858,64 @@
         "title": "ChapterBatchPatchRequest",
         "type": "object"
       },
+      "ChapterEditLeasePublic": {
+        "properties": {
+          "chapter_id": {
+            "title": "Chapter Id",
+            "type": "string"
+          },
+          "held_by_me": {
+            "title": "Held By Me",
+            "type": "boolean"
+          },
+          "held_by_other": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChapterEditingBy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ttl_seconds": {
+            "title": "Ttl Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chapter_id",
+          "held_by_me",
+          "ttl_seconds"
+        ],
+        "title": "ChapterEditLeasePublic",
+        "type": "object"
+      },
+      "ChapterEditingBy": {
+        "description": "正在编辑本章的其他用户（软租约，仅提示）。",
+        "properties": {
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "username",
+          "since"
+        ],
+        "title": "ChapterEditingBy",
+        "type": "object"
+      },
       "ChapterJobResponse": {
         "properties": {
           "job_id": {
@@ -3921,6 +4005,16 @@
             "default": false,
             "title": "Content Stale",
             "type": "boolean"
+          },
+          "editing_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChapterEditingBy"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "title": "Id",
@@ -16486,6 +16580,116 @@
         "summary": "Download Chapter",
         "tags": [
           "export"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/chapters/{chapter_id}/edit-lease": {
+      "delete": {
+        "operationId": "release_chapter_edit_lease_api_v1_projects__project_id__chapters__chapter_id__edit_lease_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "chapter_id",
+            "required": true,
+            "schema": {
+              "title": "Chapter Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ChapterEditLeasePublic_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Release Chapter Edit Lease",
+        "tags": [
+          "chapters"
+        ]
+      },
+      "post": {
+        "operationId": "acquire_chapter_edit_lease_api_v1_projects__project_id__chapters__chapter_id__edit_lease_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "chapter_id",
+            "required": true,
+            "schema": {
+              "title": "Chapter Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ChapterEditLeasePublic_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Acquire Chapter Edit Lease",
+        "tags": [
+          "chapters"
         ]
       }
     },
