@@ -1319,6 +1319,32 @@
         "title": "ApiResponse[FormatExistingTocResponse]",
         "type": "object"
       },
+      "ApiResponse_GalleryImageListPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GalleryImageListPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[GalleryImageListPublic]",
+        "type": "object"
+      },
       "ApiResponse_GalleryImagePublic_": {
         "properties": {
           "code": {
@@ -1395,6 +1421,32 @@
           }
         },
         "title": "ApiResponse[HealthData]",
+        "type": "object"
+      },
+      "ApiResponse_ImageFacetsPublic_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageFacetsPublic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ImageFacetsPublic]",
         "type": "object"
       },
       "ApiResponse_ImageKeywordsResponse_": {
@@ -5424,6 +5476,61 @@
         "title": "GalleryCreateRequest",
         "type": "object"
       },
+      "GalleryImageBatchTagsRequest": {
+        "properties": {
+          "add_tags": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Add Tags",
+            "type": "array"
+          },
+          "image_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Image Ids",
+            "type": "array"
+          },
+          "remove_tags": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Remove Tags",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_ids"
+        ],
+        "title": "GalleryImageBatchTagsRequest",
+        "type": "object"
+      },
+      "GalleryImageListPublic": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GalleryImagePublic"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "GalleryImageListPublic",
+        "type": "object"
+      },
       "GalleryImagePublic": {
         "properties": {
           "category": {
@@ -5446,6 +5553,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
           "gallery_id": {
             "title": "Gallery Id",
             "type": "string"
@@ -5466,6 +5584,13 @@
             "title": "Status",
             "type": "string"
           },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -5474,6 +5599,10 @@
           "url": {
             "title": "Url",
             "type": "string"
+          },
+          "usage_count": {
+            "title": "Usage Count",
+            "type": "integer"
           }
         },
         "required": [
@@ -5484,11 +5613,73 @@
           "size",
           "status",
           "category",
+          "description",
+          "tags",
+          "usage_count",
           "content_version",
           "created_at",
           "updated_at"
         ],
         "title": "GalleryImagePublic",
+        "type": "object"
+      },
+      "GalleryImageUpdateRequest": {
+        "description": "仅处理请求中出现的字段；description / category 传 null 或空串表示清空。",
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          }
+        },
+        "title": "GalleryImageUpdateRequest",
         "type": "object"
       },
       "GalleryPublic": {
@@ -5702,6 +5893,31 @@
         "title": "HealthData",
         "type": "object"
       },
+      "ImageFacetsPublic": {
+        "description": "可访问图库内的标签与分类候选，供筛选器使用。",
+        "properties": {
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/ImageTagFacet"
+            },
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tags",
+          "categories"
+        ],
+        "title": "ImageFacetsPublic",
+        "type": "object"
+      },
       "ImageKeywordsRequest": {
         "properties": {
           "content_excerpt": {
@@ -5786,6 +6002,13 @@
             "title": "Image Id",
             "type": "string"
           },
+          "outline_path": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Outline Path",
+            "type": "array"
+          },
           "project_id": {
             "title": "Project Id",
             "type": "string"
@@ -5804,6 +6027,32 @@
           "created_at"
         ],
         "title": "ImageReferencePublic",
+        "type": "object"
+      },
+      "ImageSort": {
+        "enum": [
+          "recent",
+          "name"
+        ],
+        "title": "ImageSort",
+        "type": "string"
+      },
+      "ImageTagFacet": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag",
+          "count"
+        ],
+        "title": "ImageTagFacet",
         "type": "object"
       },
       "IntegrationTokenCreatePublic": {
@@ -13911,6 +14160,32 @@
         ]
       }
     },
+    "/api/v1/images/facets": {
+      "get": {
+        "operationId": "list_image_facets_api_v1_images_facets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ImageFacetsPublic_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Image Facets",
+        "tags": [
+          "images"
+        ]
+      }
+    },
     "/api/v1/images/galleries": {
       "get": {
         "operationId": "list_galleries_api_v1_images_galleries_get",
@@ -14221,6 +14496,199 @@
         ]
       }
     },
+    "/api/v1/images/images": {
+      "get": {
+        "operationId": "list_images_api_v1_images_images_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "gallery_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gallery Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tag",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unused_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Unused Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ImageSort",
+              "default": "recent"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_GalleryImageListPublic_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Images",
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/api/v1/images/images/batch-tags": {
+      "post": {
+        "operationId": "batch_edit_image_tags_api_v1_images_images_batch_tags_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GalleryImageBatchTagsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_GalleryImagePublic__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Batch Edit Image Tags",
+        "tags": [
+          "images"
+        ]
+      }
+    },
     "/api/v1/images/images/{image_id}": {
       "delete": {
         "operationId": "delete_gallery_image_api_v1_images_images__image_id__delete",
@@ -14263,6 +14731,61 @@
           }
         ],
         "summary": "Delete Gallery Image",
+        "tags": [
+          "images"
+        ]
+      },
+      "patch": {
+        "operationId": "update_gallery_image_api_v1_images_images__image_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GalleryImageUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_GalleryImagePublic_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Gallery Image",
         "tags": [
           "images"
         ]
@@ -14360,6 +14883,7 @@
     },
     "/api/v1/images/search": {
       "get": {
+        "description": "写作插图面板：仅返回 ready 图片，按名称/说明/分类/标签检索。",
         "operationId": "search_images_api_v1_images_search_get",
         "parameters": [
           {
@@ -14377,6 +14901,23 @@
                 }
               ],
               "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tag",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
             }
           },
           {

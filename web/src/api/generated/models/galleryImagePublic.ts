@@ -9,11 +9,14 @@ export interface GalleryImagePublic {
   category: string | null;
   content_version: number;
   created_at: string;
+  description: string | null;
   gallery_id: string;
   id: string;
   name: string;
   size: number;
   status: string;
+  tags: string[];
   updated_at: string;
   url: string;
+  usage_count: number;
 }

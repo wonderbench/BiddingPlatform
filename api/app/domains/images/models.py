@@ -61,6 +61,8 @@ class GalleryImage(Base):
         Integer, nullable=False, default=1, server_default="1"
     )
     sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # I2：用户可维护的说明；系统预置图只读
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -72,6 +74,19 @@ class GalleryImage(Base):
         onupdate=func.now(),
         nullable=False,
     )
+
+
+class GalleryImageTag(Base):
+    """图片标签（已规范化：去空白、小写、去重）；按标签筛选走 tag 索引。"""
+
+    __tablename__ = "gallery_image_tags"
+
+    image_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("gallery_images.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    tag: Mapped[str] = mapped_column(String(32), primary_key=True, index=True)
 
 
 class DiagramProject(Base):

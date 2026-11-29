@@ -173,7 +173,7 @@ class DiagramService:
             current_image = self._galleries.get_image_by_id(row.published_image_id)
             if current_image and current_image.gallery_id == gallery_id and current_image.sha256 == png_digest:
                 return DiagramPublishResult(
-                    image=ImageGalleryService(self._db).image_to_public(current_image),
+                    image=ImageGalleryService(self._db).images_to_public(user, [current_image])[0],
                     project=self._list_item(row),
                 )
 
@@ -234,7 +234,7 @@ class DiagramService:
             image = self._galleries.get_image_by_id(image_id)
             assert image is not None
             result = DiagramPublishResult(
-                image=ImageGalleryService(self._db).image_to_public(image),
+                image=ImageGalleryService(self._db).images_to_public(user, [image])[0],
                 project=self._list_item(fresh),
             )
             if claimed is not None:

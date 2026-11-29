@@ -1,5 +1,4 @@
 import {
-  DeleteOutlined,
   EditOutlined,
   FolderOpenOutlined,
   PictureOutlined,
@@ -7,57 +6,56 @@ import {
   UploadOutlined,
 } from '@ant-design/icons';
 import {
+  Alert,
   Button,
   Empty,
   Form,
-  Input,
   Modal,
   Pagination,
-  Select,
   Spin,
   Tag,
   Upload,
   message,
 } from 'antd';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ApiError,
   createGallery,
   deleteGallery,
   deleteGalleryImage,
   listGalleries,
-  listGalleryImages,
   updateGallery,
   uploadGalleryImage,
 } from '../../api/client';
-import { AuthImage } from '../../components/AuthImage';
 import styles from './ImageLibraryPage.module.css';
+import meta from './ImageLibraryMeta.module.css';
 import {
   mapGallery,
-  mapImage,
   type GalleryImage,
   type ImageGallery,
 } from './imageLibraryMappers';
+import { hasActiveFilters } from './imageLibraryQuery';
+import { ImageBatchTagModal } from './ImageBatchTagModal';
+import { ImageLibraryCard } from './ImageLibraryCard';
+import { ImageLibraryToolbar } from './ImageLibraryToolbar';
+import { ImageMetaDrawer } from './ImageMetaDrawer';
 import {
   ImageLibraryCreateModal,
   ImageLibraryRenameModal,
   ImageLibrarySider,
 } from './ImageLibrarySider';
+import { useImageLibraryImages } from './useImageLibraryImages';
 
 export function GalleryLibraryPanel() {
   const [loading, setLoading] = useState(true);
   const [galleries, setGalleries] = useState<ImageGallery[]>([]);
-  const [images, setImages] = useState<GalleryImage[]>([]);
-  const [imagesLoading, setImagesLoading] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editMode, setEditMode] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
-  const [searchInput, setSearchInput] = useState('');
-  const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<string | undefined>(undefined);
+  const [detail, setDetail] = useState<GalleryImage | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [batchIds, setBatchIds] = useState<string[]>([]);
   const [form] = Form.useForm();
   const [renameForm] = Form.useForm();
 
@@ -85,54 +83,12 @@ export function GalleryLibraryPanel() {
 
   const selected = galleries.find((g) => g.id === selectedId) ?? null;
   const isSystem = selected?.scope === 'system';
-
-  const loadImages = useCallback(
-    async (galleryId: string, q: string, cat?: string) => {
-      setImagesLoading(true);
-      try {
-        const rows = await listGalleryImages(galleryId, {
-          q: q || undefined,
-          category: cat,
-        });
-        setImages(rows.map(mapImage));
-      } catch (err) {
-        message.error(err instanceof ApiError ? err.message : '加载图片失败');
-        setImages([]);
-      } finally {
-        setImagesLoading(false);
-      }
-    },
-    [],
-  );
-
-  useEffect(() => {
-    if (selectedId) {
-      void loadImages(selectedId, query, category);
-    } else {
-      setImages([]);
-    }
-  }, [selectedId, query, category, loadImages]);
-
-  const categoryOptions = useMemo(() => {
-    const set = new Set<string>();
-    for (const img of images) {
-      if (img.category) set.add(img.category);
-    }
-    // 系统图库已知分类兜底，避免筛选后选项被清空
-    if (isSystem) {
-      set.add('沥青');
-      set.add('水泥');
-    }
-    return [...set].sort().map((value) => ({ value, label: value }));
-  }, [images, isSystem]);
-
-  const pageImages = images.slice((page - 1) * pageSize, page * pageSize);
+  const lib = useImageLibraryImages(selectedId);
+  const categories = [...new Set(lib.items.flatMap((i) => (i.category ? [i.category] : [])))];
 
   const resetFilters = () => {
-    setQuery('');
-    setSearchInput('');
-    setCategory(undefined);
-    setPage(1);
+    lib.reset();
+    setSelectedIds([]);
     setEditMode(false);
   };
 
@@ -184,7 +140,6 @@ export function GalleryLibraryPanel() {
         try {
           await deleteGallery(id);
           setGalleries((prev) => prev.filter((g) => g.id !== id));
-          setImages((prev) => prev.filter((img) => img.galleryId !== id));
           if (selectedId === id) setSelectedId(null);
           message.success('图库已删除');
         } catch (err) {
@@ -199,8 +154,7 @@ export function GalleryLibraryPanel() {
     let ok = 0;
     for (const file of files) {
       try {
-        const row = await uploadGalleryImage(selectedId, file);
-        setImages((prev) => [mapImage(row), ...prev]);
+        await uploadGalleryImage(selectedId, file);
         ok += 1;
       } catch (err) {
         message.error(
@@ -208,7 +162,10 @@ export function GalleryLibraryPanel() {
         );
       }
     }
-    if (ok > 0) message.success(`已上传 ${ok} 张图片`);
+    if (ok > 0) {
+      lib.reload();
+      message.success(`已上传 ${ok} 张图片`);
+    }
   };
 
   const removeImage = (id: string) => {
@@ -223,10 +180,14 @@ export function GalleryLibraryPanel() {
       onOk: async () => {
         try {
           await deleteGalleryImage(id);
-          setImages((prev) => prev.filter((img) => img.id !== id));
+          lib.reload();
           message.success('已删除');
         } catch (err) {
           message.error(err instanceof ApiError ? err.message : '删除失败');
+          // 被章节引用时直接打开使用位置，便于逐处移除
+          if (err instanceof ApiError && err.code === 40987) {
+            setDetail(lib.items.find((img) => img.id === id) ?? null);
+          }
         }
       },
     });
@@ -315,30 +276,11 @@ export function GalleryLibraryPanel() {
               )}
             </div>
 
-            <div className={styles.toolbar}>
-              <Input.Search
-                className={styles.toolbarSearch}
-                allowClear
-                placeholder="按名称检索，如 针入度"
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                onSearch={(value) => {
-                  setQuery(value.trim());
-                  setPage(1);
-                }}
-              />
-              <Select
-                className={styles.toolbarSelect}
-                allowClear
-                placeholder="全部分类"
-                options={categoryOptions}
-                value={category}
-                onChange={(value) => {
-                  setCategory(value);
-                  setPage(1);
-                }}
-              />
-            </div>
+            <ImageLibraryToolbar
+              filters={lib.filters}
+              onChange={lib.setFilters}
+              refreshKey={lib.items}
+            />
 
             {isSystem ? null : (
               <div className="img-lib-upload-row">
@@ -373,14 +315,32 @@ export function GalleryLibraryPanel() {
               </div>
             )}
 
-            <Spin spinning={imagesLoading}>
+            {editMode && !isSystem ? (
+              <div className={meta.batchBar}>
+                <span>已选 {selectedIds.length} 张</span>
+                <Button
+                  size="small"
+                  disabled={selectedIds.length === 0}
+                  onClick={() => setBatchIds(selectedIds)}
+                >
+                  批量编辑标签
+                </Button>
+              </div>
+            ) : null}
+
+            <Spin spinning={lib.loading}>
               <div className="img-lib-grid-wrap">
-                {images.length === 0 ? (
+                {lib.error ? (
+                  <div className={meta.stateBox}>
+                    <Alert type="error" showIcon message={lib.error} />
+                    <Button onClick={lib.reload}>重试</Button>
+                  </div>
+                ) : lib.items.length === 0 ? (
                   <div className="img-lib-empty">
                     <Empty
                       image={Empty.PRESENTED_IMAGE_SIMPLE}
                       description={
-                        query || category
+                        hasActiveFilters(lib.filters)
                           ? '无匹配图片'
                           : isSystem
                             ? '暂无系统预置图片'
@@ -390,37 +350,23 @@ export function GalleryLibraryPanel() {
                   </div>
                 ) : (
                   <div className="img-lib-grid">
-                    {pageImages.map((img) => (
-                      <div key={img.id} className="img-lib-item">
-                        <div className="img-lib-thumb">
-                          {img.url ? (
-                            <AuthImage src={img.url} alt={img.name} preview />
-                          ) : (
-                            <div className="img-lib-thumb-placeholder">
-                              <PictureOutlined />
-                            </div>
-                          )}
-                          {editMode && !isSystem ? (
-                            <button
-                              type="button"
-                              className="img-lib-item-del"
-                              onClick={() => removeImage(img.id)}
-                              aria-label="删除"
-                            >
-                              <DeleteOutlined />
-                            </button>
-                          ) : null}
-                        </div>
-                        <div className="img-lib-item-name" title={img.name}>
-                          {img.name}
-                          {img.category ? (
-                            <span className={styles.categoryTag}>{img.category}</span>
-                          ) : null}
-                        </div>
-                        <div className="img-lib-item-meta">
-                          {img.size} · {img.createdAt}
-                        </div>
-                      </div>
+                    {lib.items.map((img) => (
+                      <ImageLibraryCard
+                        key={img.id}
+                        image={img}
+                        selectable={editMode && !isSystem}
+                        selected={selectedIds.includes(img.id)}
+                        showDelete={editMode && !isSystem}
+                        onToggleSelect={() =>
+                          setSelectedIds((prev) =>
+                            prev.includes(img.id)
+                              ? prev.filter((id) => id !== img.id)
+                              : [...prev, img.id],
+                          )
+                        }
+                        onOpenDetail={() => setDetail(img)}
+                        onDelete={() => removeImage(img.id)}
+                      />
                     ))}
                   </div>
                 )}
@@ -428,24 +374,40 @@ export function GalleryLibraryPanel() {
             </Spin>
 
             <div className="img-lib-pager">
-              <span>共 {images.length} 条</span>
+              <span>共 {lib.total} 条</span>
               <Pagination
                 size="small"
-                current={page}
-                pageSize={pageSize}
-                total={images.length}
+                current={lib.page}
+                pageSize={lib.pageSize}
+                total={lib.total}
                 showSizeChanger
                 pageSizeOptions={['20', '40', '60']}
-                onChange={(p, ps) => {
-                  setPage(p);
-                  setPageSize(ps);
-                }}
+                onChange={lib.changePage}
               />
             </div>
           </div>
         )}
       </main>
 
+      <ImageMetaDrawer
+        image={detail}
+        readOnly={isSystem}
+        categories={categories}
+        onClose={() => setDetail(null)}
+        onSaved={() => {
+          setDetail(null);
+          lib.reload();
+        }}
+      />
+      <ImageBatchTagModal
+        imageIds={batchIds}
+        onClose={() => setBatchIds([])}
+        onDone={() => {
+          setBatchIds([]);
+          setSelectedIds([]);
+          lib.reload();
+        }}
+      />
       <ImageLibraryCreateModal
         open={createOpen}
         form={form}

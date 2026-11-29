@@ -23,11 +23,16 @@ from app.domains.images.schemas import (
     DiagramSourceSaveRequest,
     DiagramSourceSaveResult,
     GalleryCreateRequest,
+    GalleryImageBatchTagsRequest,
+    GalleryImageListPublic,
     GalleryImagePublic,
+    GalleryImageUpdateRequest,
     GalleryPublic,
     GalleryUpdateRequest,
+    ImageFacetsPublic,
     ImageReferenceListPublic,
 )
+from app.domains.images.enums import ImageSort
 from app.domains.images.errors import GalleryUploadError
 from app.domains.images.service import MAX_IMAGE_BYTES, ImageGalleryService
 
@@ -112,12 +117,73 @@ def list_galleries(
 @router.get("/search", response_model=ApiResponse[list[GalleryImagePublic]])
 def search_images(
     q: str | None = Query(default=None, max_length=64),
+    tag: str | None = Query(default=None, max_length=32),
     limit: int = Query(default=24, ge=1, le=48),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    items = ImageGalleryService(db).search_images(user, q, limit=limit)
+    """写作插图面板：仅返回 ready 图片，按名称/说明/分类/标签检索。"""
+    data = ImageGalleryService(db).query_images(
+        user, q=q, tag=tag, ready_only=True, limit=limit
+    )
+    return success(data=[item.model_dump(mode="json") for item in data.items])
+
+
+@router.get("/images", response_model=ApiResponse[GalleryImageListPublic])
+def list_images(
+    gallery_id: str | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=64),
+    tag: str | None = Query(default=None, max_length=32),
+    category: str | None = Query(default=None, max_length=64),
+    unused_only: bool = Query(default=False),
+    sort: ImageSort = Query(default=ImageSort.RECENT),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ImageGalleryService(db).query_images(
+        user,
+        gallery_id=gallery_id,
+        q=q,
+        tag=tag,
+        category=category,
+        unused_only=unused_only,
+        sort=sort,
+        limit=limit,
+        offset=offset,
+    )
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.get("/facets", response_model=ApiResponse[ImageFacetsPublic])
+def list_image_facets(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ImageGalleryService(db).list_facets(user)
+    return success(data=data.model_dump(mode="json"))
+
+
+@router.post("/images/batch-tags", response_model=ApiResponse[list[GalleryImagePublic]])
+def batch_edit_image_tags(
+    payload: GalleryImageBatchTagsRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    items = ImageGalleryService(db).batch_edit_tags(user, payload)
     return success(data=[item.model_dump(mode="json") for item in items])
+
+
+@router.patch("/images/{image_id}", response_model=ApiResponse[GalleryImagePublic])
+def update_gallery_image(
+    image_id: str,
+    payload: GalleryImageUpdateRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = ImageGalleryService(db).update_image(user, image_id, payload)
+    return success(data=data.model_dump(mode="json"))
 
 
 @router.post("/galleries", response_model=ApiResponse[GalleryPublic])

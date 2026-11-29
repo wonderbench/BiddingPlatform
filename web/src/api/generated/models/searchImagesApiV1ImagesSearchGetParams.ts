@@ -7,6 +7,7 @@
 
 export type SearchImagesApiV1ImagesSearchGetParams = {
 q?: string | null;
+tag?: string | null;
 /**
  * @minimum 1
  * @maximum 48
