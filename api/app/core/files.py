@@ -2,16 +2,42 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 from pathlib import Path
 from uuid import uuid4
 
+from app.core.errors import AppError
+
 _TMP_SUBDIR = "tmp"
+# Windows：ERROR_PATH_NOT_FOUND(3) / ERROR_FILENAME_EXCED_RANGE(206)；目标父目录已先创建，故视为路径过长
+_WIN_PATH_TOO_LONG = (3, 206)
 
 
 class FilePathEscapeError(ValueError):
     """存储路径解析后落在 FILES_ROOT 之外。"""
+
+
+class FilePathTooLongError(AppError):
+    """目标路径超出操作系统长度上限（常见于 Windows 下较深的 FILES_ROOT）。"""
+
+    def __init__(self) -> None:
+        super().__init__(
+            message="文件保存路径过长，无法写入；请将 FILES_ROOT 设置为更短的目录后重试",
+            code=50010,
+            http_status=500,
+        )
+
+
+def replace_file(src: Path, dst: Path) -> None:
+    """os.replace 原子提升；路径过长类 OSError 转为可读的 FilePathTooLongError。"""
+    try:
+        os.replace(src, dst)
+    except OSError as exc:
+        if exc.errno == errno.ENAMETOOLONG or getattr(exc, "winerror", None) in _WIN_PATH_TOO_LONG:
+            raise FilePathTooLongError() from exc
+        raise
 
 
 def resolve_stored_path(files_root: Path, stored: str) -> Path:
@@ -56,7 +82,7 @@ def atomic_publish_bytes(files_root: Path, rel_path: str, data: bytes) -> Path:
         actual = hashlib.sha256(tmp_path.read_bytes()).hexdigest()
         if actual != expected:
             raise RuntimeError("临时文件哈希与写入内容不一致")
-        os.replace(tmp_path, final_path)
+        replace_file(tmp_path, final_path)
     finally:
         if tmp_path.exists():
             tmp_path.unlink(missing_ok=True)

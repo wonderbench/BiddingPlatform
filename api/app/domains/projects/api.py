@@ -19,6 +19,7 @@ from app.domains.projects.schemas import (
     ProjectPublic,
     ProjectRollbackResponse,
     ProjectSnapshotListPublic,
+    ProjectSnapshotRestoreRequest,
     ProjectSnapshotRestoreResponse,
     ProjectUpdateRequest,
     WritingManifestPublic,
@@ -166,10 +167,14 @@ def list_revision_snapshots(
 def restore_revision_snapshot(
     project_id: str,
     snapshot_id: str,
+    payload: ProjectSnapshotRestoreRequest | None = None,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = ProjectSnapshotService(db).restore(user, project_id, snapshot_id)
+    confirm = payload.confirm_unknown_lot if payload else False
+    data = ProjectSnapshotService(db).restore(
+        user, project_id, snapshot_id, confirm_unknown_lot=confirm
+    )
     return success(data=data.model_dump(mode="json"))
 
 

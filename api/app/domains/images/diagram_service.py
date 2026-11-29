@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.files import replace_file
 from app.domains.admin.logging import record_activity
 from app.domains.auth.enums import UserRole
 from app.domains.auth.errors import ViewerWriteForbiddenError
@@ -111,7 +112,7 @@ class DiagramService:
         )
         old_path = row.source_path
         try:
-            os.replace(tmp_path, final_path)
+            replace_file(tmp_path, final_path)
             if not self._repo.cas_source(row.id, payload.expected_version, path=rel_path, digest=digest):
                 raise DiagramVersionConflictError()
             self._audit(user, "diagram.save", row, "暂存流程图源码", {"source_version": next_version})
@@ -184,7 +185,7 @@ class DiagramService:
         )
         old_path: str | None = None
         try:
-            os.replace(tmp_path, final_path)
+            replace_file(tmp_path, final_path)
             if row.publish_version != expected_publish_version:
                 raise DiagramVersionConflictError()
             if row.published_image_id:

@@ -328,6 +328,7 @@ export * from './projectRollbackRequest';
 export * from './projectRollbackResponse';
 export * from './projectSnapshotListPublic';
 export * from './projectSnapshotPublic';
+export * from './projectSnapshotRestoreRequest';
 export * from './projectSnapshotRestoreResponse';
 export * from './projectUpdateRequest';
 export * from './proposalImportPublic';

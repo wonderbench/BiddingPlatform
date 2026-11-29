@@ -9539,6 +9539,18 @@
         "title": "ProjectSnapshotPublic",
         "type": "object"
       },
+      "ProjectSnapshotRestoreRequest": {
+        "description": "恢复快照请求体（可省略）。",
+        "properties": {
+          "confirm_unknown_lot": {
+            "default": false,
+            "title": "Confirm Unknown Lot",
+            "type": "boolean"
+          }
+        },
+        "title": "ProjectSnapshotRestoreRequest",
+        "type": "object"
+      },
       "ProjectSnapshotRestoreResponse": {
         "properties": {
           "cancelled_jobs": {
@@ -19444,6 +19456,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ProjectSnapshotRestoreRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

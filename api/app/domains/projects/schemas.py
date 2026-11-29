@@ -177,6 +177,13 @@ class ProjectSnapshotListPublic(BaseModel):
     keep_limit: int
 
 
+class ProjectSnapshotRestoreRequest(BaseModel):
+    """恢复快照请求体（可省略）。"""
+
+    # 旧快照未记录标段时，用户明确承担风险后才允许在多标段项目恢复
+    confirm_unknown_lot: bool = False
+
+
 class ProjectSnapshotRestoreResponse(BaseModel):
     project_id: str
     snapshot_id: str

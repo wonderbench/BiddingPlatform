@@ -159,9 +159,12 @@ export function listRevisionSnapshots(
 export function restoreRevisionSnapshot(
   projectId: string,
   snapshotId: string,
+  confirmUnknownLot = false,
 ): Promise<ProjectSnapshotRestoreResult> {
   return apiRequest(`/projects/${projectId}/revision-snapshots/${snapshotId}/restore`, {
     method: 'POST',
+    // 旧快照未记录标段时，用户二次确认后带上该标记
+    ...(confirmUnknownLot ? { body: { confirm_unknown_lot: true } } : {}),
   });
 }
 
