@@ -8,12 +8,22 @@ import jwt
 from app.core.config import get_settings
 
 
+# bcrypt 只使用前 72 字节。4.x 静默截断，5.x 起超长直接抛 ValueError。
+# 密码上限按字符计（72 字符），中文 3 字节/字，可远超 72 字节；
+# 显式截断与 4.x 行为一致，已有长密码用户的哈希仍可校验。
+_BCRYPT_MAX_BYTES = 72
+
+
+def _bcrypt_input(password: str) -> bytes:
+    return password.encode("utf-8")[:_BCRYPT_MAX_BYTES]
+
+
 def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    return bcrypt.hashpw(_bcrypt_input(password), bcrypt.gensalt()).decode("utf-8")
 
 
 def verify_password(password: str, password_hash: str) -> bool:
-    return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
+    return bcrypt.checkpw(_bcrypt_input(password), password_hash.encode("utf-8"))
 
 
 def create_access_token(user_id: str, *, token_version: int = 0) -> str:
