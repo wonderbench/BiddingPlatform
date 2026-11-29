@@ -6,9 +6,10 @@ import re
 from pathlib import Path
 from uuid import uuid4
 
-from sqlalchemy import delete, select
+from sqlalchemy import ColumnElement, delete, select
 from sqlalchemy.orm import Session
 
+from app.domains.auth.enums import UserRole
 from app.domains.auth.errors import ViewerWriteForbiddenError
 from app.domains.auth.models import User
 from app.domains.chapters.models import Chapter, ChapterImageRef
@@ -97,6 +98,59 @@ def list_references_for_image(db: Session, image_id: str) -> list[dict]:
                 "project_id": project.id,
                 "project_title": project.title or "",
                 "chapter_title": (node.title if node else "") or "",
+                "alt": ref.alt,
+                "created_at": ref.created_at,
+            }
+        )
+    return out
+
+
+def project_visibility_filters(user: User) -> list[ColumnElement[bool]]:
+    """与 assert_project_access 同口径：worker 仅本人项目，集成令牌仅绑定项目。"""
+    filters: list[ColumnElement[bool]] = []
+    if user.role not in (UserRole.ADMIN.value, UserRole.VIEWER.value):
+        filters.append(Project.user_id == user.id)
+    bound_project_id = getattr(user, "_integration_project_id", None)
+    if bound_project_id is not None:
+        filters.append(Project.id == bound_project_id)
+    return filters
+
+
+def list_usage_locations(db: Session, user: User, image_id: str) -> list[dict]:
+    """图片使用位置：仅含当前用户可访问项目，并带目录节点标题路径。"""
+    stmt = (
+        select(ChapterImageRef, Chapter, Project)
+        .join(Chapter, Chapter.id == ChapterImageRef.chapter_id)
+        .join(Project, Project.id == Chapter.project_id)
+        .where(ChapterImageRef.image_id == image_id, *project_visibility_filters(user))
+        .order_by(ChapterImageRef.created_at.asc())
+    )
+    rows = db.execute(stmt).all()
+    project_ids = {project.id for _ref, _chapter, project in rows}
+    nodes: dict[str, OutlineNode] = {}
+    if project_ids:
+        nodes = {
+            node.id: node
+            for node in db.scalars(
+                select(OutlineNode).where(OutlineNode.project_id.in_(project_ids))
+            ).all()
+        }
+    out: list[dict] = []
+    for ref, chapter, project in rows:
+        path: list[str] = []
+        node = nodes.get(chapter.outline_node_id)
+        while node is not None:
+            path.append(node.title or "")
+            node = nodes.get(node.parent_id) if node.parent_id else None
+        path.reverse()
+        out.append(
+            {
+                "image_id": image_id,
+                "chapter_id": chapter.id,
+                "project_id": project.id,
+                "project_title": project.title or "",
+                "chapter_title": path[-1] if path else "",
+                "outline_path": path,
                 "alt": ref.alt,
                 "created_at": ref.created_at,
             }

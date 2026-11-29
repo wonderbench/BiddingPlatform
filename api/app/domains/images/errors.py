@@ -27,12 +27,17 @@ class GallerySystemReadOnlyError(AppError):
         super().__init__(message="系统图库为只读，不可修改", code=40385, http_status=403)
 
 
+class GalleryMetaInvalidError(AppError):
+    def __init__(self, message: str = "图片元数据不合法") -> None:
+        super().__init__(message=message, code=40091, http_status=400)
+
+
 class ImageInUseError(AppError):
     """图片仍被章节正文引用，禁止删除。"""
 
     def __init__(self, locations: list[dict[str, Any]] | None = None) -> None:
         super().__init__(
-            message="图片仍被章节引用，无法删除",
+            message="图片仍被章节引用，无法删除；请在「使用位置」中查看并移除引用后再删除",
             code=40987,
             http_status=409,
             data={"locations": locations or []},

@@ -24,3 +24,8 @@ class DiagramStatus(StrEnum):
 class DiagramIdempotencyStatus(StrEnum):
     PENDING = "pending"
     SUCCEEDED = "succeeded"
+
+
+class ImageSort(StrEnum):
+    RECENT = "recent"
+    NAME = "name"
