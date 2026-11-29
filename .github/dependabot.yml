@@ -21,6 +21,9 @@ updates:
       # mermaid 按 docs/图片库流程图画板建设方案.md 精确锁版本：大版本升级需重跑回归样例并改方案，不由机器人发起
       - dependency-name: mermaid
         update-types: [version-update:semver-major]
+      # 类型定义应跟随前端运行时 Node 主版本（CI 与 web 镜像均为 Node 22），不超前升级
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: github-actions
     directory: /
