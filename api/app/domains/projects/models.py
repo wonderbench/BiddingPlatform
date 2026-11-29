@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -52,6 +52,7 @@ class ProjectKnowledgeRef(Base):
     """项目选定知识资料（selected 模式白名单）。"""
 
     __tablename__ = "project_knowledge_refs"
+    __table_args__ = (Index("ix_project_knowledge_refs_item", "knowledge_item_id"),)
 
     project_id: Mapped[str] = mapped_column(
         String(36),

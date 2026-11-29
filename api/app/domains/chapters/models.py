@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -47,13 +47,16 @@ class ChapterImageRef(Base):
     """章节正文引用的图库图片（删除保护与导出预检）。"""
 
     __tablename__ = "chapter_image_refs"
+    __table_args__ = (
+        UniqueConstraint("chapter_id", "image_id", name="uq_chapter_image_refs_chapter_image"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    # 唯一约束以 chapter_id 开头，已覆盖按章节查询，无需单列索引
     chapter_id: Mapped[str] = mapped_column(
         String(36),
         ForeignKey("chapters.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     image_id: Mapped[str] = mapped_column(
         String(36),
@@ -73,13 +76,16 @@ class ChapterKnowledgeEvidence(Base):
     """章节生成实际注入的知识片段证据（与正文同事务发布）。"""
 
     __tablename__ = "chapter_knowledge_evidence"
+    __table_args__ = (
+        Index("ix_chapter_knowledge_evidence_chapter_version", "chapter_id", "chapter_version"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    # 复合索引以 chapter_id 开头，已覆盖按章节查询，无需单列索引
     chapter_id: Mapped[str] = mapped_column(
         String(36),
         ForeignKey("chapters.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     job_id: Mapped[str | None] = mapped_column(
         String(36),

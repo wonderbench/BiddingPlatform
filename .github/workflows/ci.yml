@@ -46,6 +46,12 @@ jobs:
           uv run alembic heads | tee /tmp/heads.txt
           test "$(grep -c '(head)' /tmp/heads.txt)" -eq 1
 
+      - name: Alembic check (ORM 与迁移无漂移)
+        env:
+          SQLITE_PATH: ${{ github.workspace }}/data/sqlite/bid.db
+          FILES_ROOT: ${{ github.workspace }}/data/files
+        run: uv run alembic check
+
       - name: pytest
         run: uv run pytest -q -p no:cacheprovider
 

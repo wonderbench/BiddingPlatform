@@ -42,7 +42,8 @@ class User(Base):
         DateTime(timezone=True),
         server_default=func.now(),
         onupdate=func.now(),
-        nullable=False,
+        # m8 迁移以 nullable=True 建列，历史库不回填，模型与之对齐
+        nullable=True,
     )
 
 
