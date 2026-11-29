@@ -91,7 +91,7 @@ def test_light_tier_skips_llm(monkeypatch) -> None:
         raise AssertionError("light 档不应调用 LLM")
 
     monkeypatch.setattr(
-        "app.domains.parse.score_extract.resolve_llm_for_user",
+        "app.domains.parse.score_extract.enrich.resolve_llm_for_user",
         _boom,
     )
     structure = {"overview": {}, "scores": [], "veto": [], "quality": {}}
@@ -115,11 +115,11 @@ def test_quality_multi_chunk_calls_chat_per_piece(monkeypatch) -> None:
     lock = threading.Lock()
 
     monkeypatch.setattr(
-        "app.domains.parse.score_extract.SettingsAiRepository",
+        "app.domains.parse.score_extract.enrich.SettingsAiRepository",
         lambda _db: SimpleNamespace(get_defaults=lambda _uid: None),
     )
     monkeypatch.setattr(
-        "app.domains.parse.score_extract.resolve_llm_for_user",
+        "app.domains.parse.score_extract.enrich.resolve_llm_for_user",
         lambda *_a, **_k: SimpleNamespace(
             model_id="deepseek-v4-flash",
             base_url="https://example.test",
@@ -155,15 +155,15 @@ def test_quality_multi_chunk_calls_chat_per_piece(monkeypatch) -> None:
 
     monkeypatch.setattr("app.domains.parse.llm_call.openai_compat.chat", fake_chat)
     monkeypatch.setattr(
-        "app.domains.parse.score_extract.record_usage",
+        "app.domains.parse.score_extract.enrich.record_usage",
         lambda *_a, **_k: None,
     )
     monkeypatch.setattr(
-        "app.domains.parse.score_extract.record_parse_usage",
+        "app.domains.parse.score_extract.llm_chunks.record_parse_usage",
         lambda *_a, **_k: None,
     )
     monkeypatch.setattr(
-        "app.domains.parse.score_extract._iter_score_chunks",
+        "app.domains.parse.score_extract.enrich._iter_score_chunks",
         lambda _region, **_k: ["chunk-one-padding-" + ("x" * 100), "chunk-two-padding-" + ("y" * 100)],
     )
 
